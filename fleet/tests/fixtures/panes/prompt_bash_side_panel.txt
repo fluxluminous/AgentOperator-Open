@@ -1,0 +1,20 @@
+⏺ The pop-up change is live: the second screen now says "Are you sure?" with only "sure" underlined.          │
+                                                                                                              │2 files changed +14 -9                                /diff to close  source: Current ▾
+⏺ Bash(q '{"query":"SELECT p.proname, regexp_matches(pg_get_functiondef(p.oid), $$[^\\n]*resolve_…)           │
+                                                                                                              │AGENTS.md                                                                         +1 -1
+[38;5;153m──────────────────────────────────────────────────────────────────────────────────────────────────────────────[39m│OPEN_LOOPS.md                                                                    +13 -8
+ [1m[38;5;153mBash command[0m                                                                                                 │
+                                                                                                              │───────────────────────────────────────────────────────────────────────────────────────
+   [38;5;246m│[39m q '{"query":"SELECT p.proname, regexp_matches(pg_get_functiondef(p.oid),                                 │AGENTS.md                                                                       [ ask ]
+   [38;5;246m│[39m $$[^\\n]*resolve_shelf_label[^\\n]*$$, $$g$$) AS line FROM pg_proc p JOIN pg_namespace n ON              │───────────────────────────────────────────────────────────────────────────────────────
+   [38;5;246m│[39m n.oid=p.pronamespace WHERE n.nspname=$$public$$ AND p.proname IN ($$shelf_row$$, $$branch_summary$$,     │ 1  <!-- gitnexus:start -->
+   [38;5;246m│[39m $$returns_log$$)"}'                                                                                      │ 2  # GitNexus - Code Intelligence
+   [38;5;246mFind functions that call resolve_shelf_label[39m                                                               │ 3
+                                                                                                              │ 4  This project is indexed by GitNexus as AtlasCatalogue. 
+ Do you want to proceed?                                                                                      │ 5
+ [38;5;153m❯[39m [38;5;246m1. [38;5;153mYes[39m                                                                                                     │ 6 > Index stale? Run `node .gitnexus/run.cjs analyze` from the project root - it auto
+   [38;5;246m2. [39mNo                                                                                                      │   -selects an available runner. No `.gitnexus/run.cjs` yet? `npx gitnexus analyze` (n
+                                                                                                              │ 7
+ [38;5;246mEsc to cancel · Tab to amend[39m                                                                                 │
+
+

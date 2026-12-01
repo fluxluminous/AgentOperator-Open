@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Agent Operator link sidecar. PREPARED, NOT INSTALLED. To install later (by hand):
+    cd voice/link && cargo build --release --locked
+    mkdir -p logs && cp com.agentoperator.link.plist ~/Library/LaunchAgents/
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.agentoperator.link.plist
+  Paths assume the main checkout at /Users/alex/code/AgentOperator.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.agentoperator.link</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/alex/code/AgentOperator/voice/link/target/release/ao-link</string>
+    <string>serve</string>
+  </array>
+  <key>WorkingDirectory</key><string>/Users/alex/code/AgentOperator/voice/link</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key><string>/Users/alex</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <!-- Carries the phone's traffic to the bridge: Interactive like the bridge, never Background
+       (2026-11-28). voice/scripts/apply-priority.sh updates an installed copy. -->
+  <key>ProcessType</key><string>Interactive</string>
+  <key>StandardOutPath</key><string>/Users/alex/code/AgentOperator/voice/link/logs/link.out.log</string>
+  <key>StandardErrorPath</key><string>/Users/alex/code/AgentOperator/voice/link/logs/link.err.log</string>
+</dict>
+</plist>

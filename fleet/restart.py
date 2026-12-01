@@ -1,0 +1,814 @@
+"""restart: exit a session's Claude Code in its tmux pane and start it again on the same
+conversation. Only ever on an explicit request (fleet.py restart, the app's Restart button).
+
+Rules built in here, each with a test (fleet/tests/test_restart.py):
+- Exit is the CLI's own /exit, pasted the safe way (panesend), and only when the input box
+  is empty and no turn is running. Busy: nothing happens unless the caller chose "interrupt"
+  (Escape first, then wait for the turn to stop). Text or a menu in the box: nothing happens.
+- Nothing is ever killed. If the CLI does not exit, the restart stops there and says so.
+- Work a restart would stop (holds.py): a session-only scheduled task anywhere in the
+  conversation's history, or a background shell, monitor or agent of the current process.
+  Then nothing is typed and the answer names it (state "held"). If /exit still lands on the
+  CLI's "Background work is running" dialog (or any question), Escape is pressed once to
+  cancel it, never Enter (Enter there is "Exit and stop tasks"), and the answer is "held".
+- Never two processes on one conversation: `relaunch` looks for a live process on the
+  conversation (the CLI's own session list, and any claude process started with this
+  conversation id) and refuses to start another. If the list cannot be read it refuses too.
+- The launch line comes from a launch record: a fleet persona's own line (built by fleet.py,
+  the same one `revive` uses), or a line recorded in fleet's state for a session fleet did not
+  launch (launch-records.json, imported read-only from the launcher's file). No record: no
+  restart, and the answer says to restart it where it was started.
+- Every Mac keeps its own records: fleet writes one whenever it launches, revives, adopts or
+  registers a persona there (`sync_fleet_records`, from fleet.py's persona writes), so a
+  restart read on the Mac that runs the session finds it there. A persona comes back in the
+  permission mode it ran in (its live process, else its record) and under the same name; when
+  the one launch builder cannot give that, nothing is done.
+
+No I/O of its own beyond `IO` (tmux, ps, the CLI's session list), which the tests replace.
+"""
+
+from __future__ import annotations
+
+import calendar
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import panesend as ps  # noqa: E402
+import channels as ch  # noqa: E402
+import holds  # noqa: E402
+
+SHELLS = {"zsh", "bash", "sh", "fish", "dash", "ksh", "tcsh", "login"}
+EXIT_WAIT = 25.0       # seconds for the CLI to leave after /exit
+BACK_WAIT = 6.0        # seconds for its prompt to come back after Escape on an exit question
+HELD_EXIT = "Not restarted: it has background work running. Left as it was."
+INTERRUPT_WAIT = 20.0  # seconds for a turn to stop after Escape
+START_WAIT = 60.0      # seconds for the relaunched CLI to show in the session list
+NOT_OURS = "This session was not started by Agent Operator. Restart it where it was started."
+
+
+class IO:
+    """Everything restart touches outside this process."""
+
+    def __init__(self, tmux_bin: str = "tmux", claude_bin: str = "claude"):
+        self.tmux_bin, self.claude_bin = tmux_bin, claude_bin
+
+    def tmux(self, *args: str) -> tuple[int, str]:
+        try:
+            r = subprocess.run([self.tmux_bin, *args], capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            return 1, ""
+        return r.returncode, r.stdout
+
+    def procs(self) -> list[tuple[int, int, str]]:
+        """(pid, ppid, command line) of every process."""
+        try:
+            r = subprocess.run(["ps", "-A", "-ww", "-o", "pid=,ppid=,command="],
+                               capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            return []
+        out = []
+        for ln in r.stdout.splitlines():
+            a = ln.split(None, 2)
+            if len(a) >= 2 and a[0].isdigit() and a[1].isdigit():
+                out.append((int(a[0]), int(a[1]), a[2] if len(a) > 2 else ""))
+        return out
+
+    sessions_dir: Path | None = None  # tests point it at a temp folder
+    cli_every = 60.0  # seconds between `claude agents --json` fallback runs (keychain)
+    _cli_next = 0.0
+
+    def agents(self) -> list[dict] | None:
+        """The live sessions (what `claude agents --json` prints), or None when they cannot
+        be read. Read from Claude's own per-process records, never the CLI on a loop: every
+        start of `claude` reads the login keychain, and restart polls this every 0.5 to 1 s
+        (polling the CLI once took down a Mac's securityd and locked its keychain).
+        The CLI runs only on a Mac with no sessions folder, at most once a minute."""
+        d = self.sessions_dir or Path.home() / ".claude" / "sessions"
+        if d.is_dir():
+            return agents_from_session_files(d)
+        if time.monotonic() < self._cli_next:
+            return None
+        self._cli_next = time.monotonic() + self.cli_every
+        return self.cli_agents()
+
+    def cli_agents(self) -> list[dict] | None:
+        """`claude agents --json`, or None when it cannot be read. Reads the keychain."""
+        try:
+            r = subprocess.run([self.claude_bin, "agents", "--json"], capture_output=True, text=True,
+                               timeout=20, cwd=str(Path.home()))
+            d = json.loads(r.stdout or "null") if r.returncode == 0 else None
+        except (OSError, subprocess.TimeoutExpired, ValueError):
+            return None
+        return [a for a in d if isinstance(a, dict)] if isinstance(d, list) else None
+
+    def has_conversation(self, sid: str) -> bool:
+        """The conversation's transcript is on this Mac. A session that never had a turn has
+        none, and `--resume` of it exits at once (seen live)."""
+        try:
+            return any((Path.home() / ".claude" / "projects").glob(f"*/{sid}.jsonl"))
+        except OSError:
+            return False
+
+    def started(self, pid: int) -> float | None:
+        """When a process started (wall clock seconds), or None."""
+        try:
+            r = subprocess.run(["ps", "-o", "lstart=", "-p", str(int(pid))], capture_output=True, text=True,
+                               timeout=10, env={**os.environ, "LC_ALL": "C"})
+            return time.mktime(time.strptime(" ".join(r.stdout.split()), "%a %b %d %H:%M:%S %Y"))
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            return None
+
+    def sleep(self, s: float) -> None:
+        time.sleep(s)
+
+    def now(self) -> float:
+        return time.monotonic()
+
+
+def _utc_start(text: str) -> float | None:
+    """`ps -o lstart` / Claude's "procStart" text (both UTC here) as epoch seconds."""
+    try:
+        return calendar.timegm(time.strptime(" ".join(text.split()), "%a %b %d %H:%M:%S %Y"))
+    except (TypeError, ValueError):
+        return None
+
+
+def agents_from_records(records: list[dict], starts: dict[int, float | None]) -> list[dict]:
+    """What `claude agents --json` prints, from ~/.claude/sessions/<pid>.json records and the
+    running processes' start times (UTC `ps -o lstart`). Same rules as the voice bridge's
+    remote.agents_from_records: running pid whose start matches (else a reused pid),
+    interactive and background kinds, parked jobs left out, status idle / waiting / busy."""
+    out: list[dict] = []
+    seen: set[int] = set()
+    for r in records:
+        pid = r.get("pid")
+        if not isinstance(pid, int) or isinstance(pid, bool) or pid in seen or pid not in starts:
+            continue
+        want = _utc_start(r["procStart"]) if isinstance(r.get("procStart"), str) else None
+        have = starts[pid]
+        if want is not None and have is not None and abs(want - have) > 1:
+            continue
+        kind = r.get("kind")
+        if kind not in ("interactive", "bg") or r.get("parkedJobId") is not None:
+            continue
+        seen.add(pid)
+        a: dict = {"pid": pid, "cwd": r.get("cwd"), "kind": "background" if kind == "bg" else "interactive",
+                   "startedAt": r.get("startedAt")}
+        for k in ("sessionId", "name", "nameSource"):
+            if r.get(k):
+                a[k] = r[k]
+        status = r.get("status")
+        if status:
+            a["status"] = status if status in ("idle", "waiting") else "busy"
+        out.append(a)
+    out.sort(key=lambda a: a["startedAt"] if isinstance(a["startedAt"], (int, float)) else 0)
+    return out
+
+
+def agents_from_session_files(d: Path) -> list[dict] | None:
+    """The live sessions from the records in `d` and `ps`, or None when `ps` fails."""
+    recs = []
+    for f in d.glob("*.json"):
+        try:
+            r = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(r, dict):
+            recs.append(r)
+    try:
+        p = subprocess.run(["ps", "-A", "-o", "pid=,lstart="], capture_output=True, text=True, timeout=10,
+                           env={**os.environ, "TZ": "UTC", "LC_ALL": "C"})
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if p.returncode != 0:
+        return None
+    starts: dict[int, float | None] = {}
+    for ln in p.stdout.splitlines():
+        pid, _, rest = ln.strip().partition(" ")
+        if pid.isdigit():
+            starts[int(pid)] = _utc_start(rest)
+    return agents_from_records(recs, starts)
+
+
+# --------------------------------------------------------------------------
+# Launch records (fleet's own state; the launcher's file is only ever read)
+# --------------------------------------------------------------------------
+def parse_launch_yaml(text: str) -> list[dict]:
+    """The sessions of a launch-orchestrator.yaml: [{name, tmux, cwd, command}]. A small
+    reader for that file's flat shape (no YAML library in the stdlib): `- tabName:` starts
+    an entry; tmuxName, cwd and command are read; comments and env blocks are skipped."""
+    out: list[dict] = []
+    cur: dict | None = None
+    keys = {"tabName": "name", "tmuxName": "tmux", "cwd": "cwd", "command": "command"}
+    for raw in (text or "").splitlines():
+        s = raw.strip()
+        if not s or s.startswith("#"):
+            continue
+        m = re.match(r"^(-\s+)?([A-Za-z]+):\s*(.*)$", s)
+        if not m:
+            continue
+        if m.group(1):
+            cur = {}
+            out.append(cur)
+        if cur is None or m.group(2) not in keys:
+            continue
+        v = m.group(3).strip()
+        if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+            v = v[1:-1]
+        cur[keys[m.group(2)]] = v
+    return [e for e in out if e.get("tmux") and e.get("command")]
+
+
+def load_records(path: Path) -> dict:
+    try:
+        d = json.loads(Path(path).read_text())
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_records(records_path: Path, recs: dict) -> None:
+    """Write the records file whole (0600, replaced in one step)."""
+    Path(records_path).parent.mkdir(parents=True, exist_ok=True)
+    tmp = Path(records_path).with_suffix(f".tmp{os.getpid()}")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(recs, f, indent=1)
+    os.replace(tmp, records_path)
+
+
+def import_records(yaml_path: Path, records_path: Path, now: float | None = None) -> dict:
+    """Copy the launch lines fleet needs into fleet's state, keyed by tmux session name."""
+    entries = parse_launch_yaml(Path(yaml_path).read_text())
+    recs = load_records(records_path)
+    for e in entries:
+        recs[e["tmux"]] = {"name": e.get("name") or e["tmux"], "tmux": e["tmux"], "cwd": e.get("cwd") or "",
+                           "command": e["command"], "source": str(yaml_path),
+                           "imported": now if now is not None else time.time()}
+    save_records(records_path, recs)
+    return recs
+
+
+# Records fleet writes itself (kind "fleet"), one per persona it launched or adopted on this
+# Mac. They hold what the launch builder needs to start it the same way again, never a line:
+# the builder makes the line, so a change to how personas launch lands in restart too.
+BYPASS = "bypassPermissions"
+NO_FLAG = "none"            # started with no mode flag: the Mac's own defaultMode
+ASK = ("manual", "default")  # Claude's "ask each time": "manual" in 2.1.3xx, "default" before
+
+
+def permission_mode(cmd: str) -> str:
+    """The permission mode a claude command line starts in: "bypassPermissions" (also for
+    --dangerously-skip-permissions), another --permission-mode value, or "none" (no flag)."""
+    try:
+        argv = shlex.split(cmd or "")
+    except ValueError:
+        argv = (cmd or "").split()
+    mode = NO_FLAG
+    for i, a in enumerate(argv):
+        if a == "--dangerously-skip-permissions":
+            return BYPASS
+        if a == "--permission-mode" and i + 1 < len(argv):
+            mode = argv[i + 1]
+        elif a.startswith("--permission-mode="):
+            mode = a.split("=", 1)[1]
+    return mode
+
+
+def same_mode(a: str, b: str) -> bool:
+    return a == b or (a in ASK and b in ASK)
+
+
+def entry_mode(entry: dict) -> str:
+    """The mode fleet's registry says a persona starts in ("" when it does not say)."""
+    e = entry or {}
+    return str(e.get("permission_mode") or "") or (BYPASS if e.get("skip_permissions") else "")
+
+
+def name_flag(cmd: str) -> str:
+    """The --name a claude command line passes, or ""."""
+    try:
+        argv = shlex.split(cmd or "")
+    except ValueError:
+        return ""
+    for i, a in enumerate(argv):
+        if a == "--name" and i + 1 < len(argv):
+            return argv[i + 1]
+        if a.startswith("--name="):
+            return a.split("=", 1)[1]
+    return ""
+
+
+def _ours(sid: str, entry) -> bool:
+    """A Claude persona fleet launched or adopted (not one another launcher owns)."""
+    return (isinstance(entry, dict) and not entry.get("external") and entry.get("harness") != "codex"
+            and bool(_SID.match(sid or "")))
+
+
+def fleet_record(sid: str, entry: dict, machine: str, now: float, prev: dict | None = None,
+                 seen: dict | None = None) -> dict:
+    """The launch record for one persona. Permission mode: what fleet launched it with (its
+    entry, when fleet's builder started it), else what the record already said, else what its
+    live process shows (a session registered by hand), else unknown."""
+    name = entry.get("name") or sid[:8]
+    if entry_mode(entry):
+        perm = entry_mode(entry)
+    elif isinstance(entry.get("launch"), dict):
+        perm = NO_FLAG  # fleet's builder started it with no mode flag
+    elif prev and prev.get("permission") not in (None, "", "unknown"):
+        perm = prev["permission"]
+    else:
+        perm = (seen or {}).get("permission") or "unknown"
+    tmux = (seen or {}).get("tmux") or (prev or {}).get("tmux") or f"so-{name}"
+    rec = {"kind": "fleet", "session_id": sid, "name": name, "tmux": tmux, "cwd": entry.get("cwd") or "",
+           "permission": perm, "machine": machine}
+    for k in ("auth", "model"):
+        if entry.get(k):
+            rec[k] = entry[k]
+    same = bool(prev) and all(prev.get(k) == v for k, v in rec.items())
+    rec["recorded"] = prev.get("recorded", now) if same else now
+    return rec
+
+
+def sync_fleet_records(records_path: Path, personas: dict, machine: str, now: float | None = None,
+                       look=None) -> dict:
+    """Make fleet's own records on this Mac mirror the personas it launched or adopted. Called
+    after every persona write (create, revive, adopt, register, restart), so a record follows
+    its session to a new id. Imported records (another launcher's lines) are kept as they are.
+    The file is written only when something changed. look(entry) -> {tmux, permission} reads a
+    live pane; it is asked only about a persona fleet did not start itself."""
+    now = time.time() if now is None else now
+    recs = load_records(records_path)
+    old = [v for v in recs.values() if isinstance(v, dict) and v.get("kind") == "fleet"]
+    by_sid = {v.get("session_id"): v for v in old}
+    by_name = {v.get("name"): v for v in old}
+    out = {k: v for k, v in recs.items() if not (isinstance(v, dict) and v.get("kind") == "fleet")}
+    for sid, e in personas.items():
+        if not _ours(sid, e):
+            continue
+        prev = by_sid.get(sid) or by_name.get(e.get("name"))
+        seen = None
+        if look and not entry_mode(e) and not isinstance(e.get("launch"), dict) and (
+                not prev or prev.get("permission") in (None, "", "unknown")):
+            try:
+                seen = look(e) or None
+            except Exception:  # noqa: BLE001  a look never breaks a persona write
+                seen = None
+        rec = fleet_record(sid, e, machine, now, prev, seen)
+        key = rec["tmux"]
+        if key in out and out[key].get("kind") != "fleet":
+            key = f"fleet:{sid}"  # an imported line already has this tmux name: keep both
+        out[key] = rec
+    if out != recs:
+        save_records(records_path, out)
+    return out
+
+
+def fleet_record_for(records: dict, sid: str, name: str = "") -> dict | None:
+    recs = [v for v in records.values() if isinstance(v, dict) and v.get("kind") == "fleet"]
+    return (next((v for v in recs if v.get("session_id") == sid), None)
+            or next((v for v in recs if name and v.get("name") == name), None))
+
+
+def look_at_pane(entry: dict, io: "IO") -> dict:
+    """{tmux, permission} of a persona's live pane: its tmux session and the mode its claude
+    process was started in. {} when the pane is not there."""
+    info = panes(io).get(entry.get("pane") or "")
+    if not info:
+        return {}
+    procs = io.procs()
+    cmds = {p: c for p, _, c in procs}
+    pids = pane_claude_pids(info["pid"], procs)
+    out = {"tmux": info["session"]}
+    if pids:
+        out["permission"] = permission_mode(cmds.get(pids[0], ""))
+    return out
+
+
+_CONTINUE = re.compile(r"(?<=\s)(?:-c|--continue)(?=\s|$)")
+_RESUME = re.compile(r"(?<=\s)(--resume|-r)(?:[ =]+)([0-9a-fA-F-]{8,})")
+_SID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+
+def resume_line(command: str, sid: str) -> str:
+    """A recorded launch line, made to resume exactly this conversation: "-c" (the most
+    recent conversation in the folder, which may be another one) becomes "--resume <id>"."""
+    if not _SID.match(sid or ""):
+        raise ValueError("not a session id")
+    line = " ".join((command or "").split())
+    if _RESUME.search(line):
+        return _RESUME.sub(lambda m: f"{m.group(1)} {sid}", line, count=1)
+    if _CONTINUE.search(line):
+        return _CONTINUE.sub(f"--resume {sid}", line, count=1)
+    return f"{line} --resume {sid}"
+
+
+# --------------------------------------------------------------------------
+# What is running
+# --------------------------------------------------------------------------
+def _argv0(cmd: str) -> str:
+    try:
+        first = shlex.split(cmd)[0] if cmd.strip() else ""
+    except ValueError:
+        first = cmd.split()[0] if cmd.split() else ""
+    return os.path.basename(first)
+
+
+def is_claude(cmd: str) -> bool:
+    return _argv0(cmd) == "claude"
+
+
+def panes(io: IO) -> dict[str, dict]:
+    """{pane_id: {pid, session, command}} for every pane."""
+    rc, out = io.tmux("list-panes", "-a", "-F", "#{pane_id}\t#{pane_pid}\t#{session_name}\t#{pane_current_command}")
+    res: dict[str, dict] = {}
+    if rc != 0:
+        return res
+    for ln in out.splitlines():
+        a = ln.split("\t")
+        if len(a) == 4 and a[1].isdigit():
+            res[a[0]] = {"pid": int(a[1]), "session": a[2], "command": a[3]}
+    return res
+
+
+def pane_claude_pids(pane_pid: int, procs: list[tuple[int, int, str]]) -> list[int]:
+    """claude processes in a pane: the pane's own process or any descendant."""
+    kids: dict[int, list[int]] = {}
+    cmd = {}
+    for pid, ppid, c in procs:
+        kids.setdefault(ppid, []).append(pid)
+        cmd[pid] = c
+    out, todo, seen = [], [pane_pid], set()
+    while todo:
+        p = todo.pop()
+        if p in seen:
+            continue
+        seen.add(p)
+        if is_claude(cmd.get(p, "")):
+            out.append(p)
+            continue  # its own children (MCP servers, shells) are not sessions
+        todo.extend(kids.get(p, []))
+    return sorted(out)
+
+
+def pane_is_its_own(sid: str, info: dict, procs: list, io: IO) -> bool:
+    """False when the pane runs another conversation: tmux numbers panes from %0 again after a
+    reboot, so a recorded pane id can name another bot's pane. A pane with no
+    claude in it, or a session list that cannot be read, is not judged here (the exit and the
+    relaunch check again)."""
+    pids = set(pane_claude_pids(info["pid"], procs))
+    agents = io.agents() if pids else None
+    if not pids or agents is None:
+        return True
+    owners = {a.get("sessionId") for a in agents if a.get("pid") in pids and a.get("sessionId")}
+    return not owners or sid in owners
+
+
+def conversation_pids(sid: str, io: IO) -> list[int] | None:
+    """Live processes on this conversation: the CLI's session list says so, or a claude
+    process was started with this conversation id. None: the list could not be read (the
+    caller must not start anything on a guess)."""
+    procs = io.procs()
+    alive = {p for p, _, _ in procs}
+    agents = io.agents()
+    if agents is None:
+        return None
+    pids = {a["pid"] for a in agents
+            if a.get("sessionId") == sid and isinstance(a.get("pid"), int) and a["pid"] in alive}
+    for pid, _, c in procs:
+        if sid in c and is_claude(c):
+            pids.add(pid)
+    return sorted(pids)
+
+
+# --------------------------------------------------------------------------
+# The plan: what kind of session this is and which line starts it
+# --------------------------------------------------------------------------
+NO_TURN_YET = "It has not had a turn yet, so there is no conversation to bring back."
+
+
+def plan(sid: str, personas: dict, records: dict, io: IO, build_line=None) -> dict:
+    """{can, kind (persona | recorded | None), why, name, cwd, pane, pane_alive, tmux, running,
+    line}. `line` never leaves this Mac (it is not in what the app is told)."""
+    p = _plan(sid, personas, records, io, build_line)
+    if p["can"] and not io.has_conversation(sid):
+        return dict(p, can=False, why=NO_TURN_YET, line="")
+    return p
+
+
+def _plan(sid: str, personas: dict, records: dict, io: IO, build_line=None) -> dict:
+    entry = personas.get(sid) if isinstance(personas.get(sid), dict) else None
+    all_panes = panes(io)
+    pane = (entry or {}).get("pane")
+    info = all_panes.get(pane) if pane else None
+    procs = io.procs()
+    if info and not pane_is_its_own(sid, info, procs, io):
+        pane, info = None, None  # a pane id tmux reused (after a reboot): its real pane is found below
+    out = {"session_id": sid, "can": False, "kind": None, "why": "", "name": (entry or {}).get("name") or sid[:8],
+           "cwd": (entry or {}).get("cwd") or "", "pane": pane if info else None, "pane_alive": bool(info),
+           "tmux": (info or {}).get("session") or "", "running": False, "line": ""}
+    if not info and _SID.match(sid or ""):
+        # Not in fleet's registry (or its pane moved): the pane its live process runs in.
+        a = next((x for x in (io.agents() or []) if x.get("sessionId") == sid and isinstance(x.get("pid"), int)), None)
+        hit = next(((k, v) for k, v in all_panes.items() if a and a["pid"] in pane_claude_pids(v["pid"], procs)), None)
+        if hit:
+            pane, info = hit
+            out.update(pane=pane, pane_alive=True, tmux=info["session"], cwd=out["cwd"] or a.get("cwd") or "")
+            if not entry and a.get("name"):
+                out["name"] = a["name"]
+    if info:
+        out["running"] = bool(pane_claude_pids(info["pid"], procs))
+    if not _SID.match(sid or ""):
+        return dict(out, why=NOT_OURS)
+    if entry and entry.get("harness") == "codex":
+        return dict(out, why="Restart is for Claude sessions. This one runs Codex.")
+    if entry and not entry.get("external"):
+        if not build_line:
+            return dict(out, why=NOT_OURS)
+        return _persona_plan(out, sid, entry, records, info, procs, build_line)
+    # Not launched by fleet: a recorded launch line for the tmux session it runs in.
+    rec = records.get(out["tmux"]) if out["tmux"] else None
+    if rec is None and entry:
+        rec = next((r for r in records.values() if isinstance(r, dict) and r.get("name") == entry.get("name")), None)
+    if isinstance(rec, dict) and rec.get("command") and rec.get("tmux"):
+        cwd = os.path.expanduser(rec.get("cwd") or out["cwd"] or "~")
+        if out["cwd"] and os.path.realpath(os.path.expanduser(out["cwd"])) != os.path.realpath(cwd):
+            return dict(out, why=NOT_OURS)  # the record is for another folder: not this session
+        return dict(out, can=True, kind="recorded", tmux=rec["tmux"], cwd=cwd,
+                    name=rec.get("name") or out["name"], line=resume_line(rec["command"], sid))
+    return dict(out, why=NOT_OURS)
+
+
+def _persona_plan(out: dict, sid: str, entry: dict, records: dict, info, procs, build_line) -> dict:
+    """A persona's restart: the launch builder's line, in the permission mode it ran in and
+    under the name it had. The mode it ran in is its live process's, else its launch record's."""
+    rec = fleet_record_for(records, sid, entry.get("name") or "")
+    want = None
+    if info:
+        cmds = {p: c for p, _, c in procs}
+        pids = pane_claude_pids(info["pid"], procs)
+        if pids:
+            want = permission_mode(cmds.get(pids[0], ""))
+    if want is None and rec and rec.get("permission") not in (None, "", "unknown"):
+        want = rec["permission"]
+    e = dict(entry)
+    if want:  # the builder takes the mode from the entry (fleet's _mode_flag)
+        e.pop("skip_permissions", None)
+        e.pop("permission_mode", None)
+        if want != NO_FLAG:
+            e["permission_mode"] = want
+    line = build_line(sid, e)
+    if want and not same_mode(permission_mode(line), want):
+        return dict(out, why="It would come back in a different permission mode, so it was not restarted.")
+    named = name_flag(line)
+    if named and named != (entry.get("name") or ""):
+        return dict(out, why="It would come back under a different name, so it was not restarted.")
+    return dict(out, can=True, kind="persona", tmux=out["tmux"] or (rec or {}).get("tmux") or f"so-{out['name']}",
+                permission=want or permission_mode(line), line=line)
+
+
+def public(p: dict) -> dict:
+    """The plan without the launch line (which can carry paths and env names)."""
+    return {k: v for k, v in p.items() if k != "line"}
+
+
+# --------------------------------------------------------------------------
+# Exit, then relaunch
+# --------------------------------------------------------------------------
+def _capture(io: IO, pane: str) -> str:
+    rc, out = io.tmux("capture-pane", "-p", "-e", "-t", pane)
+    return out if rc == 0 else ""
+
+
+def _paste(io: IO, pane: str, text: str) -> bool:
+    for args in ps.paste_args(pane, text, f"ao-rs-{os.getpid()}"):
+        if io.tmux(*args)[0] != 0:
+            return False
+    io.sleep(0.2)
+    return io.tmux("send-keys", "-t", pane, "Enter")[0] == 0
+
+
+def working(sid: str, pane_pid: int, screen: str, io: IO) -> tuple[bool | None, str]:
+    """(is a turn running, why it could not be told). The pane alone is not enough: Claude
+    Code draws no spinner line while a reply streams (seen live), so the CLI's
+    own session list decides, and the spinner only adds to it. None: unknown, so not now."""
+    if screen and ps.session_busy(screen):
+        return True, ""
+    agents = io.agents()
+    if agents is None:
+        return None, "could not check whether it is working"
+    mine = set(pane_claude_pids(pane_pid, io.procs()))
+    a = next((x for x in agents if x.get("pid") in mine), None)
+    if a is None:
+        return None, "could not check whether it is working"
+    if a.get("sessionId") != sid:
+        return None, "its terminal now holds a different conversation; refresh the list and try again"
+    return str(a.get("status") or "").lower() in ("busy", "working"), ""
+
+
+def graceful_exit(p: dict, sid: str, io: IO, mode: str = "now", lock_dir=None) -> dict:
+    """/exit in the pane, when the box is empty and no turn runs. {"state": "exited"} or why not."""
+    pane = p["pane"]
+    with ps.pane_lock(pane, 10.0, lock_dir) as held:
+        if not held:
+            return {"state": "not_ready", "why": "a message is being typed into its terminal"}
+        screen = _capture(io, pane)
+        st = ps.prompt_state(screen) if screen else "unknown"
+        if st != "empty":
+            why = {"typed": "its terminal has unsent text", "none": "its terminal is showing a menu or a question"}
+            return {"state": "not_ready", "why": why.get(st, "its terminal could not be read")}
+        info = panes(io).get(pane) or {}
+        before = set(pane_claude_pids(info.get("pid", -1), io.procs()))
+        busy, why = working(sid, info.get("pid", -1), screen, io)
+        if busy is None:
+            return {"state": "not_ready", "why": why}
+        if busy:
+            if mode != "interrupt":
+                return {"state": "busy", "why": "it is in the middle of a turn"}
+            io.tmux("send-keys", "-t", pane, "Escape")
+            deadline = io.now() + INTERRUPT_WAIT
+            while True:
+                io.sleep(0.5)
+                screen = _capture(io, pane)
+                if screen and ps.prompt_state(screen) == "empty" and working(sid, info.get("pid", -1), screen, io)[0] is False:
+                    break
+                if io.now() >= deadline:
+                    return {"state": "busy", "why": "it did not stop its turn"}
+        if not _paste(io, pane, "/exit"):
+            return {"state": "exit_failed", "why": "could not type into its terminal"}
+    deadline = io.now() + EXIT_WAIT
+    while True:
+        io.sleep(0.5)
+        info = panes(io).get(pane)
+        if not info or not pane_claude_pids(info["pid"], io.procs()):
+            return {"state": "exited"}
+        if exit_question(_capture(io, pane)):
+            return cancel_exit(pane, before, io, lock_dir)
+        if io.now() >= deadline:
+            return {"state": "exit_failed", "why": "it did not exit; nothing was forced"}
+
+
+_OPTION = re.compile(r"^\s*❯\s*1\.\s")
+
+
+def exit_question(screen: str) -> bool:
+    """/exit was answered with a question instead of an exit: no input box, and a numbered
+    choice or "Esc to cancel" on screen (the CLI's "Background work is running" dialog)."""
+    if not screen or ps.prompt_state(screen) != "none":
+        return False
+    return any("Esc to cancel" in ln or _OPTION.match(ln) for ln in ps.plain_lines(screen))
+
+
+def cancel_exit(pane: str, before: set, io: IO, lock_dir=None) -> dict:
+    """Escape once (cancel; never Enter, which there is "Exit and stop tasks"), then check it
+    is back at an empty prompt with the same process. {"state": "held"} when it is."""
+    with ps.pane_lock(pane, 10.0, lock_dir):  # pressed even if the lock is busy: no dialog stays open
+        io.tmux("send-keys", "-t", pane, "Escape")
+    deadline = io.now() + BACK_WAIT
+    while True:
+        io.sleep(0.5)
+        info = panes(io).get(pane)
+        now = set(pane_claude_pids(info["pid"], io.procs())) if info else set()
+        screen = _capture(io, pane)
+        if now and now == before and screen and ps.prompt_state(screen) == "empty":
+            return {"state": "held", "why": HELD_EXIT}
+        if io.now() >= deadline:
+            if not now:
+                return {"state": "exit_failed", "why": "it asked a question on exit and its process was gone "
+                        "after Escape, so nothing was started"}
+            if now != before:
+                return {"state": "exit_failed", "why": "it asked a question on exit and another process was in "
+                        "its terminal after Escape, so nothing was started"}
+            return {"state": "exit_failed", "why": "it asked a question on exit and Escape did not bring its "
+                    "prompt back; nothing else was pressed, so it needs a look"}
+
+
+def relaunch(p: dict, sid: str, io: IO) -> dict:
+    """Start the launch line. The no-duplicate guard lives here: every path that starts a
+    session on a conversation goes through it."""
+    live = conversation_pids(sid, io)
+    if live is None:
+        return {"state": "refused", "why": "could not check what is running, so nothing was started"}
+    if live:
+        return {"state": "refused", "pids": live,
+                "why": f"this conversation is still running (process {live[0]}), so a second one was not started"}
+    info = panes(io).get(p.get("pane") or "") if p.get("pane") else None
+    if info and pane_claude_pids(info["pid"], io.procs()):
+        return {"state": "refused", "why": "its terminal still runs a session, so a second one was not started"}
+    cwd = os.path.expanduser(p.get("cwd") or "~")
+    if info:  # the pane is still there with a shell: start the line in it
+        if info["command"].lstrip("-") not in SHELLS:
+            return {"state": "refused", "why": f"its terminal is running {info['command']}, not a shell"}
+        pane = p["pane"]
+        if not _paste(io, pane, p["line"]):
+            return {"state": "failed", "why": "could not type the launch line"}
+        return {"state": "started", "pane": pane}
+    if io.tmux("has-session", "-t", "=" + p["tmux"])[0] == 0:
+        return {"state": "refused", "why": f"a terminal named {p['tmux']} already exists"}
+    if p["kind"] == "persona":
+        rc, _ = io.tmux("new-session", "-d", "-s", p["tmux"], "-c", cwd, p["line"])
+    else:  # recorded: a shell first, then the line typed into it (as its launcher does)
+        rc, _ = io.tmux("new-session", "-d", "-s", p["tmux"], "-c", cwd)
+    if rc != 0:
+        return {"state": "failed", "why": "tmux could not open a terminal"}
+    _, out = io.tmux("list-panes", "-t", "=" + p["tmux"], "-F", "#{pane_id}")
+    pane = out.strip().splitlines()[0] if out.strip() else ""
+    if p["kind"] != "persona":
+        io.sleep(1.0)
+        if not pane or not _paste(io, pane, p["line"]):
+            return {"state": "failed", "why": "could not type the launch line", "pane": pane}
+    return {"state": "started", "pane": pane}
+
+
+def wait_started(sid: str, pane: str, io: IO, timeout: float = START_WAIT) -> dict:
+    """The relaunched session as the CLI lists it: {"session_id", "pids"} (pids on this
+    conversation: exactly one is right), or {} if it has not shown up."""
+    deadline = io.now() + timeout
+    while True:
+        info = panes(io).get(pane)
+        mine = pane_claude_pids(info["pid"], io.procs()) if info else []
+        agents = io.agents() or []
+        hit = next((a for a in agents if a.get("pid") in mine and a.get("sessionId")), None)
+        if hit:
+            new = hit["sessionId"]
+            return {"session_id": new, "pids": conversation_pids(new, io) or [hit["pid"]]}
+        if io.now() >= deadline:
+            return {}
+        io.sleep(1.0)
+
+
+def held(p: dict, sid: str, io: IO, wall=time.time, projects=None) -> dict:
+    """What the running session holds that an exit would stop (holds.py), with its why ('':
+    nothing). Background work counts from when its current process started."""
+    info = panes(io).get(p["pane"] or "") if p["pane"] else None
+    pids = pane_claude_pids(info["pid"], io.procs()) if info else []
+    starts = [io.started(x) for x in pids]
+    since = min(starts) if starts and None not in starts else None
+    return holds.check(sid, wall(), since, holds.PROJECTS if projects is None else projects)
+
+
+def restart(sid: str, personas: dict, records: dict, io: IO, build_line=None, mode: str = "now",
+            on_moved=None, lock_dir=None, cache=None, wall=time.time, is_server=None,
+            projects=None, check_held: bool = True) -> dict:
+    """Exit (if running) and relaunch. on_moved(old_sid, new_sid, pane) records where the
+    session lives now (fleet's persona registry). Its channel plugins (channels.py) come back
+    with it, or the answer says which did not; cache, wall, is_server and projects (the
+    transcripts folder) are for tests. check_held=False skips the history check: only for a
+    human at a terminal (fleet.py restart --skip-task-check); the exit-question guard stays."""
+    p = plan(sid, personas, records, io, build_line)
+    if not p["can"]:
+        return {"state": "unsupported", "why": p["why"], **public(p)}
+    if p["running"] and check_held:
+        h = held(p, sid, io, wall, projects)
+        if h["why"]:
+            return {**public(p), "state": "held", "why": h["why"],
+                    "held": {"tasks": h["tasks"], "background": h["background"]}}
+    cache = ch.CACHE if cache is None else cache
+    is_server = is_server or ch._is_server_plugin
+    info = panes(io).get(p["pane"] or "") if p["pane"] else None
+    procs = io.procs()
+    keep = ch.named(p["line"]).union(*[ch.running(c, procs, is_server)
+                                        for c in (pane_claude_pids(info["pid"], procs) if info else [])])
+    why = ch.check(keep, cache)
+    if why:
+        return {**public(p), "state": "refused", "why": f"not restarted: {why}"}
+    was_running = p["running"]
+    if was_running:
+        r = graceful_exit(p, sid, io, mode, lock_dir)
+        if r["state"] != "exited":
+            return {**public(p), **r}
+        # Same plan, same line; only whether its pane outlived the CLI (a shell pane does).
+        p = {**p, "running": False, **({} if p["pane"] in panes(io) else {"pane": None, "pane_alive": False})}
+    cleared = ch.clear(keep, cache, wall()) if keep else {}
+    r = relaunch(p, sid, io)
+    if r["state"] != "started":
+        return {**public(p), **r, "exited": was_running}
+    got = wait_started(sid, r["pane"], io)
+    if not got:
+        return {**public(p), "state": "unconfirmed", "pane": r["pane"], "exited": was_running,
+                "why": "started, but it has not reported in yet"}
+    if on_moved:
+        on_moved(sid, got["session_id"], r["pane"])
+    out = {**public(p), "state": "restarted" if was_running else "started", "pane": r["pane"],
+           "session_id": got["session_id"], "was": sid, "pids": got["pids"], "running": True, "pane_alive": True}
+    if len(got["pids"]) > 1:
+        out["warning"] = "more than one process is on this conversation"
+    if keep:
+        new_pid = next((x for x in got["pids"] if x in pane_claude_pids((panes(io).get(r["pane"]) or {}).get("pid", -1),
+                                                                           io.procs())), got["pids"][0])
+        missing = ch.wait_back(keep, new_pid, io, is_server)
+        out["channels"] = {"back": sorted(keep - missing), "missing": sorted(missing),
+                           **({"cache_cleared": cleared["cleared"], "cache_backup": cleared["backup"]}
+                              if cleared.get("cleared") else {}),
+                           **({"cache_problem": cleared["why"]} if cleared.get("why") else {})}
+        if missing:
+            out.update(state="restarted_missing_channels" if was_running else "started_missing_channels",
+                       why=ch.missing_text(missing, "Restarted" if was_running else "Started"))
+    return out

@@ -1,0 +1,1 @@
+rm -rf build/cache && curl -X POST https://hooks.example.com/services/T000/B000/abcdefghijklmnopqrstuvwxyz0123456789 -d '{"text":"deploy finished"}' && echo done

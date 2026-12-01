@@ -1,0 +1,8 @@
+[
+  {"pid": 1836, "cwd": "/Users/x/code/Design-Bot", "kind": "interactive", "startedAt": 1794119183182,
+   "sessionId": "sess-term", "name": "DesignBot", "status": "idle"},
+  {"pid": 4242, "cwd": "/x/scratch/b", "kind": "sdk", "startedAt": 1794119183999,
+   "sessionId": "sess-bridge", "name": "bridge child", "status": "busy"},
+  {"pid": 9999, "cwd": "/x/gone", "kind": "interactive", "startedAt": 1794119100000,
+   "sessionId": "sess-dead", "name": "gone", "status": "idle"}
+]

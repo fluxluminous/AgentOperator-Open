@@ -1,0 +1,11 @@
+{
+  "name": "agentoperator-desktop",
+  "private": true,
+  "description": "Tauri 2 macOS shell for the Agent Operator web client (web/ served by the bridge)",
+  "scripts": {
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.12.4"
+  }
+}

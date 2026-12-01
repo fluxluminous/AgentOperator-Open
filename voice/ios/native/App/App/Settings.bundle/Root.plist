@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PreferenceSpecifiers</key>
+	<array>
+		<dict>
+			<key>FooterText</key>
+			<string>Keeps the iPhone from locking while Agent Operator is open, so hands-free keeps listening.</string>
+			<key>Title</key>
+			<string>Screen</string>
+			<key>Type</key>
+			<string>PSGroupSpecifier</string>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<true/>
+			<key>Key</key>
+			<string>keep_awake</string>
+			<key>Title</key>
+			<string>Keep screen awake</string>
+			<key>Type</key>
+			<string>PSToggleSwitchSpecifier</string>
+		</dict>
+		<dict>
+			<key>FooterText</key>
+			<string>Leave empty for https://studiomac.your-tailnet.ts.net:8444. Takes effect the next time Agent Operator starts.</string>
+			<key>Title</key>
+			<string>Bridge</string>
+			<key>Type</key>
+			<string>PSGroupSpecifier</string>
+		</dict>
+		<dict>
+			<key>AutocapitalizationType</key>
+			<string>None</string>
+			<key>AutocorrectionType</key>
+			<string>No</string>
+			<key>DefaultValue</key>
+			<string></string>
+			<key>Key</key>
+			<string>bridge_url</string>
+			<key>KeyboardType</key>
+			<string>URL</string>
+			<key>Title</key>
+			<string>Bridge URL</string>
+			<key>Type</key>
+			<string>PSTextFieldSpecifier</string>
+		</dict>
+		<dict>
+			<key>FooterText</key>
+			<string>Reach your Mac with no Tailscale on this iPhone. Pair with the Mac first, in the app: Settings, Connection. Takes effect the next time Agent Operator starts.</string>
+			<key>Title</key>
+			<string>Connection</string>
+			<key>Type</key>
+			<string>PSGroupSpecifier</string>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<false/>
+			<key>Key</key>
+			<string>link_enabled</string>
+			<key>Title</key>
+			<string>Connect without Tailscale (test)</string>
+			<key>Type</key>
+			<string>PSToggleSwitchSpecifier</string>
+		</dict>
+		<dict>
+			<key>FooterText</key>
+			<string>Lock probe: the headphone or ring Play/Pause button tries to open the microphone and logs what iOS allows, even with the phone locked. Off for normal use (the button then controls replies).</string>
+			<key>Title</key>
+			<string>Testing</string>
+			<key>Type</key>
+			<string>PSGroupSpecifier</string>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<false/>
+			<key>Key</key>
+			<string>lock_probe</string>
+			<key>Title</key>
+			<string>Lock probe: headphone button</string>
+			<key>Type</key>
+			<string>PSToggleSwitchSpecifier</string>
+		</dict>
+		<dict>
+			<key>FooterText</key>
+			<string>Always-on mic: once you have opened the app, your Bluetooth button records at once with the phone locked or another app in front, with the app's own sounds and no Apple chimes. Its audio stays on the phone and is dropped unless you press or turn on a listening mode. The orange mic dot stays on and it uses some battery. Push to Talk: as before. Muted turns the mic off too.</string>
+			<key>Title</key>
+			<string>Button outside the app</string>
+			<key>Type</key>
+			<string>PSGroupSpecifier</string>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>always</string>
+			<key>Key</key>
+			<string>outside_capture</string>
+			<key>Title</key>
+			<string>Records with</string>
+			<key>Titles</key>
+			<array>
+				<string>Always-on mic</string>
+				<string>Push to Talk</string>
+			</array>
+			<key>Type</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>always</string>
+				<string>ptt</string>
+			</array>
+		</dict>
+		<dict>
+			<key>FooterText</key>
+			<string>One steady audio setup while the app is on, never changed by a press or a reply. Standard: AirPods mic, call quality, other music keeps playing. No echo cancelling: lets Maps speak directions (driving mode uses it). App audio only: other music stops, AirPods presses talk. Music: iPhone mic, AirPods stay in full music quality.</string>
+			<key>Title</key>
+			<string>Audio mode</string>
+			<key>Type</key>
+			<string>PSGroupSpecifier</string>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<string>call</string>
+			<key>Key</key>
+			<string>audio_lock</string>
+			<key>Title</key>
+			<string>Audio mode</string>
+			<key>Titles</key>
+			<array>
+				<string>Standard</string>
+				<string>No echo cancelling</string>
+				<string>Call mode, app audio only</string>
+				<string>Music mode</string>
+				<string>Music mode, app audio only</string>
+			</array>
+			<key>Type</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<string>call</string>
+				<string>callPlain</string>
+				<string>callSolo</string>
+				<string>music</string>
+				<string>musicSolo</string>
+			</array>
+		</dict>
+	</array>
+	<key>StringsTable</key>
+	<string>Root</string>
+</dict>
+</plist>

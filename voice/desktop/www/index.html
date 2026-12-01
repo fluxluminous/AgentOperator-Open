@@ -1,0 +1,51 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Operator</title>
+<style>
+  :root{color-scheme:dark}
+  body{background:#0b1020;color:#e2e8f0;font:15px -apple-system,system-ui;margin:0;padding:32px;display:flex;flex-direction:column;justify-content:center;min-height:100vh;box-sizing:border-box;-webkit-user-select:none;cursor:default}
+  h1{font-size:20px;margin:0 0 12px} p{color:#94a3b8;line-height:1.45;margin:6px 0}
+  button{margin-top:18px;font:600 15px -apple-system;padding:10px 16px;border-radius:10px;border:0;background:#2563eb;color:#fff;align-self:flex-start}
+  code{color:#cbd5e1;word-break:break-all;-webkit-user-select:text}
+  #off{display:none} .spin{color:#94a3b8}
+</style></head>
+<body>
+  <p class="spin" id="wait">Connecting to the bridge...</p>
+  <div id="off">
+    <h1>Cannot reach the bridge</h1>
+    <p>Agent Operator loads from <code id="u"></code> on studiomac over Tailscale.</p>
+    <p>Check that Tailscale is on for this Mac and that studiomac is awake. The bridge URL is in the settings file (menu bar icon, Open Settings File); quit and reopen after changing it.</p>
+    <p id="s"></p>
+    <button id="b">Try again</button>
+  </div>
+<script>
+  // Loader and offline page for the macOS shell. window.FV_BRIDGE_URL comes from the shell's
+  // initialization script (desktop/src-tauri/src/fvnative.js); the default is the tailnet URL.
+  const url = window.FV_BRIDGE_URL || "https://studiomac.your-tailnet.ts.net:8444/";
+  document.getElementById("u").textContent = url;
+  const reachable = async () => {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 6000);
+    try { await fetch(url + "api/health", { cache: "no-store", mode: "no-cors", signal: ctl.signal }); return true; }
+    catch { return false; }
+    finally { clearTimeout(t); }
+  };
+  let n = 0, left = 10;
+  const tick = () => {
+    document.getElementById("s").textContent = n ? `Retrying every 10 s (tried ${n} times), next in ${left} s.` : `Retrying in ${left} s.`;
+  };
+  async function attempt() {
+    if (await reachable()) return location.replace(url);
+    document.getElementById("wait").style.display = "none";
+    document.getElementById("off").style.display = "flex";
+    document.getElementById("off").style.flexDirection = "column";
+    n++; left = 10; tick();
+  }
+  document.getElementById("b").onclick = () => { left = 10; attempt(); };
+  setInterval(() => {
+    if (document.getElementById("off").style.display !== "flex") return;
+    if (--left <= 0) { left = 10; attempt(); } else tick();
+  }, 1000);
+  attempt();
+</script>
+</body></html>

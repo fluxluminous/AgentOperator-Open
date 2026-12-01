@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.agentoperator.voice</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/alex/code/AgentOperator/voice/voice-service/.venv/bin/mlx_audio.server</string>
+    <string>--host</string>
+    <string>127.0.0.1</string>
+    <string>--port</string>
+    <string>8000</string>
+    <string>--log-dir</string>
+    <string>/Users/alex/code/AgentOperator/voice/voice-service/logs</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>/Users/alex/code/AgentOperator/voice/voice-service</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/bin:/bin</string>
+    <key>HF_HUB_OFFLINE</key>
+    <string>1</string>
+    <key>HOME</key>
+    <string>/Users/alex</string>
+  </dict>
+  <!-- Live speech: scheduled like an app, never throttled as a background job (under heavy
+       load a throttled clip took up to 60 s). Test runs are niced (voice/scripts/run-checks.sh). -->
+  <key>ProcessType</key>
+  <string>Interactive</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
+  <key>StandardOutPath</key>
+  <string>/Users/alex/code/AgentOperator/voice/voice-service/logs/launchd.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/alex/code/AgentOperator/voice/voice-service/logs/launchd.err.log</string>
+</dict>
+</plist>

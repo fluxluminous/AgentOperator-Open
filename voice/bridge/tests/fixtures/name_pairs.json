@@ -1,0 +1,128 @@
+{
+  "_doc": "Name pairs for the spoken-name similarity rule. Bridge app/names.py and web/names.js must agree on every pair (test_names.py, web/tests/names.test.mjs).",
+  "pairs": [
+    [
+      "AtlasBot",
+      "AtlasBox",
+      "close"
+    ],
+    [
+      "Clair",
+      "Claire",
+      "sounds the same"
+    ],
+    [
+      "Operator",
+      "OperatorBot",
+      "prefix"
+    ],
+    [
+      "BakeHQ",
+      "Bake",
+      "prefix"
+    ],
+    [
+      "Bram",
+      "Pram",
+      "sounds the same"
+    ],
+    [
+      "Quill",
+      "Kwill",
+      "sounds the same"
+    ],
+    [
+      "GoatBot",
+      "GiftBot",
+      "close"
+    ],
+    [
+      "Atlas-Bot",
+      "atlasbot",
+      "same"
+    ],
+    [
+      "AtlasBot",
+      "WriterBot",
+      null
+    ],
+    [
+      "TrailBot",
+      "AtlasBot",
+      null
+    ],
+    [
+      "MabelPantry",
+      "MabelBot",
+      null
+    ],
+    [
+      "DesignBot",
+      "HomeBot",
+      null
+    ],
+    [
+      "Nova",
+      "Noon",
+      null
+    ],
+    [
+      "Agent Operator",
+      "operator",
+      null
+    ]
+  ],
+  "keys": {
+    "AtlasBot": "atlspt",
+    "HomeBot": "hmpt",
+    "Clair": "klr",
+    "Claire": "klr",
+    "Operator": "oprtr",
+    "DesignBot": "tsknpt",
+    "Knight": "nt",
+    "Phonics": "fnks",
+    "Cell": "sl"
+  },
+  "words": [
+    [
+      "Hohm",
+      "common",
+      "home"
+    ],
+    [
+      "Standby Bot",
+      "command",
+      "standby"
+    ],
+    [
+      "Over",
+      "command",
+      "over"
+    ],
+    [
+      "Cancel",
+      "command",
+      "cancel"
+    ],
+    [
+      "Halo",
+      "command",
+      "hello"
+    ],
+    [
+      "AtlasBot",
+      null,
+      null
+    ],
+    [
+      "DesignBot",
+      null,
+      null
+    ],
+    [
+      "Overseer",
+      null,
+      null
+    ]
+  ]
+}

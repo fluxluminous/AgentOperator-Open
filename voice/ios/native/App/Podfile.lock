@@ -1,0 +1,62 @@
+PODS:
+  - Capacitor (8.6.0):
+    - CapacitorCordova
+  - CapacitorApp (8.1.2):
+    - Capacitor
+  - CapacitorCommunityKeepAwake (8.0.1):
+    - Capacitor
+  - CapacitorCordova (8.6.0)
+  - CapacitorHaptics (8.0.2):
+    - Capacitor
+  - FluidAudio (0.18.3):
+    - FluidAudio/Core (= 0.18.3)
+  - FluidAudio/Core (0.18.3):
+    - FluidAudio/FastClusterWrapper
+    - FluidAudio/MachTaskSelfWrapper
+  - FluidAudio/FastClusterWrapper (0.18.3)
+  - FluidAudio/MachTaskSelfWrapper (0.18.3)
+  - IrohLib (1.2.0)
+
+DEPENDENCIES:
+  - "Capacitor (from `../../node_modules/@capacitor/ios`)"
+  - "CapacitorApp (from `../../node_modules/@capacitor/app`)"
+  - "CapacitorCommunityKeepAwake (from `../../node_modules/@capacitor-community/keep-awake`)"
+  - "CapacitorCordova (from `../../node_modules/@capacitor/ios`)"
+  - "CapacitorHaptics (from `../../node_modules/@capacitor/haptics`)"
+  - FluidAudio (from `https://github.com/FluidInference/FluidAudio.git`, tag `v0.18.3`)
+  - IrohLib (from `../../vendor/IrohLib`)
+
+EXTERNAL SOURCES:
+  Capacitor:
+    :path: "../../node_modules/@capacitor/ios"
+  CapacitorApp:
+    :path: "../../node_modules/@capacitor/app"
+  CapacitorCommunityKeepAwake:
+    :path: "../../node_modules/@capacitor-community/keep-awake"
+  CapacitorCordova:
+    :path: "../../node_modules/@capacitor/ios"
+  CapacitorHaptics:
+    :path: "../../node_modules/@capacitor/haptics"
+  FluidAudio:
+    :git: https://github.com/FluidInference/FluidAudio.git
+    :tag: v0.18.3
+  IrohLib:
+    :path: "../../vendor/IrohLib"
+
+CHECKOUT OPTIONS:
+  FluidAudio:
+    :git: https://github.com/FluidInference/FluidAudio.git
+    :tag: v0.18.3
+
+SPEC CHECKSUMS:
+  Capacitor: 62cab4ab4ba04ea925576ddd1be188869e90d9ea
+  CapacitorApp: 7b7e43debe505bc61beedb83796aa1368c86078b
+  CapacitorCommunityKeepAwake: d41922812644562e94a79acaf7f41e6d9413af8c
+  CapacitorCordova: 922f0a94dae286165215f0c7cf16fbde662d5ee4
+  CapacitorHaptics: 296f771ecd89c7a1bd92a7b6826a7d268e2e70f5
+  FluidAudio: 38fe9818cb6aecf1287456414e65eb09d8a7d146
+  IrohLib: 8f4e7cbc37b29531722249685a0d2b17fbae2694
+
+PODFILE CHECKSUM: 38cdbde6082ec26612aa5c657820c5fe4485cf2c
+
+COCOAPODS: 1.17.0

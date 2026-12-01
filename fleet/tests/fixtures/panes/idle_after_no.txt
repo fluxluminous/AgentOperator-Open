@@ -1,0 +1,40 @@
+
+[38;5;174m ▐[48;5;16m▛███▛█[39m[49m   [1mClaude Code[0m [38;5;246mv2.1.322[39m
+[38;5;174m▝▜[48;5;16m█████[49m█▀[39m  [38;5;246mHaiku 5.5 · Claude Ultra[39m
+[38;5;174m ▝▝   ▝▝ [39m  [38;5;246m/…/00000000-0000-0000-0000-000000000000/scratchpad/pp/proj[39m
+
+
+[38;5;246m[48;5;237m❯ [38;5;231mRun the bash command: touch made2.txt[39m
+
+[49m  [38;5;246mRan [1m1[0m[38;5;246m shell command [39m
+
+[38;5;231m⏺[39m Done. [38;5;153mmade2.txt[39m is created in the project directory.
+
+[38;5;246m✻[39m [38;5;246mBrewed for 7s · done 7:27 PM[39m
+
+[38;5;246m[48;5;237m❯ [38;5;231mUse the Write tool to create a file named poem.txt containing the single line: roses are red[39m
+
+[38;5;211m[49m⏺[39m [1mWrite[0m(]8;id=1vf0yf6;file:///private/tmp/sample-000/-Users-localuser-code-ExampleProjec/00000000-0000-0000-0000-000000000000/scratchpad/pp/proj/poem.txt\poem.txt]8;;\)
+[38;5;246m  ⎿  User rejected write to [1m]8;id=1vf0yf6;file:///private/tmp/sample-000/-Users-localuser-code-ExampleProjec/00000000-0000-0000-0000-000000000000/scratchpad/pp/proj/poem.txt\poem.txt[0m]8;;\
+     [2m[38;5;231m 1 roses are red[0m
+
+[38;5;246m✻[39m [38;5;246mChurned for 2s · done 7:28 PM[39m
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                                                [38;5;246m◐ medium · /effort[39m
+[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m❯ 
+[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m  [2m[38;5;246mproj  main  Haiku 5.5  ctx: 6%  7d used: 13% 2d5h  Fable 7d: 22%[0m
+  [38;5;246m⏸ manual mode on[39m

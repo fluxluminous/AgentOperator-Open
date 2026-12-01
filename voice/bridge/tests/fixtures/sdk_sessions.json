@@ -1,0 +1,8 @@
+[
+  {"session_id": "sess-term", "summary": "Build the CSV exporter", "last_modified": 1794122963447,
+   "custom_title": null, "first_prompt": "hi", "cwd": "/Users/x/code/Design-Bot"},
+  {"session_id": "sess-scratch", "summary": "scratch work", "last_modified": 1794122000000,
+   "custom_title": "my scratch", "first_prompt": "hello", "cwd": "/x/scratch/s1"},
+  {"session_id": "sess-old", "summary": "", "last_modified": 1794000000000,
+   "custom_title": null, "first_prompt": null, "cwd": "/x/code/old"}
+]

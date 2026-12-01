@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mute-state"
+description = "Enables the mute_state command without any pre-configured scope."
+commands.allow = ["mute_state"]
+
+[[permission]]
+identifier = "deny-mute-state"
+description = "Denies the mute_state command without any pre-configured scope."
+commands.deny = ["mute_state"]

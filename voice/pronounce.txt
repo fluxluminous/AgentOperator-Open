@@ -1,0 +1,57 @@
+# How names are spoken (bridge app/spoken.py, page web/spoken.js).
+# To add a word, add one line "Word = how to say it"; the bridge picks it up on its next restart.
+#
+# The spoken form is plain respelled text. A word written all in capitals (OS, ID) matches only
+# as written; any other also matches all lowercase and with a capital first letter (github, Tmux).
+# Text after "#" is a comment.
+#
+# Session and machine names need no line here: every name the bridge knows is said as its words
+# (spoken.py name_spoken: AtlasBot "Atlas Bot", BAKERY-WORKMAC "Bakery work mac", CSV "C S V").
+# A line here for a name, or for a part of one, wins over that rule (kitchenmac below).
+#
+# Two kinds of entry (each checked on the Mac's word-to-sound step, misaki):
+# - Above "[old phone]": words the Mac's step says wrongly too. The phone speaks the Mac's
+#   phonemes now, and for those these respellings go into the Mac's step as misaki's own
+#   override ([Gnocchi](/njˈOki/), the phonemes of "nyo kee"), so the Mac and the phone agree.
+# - Below "[old phone]": words the Mac's step already says right (TideKit "tide kit", Ines
+#   "ee ness", Xcode "ex code"). Only the phone's own simpler step needs them: an older installed
+#   build, and anything the phone speaks without the Mac's phonemes. Delete that section
+#   once the phonemes build is installed and replays carry phonemes too.
+
+# Words and names (examples)
+Gnocchi = nyo kee  # misaki: "guh-NOCK-ee"
+Kokoro = Koh koh roh  # misaki: "kuh-KOR-oh"
+Colonel = kernel
+Segue = seg way
+Quinoa = keen wah  # misaki: "kwin-OH-uh"
+
+# Macs, sessions and the fleet
+kitchenmac = kitchen mac
+DevBot = dev bot
+
+# Systems and tools
+launchd = launch D  # misaki: "lawncht"
+securityd = security D  # misaki: "security-teed"
+
+[old phone]
+TideKit = tide kit
+TIDE KIT = tide kit
+TrailCam = trail cam
+Wi-Fi = why fye
+AirPods = air pods
+TestFlight = test flight
+GitHub = git hub
+Xcode = ex code
+workmac = work mac
+studiomac = studio mac
+travelmac = travel mac
+spareMac = spare mac
+OS = O S
+macOS = mac O S
+iPadOS = iPad O S
+mDB = M D B
+tmux = tee mux
+ssh = S S H
+ID = I D
+Ines = ee ness
+Tomas = toe mahss

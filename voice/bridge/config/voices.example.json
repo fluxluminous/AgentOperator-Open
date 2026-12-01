@@ -1,0 +1,8 @@
+{
+  "defaults": {"voice": "af_heart", "speed": 1.0},
+  "00000000-0000-4000-8000-000000000000": {"voice": "am_michael", "speed": 1.1},
+  "dir:/Users/you/code/some-bot": {"voice": "my:warm-mix", "speed": 1.0},
+  "blends": {
+    "warm-mix": {"name": "Warm Mix", "parts": [["af_heart", 0.6], ["bm_george", 0.4]]}
+  }
+}

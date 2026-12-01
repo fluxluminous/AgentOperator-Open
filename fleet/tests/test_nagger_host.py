@@ -1,0 +1,121 @@
+"""The built-in nagger fails closed: it runs and speaks only on the Mac operator.json
+names. A Mac with no operator.json never speaks pokes, so a second Mac cannot repeat
+"<agent> has been waiting N hours" through the night."""
+import json
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import fleet  # noqa: E402
+
+
+@pytest.fixture
+def fleet_dir(monkeypatch, tmp_path):
+    monkeypatch.setattr(fleet, "OPERATOR", tmp_path / "operator.json")
+    monkeypatch.setattr(fleet, "NAG_STATE", tmp_path / "nag-state.json")
+    monkeypatch.setattr(fleet, "NAG_MUTES", tmp_path / "nag-mutes.json")
+    monkeypatch.setattr(fleet, "ALERTS_LOG", tmp_path / "alerts.jsonl")
+    monkeypatch.setattr(fleet, "FLEET_DIR", tmp_path)
+    monkeypatch.setattr(fleet, "_this_machine", lambda: "kitchenmac")
+    monkeypatch.setattr(fleet, "_personas", lambda: {})
+    monkeypatch.setattr(fleet, "_hosts", lambda: {"studiomac": {"ssh": "studiomac"}})
+    # one session waiting three hours: due for a spoken poke on the operator host
+    since = time.time() - 3 * 3600
+    monkeypatch.setattr(fleet, "_all_machines", lambda *a, **k: [{
+        "machine": "kitchenmac", "sessions": [{
+            "session_id": "s1", "state": "idle", "cwd": "/x/AtlasBot",
+            "last_event_ts": since}]}])
+    spawned = []
+
+    class FakeProc:
+        def __init__(self, cmd, *a, **k):
+            spawned.append(cmd)
+    monkeypatch.setattr("subprocess.Popen", FakeProc)
+    monkeypatch.setattr("subprocess.run", lambda cmd, *a, **k: spawned.append(cmd))
+    monkeypatch.setattr(fleet, "_ntfy", lambda *a, **k: spawned.append(["ntfy"]))
+    monkeypatch.setattr(fleet, "_discord_push", lambda *a, **k: spawned.append(["discord"]))
+    return tmp_path, spawned
+
+
+def _set_cfg(tmp, machine):
+    (tmp / "operator.json").write_text(json.dumps({"machine": machine, "persona": "operator"}))
+
+
+def _said(spawned):
+    return [c for c in spawned if c and c[0] in ("say", "afplay", "osascript", "ntfy", "discord")]
+
+
+def test_missing_config_means_no_nagging(fleet_dir):
+    tmp, spawned = fleet_dir
+    assert not fleet._is_operator_host()
+    fleet._fleet_attention_pass()
+    assert fleet._nag_scan() == []
+    fleet._poke("AtlasBot", "kitchenmac", 180, 5, "", "idle", sid="s1")
+    assert _said(spawned) == []
+    assert not (tmp / "nag-state.json").exists()
+
+
+def test_non_operator_host_means_no_nagging(fleet_dir):
+    tmp, spawned = fleet_dir
+    _set_cfg(tmp, "studiomac")
+    assert not fleet._is_operator_host()
+    fleet._fleet_attention_pass()
+    assert fleet._nag_scan() == []
+    fleet._poke("AtlasBot", "kitchenmac", 180, 5, "", "idle", sid="s1")
+    assert _said(spawned) == []
+
+
+def test_operator_host_keeps_nagging(fleet_dir):
+    tmp, spawned = fleet_dir
+    _set_cfg(tmp, "kitchenmac")
+    assert fleet._is_operator_host()
+    # mechanical ladder as before: pokes 0..3 for a 3 hour wait, the 4th one speaks
+    state = {"s1": {"since": fleet._all_machines()[0]["sessions"][0]["last_event_ts"], "pokes": 3}}
+    (tmp / "nag-state.json").write_text(json.dumps(state))
+    poked = fleet._nag_scan()
+    assert poked and poked[0]["session"] == "AtlasBot"
+    assert any(c[0] == "say" and "AtlasBot has been waiting" in c[1] for c in spawned)
+
+
+def test_urgent_alert_on_other_mac_goes_to_operator(fleet_dir, monkeypatch):
+    tmp, spawned = fleet_dir
+    _set_cfg(tmp, "studiomac")
+    calls = []
+    monkeypatch.setattr(fleet, "_remote", lambda entry, args, *a, **k:
+                        calls.append((entry, args)) or {"alerted": True, "priority": 3})
+    r = fleet._alert_owner("Build failed.", priority=3)
+    assert r["forwarded_to"] == "studiomac"
+    assert calls and calls[0][1][:1] == ["alert"] and "--no-forward" in calls[0][1]
+    assert not [c for c in spawned if c[0] == "say"]
+
+
+def test_urgent_alert_with_no_operator_never_speaks(fleet_dir):
+    tmp, spawned = fleet_dir
+    r = fleet._alert_owner("Build failed.", priority=3)
+    assert r["alerted"] and not r["spoken"]
+    assert not [c for c in spawned if c[0] == "say"]
+
+
+def test_urgent_alert_on_operator_host_speaks(fleet_dir):
+    tmp, spawned = fleet_dir
+    _set_cfg(tmp, "kitchenmac")
+    r = fleet._alert_owner("Build failed. Details follow.", priority=3)
+    assert r["spoken"]
+    assert ["say", "Build failed."] in spawned
+
+
+def test_hosts_add_pushes_operator_config(fleet_dir, monkeypatch, capsys):
+    tmp, _ = fleet_dir
+    _set_cfg(tmp, "studiomac")
+    hosts = tmp / "hosts.json"
+    monkeypatch.setattr(fleet, "HOSTS", hosts)
+    monkeypatch.setattr(fleet, "_hosts", lambda: json.loads(hosts.read_text()) if hosts.exists() else {})
+    calls = []
+    monkeypatch.setattr(fleet, "_remote", lambda entry, args, *a, **k:
+                        calls.append((entry["ssh"], args)) or {"operator": "studiomac"})
+    fleet.cmd_hosts(["add", "newmac", "newmac"])
+    assert calls == [("newmac", ["operator", "set-config", "studiomac", "operator"])]
+    assert "written" in capsys.readouterr().out

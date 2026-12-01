@@ -1,0 +1,51 @@
+{
+  "_doc": "Extra wake names per session, matched on the bridge (app/wake.py). Keys are any name the session already has (its name, an alias, its folder, or 'operator'); values are more names it answers to, typically how the transcriber mishears it. These are examples; put your own in wake_aliases.json (same shape, not committed); both files are merged. Tune with GET /api/admin/wake-misses.",
+  "aliases": {
+    "operator": [
+      "agent",
+      "agent operator",
+      "opera tor",
+      "operate her",
+      "operater"
+    ],
+    "AtlasBot": [
+      "atlas bought",
+      "atlas but",
+      "at less bot",
+      "atlas pot"
+    ],
+    "MabelPantry": [
+      "MabelBot",
+      "mabel bot",
+      "maple bought",
+      "maple boat",
+      "maple button"
+    ],
+    "WriterBot": [
+      "rider bot",
+      "writer but",
+      "write her bot"
+    ],
+    "Plannerbot": [
+      "planner but",
+      "plan her bot"
+    ],
+    "DesignBot": [
+      "design",
+      "the sign bot",
+      "design bought"
+    ],
+    "HomeBot": [
+      "home bot",
+      "home but"
+    ],
+    "TrailBot": [
+      "trail bot",
+      "trial bot"
+    ],
+    "BakeHQ": [
+      "bake hq",
+      "bake headquarters"
+    ]
+  }
+}

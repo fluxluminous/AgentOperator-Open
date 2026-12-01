@@ -1,0 +1,9 @@
+{
+  "_comment": "Agent Outputs sync (fleet/outputs_sync.py). Copy to ~/.agentoperator/fleet/outputs-sync.json on the Mac where the agents work. Each first-level folder of source_root is an agent (new ones are picked up automatically); files directly in the root are ignored. Nothing runs until top-level enabled is true. Fill remote_base from the destination Mac: its Google Drive folder under ~/Library/CloudStorage (replace ACCOUNT; the tool refuses to copy while ACCOUNT is still there). One way, never deletes or moves anything, never resends a file already sent, never touches a Drive copy the owner edited. Review `python3 fleet/outputs_sync.py --local-dry-run` before enabling.",
+  "enabled": false,
+  "remote_host": "workmac@workmac",
+  "source_root": "~/.agentoperator/for-owner",
+  "remote_base": "~/Library/CloudStorage/GoogleDrive-ACCOUNT/My Drive/Agent Outputs",
+  "max_file_mb": 50,
+  "excludes": []
+}

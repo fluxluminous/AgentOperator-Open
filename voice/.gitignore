@@ -1,0 +1,28 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Node
+node_modules/
+
+# Logs
+logs/
+*.log
+
+# Local runtime state (smoke and voice sessions live here)
+scratch/
+
+# Machine-local config; keep only examples
+config/*.json
+!config/*.example.json
+
+# macOS
+.DS_Store
+
+# web/vendor is intentionally committed (pinned, offline VAD + onnxruntime)
+
+# Attachments the owner sends to sessions
+uploads/

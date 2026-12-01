@@ -1,0 +1,12 @@
+{
+  "launch_auth": {
+    "default": "auto",
+    "personas": {}
+  },
+  "load_alarm": {
+    "enabled": true,
+    "per_core": 2.5,
+    "sustain_min": 2,
+    "gap_min": 30
+  }
+}

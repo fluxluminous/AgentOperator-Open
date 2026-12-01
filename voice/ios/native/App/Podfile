@@ -1,0 +1,33 @@
+require_relative '../../node_modules/@capacitor/ios/scripts/pods_helpers'
+
+platform :ios, '17.0'
+use_frameworks!
+
+# workaround to avoid Xcode caching of Pods that requires
+# Product -> Clean Build Folder after new Cordova plugins installed
+# Requires CocoaPods 1.6 or newer
+install! 'cocoapods', :disable_input_output_paths => true
+
+def capacitor_pods
+  pod 'Capacitor', :path => '../../node_modules/@capacitor/ios'
+  pod 'CapacitorCordova', :path => '../../node_modules/@capacitor/ios'
+  pod 'CapacitorCommunityKeepAwake', :path => '../../node_modules/@capacitor-community/keep-awake'
+  pod 'CapacitorApp', :path => '../../node_modules/@capacitor/app'
+  pod 'CapacitorHaptics', :path => '../../node_modules/@capacitor/haptics'
+end
+
+target 'App' do
+  capacitor_pods
+  # Add your Pods here
+  # On-phone speech models (Core ML): Parakeet transcription (NativeTranscriber.swift).
+  # Pinned to an exact tag. CocoaPods builds it without the NeMo text-normalization
+  # binary (no SwiftPM traits here), so nothing is downloaded at build time but the source.
+  pod 'FluidAudio', :git => 'https://github.com/FluidInference/FluidAudio.git', :tag => 'v0.18.3'
+  # iroh's Swift binding for the link (LinkCore.swift): a local pod around the pinned,
+  # checksummed xcframework that ios/scripts/fetch-iroh.sh downloads (iroh-ffi v1.2.0).
+  pod 'IrohLib', :path => '../../vendor/IrohLib'
+end
+
+post_install do |installer|
+  assertDeploymentTarget(installer)
+end

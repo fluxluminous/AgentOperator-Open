@@ -1,0 +1,4 @@
+# Fetched by ios/scripts/fetch-iroh.sh (pinned, checksummed); only the podspec is committed.
+Iroh.xcframework/
+IrohLib.swift
+.fetched

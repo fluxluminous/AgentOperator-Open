@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Agent Operator</title>
+<style>
+  /* The app's palette (web/styles.css). Text follows the phone's Text Size (I24). */
+  :root { --bg: #0f1115; --text: #e6e9ef; --muted: #8b93a3; --faint: #5c6473; --accent-2: #2f6fe0; color-scheme: dark; }
+  html { font: -apple-system-body; }
+  body { margin: 0; min-height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center;
+         padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
+         background: var(--bg); color: var(--text); font-family: -apple-system, system-ui, sans-serif;
+         -webkit-user-select: text; user-select: text; -webkit-text-size-adjust: 100%; }
+  h1 { font-size: 1.35rem; font-weight: 600; margin: 0 0 0.6em; }
+  p { margin: 0 0 0.8em; color: var(--muted); line-height: 1.45; }
+  #state { color: var(--faint); font-size: 0.85rem; min-height: 1.4em; }
+  #url { color: var(--faint); font-size: 0.8rem; overflow-wrap: normal; word-break: normal; }
+  /* The app's filled button (.btn in web/styles.css). */
+  button { margin-top: 1.2em; font: inherit; font-weight: 600; padding: 0.8em; min-height: 48px; border-radius: 10px;
+           border: 1px solid var(--accent-2); background: var(--accent-2); color: #fff; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  button:disabled { opacity: 0.6; }
+</style></head>
+<body>
+  <h1 id="title">Can't reach your Mac</h1>
+  <p id="why"></p>
+  <p id="next">This page keeps trying and opens Agent Operator by itself when the Mac answers.</p>
+  <p id="state"></p>
+  <p id="url"></p>
+  <button id="retry" type="button">Retry</button>
+  <button id="l" type="button" hidden style="background:#1f2530;border-color:#1f2530;color:#e6e9ef">Connect without Tailscale (test)</button>
+<script>
+  // The native Connection screen (pairing with the Mac, the switch), when this app has it.
+  const link = () => window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Link;
+  setTimeout(() => { if (link()) { const l = document.getElementById("l"); l.hidden = false; l.onclick = () => link().open(); } }, 300);
+</script>
+<script>
+  // Shown by the iOS shell when the bridge page cannot be loaded (capacitor.config.json
+  // errorPath). The shell passes the load error as ?code=<NSURLError code> and injects the
+  // bridge URL (window.FV_BRIDGE_URL). Plain words, a Retry, and it recovers by itself.
+  const url = window.FV_BRIDGE_URL || "https://studiomac.your-tailnet.ts.net:8444/";
+  const code = Number(new URLSearchParams(location.search).get("code") || 0);
+  let host = "";
+  try { host = new URL(url).hostname; } catch {}
+  // The Mac's name: the first part of a host name (studiomac.tail...ts.net), not an address.
+  const name = host && !/^[\d.:[\]]+$/.test(host) && host !== "localhost" ? host.split(".")[0] : "";
+  const Mac = name || "Your Mac"; // at the start of a sentence
+  const mac = name || "your Mac";
+  const $ = (id) => document.getElementById(id);
+
+  function explain(offline) {
+    if (offline || code === -1009) {
+      $("title").textContent = "This iPhone is offline";
+      $("why").textContent = "Connect to Wi-Fi or mobile data.";
+      return;
+    }
+    $("title").textContent = "Can't reach " + (name ? name : "your Mac");
+    if (code === -1003) $("why").textContent = `This iPhone can't find ${mac}. Tailscale may be off on this iPhone.`;
+    else if (code === -1004) $("why").textContent = `${Mac} is not answering. It may be asleep, or Agent Operator is not running on it.`;
+    else if (code <= -1200 && code >= -1206) $("why").textContent = `${Mac} answered, but this iPhone did not accept its security certificate.`;
+    else $("why").textContent = `${Mac} is not answering. It may be asleep, or Tailscale may be off on this iPhone.`;
+  }
+
+  // The address, broken only after a slash, dot or colon (never inside a number).
+  const parts = url.split(/(?<=[/.:])/);
+  $("url").replaceChildren(...parts.flatMap((p, i) => (i ? [document.createElement("wbr"), p] : [p])));
+
+  const time = () => new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  let health = url + "api/health";
+  try { health = new URL("api/health", url).href; } catch {} // a URL with ?query keeps its path
+  let busy = false;
+  let tries = 0;
+  // Reachable when the bridge answers at all (any status); no-cors, so no headers needed.
+  async function check(byHand) {
+    if (busy) return;
+    busy = true;
+    tries++;
+    $("retry").disabled = true;
+    if (byHand) $("state").textContent = "Checking...";
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 6000);
+    try {
+      await fetch(health, { cache: "no-store", mode: "no-cors", signal: ctl.signal });
+      $("state").textContent = "It answered. Opening...";
+      location.replace(url);
+      return;
+    } catch {
+      explain(navigator.onLine === false);
+      $("state").textContent = `Still not answering (checked at ${time()}).`;
+    } finally {
+      clearTimeout(t);
+      busy = false;
+      $("retry").disabled = false;
+    }
+  }
+
+  explain(navigator.onLine === false);
+  $("retry").onclick = () => check(true);
+  // Every 3 s for the first minute (the phone may just be joining the tailnet), then every 10 s.
+  (function loop() { setTimeout(() => check(false).finally(loop), tries < 20 ? 3000 : 10000); })();
+  addEventListener("online", () => check(false));
+  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && check(false));
+</script>
+</body></html>

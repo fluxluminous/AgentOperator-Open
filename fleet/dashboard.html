@@ -1,0 +1,654 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Operator</title>
+<!-- v2: wake hints + friendly placeholders -->
+<style>
+  :root {
+    --bg: #101114; --card: #1a1c21; --line: #2a2d34; --text: #e8e9eb;
+    --dim: #8b8f98; --working: #4c9aff; --idle: #565b66; --attn: #ff9f43;
+    --live: #34c759; --dead: #ff5d5d;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 28px 32px; background: var(--bg); color: var(--text);
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+  }
+  h1 { font-size: 17px; font-weight: 600; margin: 0 0 20px; letter-spacing: .2px; }
+  h1 small { color: var(--dim); font-weight: 400; margin-left: 10px; }
+  .machine { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+             padding: 16px 18px; margin-bottom: 16px; }
+  .machine-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+  .machine-name { font-size: 15px; font-weight: 600; }
+  .machine-err { color: var(--dead); font-size: 12px; }
+  .count { color: var(--dim); font-size: 12px; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 6px 10px 6px 0; border-top: 1px solid var(--line); vertical-align: top; }
+  tr.session { cursor: pointer; }
+  tr.session:hover td { background: rgba(255,255,255,.025); }
+  .state { display: inline-block; min-width: 70px; font-size: 12px; font-weight: 600; }
+  .working { color: var(--working); } .idle { color: var(--idle); }
+  .needs_attention, .blocked { color: var(--attn); } .starting { color: var(--working); }
+  .done { color: var(--live); }
+  .closed { color: var(--idle); font-style: italic; }
+  .proj { color: var(--text); }
+  .hint, .age, .sid { color: var(--dim); font-size: 12px; }
+  .sid { font-family: ui-monospace, monospace; }
+  .empty { color: var(--dim); padding: 6px 0; }
+  .copy { cursor: pointer; color: var(--dim); margin-left: 8px; font-size: 12px; }
+  .copy:hover { color: var(--text); }
+  tr.convo-row td { cursor: default; background: rgba(255,255,255,.015); padding: 10px 12px; }
+  .msg { padding: 3px 0; word-break: break-word; }
+  .msg.user { color: var(--dim); white-space: pre-wrap; }
+  .msg.tool { color: var(--dim); font-size: 12px; padding: 1px 0; }
+  .msg .who { font-size: 11px; font-weight: 600; text-transform: uppercase;
+              color: var(--dim); margin-right: 8px; }
+  .msg .md p { margin: 4px 0; }
+  .msg .md ul, .msg .md ol { margin: 4px 0; padding-left: 22px; }
+  .msg .md code { background: rgba(255,255,255,.07); border-radius: 4px;
+                  padding: 1px 5px; font: 12px ui-monospace, monospace; }
+  .msg .md pre { background: rgba(255,255,255,.05); border: 1px solid var(--line);
+                 border-radius: 6px; padding: 8px 10px; overflow-x: auto; margin: 6px 0; }
+  .msg .md pre code { background: none; padding: 0; }
+  .msg .md a { color: var(--working); }
+  .msg .md strong { font-weight: 600; }
+  .convo-send { display: flex; gap: 8px; margin-top: 10px; }
+  .convo-send input { flex: 1; background: var(--bg); border: 1px solid var(--line);
+                      border-radius: 6px; padding: 6px 10px; color: var(--text); font: inherit; }
+  .convo-send button { background: var(--working); border: 0; border-radius: 6px;
+                       padding: 6px 14px; color: #fff; font: inherit; cursor: pointer; }
+  .convo-send button:hover { filter: brightness(1.1); }
+  #toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+           background: #2e3138; padding: 8px 16px; border-radius: 8px; font-size: 13px;
+           opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .newbtn { margin-left: auto; background: none; border: 1px solid var(--line);
+            border-radius: 14px; color: var(--dim); font: 12px inherit; padding: 3px 12px;
+            cursor: pointer; }
+  .newbtn:hover { color: var(--text); border-color: var(--dim); }
+  .closed-toggle { color: var(--dim); cursor: pointer; text-decoration: none; }
+  .closed-toggle:hover { color: var(--text); }
+  #topbar { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap;
+            margin-bottom: 20px; }
+  #topbar h1 { margin: 0; }
+  #sortbar { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+  #sortbar .sort-label { color: var(--dim); font-size: 11px; text-transform: uppercase;
+                         letter-spacing: .4px; margin-right: 8px; }
+  #sortbar button { background: none; border: 1px solid transparent; border-radius: 13px;
+                    color: var(--dim); font: 12px inherit; padding: 3px 12px; cursor: pointer; }
+  #sortbar button:hover { color: var(--text); }
+  #sortbar button.active { color: var(--text); border-color: var(--line);
+                           background: var(--card); }
+  #newbar { background: none; border: 1px solid var(--line); border-radius: 13px;
+            color: var(--dim); font: 12px inherit; padding: 3px 12px; cursor: pointer; }
+  #newbar:hover { color: var(--text); border-color: var(--dim); }
+  #operatorbar { display: inline-flex; align-items: center; gap: 6px; margin-left: 10px;
+                 padding-left: 12px; border-left: 1px solid var(--line); }
+  #operator-pick { background: var(--card); border: 1px solid var(--line); border-radius: 13px;
+                   color: var(--text); font: 12px inherit; padding: 3px 8px; cursor: pointer; }
+  #operator-pick:disabled { opacity: .5; }
+  .machine-badge { display: inline-block; min-width: 62px; color: var(--dim); font-size: 12px;
+                   font-weight: 600; }
+  #modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex;
+              align-items: flex-start; justify-content: center; padding-top: 12vh; z-index: 10; }
+  #modal { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+           width: min(440px, calc(100vw - 48px)); padding: 18px; }
+  #modal h2 { font-size: 14px; font-weight: 600; margin: 0 0 14px; }
+  #modal h2 .mdim { color: var(--dim); font-weight: 400; }
+  #modal select { width: 100%; background: var(--bg); border: 1px solid var(--line);
+                  border-radius: 6px; padding: 6px 10px; color: var(--text); font: inherit; }
+  #modal label { display: block; font-size: 11px; font-weight: 600; text-transform: uppercase;
+                 letter-spacing: .4px; color: var(--dim); margin: 12px 0 5px; }
+  #modal input, #modal textarea {
+    width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
+    padding: 6px 10px; color: var(--text); font: inherit; }
+  #modal textarea { resize: vertical; min-height: 52px; }
+  #dir-path { font: 12px ui-monospace, monospace; color: var(--dim); margin: 0 0 6px;
+              word-break: break-all; }
+  #dir-list { border: 1px solid var(--line); border-radius: 6px; max-height: 200px;
+              overflow-y: auto; background: var(--bg); }
+  .dir-row { padding: 5px 10px; cursor: pointer; font-size: 13px; }
+  .dir-row:hover { background: rgba(255,255,255,.05); }
+  .dir-row.up { color: var(--dim); }
+  .modal-actions { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
+  .modal-actions .spacer { flex: 1; color: var(--dim); font-size: 12px; }
+  #create-btn { background: var(--working); border: 0; border-radius: 6px; padding: 6px 16px;
+                color: #fff; font: inherit; cursor: pointer; }
+  #create-btn:disabled { opacity: .5; cursor: default; }
+  #cancel-btn { background: none; border: 0; color: var(--dim); font: inherit; cursor: pointer; }
+  #cancel-btn:hover { color: var(--text); }
+  .pulse { animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+</style>
+</head>
+<body>
+<div id="topbar">
+  <h1>Agent Operator <small id="updated"></small></h1>
+  <div id="sortbar">
+    <span class="sort-label">sort</span>
+    <button data-sort="attention">needs attention</button>
+    <button data-sort="recent">most recent</button>
+    <button data-sort="machine">by computer</button>
+    <button id="newbar" data-act="create">+ new session</button>
+    <span id="operatorbar" title="the operator watches every session and alerts you">
+      <span class="sort-label">operator</span>
+      <select id="operator-pick"><option value="">none</option></select>
+    </span>
+  </div>
+</div>
+<div id="machines"></div>
+<div id="toast"></div>
+<script>
+const fmtAge = s => s == null ? "" :
+  s < 90 ? Math.round(s) + "s" : s < 5400 ? Math.round(s/60) + "m" : Math.round(s/3600) + "h";
+const proj = p => (p || "").split("/").slice(-2).join("/");
+const esc = s => (s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+                          .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+// Served by fleet.py dashboard -> same origin; opened statically (editor
+// preview, file://, srcdoc) -> talk to the local server directly. Probed
+// once at startup rather than guessed from the protocol.
+let BASE = null;
+async function resolveBase() {
+  const candidates = ["http://127.0.0.1:8878"];
+  try { new URL("/data", document.baseURI); candidates.unshift(""); } catch (e) {}
+  for (const c of candidates) {
+    try { if ((await fetch(c + "/data")).ok) return c; } catch (e) {}
+  }
+  return "http://127.0.0.1:8878";
+}
+let openSid = null;  // session with its conversation panel open; pauses auto-refresh
+let lastData = null;  // most recent /data, so re-sorting needs no refetch
+const showClosed = new Set();  // machines with closed sessions revealed (by-computer mode)
+let showClosedAll = false;     // closed revealed in the flat sort modes
+function toggleClosed(machine) {
+  showClosed.has(machine) ? showClosed.delete(machine) : showClosed.add(machine);
+  if (lastData) render(lastData);
+}
+function toggleClosedAll() { showClosedAll = !showClosedAll; if (lastData) render(lastData); }
+
+// Sort mode: "attention" (waiting first, longest-waiting on top), "recent"
+// (newest activity first), "machine" (grouped per computer, the original).
+let sortMode = localStorage.getItem("fleet.sort") || "attention";
+function setSort(mode) {
+  sortMode = mode;
+  localStorage.setItem("fleet.sort", mode);
+  document.querySelectorAll("#sortbar button[data-sort]").forEach(
+    b => b.classList.toggle("active", b.dataset.sort === mode));
+  if (lastData) render(lastData);
+}
+const stateRank = s => ({needs_attention: 0, blocked: 0, idle: 1, done: 2, working: 3}[s.state] ?? 4);
+const isWaiting = s => ["needs_attention", "blocked", "idle"].includes(s.state);
+
+// Minimal markdown: code blocks, inline code, bold/italic, links, headings,
+// bullets, paragraphs. Input is escaped first; good enough for transcripts.
+function md(src) {
+  const blocks = [];
+  let s = esc(src).replace(/```(\w*)\n?([\s\S]*?)```/g, (_, lang, code) => {
+    blocks.push(`<pre><code>${code.replace(/\n$/, "")}</code></pre>`);
+    return `\x00${blocks.length - 1}\x00`;
+  });
+  s = s.replace(/`([^`\n]+)`/g, "<code>$1</code>")
+       .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+       .replace(/(^|\s)\*([^*\n]+)\*(?=\s|$|[.,;:!?])/g, "$1<em>$2</em>")
+       .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,
+                '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  const html = s.split(/\n{2,}/).map(chunk => {
+    const lines = chunk.split("\n");
+    if (lines.every(l => /^\s*([-*]|\d+\.)\s+/.test(l) || !l.trim())) {
+      const items = lines.filter(l => l.trim())
+        .map(l => `<li>${l.replace(/^\s*([-*]|\d+\.)\s+/, "")}</li>`).join("");
+      return /^\s*\d+\./.test(lines[0]) ? `<ol>${items}</ol>` : `<ul>${items}</ul>`;
+    }
+    const h = chunk.match(/^(#{1,4})\s+(.*)$/);
+    if (h) return `<p><strong>${h[2]}</strong></p>`;
+    return `<p>${chunk.replace(/\n/g, "<br>")}</p>`;
+  }).join("");
+  return html.replace(/\x00(\d+)\x00/g, (_, i) => blocks[+i]);
+}
+
+function toast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.style.opacity = 1;
+  setTimeout(() => t.style.opacity = 0, 1800);
+}
+
+async function muteSid(sid) {
+  try {
+    await fetch(BASE + "/mute", { method: "POST", headers: { "Content-Type": "application/json" },
+                           body: JSON.stringify({ sid }) });
+    toast("nagger muted for " + sid.slice(0, 8) + " · unmute: fleet.py unmute " + sid.slice(0, 8));
+  } catch (e) { /* static preview; no server */ }
+}
+
+function copy(text, label) {
+  navigator.clipboard.writeText(text);
+  toast("copied: " + label);
+}
+
+// One delegated click handler for all rendered rows/chips/buttons. Data rides
+// on data-* attributes (HTML-escaped at render), never interpolated into JS —
+// so a hostile persona name or path can't execute. (XSS fix, 2026-07-07.)
+let _delegated = false;
+function installDelegation() {
+  if (_delegated) return;
+  _delegated = true;
+  document.getElementById("sortbar").addEventListener("click", e => {
+    const sb = e.target.closest("button[data-sort]");
+    if (sb) { setSort(sb.dataset.sort); return; }
+    if (e.target.closest("#newbar")) openCreate("");  // header create: pick machine in modal
+  });
+  document.getElementById("machines").addEventListener("click", e => {
+    const el = e.target.closest("[data-act]");
+    if (!el) return;
+    const d = el.dataset;
+    switch (d.act) {
+      case "create": openCreate(d.machine); break;
+      case "copy-resume": e.stopPropagation(); copy("claude --resume " + d.sid, "resume command"); break;
+      case "mute": e.stopPropagation(); muteSid(d.sid); break;
+      case "convo": {
+        const tr = el.closest("tr");
+        toggleConvo(tr, d.sid, d.machine, d.wake, d.label);
+        break;
+      }
+    }
+  });
+}
+
+// Every roster session is a persona (GUI-born or adopted); the row itself
+// carries the name + pane-liveness dot. No separate chip strip — one line
+// per agent: name, state, what it's doing, age. (The operator is just a
+// persona with a wide grant; nothing in the UI is operator-specific.)
+function personaFor(m, sid) {
+  return (m.personas || []).find(p => p.session_id === sid) || null;
+}
+
+// Unread fleet inbox and what its automatic wake did (blocked by unsent text, cannot wake).
+const WAKE_WORDS = {queued_unsent_text: "blocked: unsent text in prompt", queued_busy: "wakes when its turn ends",
+  queued_rate_limited: "wake paused (rate limit)", queued_cannot_wake: "cannot be woken", woken: "woken",
+  queued_held: "held while the owner is mid-conversation"};
+function inboxNote(ib) {
+  if (!ib || !ib.n) return "";
+  const w = ib.wake && WAKE_WORDS[ib.wake.status];
+  return `<br><span class="hint${ib.wake && ib.wake.status !== "woken" && ib.wake.status !== "queued_busy" && ib.wake.status !== "queued_held" ?" blocked" : ""}"
+    title="${esc((ib.wake && ib.wake.why) || "")}">inbox ${ib.n} unread${w ? " · " + esc(w) : ""}</span>`;
+}
+
+function sessionRow(s, machine, badge, p) {
+  const working = s.state === "working";
+  const ageCell = isWaiting(s)
+    ? `<span class="${s.state === "idle" ? "age" : "blocked"}">waiting ${fmtAge(s.last_event_age_s)}</span>`
+    : s.state === "done" ? `<span class="done">done ${fmtAge(s.last_event_age_s)}</span>`
+    : fmtAge(s.last_event_age_s);
+  const badgeCell = badge ? `<td><span class="machine-badge">${esc(machine)}</span></td>` : "";
+  const name = p
+    ? `<span class="dot" style="background:var(--${p.live ? "live" : "dead"})"></span> <span class="proj" style="font-weight:600">${esc(p.name)}</span> <span class="hint">· ${esc(proj(s.cwd))}</span>`
+    : `<span class="proj">${esc(proj(s.cwd))}</span>`;
+  return `<tr class="session" data-act="convo" data-sid="${esc(s.session_id)}" data-machine="${esc(machine)}" data-wake="${esc(s.wake || "")}" data-label="${esc(p ? p.name : proj(s.cwd).split("/").pop())}">
+    ${badgeCell}<td class="state ${s.state}${working ? " pulse" : ""}">${s.state.replace("_", " ")}</td>
+    <td>${name}<br>
+        <span class="hint${["blocked","needs_attention"].includes(s.state) ? " blocked" : ""}">${esc((["working", "starting"].includes(s.state) ? (s.hint || "") : (s.summary || "summarizing…")).slice(0, 110))}</span>${inboxNote(s.inbox)}</td>
+    <td class="age">${ageCell}</td>
+    <td class="sid">${esc(s.session_id.slice(0, 8))}<span class="copy" title="copy resume command"
+        data-act="copy-resume" data-sid="${esc(s.session_id)}">⧉</span><span
+        class="copy" title="mute nagger for this session"
+        data-act="mute" data-sid="${esc(s.session_id)}">🔕</span></td></tr>`;
+}
+
+// Personas with no status row yet (codex panes have no hooks) still get a line.
+function syntheticRow(p, machine, badge) {
+  const badgeCell = badge ? `<td><span class="machine-badge">${esc(machine)}</span></td>` : "";
+  return `<tr class="session" data-act="convo" data-sid="${esc(p.session_id)}" data-machine="${esc(machine)}" data-wake="instant" data-label="${esc(p.name)}">
+    ${badgeCell}<td class="state idle">${p.live ? "pane up" : "pane down"}</td>
+    <td><span class="dot" style="background:var(--${p.live ? "live" : "dead"})"></span> <span class="proj" style="font-weight:600">${esc(p.name)}</span> <span class="hint">· ${esc(proj(p.cwd))}${p.harness === "codex" ? " · codex" : ""}</span></td>
+    <td class="age"></td><td class="sid">${esc(String(p.session_id).slice(0, 8))}</td></tr>`;
+}
+
+function render(machines) {
+  installDelegation();
+  lastData = machines;
+  document.querySelectorAll("#sortbar button[data-sort]").forEach(
+    b => b.classList.toggle("active", b.dataset.sort === sortMode));
+  const root = document.getElementById("machines");
+  root.innerHTML = "";
+  if (sortMode === "machine") renderByMachine(machines, root);
+  else renderFlat(machines, root);
+  document.getElementById("updated").textContent =
+    "updated " + new Date().toLocaleTimeString();
+}
+
+function renderByMachine(machines, root) {
+  for (const m of machines) {
+    const card = document.createElement("div");
+    card.className = "machine";
+    const all = m.sessions || [];
+    const closedCount = all.filter(s => s.state === "closed").length;
+    const sessions = showClosed.has(m.machine) ? all : all.filter(s => s.state !== "closed");
+    const seen = new Set(sessions.map(s => s.session_id));
+    const extras = (m.personas || []).filter(p => !seen.has(p.session_id));
+    let html = `<div class="machine-head"><span class="machine-name">${esc(m.machine)}</span>`;
+    html += m.error ? `<span class="machine-err">${esc(m.error)}</span>`
+                    : `<span class="count">${sessions.length} session${sessions.length === 1 ? "" : "s"}` +
+                      (closedCount ? ` · <a class="closed-toggle" href="#"
+                         onclick="event.preventDefault();toggleClosed('${esc(m.machine)}')">${
+                         showClosed.has(m.machine) ? "hide" : "show"} ${closedCount} closed</a>` : "") +
+                      `</span>`;
+    if (!m.error) html += `<button class="newbtn" data-act="create" data-machine="${esc(m.machine)}">+ new session</button>`;
+    html += `</div>`;
+    if (sessions.length || extras.length) {
+      sessions.sort((a, b) => stateRank(a) - stateRank(b) || (b.last_event_ts || 0) - (a.last_event_ts || 0));
+      html += "<table>" + sessions.map(s => sessionRow(s, m.machine, false, personaFor(m, s.session_id))).join("")
+            + extras.map(p => syntheticRow(p, m.machine, false)).join("") + "</table>";
+    } else if (!m.error) {
+      html += `<div class="empty">${closedCount ? "" : "no agents yet · + new session"}</div>`;
+    }
+    card.innerHTML = html;
+    root.appendChild(card);
+  }
+}
+
+function renderFlat(machines, root) {
+  // Flatten every machine's sessions into one list, each tagged with its host.
+  const rows = [];
+  const extras = [];
+  let closedCount = 0, errors = [];
+  for (const m of machines) {
+    if (m.error) { errors.push(`${m.machine}: ${m.error}`); continue; }
+    const seen = new Set((m.sessions || []).map(s => s.session_id));
+    for (const p of (m.personas || []))
+      if (!seen.has(p.session_id)) extras.push([p, m.machine]);
+    for (const s of (m.sessions || [])) {
+      if (s.state === "closed") { closedCount++; if (!showClosedAll) continue; }
+      rows.push({ s, machine: m.machine, p: personaFor(m, s.session_id) });
+    }
+  }
+  const cmp = sortMode === "recent"
+    ? (a, b) => (b.s.last_event_ts || 0) - (a.s.last_event_ts || 0)
+    : (a, b) => stateRank(a.s) - stateRank(b.s) ||
+        // within a state: waiting -> longest-waiting first; else most recent first
+        (isWaiting(a.s) ? (a.s.last_event_ts || 0) - (b.s.last_event_ts || 0)
+                        : (b.s.last_event_ts || 0) - (a.s.last_event_ts || 0));
+  rows.sort(cmp);
+
+  const waiting = rows.filter(r => isWaiting(r.s)).length;
+  const card = document.createElement("div");
+  card.className = "machine";
+  let html = `<div class="machine-head"><span class="machine-name">${
+      sortMode === "attention" ? "needs attention" : "most recent"}</span>` +
+    `<span class="count">${rows.length} session${rows.length === 1 ? "" : "s"}` +
+    (sortMode === "attention" && waiting ? ` · ${waiting} waiting on you` : "") +
+    (closedCount ? ` · <a class="closed-toggle" href="#"
+       onclick="event.preventDefault();toggleClosedAll()">${
+       showClosedAll ? "hide" : "show"} ${closedCount} closed</a>` : "") + `</span></div>`;
+  if (errors.length)
+    html += `<div class="empty" style="color:var(--dead)">${esc(errors.join(" · "))}</div>`;
+  html += (rows.length || extras.length)
+    ? "<table>" + rows.map(r => sessionRow(r.s, r.machine, true, r.p)).join("")
+      + extras.map(([p, mc]) => syntheticRow(p, mc, true)).join("") + "</table>"
+    : `<div class="empty">nothing ${sortMode === "attention" ? "waiting" : "active"}</div>`;
+  card.innerHTML = html;
+  root.appendChild(card);
+}
+
+let convoTimer = null;
+
+function closeConvo() {
+  if (convoTimer) { clearInterval(convoTimer); convoTimer = null; }
+  const existing = document.getElementById("convo-row");
+  if (existing) existing.remove();
+  openSid = null;
+}
+
+function toggleConvo(tr, sid, machine, wake, label) {
+  const wasOpen = openSid === sid;
+  closeConvo();
+  if (wasOpen) { tick(); return; }  // second click closes
+  openSid = sid;
+  window._panelWake = wake;
+  const row = document.createElement("tr");
+  row.id = "convo-row";
+  row.className = "convo-row";
+  const wakeHint = wake === "instant"
+    ? "⚡ live persona · your message becomes a turn immediately"
+    : wake === "resumable"
+    ? "◌ not open anywhere · sends queue; use run it now for an immediate reply"
+    : "⏸ likely open in an app · sends deliver with its next turn there (fork-safe: no forced turns)";
+  row.innerHTML = `<td colspan="5"><div id="convo-body" class="hint">loading…</div>
+    <div class="hint" style="margin-top:8px">${wakeHint}</div>
+    <div id="convo-notice"></div>
+    <div class="convo-send">
+      <input id="convo-input" placeholder="message ${esc(label || sid.slice(0, 8))}…"
+             onkeydown="if(event.key==='Enter')sendMsg('${sid}','${machine}')">
+      <button onclick="sendMsg('${sid}','${machine}')">Send</button>
+    </div></td>`;
+  tr.after(row);
+  loadConvo(sid, machine);
+  convoTimer = setInterval(() => loadConvo(sid, machine), 4000);  // live replies
+}
+
+async function loadConvo(sid, machine) {
+  const el = document.getElementById("convo-body");
+  if (!el || openSid !== sid) return;
+  try {
+    const msgs = await (await fetch(`${BASE}/tail?sid=${sid}&machine=${machine}&n=10`)).json();
+    if (msgs.error) { el.textContent = msgs.error; return; }
+    el.className = "";
+    el.innerHTML = msgs.length ? msgs.map(m => {
+      if (m.role === "tool")
+        return `<div class="msg tool">⚙ ${esc(m.text)}</div>`;
+      if (m.role === "assistant")
+        return `<div class="msg assistant"><span class="who">assistant</span><span class="md">${md(m.text)}</span></div>`;
+      return `<div class="msg user"><span class="who">user</span>${esc(m.text)}</div>`;
+    }).join("") : `<div class="empty">no messages yet</div>`;
+  } catch (e) {
+    el.textContent = "tail failed: " + e;
+  }
+}
+
+async function sendMsg(sid, machine, forceText) {
+  const input = document.getElementById("convo-input");
+  const text = forceText || (input.value || "").trim();
+  if (!text) return;
+  if (!forceText) input.value = "";
+  const notice = document.getElementById("convo-notice");
+  try {
+    const r = await (await fetch(BASE + "/send", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({sid, machine, text, force: !!forceText}),
+    })).json();
+    if (r.error) { toast("send failed: " + r.error); return; }
+    if (r.mode === "inbox" && notice) {
+      // Not a persona: queued for its next turn. Offer to fire a turn now.
+      window._pendingForce = text;
+      const canForce = window._panelWake === "resumable";
+      notice.innerHTML = `<div class="hint" style="margin-top:6px">${canForce
+        ? `queued to inbox ·
+           <a href="#" style="color:var(--working)"
+              onclick="event.preventDefault();this.parentNode.textContent='starting turn…';
+                       sendMsg('${sid}','${machine}', window._pendingForce)">run it now</a>`
+        : "queued · delivers next time this session gets a turn (e.g. your next message to it in the app)"}</div>`;
+    } else {
+      if (notice) notice.innerHTML = "";
+      toast("sent · " + (r.mode || "ok"));
+    }
+  } catch (e) {
+    toast("send FAILED: dashboard server unreachable");
+    if (input && !forceText) input.value = text;  // give the draft back
+    return;
+  }
+  setTimeout(() => loadConvo(sid, machine), 2500);
+}
+
+// --- new session modal -------------------------------------------------
+let modal = null;  // {machine, path} while open; pauses auto-refresh
+
+function openCreate(machine) {
+  const names = (lastData || []).filter(m => !m.error).map(m => m.machine);
+  if (!names.length) { toast("no machines available"); return; }
+  if (!machine || !names.includes(machine)) machine = names[0];
+  modal = { machine, path: "" };
+  const bg = document.createElement("div");
+  bg.id = "modal-bg";
+  bg.onclick = e => { if (e.target === bg) closeModal(); };
+  const machineField = names.length > 1
+    ? `<label for="new-machine">computer</label>
+       <select id="new-machine" onchange="changeCreateMachine(this.value)">${
+         names.map(n => `<option${n === machine ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>`
+    : "";
+  bg.innerHTML = `<div id="modal">
+    <h2>new session${names.length > 1 ? "" : ` <span class="mdim">on ${esc(machine)}</span>`}</h2>
+    ${machineField}
+    <label for="new-name">name</label>
+    <input id="new-name" autocomplete="off" spellcheck="false">
+    <label for="new-model">model</label>
+    <select id="new-model"><option>loading…</option></select>
+    <label>folder</label>
+    <div id="dir-path">…</div>
+    <div id="dir-list"><div class="dir-row up">loading…</div></div>
+    <label for="new-prompt">first message <span style="text-transform:none;font-weight:400">· optional</span></label>
+    <textarea id="new-prompt" placeholder="what should it start working on?"></textarea>
+    <div class="modal-actions">
+      <span class="spacer">spawns a live persona · wakeable · on your phone via remote control</span>
+      <button id="cancel-btn" onclick="closeModal()">cancel</button>
+      <button id="create-btn" onclick="submitCreate()">Create</button>
+    </div></div>`;
+  document.body.appendChild(bg);
+  document.getElementById("new-name").focus();
+  document.addEventListener("keydown", modalKeys);
+  loadModels();
+  loadDirs("");
+}
+
+const fmtCtx = n => !n ? "" : n >= 1e6 ? (n / 1e6) + "M" : Math.round(n / 1000) + "K";
+let modelList = null;  // cached across modal opens
+async function loadModels() {
+  const sel = document.getElementById("new-model");
+  try {
+    if (!modelList) modelList = await (await fetch(BASE + "/models")).json();
+    if (!sel) return;
+    if (!modelList.length) { sel.innerHTML = `<option value="">CLI default</option>`; return; }
+    // First option pins the top-of-quality model explicitly (Fable today), so
+    // the persona records it; the rest follow in quality order.
+    sel.innerHTML = modelList.map((m, i) =>
+      `<option value="${esc(m.id)}">${i === 0 ? "★ " : ""}${esc(m.display_name)}${
+        m.context ? " · " + fmtCtx(m.context) : ""}</option>`).join("");
+  } catch (e) {
+    if (sel) sel.innerHTML = `<option value="">CLI default</option>`;
+  }
+}
+
+function changeCreateMachine(name) {
+  if (!modal) return;
+  modal.machine = name;
+  loadDirs("");  // folders are per-computer; reset the browser to its ~/code
+}
+
+function modalKeys(e) { if (e.key === "Escape") closeModal(); }
+
+function closeModal() {
+  const bg = document.getElementById("modal-bg");
+  if (bg) bg.remove();
+  document.removeEventListener("keydown", modalKeys);
+  modal = null;
+}
+
+async function loadDirs(path) {
+  const list = document.getElementById("dir-list");
+  try {
+    const d = await (await fetch(`${BASE}/dirs?machine=${modal.machine}&path=${encodeURIComponent(path)}`)).json();
+    if (d.error) { list.innerHTML = `<div class="dir-row up">${esc(d.error)}</div>`; return; }
+    if (!modal) return;
+    modal.path = d.path;
+    document.getElementById("dir-path").textContent = d.path;
+    const name = document.getElementById("new-name");
+    name.placeholder = d.path.split("/").pop().toLowerCase();
+    // data-dir + delegated listener, not inline onclick: a dir name with a
+    // quote survives esc() into the attribute but would break out of an inline
+    // JS string (the browser HTML-decodes the attribute before the JS parses).
+    list.innerHTML =
+      (d.parent ? `<div class="dir-row up" data-dir="${esc(d.parent)}">‹ ..</div>` : "") +
+      (d.dirs.map(n => `<div class="dir-row" data-dir="${esc(d.path + "/" + n)}">${esc(n)}/</div>`).join("") ||
+       `<div class="dir-row up">no subfolders · sessions start here</div>`);
+    list.querySelectorAll(".dir-row[data-dir]").forEach(el =>
+      el.addEventListener("click", () => loadDirs(el.dataset.dir)));
+  } catch (e) {
+    list.innerHTML = `<div class="dir-row up">folder listing failed</div>`;
+  }
+}
+
+async function submitCreate() {
+  const btn = document.getElementById("create-btn");
+  const nameEl = document.getElementById("new-name");
+  const name = (nameEl.value || nameEl.placeholder || "").trim();
+  const prompt = document.getElementById("new-prompt").value.trim();
+  if (!name || !modal.path) return;
+  btn.disabled = true;
+  btn.textContent = "creating…";
+  try {
+    const model = document.getElementById("new-model")?.value || "";
+    const r = await (await fetch(BASE + "/create", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({machine: modal.machine, name, cwd: modal.path, prompt, model}),
+    })).json();
+    if (r.error) {
+      toast("create failed: " + r.error);
+      btn.disabled = false; btn.textContent = "Create";
+      return;
+    }
+    toast(`created ${r.created} · ${(r.session_id || "").slice(0, 8)}`);
+    closeModal();
+    tick();
+  } catch (e) {
+    toast("create FAILED: dashboard server unreachable");
+    btn.disabled = false; btn.textContent = "Create";
+  }
+}
+
+async function getData() {
+  return await (await fetch(BASE + "/data")).json();
+}
+
+let operatorLoaded = false;
+async function loadOperator() {
+  try {
+    const o = await (await fetch(BASE + "/operator")).json();
+    const sel = document.getElementById("operator-pick");
+    sel.innerHTML = `<option value="">none</option>` +
+      o.machines.map(m => `<option value="${esc(m)}"${m === o.machine ? " selected" : ""}>${esc(m)}</option>`).join("");
+    if (!operatorLoaded) {
+      sel.addEventListener("change", async () => {
+        const machine = sel.value;
+        if (!machine) return;
+        sel.disabled = true;
+        toast(`moving operator to ${machine}…`);
+        try {
+          const r = await (await fetch(BASE + "/operator", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ machine }) })).json();
+          toast(r.error ? `operator: ${r.error}` : `operator now on ${machine}`);
+        } catch (e) { toast("operator change failed"); }
+        sel.disabled = false;
+      });
+      operatorLoaded = true;
+    }
+  } catch (e) { /* server may be pre-operator; leave the picker at none */ }
+}
+
+async function tick() {
+  if (openSid || modal) return;  // don't clobber an open panel, typed text, or the modal
+  if (BASE === null) BASE = await resolveBase();
+  if (!operatorLoaded) loadOperator();  // once: populate the picker without fighting the dropdown
+  try {
+    render(await getData());
+  } catch (e) {
+    document.getElementById("updated").textContent =
+      "no data · start the server: fleet/fleet.py dashboard";
+  }
+}
+tick();
+setInterval(tick, 5000);
+</script>
+</body>
+</html>

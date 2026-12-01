@@ -1,0 +1,7 @@
+build/
+node_modules/
+ota/
+
+# The Action button Shortcut is built and signed locally (voice/ios/shortcuts/make_shortcut.py);
+# it carries your Apple team id, so it is never committed.
+*.shortcut

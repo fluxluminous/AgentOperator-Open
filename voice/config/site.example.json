@@ -1,0 +1,16 @@
+{
+  "owner_name": "Alex",
+  "bridge_url": "https://yourmac.your-tailnet.ts.net:8444",
+  "machine_emoji": { "yourmac": "💻", "othermac": "🖥️" },
+  "uploads_dir": null,
+  "scratch_dir": null,
+  "ios": {
+    "team_id": "ABCDE12345",
+    "bundle_id": "com.example.agentoperator",
+    "device": "Alex's iPhone"
+  },
+  "mac": {
+    "bundle_id": "com.example.agentoperator.mac",
+    "install_hosts": ["othermac"]
+  }
+}

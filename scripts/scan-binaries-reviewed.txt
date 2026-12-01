@@ -1,0 +1,3 @@
+# Binaries a person has looked at and found clean, for scripts/scan-personal.py.
+# One per line: "<sha256>  <path>" (path relative to the repo root). A changed file is
+# flagged again. Empty for now: every tracked binary passes the scanner on its own.

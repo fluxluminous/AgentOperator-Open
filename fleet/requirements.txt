@@ -1,0 +1,3 @@
+# The fleet MCP server (fleet.py serve). Hooks and the CLI need only the standard library.
+#   python3 -m venv fleet/.venv && fleet/.venv/bin/pip install -r fleet/requirements.txt
+mcp<2

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.agentoperator.bridge</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/alex/code/AgentOperator/voice/bridge/run.sh</string>
+  </array>
+  <key>WorkingDirectory</key><string>/Users/alex/code/AgentOperator/voice/bridge</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/Users/alex/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>HOME</key><string>/Users/alex</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <!-- The phone's live connection: scheduled like an app, never throttled as a background job
+       (2026-11-28: other projects pushed load above 40 and the phone showed Reconnecting).
+       No Nice key: a negative nice needs root. voice/scripts/apply-priority.sh updates an
+       installed copy. -->
+  <key>ProcessType</key><string>Interactive</string>
+  <key>StandardOutPath</key><string>/Users/alex/code/AgentOperator/voice/bridge/logs/bridge.out.log</string>
+  <key>StandardErrorPath</key><string>/Users/alex/code/AgentOperator/voice/bridge/logs/bridge.err.log</string>
+</dict>
+</plist>

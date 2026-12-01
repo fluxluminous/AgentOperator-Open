@@ -1,0 +1,21 @@
+⏺ Here are the numbers:                                         │src/app.py
+                                                                │────────────────────────────────────────
+  │ Task     │ Hours │                                          │  1  line 1 of the file
+  ├──────────┼───────┤                                          │  2  line 2 of the file
+  │ Proofing │ 12    │                                          │  3  line 3 of the file
+  │ Shelving │ 7     │                                          │  4  line 4 of the file
+                                                                │  5  line 5 of the file
+[38;5;153m────────────────────────────────────────────────────────────────[39m│  6  line 6 of the file
+ [1m[38;5;153mBash command[0m                                                   │  7  line 7 of the file
+ [38;5;246mRun the unit tests[39m                                             │  8  line 8 of the file
+[38;5;239m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌[39m│  9  line 9 of the file
+ npm test -- --runInBand                                        │ 10  line 10 of the file
+[38;5;239m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌[39m│ 11  line 11 of the file
+ Do you want to proceed?                                        │ 12  line 12 of the file
+ [38;5;153m❯[39m [38;5;246m1. [38;5;153mYes[39m                                                       │ 13  line 13 of the file
+   [38;5;246m2. [39mYes, and don't ask again for npm test commands in         │ 14  line 14 of the file
+      /Users/sample/code/proj                                   │ 15  line 15 of the file
+   [38;5;246m3. [39mNo, and tell Claude what to do differently (esc)          │ 16  line 16 of the file
+                                                                │ 17  line 17 of the file
+ [38;5;246mEsc to cancel · Tab to amend[39m                                   │ 18  line 18 of the file
+

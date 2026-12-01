@@ -1,0 +1,150 @@
+// Unit tests of the link's decisions (LinkPure.swift), compiled alone for macOS by
+// ios/scripts/test-link.sh.
+import Foundation
+
+var fails = 0
+var n = 0
+func check(_ ok: Bool, _ what: String) { n += 1; print((ok ? "ok   " : "FAIL ") + what); if !ok { fails += 1 } }
+
+// ---- pairing code
+let id = String(repeating: "ab", count: 32)
+let code = "agentoperator://pair?v=1&id=\(id)&relay=https%3A%2F%2Fusw1-1.relay.n0.iroh.link.%2F&s=ABCDEFGHIJKLMNOPQRSTUVWXYZ&exp=2000&n=the owner%27s%20Mac%20mini"
+switch LinkPairPayload.parse(code, now: 1000) {
+case .success(let p):
+    check(p.id == id && p.secret == "ABCDEFGHIJKLMNOPQRSTUVWXYZ" && p.expires == 2000, "code: id, secret, expiry")
+    check(p.relay == "https://usw1-1.relay.n0.iroh.link./" && !p.relayCustom, "code: relay decoded, n0 mode")
+    check(p.name == "The owner's Mac mini", "code: name decoded")
+    let req = try! JSONSerialization.jsonObject(with: p.request(deviceName: "iPhone").dropLast()) as! [String: Any]
+    check(req["v"] as? Int == 1 && req["secret"] as? String == p.secret && req["name"] as? String == "iPhone", "pair request: v, secret, name")
+    check(p.request(deviceName: "x").last == 0x0A, "pair request ends with a newline")
+case .failure(let e): check(false, "code parses (\(e))")
+}
+check(LinkPairPayload.parse("  \(code)\n", now: 1000) != .failure(.notACode), "code: surrounding space ignored")
+check(LinkPairPayload.parse(code, now: 2000) == .failure(.expired), "code: expired at its expiry second")
+check(LinkPairPayload.parse(code + "&rm=custom", now: 1).map(\.relayCustom) == .success(true), "code: rm=custom with a relay")
+check(LinkPairPayload.parse("agentoperator://pair?v=1&id=\(id)&s=A&exp=9&rm=custom", now: 1).map(\.relayCustom) == .success(false), "code: rm=custom without a relay is ignored")
+check(LinkPairPayload.parse("https://example.com", now: 1) == .failure(.notACode), "code: other text refused")
+check(LinkPairPayload.parse(code.replacingOccurrences(of: "v=1", with: "v=2"), now: 1) == .failure(.version), "code: other version refused")
+check(LinkPairPayload.parse("agentoperator://pair?v=1&id=xyz&s=A&exp=9", now: 1) == .failure(.badID), "code: bad id refused")
+check(LinkPairPayload.parse("agentoperator://pair?v=1&id=\(id)&exp=9", now: 1) == .failure(.missing("s")), "code: missing secret refused")
+check(LinkPairPayload.parse("agentoperator://pair?v=1&id=\(id)&s=A", now: 1) == .failure(.missing("exp")), "code: missing expiry refused")
+check(LinkPairPayload.Problem.expired.text.contains("expired"), "problems have plain sentences")
+
+check(LinkPairAnswer.parse(Data("{\"ok\":true,\"mac_name\":\"studiomac\"}\n".utf8)) == .paired(macName: "studiomac"), "answer: paired")
+check(LinkPairAnswer.parse(Data("{\"ok\":false,\"error\":\"wrong pairing code\"}\n".utf8)) == .refused("Wrong code. Ask for a new one at the Mac."), "answer: wrong code")
+check(LinkPairAnswer.parse(Data("{\"ok\":false,\"error\":\"pairing code expired\"}".utf8)) == .refused("This code has expired. Ask for a new one at the Mac."), "answer: expired")
+check(LinkPairAnswer.parse(Data()) == .refused("The Mac did not answer."), "answer: empty")
+
+// ---- paired Macs
+let m1 = LinkMac(id: id, relay: nil, relayCustom: false, name: "one", pairedAt: 1)
+let m2 = LinkMac(id: String(repeating: "cd", count: 32), relay: "https://r/", relayCustom: true, name: "two", pairedAt: 2)
+var list = LinkMac.adding(m1, to: [])
+list = LinkMac.adding(m2, to: list)
+check(list.map(\.name) == ["two", "one"], "Macs: the newest first")
+list = LinkMac.adding(LinkMac(id: id, relay: nil, relayCustom: false, name: "one again", pairedAt: 3), to: list)
+check(list.map(\.name) == ["one again", "two"], "Macs: pairing again replaces the entry")
+check(LinkMac.decodeList(LinkMac.encodeList(list)) == list, "Macs: stored and read back")
+check(LinkMac.decodeList(Data("junk".utf8)).isEmpty && LinkMac.decodeList(nil).isEmpty, "Macs: junk reads as none")
+check(m1.shortID == "ababababab", "Macs: short id")
+
+// ---- route choice
+typealias P = LinkPolicy
+check(P.order(mode: .auto, paired: true, tailscaleSet: true, tailscaleUp: true) == [.tailscale, .link], "Automatic, Tailscale up: Tailscale first")
+check(P.order(mode: .auto, paired: true, tailscaleSet: true, tailscaleUp: nil) == [.tailscale, .link], "Automatic, not yet known: Tailscale first")
+check(P.order(mode: .auto, paired: true, tailscaleSet: true, tailscaleUp: false) == [.link, .tailscale], "Automatic, Tailscale down: the link first")
+check(P.order(mode: .auto, paired: false, tailscaleSet: true, tailscaleUp: false) == [.tailscale], "Automatic, no pairing: Tailscale only (unchanged)")
+check(P.order(mode: .tailscale, paired: true, tailscaleSet: true, tailscaleUp: false) == [.tailscale], "Tailscale only: never the link")
+check(P.order(mode: .link, paired: true, tailscaleSet: true, tailscaleUp: true) == [.link], "Link only: never Tailscale")
+check(P.order(mode: .link, paired: false, tailscaleSet: true, tailscaleUp: true) == [.tailscale], "Link only with no pairing: Tailscale, so the app still loads")
+check(P.order(mode: .auto, paired: true, tailscaleSet: false, tailscaleUp: nil) == [.link], "no Tailscale address: the link")
+check(P.order(mode: .tailscale, paired: false, tailscaleSet: false, tailscaleUp: nil).isEmpty, "nothing to try: empty")
+
+// ---- backoff
+var b = LinkBackoff()
+check((0..<7).map { _ in b.next() } == [0.5, 1, 2, 4, 8, 15, 15], "backoff: 0.5 s doubling to 15 s")
+b.reset()
+check(b.next() == 0.5, "backoff: starts over after reset")
+check(b.next(refused: true) == 30, "backoff: 30 s when the Mac refused us")
+
+// ---- state
+check(LinkState.from(paths: []) == .connecting, "no path yet: connecting")
+check(LinkState.from(paths: [(selected: false, relay: true, rttMs: 90)]) == .connecting, "no selected path: connecting")
+check(LinkState.from(paths: [(selected: true, relay: true, rttMs: 90), (selected: false, relay: false, rttMs: 3)]) == .relayed(rttMs: 90), "selected relay path: relayed")
+check(LinkState.from(paths: [(selected: false, relay: true, rttMs: 90), (selected: true, relay: false, rttMs: 3)]) == .direct(rttMs: 3), "selected IP path: direct")
+check(LinkState.isRefusal("closed by peer: 401 not paired") && LinkState.isRefusal("ApplicationClosed(403, revoked)"), "not paired and revoked are refusals")
+check(!LinkState.isRefusal("timed out") && !LinkState.isRefusal("connection lost"), "a timeout is not a refusal")
+check(LinkState.direct(rttMs: 1).connected && LinkState.relayed(rttMs: 1).connected && !LinkState.down.connected && !LinkState.connecting.connected, "connected means direct or relayed")
+
+var st = LinkStatus()
+check(st.line == "Off" && st.json["enabled"] as? Bool == false, "status: off")
+st = LinkStatus(enabled: true, mode: .auto, mac: "studiomac", link: .direct(rttMs: 12), route: .link, tailscaleUp: false)
+check(st.line == "Direct to studiomac, 12 ms", "status line: direct")
+check(st.json["state"] as? String == "direct" && st.json["route"] as? String == "link" && st.json["rtt_ms"] as? UInt64 == 12 && st.json["tailscale"] as? Bool == false, "status json: state, route, rtt, tailscale")
+st.link = .relayed(rttMs: 96)
+check(st.line == "Through a relay to studiomac, 96 ms", "status line: relayed")
+st.link = .down
+check(st.line == "Cannot reach studiomac", "status line: down")
+st.link = .refused
+check(st.line.contains("Pair again"), "status line: refused says pair again")
+st.route = .tailscale
+check(st.line == "Cannot reach studiomac over Tailscale", "status line: Tailscale route, Tailscale down")
+st.tailscaleUp = true
+check(st.line == "Tailscale", "status line: Tailscale route")
+st = LinkStatus(enabled: true, mode: .auto, mac: nil, link: .off, route: nil, tailscaleUp: nil)
+check(st.line == "Not paired yet", "status line: not paired")
+st = LinkStatus(enabled: true, mode: .auto, mac: "m", link: .relayed(rttMs: 5), route: nil, tailscaleUp: nil)
+check(st.line == "Ready: through a relay to m", "status line: ready before the first request")
+check(LinkMode.allCases.map(\.title) == ["Automatic", "Tailscale only", "Link only"], "mode titles")
+
+// ---- the gate
+let tok = "tok-0123456789abcdef"
+func head(_ lines: [String]) -> Data { Data((lines.joined(separator: "\r\n") + "\r\n\r\n").utf8) }
+let port: UInt16 = 48010
+check(LinkGate.check(head: head(["GET / HTTP/1.1", "Host: 127.0.0.1:48010", "Cookie: a=b; ao_link=\(tok); c=d"]), port: port, token: tok) == .allow, "gate: our cookie passes")
+check(LinkGate.check(head: head(["POST /api/x HTTP/1.1", "Host: localhost:48010", "X-AO-Link-Token: \(tok)"]), port: port, token: tok) == .allow, "gate: our header passes (native requests)")
+check(LinkGate.check(head: head(["GET /api/health HTTP/1.1", "Host: 127.0.0.1:48010"]), port: port, token: tok) == .refuse(403, "not this app"), "gate: no token refused")
+check(LinkGate.check(head: head(["GET / HTTP/1.1", "Host: 127.0.0.1:48010", "Cookie: ao_link=wrong-0123456789abcd"]), port: port, token: tok) == .refuse(403, "not this app"), "gate: wrong token refused")
+check(LinkGate.check(head: head(["GET / HTTP/1.1", "Host: 127.0.0.1:48010", "Accept: text/html", "Cookie: ao_link=wrong"]), port: port, token: tok) == .refuse(403, "not this app"), "gate: wrong token refused even for a page")
+check(LinkGate.check(head: head(["GET / HTTP/1.1", "Host: evil.example:48010", "Cookie: ao_link=\(tok)"]), port: port, token: tok) == .refuse(403, "wrong host"), "gate: another host name refused (a web page aiming a name at us)")
+check(LinkGate.check(head: head(["GET / HTTP/1.1", "Host: 127.0.0.1:48011", "Cookie: ao_link=\(tok)"]), port: port, token: tok) == .refuse(403, "wrong host"), "gate: another port refused")
+check(LinkGate.check(head: head(["GET / HTTP/1.1", "Host: 127.0.0.1:48010", "Host: 127.0.0.1:48010", "Cookie: ao_link=\(tok)"]), port: port, token: tok) == .refuse(403, "wrong host"), "gate: two Host lines refused")
+check(LinkGate.check(head: head(["GET / HTTP/1.1", "Cookie: ao_link=\(tok)"]), port: port, token: tok) == .refuse(403, "wrong host"), "gate: no Host refused")
+check(LinkGate.check(head: head(["GET / HTTP/1.1", "Host: 127.0.0.1:48010", "Accept: text/html,application/xhtml+xml"]), port: port, token: tok) == .retryPage, "gate: a page load with no cookie yet gets the retry page")
+check(LinkGate.check(head: head(["POST / HTTP/1.1", "Host: 127.0.0.1:48010", "Accept: text/html"]), port: port, token: tok) == .refuse(403, "not this app"), "gate: a POST never gets the retry page")
+check(LinkGate.check(head: head(["garbage"]), port: port, token: tok) == .refuse(400, "bad request"), "gate: not HTTP refused")
+check(LinkGate.check(head: head(["GET / HTTP/1.1", "Host: 127.0.0.1:48010", "Cookie: ao_link="]), port: port, token: "") == .refuse(400, "bad request"), "gate: an empty token never passes")
+check(LinkGate.sameBytes("abc", "abc") && !LinkGate.sameBytes("abc", "abd") && !LinkGate.sameBytes("abc", "ab"), "gate: comparison")
+let two = Data("GET / HTTP/1.1\r\nHost: x\r\n\r\nBODY".utf8)
+check(LinkGate.headEnd(two) == two.count - 4, "gate: finds the end of the head")
+check(LinkGate.headEnd(Data("GET / HTTP/1.1\r\nHost: x\r\n".utf8)) == nil, "gate: incomplete head")
+let sliced = Data("xxGET / HTTP/1.1\r\n\r\n".utf8).dropFirst(2)
+check(LinkGate.headEnd(sliced) == sliced.count, "gate: offsets are right for a slice")
+let ref = String(data: LinkGate.refusal(403, "not this app"), encoding: .utf8)!
+check(ref.hasPrefix("HTTP/1.1 403 Forbidden\r\n") && ref.contains("Connection: close") && ref.contains("ao-link-proxy"), "gate: refusal is a whole response")
+let rp = String(data: LinkGate.retryPage, encoding: .utf8)!
+check(rp.hasPrefix("HTTP/1.1 200 OK\r\n") && rp.contains("location.reload()") && !rp.contains(tok), "gate: retry page reloads and holds no token")
+let cl = Int(rp.components(separatedBy: "Content-Length: ")[1].components(separatedBy: "\r\n")[0])!
+check(cl == rp.components(separatedBy: "\r\n\r\n").dropFirst().joined(separator: "\r\n\r\n").utf8.count, "gate: retry page length is right")
+
+check(LinkGate.isPageLoad(head(["GET / HTTP/1.1", "Host: x", "Accept: text/html,*/*"])) && !LinkGate.isPageLoad(head(["GET /api/health HTTP/1.1", "Accept: */*"])) && !LinkGate.isPageLoad(head(["POST / HTTP/1.1", "Accept: text/html"])), "gate: knows a page load from a fetch")
+let dp = String(data: LinkGate.downPage, encoding: .utf8)!
+check(dp.hasPrefix("HTTP/1.1 503 ") && dp.contains("Cannot reach your Mac") && dp.contains("Plugins.Link"), "gate: the cannot-reach page offers the connection screen")
+
+// ---- Tailscale address
+check(LinkTarget.parse("https://studiomac.tail.ts.net:8444") == LinkTarget(host: "studiomac.tail.ts.net", port: 8444, tls: true), "target: https with a port")
+check(LinkTarget.parse("https://mac.example") == LinkTarget(host: "mac.example", port: 443, tls: true), "target: https default port")
+check(LinkTarget.parse("http://10.0.0.5:8010/") == LinkTarget(host: "10.0.0.5", port: 8010, tls: false), "target: plain http")
+check(LinkTarget.parse("http://127.0.0.1:48010") == nil && LinkTarget.parse("http://localhost:48010/") == nil, "target: never the proxy itself")
+check(LinkTarget.parse("ftp://x") == nil && LinkTarget.parse("") == nil, "target: other schemes refused")
+
+// ---- carrying web storage
+check(LinkCarry.origin(of: "https://StudioMac.ts.net:8444/x?y") == "https://studiomac.ts.net:8444", "origin: scheme, host, port")
+check(LinkCarry.origin(of: "http://127.0.0.1:48010/") == "http://127.0.0.1:48010", "origin: the proxy")
+let script = LinkCarry.applyScript(items: "{\"ls\":[[\"a\",\"1\\\"</script>\"]],\"outbox\":[]}", to: "http://127.0.0.1:48010", stamp: "s1")
+check(script.contains("location.origin !== \"http:\\/\\/127.0.0.1:48010\"") && script.contains("\"s1\""), "carry script: guarded by origin and stamp")
+check(!script.contains("</script>\"]]\"") && script.contains("JSON.parse("), "carry script: items are a quoted string, parsed in the page")
+check(LinkCarry.dumpScript.contains("indexedDB.open(\"fleetvoice-outbox\", 1)") && LinkCarry.dumpScript.contains("createObjectStore(\"items\", { keyPath: \"id\" })")
+      && script.contains("createObjectStore(\"items\", { keyPath: \"id\" })"), "carry: the outbox database is opened the way outbox.js opens it")
+
+print(fails == 0 ? "PASS \(n) checks" : "FAIL \(fails) of \(n)")
+exit(fails == 0 ? 0 : 1)

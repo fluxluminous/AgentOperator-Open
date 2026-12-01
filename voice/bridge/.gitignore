@@ -1,0 +1,10 @@
+.venv/
+logs/
+config/*.json
+!config/*.example.json
+config/*.jsonl
+config/*.jsonl.1
+__pycache__/
+.pytest_cache/
+config/blend-cache/
+release/

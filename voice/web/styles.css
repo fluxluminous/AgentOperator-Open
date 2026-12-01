@@ -1,0 +1,1236 @@
+:root {
+  --bg: #0f1115;
+  --panel: #161a21;
+  --panel-2: #1d222b;
+  --line: #2a303b;
+  --text: #e6e9ef;
+  --muted: #8b93a3;
+  --faint: #5c6473;
+  --accent: #5b9dff;
+  --accent-2: #2f6fe0;
+  --ok: #3ccf8e;
+  --warn: #f2b84b;
+  --bad: #ff6b6b;
+  --user: #233149;
+  --assistant: #1b2028;
+  --radius: 12px;
+  --tap: 48px;
+  color-scheme: dark;
+}
+
+/* Stacking: one scale for the whole page. A thing only ever covers the rows above its own.
+ * Nothing in .layout or .main makes a stacking context, so these numbers compare directly.
+ *   1-9    the page itself: transport 5, swipe pane 4 and its line 5, sticky heads 2-3
+ *   20-45  floats over the transcript: notices ("X has something") 25, attach and hold menus 30,
+ *          swipe name 30, alert banner 35, Jump to current 41, read caret 50 (read mode only)
+ *   55-56  the Sessions drawer on a phone: its scrim 55, the drawer 56
+ *   60     small dialogs and tips: speed dialog, read hint, copy chip
+ *   80     sheets: Settings, Plan usage
+ *   90-91  modal over a sheet: session menu and rename (scrim 90, sheet 91), approval cards 90,
+ *          update bar 90, scrub badge 90; the resume button 95
+ *   100    toasts
+ *   120    the image viewer
+ * Rule: a float (20-45) never sits above a drawer, dialog, sheet or modal. A new overlay takes
+ * the number of its row; do not invent one in between. Checked by tests/stacking.check.mjs. */
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  touch-action: pan-x pan-y; /* no pinch or double-tap zoom anywhere (also user-scalable=no) */
+}
+button, input, select { font: inherit; color: inherit; }
+/* The phone's text size (I24): on iOS only (-webkit-touch-callout exists nowhere else), the root
+   takes the system body font, which follows the Text Size setting (17 px at the default). Body
+   text scales from it: 16 px at the default, as before, and at most 24 px at the largest sizes
+   so the layout holds. Desktop, the Mac app and Chrome keep 16 px. */
+@supports (-webkit-touch-callout: none) and (font: -apple-system-body) {
+  html { font: -apple-system-body; }
+  body { font-size: min(calc(1rem * 16 / 17), 24px); }
+}
+[hidden] { display: none !important; }
+
+/* Top bar */
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  padding-top: max(8px, env(safe-area-inset-top));
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  min-height: 56px;
+}
+/* The agent's name on one line, its machine as a small line under it; both end in an
+   ellipsis before anything else in the header gives way (the usage pill is never cut). */
+.active-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 600;
+  font-size: 16px;
+  line-height: 1.2;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.active-name .an-machine { display: block; font-size: 12px; font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.topbar > .btn, .topbar > .net-pill, .topbar > .health { flex: 0 0 auto; }
+.topbar > .quota-pill { flex: 0 0 auto; }
+.btn.ctl-open { width: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.ctl-open svg, .s-more svg { width: 20px; height: 20px; fill: currentColor; }
+.topbar > .net-pill { flex: 0 1 auto; min-width: 0; max-width: 26%; overflow: hidden; text-overflow: ellipsis; }
+.status-row { display: flex; justify-content: center; padding-bottom: 6px; position: relative; }
+/* The transport bar (app.js renderTransport): Previous, Play/Pause, Stop, Next, Speed, at the
+   right of the status row. Laid over the row (absolute), so showing or hiding it never moves
+   the mic button; the pill steps left and shortens to make room. While the owner holds the mic it
+   dims and takes no touches: listening wins. */
+.status-row.with-transport { justify-content: flex-start; padding-right: 242px; }
+.status-row.with-transport .status { min-width: 0; }
+.status-row.with-transport #statusText, .status-row.with-transport .status-flash { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.transport { position: absolute; right: 0; top: calc(50% - 3px); transform: translateY(-50%); z-index: 5;
+  display: flex; align-items: center; gap: 2px; transition: opacity 0.15s ease; }
+.transport[hidden] { display: none; }
+.transport.dim { opacity: 0.3; pointer-events: none; }
+.tp-btn { width: 42px; height: 42px; border-radius: 50%; border: 0; padding: 0; background: transparent; color: var(--text);
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+.tp-btn svg { width: 22px; height: 22px; fill: currentColor; }
+.tp-btn:active:not(:disabled) { background: var(--panel-2); }
+.tp-btn:disabled { opacity: 0.3; cursor: default; }
+.tp-btn:focus-visible, .tp-speed:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tp-play { background: var(--panel-2); }
+.tp-play .tp-i-pause, .transport[data-playing="true"] .tp-play .tp-i-play { display: none; }
+.transport[data-playing="true"] .tp-play .tp-i-pause { display: block; }
+.tp-speed { height: 42px; min-width: 56px; margin-left: 2px; padding: 0 6px; border-radius: 21px; border: 1px solid var(--line);
+  background: var(--panel-2); color: var(--text); font: inherit; font-size: 14px; font-variant-numeric: tabular-nums; text-align: center; text-align-last: center; cursor: pointer;
+  -webkit-appearance: none; appearance: none;
+  touch-action: none; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.tp-speed:disabled { opacity: 0.3; cursor: default; }
+.tp-speed.temp { color: var(--accent); border-color: var(--accent); }
+.tp-speed.dragging { background: var(--panel); }
+.speed-dialog { position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-end; justify-content: center;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); background: rgba(0, 0, 0, 0.45); }
+.speed-dialog[hidden] { display: none; }
+.sd-card { width: 100%; max-width: 380px; background: var(--panel); color: var(--text); border: 1px solid var(--line);
+  border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.3); }
+.sd-title { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sd-opts { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; } /* 0.75x to 4x: two rows of five */
+.sd-opt, .sd-back, .sd-done { height: 42px; border-radius: 21px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text);
+  font: inherit; font-size: 15px; font-variant-numeric: tabular-nums; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.sd-opt { padding: 0; min-width: 0; }
+.sd-opt.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text, #fff); font-weight: 600; }
+.sd-back { color: var(--accent); }
+.sd-back[hidden] { display: none; }
+.sd-done { background: transparent; }
+.sd-opt:focus-visible, .sd-back:focus-visible, .sd-done:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (max-width: 359px) {
+  .status-row.with-transport { padding-right: 230px; }
+  .tp-btn { width: 40px; height: 40px; }
+  .tp-speed { height: 40px; min-width: 52px; padding: 0 4px; }
+}
+@keyframes name-cue { from { opacity: 0.25; transform: translateX(var(--cue-x, 0)); } to { opacity: 1; transform: none; } }
+.active-name.cue { animation: name-cue 0.22s ease-out; }
+@keyframes rubber-l { 40% { transform: translateX(14px); } }
+@keyframes rubber-r { 40% { transform: translateX(-14px); } }
+.transcript.rubber-l { animation: rubber-l 0.28s ease-out; }
+.transcript.rubber-r { animation: rubber-r 0.28s ease-out; }
+.status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  font-size: 14px; /* the words are written as shown: "Hey" keeps its capital (W28) */
+}
+.status .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--faint); }
+/* Only sound that is moving pulses (a reply speaking, the owner's recording); every other state is a
+ * steady dot, so a pulse always means sound (standby, listening and thinking all
+ * pulsed, and read as "the agent is talking"). */
+.status[data-state="listening"] .dot { background: var(--ok); }
+.status[data-state="transcribing"] .dot { background: var(--warn); }
+.status[data-state="thinking"] .dot { background: var(--accent); }
+.status[data-state="waiting"] .dot { background: var(--warn); }
+.status[data-state="queued"] .dot { background: var(--accent); }
+.status[data-state="reconnecting"] .dot { background: transparent; box-shadow: inset 0 0 0 2px var(--warn); }
+.status[data-state="speaking"] .dot { background: #b58cff; animation: pulse 0.7s infinite; }
+/* A reply is queued but nothing is sounding (audio on its way, or paused): a steady hollow dot. */
+.status[data-state="audio-wait"] .dot, .status[data-state="audio-slow"] .dot, .status[data-state="audio-paused"] .dot { background: transparent; box-shadow: inset 0 0 0 2px #b58cff99; }
+@keyframes pulse { 50% { opacity: 0.35; } }
+/* A momentary confirmation of the owner's own action (cancelled, voice on or off, listening): the pill
+ * says it for about 2 s in place of the state word, then goes back. Never in the transcript. */
+.status-flash { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: calc(100vw - 80px);
+  animation: flash-in 0.15s ease-out; }
+.status-flash[hidden], .status.flashing #statusText { display: none; }
+/* Stop task (stoptask.js): a small stop at the end of the pill while the session works, so it
+   reads as "stop what it is doing", apart from the transport's playback stop. One tap stops (no
+   confirm); the pill then says what happened. In the pill's flow, so it never covers anything;
+   its touch area reaches past the circle (::after). */
+.stop-task { position: relative; flex: 0 0 auto; width: 22px; height: 22px; margin: -2px -6px -2px 2px; padding: 0; border: 0;
+  border-radius: 50%; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line);
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.stop-task[hidden] { display: none; }
+.stop-task::after { content: ""; position: absolute; inset: -9px; border-radius: 50%; }
+.stop-task-icon { width: 8px; height: 8px; border-radius: 1.5px; background: var(--bad); }
+.stop-task:active { background: var(--line); }
+.stop-task:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.stop-task.busy { cursor: default; }
+.stop-task.busy .stop-task-icon { opacity: 0.35; }
+/* How a stop went (a few words, its sentence the tooltip): the playback bar steps aside for those
+   seconds, so the words are never cut; it is laid over the row, so nothing moves. */
+.status-row.with-transport.stop-said { justify-content: center; padding-right: 0; }
+.status-row.stop-said .transport { visibility: hidden; }
+.status-row.stop-said #statusText, .status-row.stop-said .status-flash { overflow: visible; text-overflow: clip; }
+@keyframes flash-in { from { opacity: 0; } to { opacity: 1; } }
+.health { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.health[hidden] { display: none; }
+.quota-pill { font: inherit; font-size: 12px; white-space: nowrap; padding: 3px 8px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); flex: 0 0 auto; }
+.quota-pill[data-level="amber"] { color: #f5b546; border-color: #8a6420; }
+.q-pace { margin: 4px 0 8px; font-size: 12px; }
+.q-pbar { display: grid; grid-template-columns: 12em 1fr; align-items: center; gap: 8px; color: var(--muted); }
+.q-pbar .q-bar { margin: 3px 0; }
+.q-pbar > span { white-space: nowrap; }
+.q-pbar i.time { background: var(--muted); opacity: 0.55; }
+.q-pace[data-level="amber"] .q-pbar i.used { background: #f5b546; }
+.q-pace[data-level="red"] .q-pbar i.used { background: #ff6b6b; }
+.q-pace .q-sentence { margin-top: 4px; font-size: 13px; color: var(--text, inherit); }
+.q-pace[data-level="amber"] .q-sentence { color: #f5b546; }
+.q-pace[data-level="red"] .q-sentence { color: #ff6b6b; }
+.q-pace .q-burn { color: var(--muted); font-size: 11px; margin-top: 2px; }
+.quota-pill[data-level="red"] { color: #ff6b6b; border-color: #8a2a2a; }
+.sheet { position: fixed; inset: 0; z-index: 80; background: #000a; display: flex; align-items: flex-end; justify-content: center; }
+.sheet[hidden] { display: none; }
+.sheet-card { width: min(520px, 100%); max-height: 85vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 16px 16px 0 0; padding: 0 16px calc(16px + env(safe-area-inset-bottom)); }
+/* Every sheet: the title and one Done button, sticky, so Done never scrolls away. */
+.sheet-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin: 0 -16px 4px; padding: 12px 16px 10px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.sheet-head h2 { font-size: 17px; margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheet-head .btn { flex: 0 0 auto; }
+.q-row { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.q-row h3 { font-size: 15px; margin: 0 0 4px; }
+.q-row h3 .q-top { font-size: 12px; font-weight: normal; color: var(--muted); }
+.q-asof { font-size: 13px; color: var(--warn); margin: 0 0 4px; } /* numbers older than 20 min */
+.q-win { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; color: var(--muted); }
+.q-bar { height: 6px; border-radius: 3px; background: var(--panel-2); margin: 4px 0 6px; overflow: hidden; }
+.q-bar > i { display: block; height: 100%; background: var(--accent); }
+.q-bar > i[data-level="amber"] { background: #f5b546; }
+.q-bar > i[data-level="red"] { background: #ff6b6b; }
+.q-foot { font-size: 12px; color: var(--faint); margin-top: 10px; }
+.toasts { position: fixed; left: 12px; right: 12px; top: calc(max(8px, env(safe-area-inset-top)) + 58px); z-index: 100; /* under the header */
+  display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+.toast { pointer-events: auto; padding: 10px 12px; border-radius: 10px; background: #3a1717; color: #fff;
+  border: 1px solid var(--bad); font-size: 14px; box-shadow: 0 4px 16px #0008; overflow-wrap: anywhere; }
+.toast.info { background: #16263d; border-color: var(--accent); }
+.resume-btn { position: fixed; left: 50%; top: 40%; transform: translate(-50%, -50%); z-index: 95; min-height: 64px;
+  padding: 0 28px; border-radius: 32px; border: 2px solid var(--ok); background: #13261e; color: #fff; font: inherit;
+  font-size: 20px; font-weight: 600; box-shadow: 0 10px 30px #000a; }
+.update-banner { position: fixed; left: 0; right: 0; bottom: 0; z-index: 90; text-align: center;
+  padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); background: #16263d; color: #fff;
+  border-top: 1px solid var(--accent); font-size: 14px; }
+.update-banner[hidden] { display: none; }
+.health[data-ok="true"] { color: var(--ok); }
+.health[data-ok="false"] { color: var(--bad); }
+.mock-badge {
+  font-size: 12px; font-weight: 700; color: #111; background: var(--warn);
+  padding: 2px 8px; border-radius: 6px;
+}
+
+/* Layout */
+.layout { flex: 1; display: flex; min-height: 0; position: relative; }
+.roster {
+  width: 300px;
+  flex-shrink: 0;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.roster-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 12px 4px; }
+.roster-head h2 { font-size: 15px; margin: 0; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.new-session { display: flex; flex-direction: column; gap: 8px; padding: 8px 12px 12px; border-bottom: 1px solid var(--line); }
+.session-list { list-style: none; margin: 0; padding: 6px; flex: 1 0 auto; }
+/* The whole drawer scrolls (the new-session form and sort go up with the list); its head stays. */
+.roster { overflow-y: auto; overscroll-behavior: contain; }
+.roster-head { position: sticky; top: 0; z-index: 3; background: var(--panel); padding-bottom: 8px; }
+.session {
+  display: block;
+  width: 100%;
+  text-align: left;
+  min-height: var(--tap);
+  padding: 10px 12px;
+  margin-bottom: 4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  cursor: pointer;
+}
+.session:hover { background: var(--panel-2); }
+.session.active { background: var(--user); border-color: var(--accent-2); }
+.session.disabled { opacity: 0.45; cursor: not-allowed; }
+/* The name gets its whole width first: when the machine tag and chip do not fit beside it,
+   they drop to a line of their own under it, at the right, instead of cutting the name. */
+.session .s-top { display: flex; align-items: center; gap: 2px 8px; flex-wrap: wrap; }
+.session .s-name { font-weight: 600; flex: 1 0 auto; max-width: calc(100% - 17px); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session .s-draft { flex: 0 0 auto; margin-left: 6px; font-size: 11px; font-style: italic; color: var(--muted); }
+.session .s-away { flex: 0 0 auto; margin-left: 6px; font-size: 11px; font-style: italic; color: var(--muted); }
+.session .s-tags { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
+.session .s-tags .machine-tag { margin-left: 0; }
+.session .s-cwd, .session .s-reason { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session .s-reason { color: var(--warn); white-space: normal; }
+.badge { font-size: 11px; padding: 2px 7px; border-radius: 999px; background: var(--panel-2); color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
+.badge.bridge { color: var(--ok); border-color: #275d45; }
+.badge.terminal { color: var(--warn); border-color: #6b5420; }
+.test-toggle { font-size: 13px; color: var(--muted); margin: 0 0 2px; padding: 0 12px; display: flex; }
+.sort-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); margin: 0 0 4px; padding: 0 12px; }
+.sort-row select { flex: 1; min-height: 36px; }
+.state-dot { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; background: var(--faint); display: inline-block; }
+.state-dot[data-state="blocked"], .state-dot[data-state="needs_attention"] { background: var(--bad); box-shadow: 0 0 0 3px #e5484d33; }
+.state-dot[data-state="working"] { background: var(--accent); }
+.state-dot[data-state="idle"] { background: var(--ok); }
+.state-dot[data-state="done"] { background: #b58cff; }
+.state-dot[data-state="closed"] { background: transparent; border: 1px solid var(--faint); }
+/* Two tidy lines: state, age and context; then model, effort and permissions (ellipsis). */
+.s-meta { font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; column-gap: 8px; align-items: center; }
+.s-meta > span { white-space: nowrap; }
+.s-meta > span:empty { display: none; }
+.s-need { font-size: 13px; color: var(--text); margin: 2px 0 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Press and hold a row to talk to it (rowhold.js): no system callout or selection on the press;
+   the row says Listening (red, like the held mic), Release to cancel, Sending, Sent. */
+.session { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.session[data-talk="listening"], .session[data-talk="cancel"] { border-color: var(--bad); box-shadow: 0 0 0 2px #e5484d55; }
+.session .s-talk { font-size: 13px; font-weight: 600; margin: 3px 0 1px; color: var(--muted); }
+.session[data-talk="listening"] .s-talk { color: var(--bad); }
+.session[data-talk="listening"] .s-talk::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--bad); margin-right: 6px; vertical-align: 1px; animation: rowTalkPulse 1s ease-in-out infinite; }
+.session[data-talk="cancel"] .s-talk { color: var(--warn); }
+.session[data-talk="sent"] .s-talk { color: var(--ok); font-weight: 500; }
+@keyframes rowTalkPulse { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .session[data-talk="listening"] .s-talk::before { animation: none; } }
+.ctl-need { white-space: normal; color: var(--text); -webkit-user-select: text; user-select: text; }
+.s-need.done { color: var(--muted); opacity: 0.8; }
+.s-meta .s-ctx { margin-left: auto; font-size: 11px; font-variant-numeric: tabular-nums; opacity: 0.85; }
+.s-meta .s-model { order: 1; flex: 1 1 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.machine-head { list-style: none; font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--faint);
+  padding: 10px 4px 2px; }
+.machine-tag { font-size: 11px; color: var(--faint); margin-left: 6px; white-space: nowrap; }
+/* pinned agents (pins.js): a small pin after the name; the color follows the theme */
+.s-pin { flex: 0 0 auto; width: 12px; height: 12px; margin-right: -3px; background: var(--accent, #4c8dff); opacity: 0.9;
+  -webkit-mask: var(--pin-icon) center / contain no-repeat; mask: var(--pin-icon) center / contain no-repeat;
+  --pin-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M16 9V4h1a1 1 0 0 0 0-2H7a1 1 0 0 0 0 2h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z'/%3E%3C/svg%3E"); }
+.ctl-btn:disabled { opacity: 0.4; cursor: default; }
+.badge.relay { color: var(--accent, #7aa2f7); border-color: #34508a; }
+.scrim { display: none; }
+
+.main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+
+/* Transcript */
+.transcript { flex: 1; overflow-y: auto; padding: 0 16px; container-type: inline-size; display: flex; flex-direction: column; gap: 10px; touch-action: pan-y; }
+/* The top and bottom 16 px as spacers (6 + the 10 px gap), not padding: WebKit counts a
+   scroller's padding into sticky offsets, so with padding a pinned play button sat 16 px off
+   on iOS compared with Chrome. */
+.transcript::before, .transcript::after { content: ""; flex: 0 0 6px; }
+.transcript .empty { color: var(--muted); text-align: center; margin: auto; }
+.msg { max-width: min(85%, 820px); padding: 10px 14px; border-radius: var(--radius); white-space: pre-wrap; word-wrap: break-word; }
+.msg.user { align-self: flex-end; background: var(--accent-2); color: #fff; border-bottom-right-radius: 5px; }
+.msg.assistant { align-self: flex-start; background: var(--assistant); border: 1px solid var(--line); border-bottom-left-radius: 5px; }
+/* A reply uses the whole width (W26): its play button lives in a strip down its right side
+   (bottom right corner at rest), so the text and the time never run under it. The min height
+   fits the 44 px button in a one-line bubble; an explicit min height would let the transcript
+   (a flex column) shrink a bubble, hence no shrink. */
+.msg.assistant { max-width: min(100%, 860px); }
+.msg.assistant:has(> .replay-rail) { padding-right: 58px; min-height: 58px; flex-shrink: 0; }
+.transcript > .line, .transcript > .msg.system, .transcript > .compact-note { max-width: min(85%, calc(100% - 112px)); }
+.msg .who { display: block; font-size: 11px; font-weight: 600; letter-spacing: 0.02em; margin-bottom: 3px; color: var(--muted); white-space: normal; }
+.msg.user .who { color: #dbe7ff; text-align: right; }
+.msg.system { align-self: center; max-width: 85%; background: none; border: 0; padding: 2px 8px; font-size: 12px;
+  color: var(--faint); text-align: center; white-space: normal; }
+.msg.live::after { content: " \25CF"; color: var(--accent); animation: pulse 1s infinite; }
+.msg .ts { display: block; font-size: 11px; color: var(--faint); margin-top: 4px; }
+.msg.user .ts { color: #dbe7ff; opacity: 0.75; text-align: right; }
+/* Context compaction: a collapsed centred note; tap to read Claude Code's summary. */
+.compact-note { align-self: center; max-width: 85%; display: flex; flex-direction: column; align-items: center; }
+.compact-head { background: none; border: 0; color: var(--faint); font: inherit; font-size: 12px; padding: 4px 8px; cursor: pointer; }
+.compact-head::after { content: " \203A"; }
+.compact-head[aria-expanded="true"]::after { content: " \2039"; }
+.compact-body { white-space: pre-wrap; font-size: 12px; color: var(--muted); background: var(--panel-2); border: 1px solid var(--border, #444);
+  border-radius: 10px; padding: 8px 10px; max-height: 50vh; overflow: auto; text-align: left; }
+.compact-body[hidden] { display: none; }
+/* A reply to a turn the user did not start (routine.js: a scheduled fire, a heartbeat, another
+ * agent): quieter, a small "routine" tag; outlined unheard only when real (not a no-op).
+ * Identical short ones in a row collapse into one line ("silent · 7 times · 10:35 AM"). */
+.msg.assistant.quiet { background: transparent; border-style: dashed; color: var(--muted); }
+.quiet-run { align-self: stretch; display: flex; flex-direction: column; align-items: flex-start; }
+.quiet-run-head { background: none; border: 0; color: var(--faint); font: inherit; font-size: 12px; padding: 2px 8px; cursor: pointer; text-align: left; }
+.quiet-run-head::after { content: " \203A"; }
+.quiet-run-head[aria-expanded="true"]::after { content: " \2039"; }
+.quiet-run-body { align-self: stretch; display: flex; flex-direction: column; gap: 10px; margin-top: 6px; }
+.quiet-run-body[hidden] { display: none; }
+.line.quiet-count { background: none; border: 0; font: inherit; font-size: 12px; cursor: pointer; }
+/* Quiet background replies (background.js): hidden while they stream, then one low-contrast line
+   ("Background: 3 updates · 10:35 AM") that opens in place. Selectable like every text. */
+.msg.assistant.live[data-bg="1"] { display: none; }
+.bg-run-head { -webkit-user-select: text; user-select: text; }
+.bg-run > .quiet-run-body { padding-left: 8px; border-left: 2px solid var(--line, rgba(127, 127, 127, 0.25)); }
+/* Inside the opened line, the fleet's own prompt is a small note, not a "You" bubble. */
+.bg-run .msg.user[data-fleet="1"] { align-self: flex-start; background: none; color: var(--faint); border: 0; padding: 0 4px;
+  font-size: 12px; }
+.bg-run .msg.user[data-fleet="1"] .who, .bg-run .msg.user[data-fleet="1"] .msg-copy { display: none; }
+.bg-run .msg.user[data-fleet="1"] .ts { color: var(--faint); text-align: left; }
+/* One muted style for every note in the conversation (an update, a cleared context, a recording
+ * that was lost), the same size and colour as the compaction row; only errors are red. */
+.line { font-size: 12px; color: var(--faint); padding: 0 6px; align-self: center; text-align: center; max-width: 85%; }
+.line.error { color: var(--bad); }
+/* The agent at work: on its side, where the reply will appear (W24). */
+.line.activity { align-self: flex-start; text-align: left; padding-left: 12px; }
+.line.ignored { opacity: 0.6; font-style: italic; }
+.line.ignored .btn { font-style: normal; margin-left: 6px; min-height: 28px; padding: 0 10px; }
+
+/* Controls */
+.controls {
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  padding: 10px 12px;
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+/* The keyboard is up on a phone (viewport.js, I10): the page is the height of what is left, so
+   the header stays and the text field sits on the keyboard. While the owner types, the mic row steps
+   aside to give the conversation the room; it is back when it closes. */
+html.kb-open, html.kb-open body { height: var(--app-h, 100%); }
+html.kb-open .controls { padding-bottom: 10px; } /* the home-bar inset is under the keyboard */
+html.kb-open .mic-row { display: none; }
+/* Voice and speed lives in the session menu (the sheet scrolls, so the panel does not). */
+.voice-panel .voice-body { padding: 0 0 4px; }
+.voice-panel .voice-row select { min-height: 40px; font-size: 16px; }
+.voice-body[hidden] { display: none; }
+.voice-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.voice-hint { font-size: 12px; color: var(--muted); min-width: 0; }
+.voice-row { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+.voice-row label { width: 110px; flex-shrink: 0; color: var(--muted); }
+.voice-row select, .voice-row input[type="range"] { flex: 1; min-width: 0; }
+.voice-row select { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; } /* a long voice name ends in "...", not mid-word (W34) */
+select, input[type="text"] {
+  min-height: 44px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+input[type="range"] { accent-color: var(--accent); height: 32px; }
+.toggles { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.segmented button { min-height: 44px; padding: 0 14px; background: var(--panel-2); border: 0; cursor: pointer; }
+.segmented button[aria-checked="true"] { background: var(--accent-2); color: #fff; }
+.check { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--muted); cursor: pointer; }
+.check input { width: 20px; height: 20px; accent-color: var(--accent); }
+
+.btn {
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 10px;
+  border: 1px solid var(--accent-2);
+  background: var(--accent-2);
+  color: #fff;
+  cursor: pointer;
+}
+.btn:disabled { opacity: 0.5; cursor: default; }
+.btn.ghost { background: transparent; color: var(--text); border-color: var(--line); }
+.btn.small { min-height: 34px; padding: 0 10px; font-size: 14px; }
+
+.mic {
+  width: 100%;
+  min-height: 96px;
+  border-radius: 20px;
+  border: 2px solid var(--line);
+  background: var(--panel-2);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+/* One line, so it never runs under the level meter (narrow when Cancel shows beside it). */
+.mic-label { font-size: clamp(15px, 4.6vw, 20px); font-weight: 600; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.mic-row .mic { padding: 30px 8px 10px; } /* the top 30 px belong to the level meter */
+.mic { transition: transform 0.08s ease, translate 0.15s ease-out; } /* translate: the frame settles back after a drag (dictcard.js) */
+.mic.pressed { transform: scale(0.97); filter: brightness(1.15); }
+.mic-row { display: flex; gap: 10px; align-items: stretch; }
+/* Mic off: the mic is released, so the button is grey and has no level meter (a hold from
+   Mic off records and looks like any hold). Talk-back is its own button and stays. */
+.mic[data-mode="off"]:not([data-held="true"]):not([data-dictating="true"]) { background: #23262d; border-color: #4a4f59; }
+.mic[data-mode="off"]:not([data-held="true"]):not([data-dictating="true"]) .mic-label { color: var(--muted); }
+.mic[data-mode="off"]:not([data-held="true"]) .mic-meter { display: none; }
+.mic-row .mic { flex: 1; min-width: 0; position: relative; overflow: hidden; }
+.mic-meter { position: absolute; left: 12%; right: 12%; top: 8px; height: 22px; width: 76%; pointer-events: none; opacity: 0; transition: opacity 0.2s; }
+.mic-meter[data-mode="live"] { opacity: 0.9; }
+.mic-meter[data-mode="subtle"] { opacity: 0.35; }
+/* "Still listening" countdown: a bar that shrinks until the utterance is sent. */
+.mic-countdown {
+  position: absolute; left: 0; bottom: 0; height: 6px; width: 100%;
+  background: var(--warn); transform-origin: left; transform: scaleX(var(--cd, 0));
+  transition: transform 0.1s linear;
+}
+.mute {
+  flex: 0 0 30%; min-height: 96px; border-radius: 20px; border: 2px solid var(--line);
+  background: var(--panel-2); color: var(--text); font: inherit; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+}
+.mute-label { font-size: 15px; font-weight: 600; text-align: center; white-space: nowrap; }
+/* A thin bar that slides in over the bottom of the transcript, directly above the mic button
+   (overlay: nothing shifts, the mic button keeps its width). */
+.mic-row { position: relative; }
+.cancel-bar {
+  position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); min-height: 44px; z-index: 30;
+  border-radius: 22px; border: 2px solid var(--bad); background: #2a1515; color: #fff; font: inherit; font-size: 15px; font-weight: 600;
+  cursor: pointer; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+  /* It fades in from just below its place, never from over the mic button (it used to slide in
+     and out across the top of the button during a message). */
+  transform: translateY(6px); opacity: 0; pointer-events: none; visibility: hidden;
+  transition: transform 0.18s ease, opacity 0.18s ease, visibility 0s linear 0.18s;
+}
+.cancel-bar[data-kind="message"] { border-color: var(--accent); background: #16263d; } /* an open message, not an alarm (W3) */
+.cancel-bar.show { transform: none; opacity: 1; pointer-events: auto; visibility: visible; transition: transform 0.18s ease, opacity 0.18s ease; }
+/* Hold gestures, the armed one shown while the finger is past it: up cancels, down drops
+   the words into the text field, sideways sends "confirm only" (no reply aloud). */
+.mic[data-held="true"][data-gesture="cancel"] { border-color: var(--bad); background: #4a1414; }
+.mic[data-held="true"][data-gesture="text"] { border-color: var(--accent); background: #16263d; }
+.mic[data-held="true"][data-gesture="quiet"] { border-color: #9a7bff; background: #221a3d; }
+.type-form.drop-target textarea { outline: 3px solid var(--accent); outline-offset: 2px; }
+/* Dictation in the button (dictcard.js): while a hold talks, the button grows up into a card that
+   holds the live words, one frame with it (its border and fill are copied from the button, the
+   gesture colours too). Newest words at the bottom; past about five lines the oldest fade out at
+   the top. It floats over the bottom of the transcript like the discard bar (row 30) and goes
+   when the hold ends. While it shows, the frame follows the finger at once (no easing); on
+   release it settles back. Touches: on a Bluetooth button's hold (mode "button") the card is the
+   button grown taller, a finger anywhere on it grabs the hold as on the button (app.js); under a
+   finger's hold it lets touches through, so the other thumb scrolls the transcript beneath. */
+.mic-card {
+  position: absolute; bottom: 100%; left: 0; z-index: 30;
+  border: 2px solid var(--line); border-bottom: 0; border-radius: 20px 20px 0 0;
+  background: var(--panel-2); padding: 12px 16px 4px;
+  pointer-events: none; -webkit-user-select: none; user-select: none;
+  opacity: 0; visibility: hidden;
+  transition: opacity 0.15s ease, visibility 0s linear 0.15s, translate 0.15s ease-out;
+}
+.mic-card.show { opacity: 1; visibility: visible; transition: opacity 0.15s ease; }
+.mic-card.show[data-mode="button"] { pointer-events: auto; touch-action: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.mic-card-text {
+  font-size: 18px; line-height: 1.35; color: var(--text); overflow: hidden;
+  display: flex; flex-direction: column; justify-content: flex-end;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.mic-card.clipped .mic-card-text { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 2.4em); mask-image: linear-gradient(to bottom, transparent 0, #000 2.4em); }
+.mic-card[data-empty="true"] .mic-card-text { color: var(--muted); font-style: italic; }
+.mic-card[data-mode="button"] .mic-card-text { text-align: center; } /* no thumb on the glass: centred */
+.mic-row .mic[data-carded="true"] { border-top-left-radius: 0; border-top-right-radius: 0; border-top-width: 0; padding-top: 32px; z-index: 30; transition: none; }
+/* Carded, the press flash (scale + brighten) is skipped and never eased: the card is sized to the
+   unscaled button and copies its fill, so a scaled or brightened button would open a seam. The
+   frame snaps to full size in the same frame the card shows. Uncarded, the press is as before. */
+.mic-row .mic.pressed[data-carded="true"] { transform: none; filter: none; }
+.msg.partial.in-button { display: none; } /* the card shows these words; back as the grey line at the release */
+@media (prefers-reduced-motion: reduce) {
+  .mic-card, .mic-card.show { transition: none; }
+  .mic, .mic-row .mic[data-carded="true"] { transition: none; }
+}
+/* Live transcript of what is being said right now */
+.src-tag { display: block; font-size: 11px; color: var(--faint); margin-bottom: 2px; letter-spacing: 0.02em; }
+.read-all { font-size: 13px; color: var(--muted); margin: 4px 0 8px; }
+.msg.partial { opacity: 0.7; font-style: italic; }
+/* Replay: long-press a reply to read from a word; the sentence being read lights up. */
+.msg.assistant { -webkit-touch-callout: none; position: relative; }
+.transcript.pressing .msg, .transcript.read-mode .msg { -webkit-user-select: none; user-select: none; }
+/* On touch screens iOS starts its own text-selection gesture at about 500 ms, which
+   cancels our long-press; replies are not selectable there (desktop keeps selection). */
+@media (pointer: coarse) {
+  .msg.assistant { -webkit-user-select: none; user-select: none; }
+}
+/* Except a quote (a drafted message for the owner to send on): long-press selects it on the phone too
+   (app.js bindReplayGestures leaves a touch press there to the system), with the system's Copy. */
+.transcript:not(.pressing):not(.read-mode) .msg.assistant .md-body blockquote {
+  -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+.msg .snt.reading { background: #2b3f63; border-radius: 4px; box-shadow: 0 0 0 2px #2b3f63; }
+/* the sentence of a live reply being spoken (a <mark> placed by app.js while it plays) */
+/* "Jump to current": only while the owner's own scroll holds the view (placed by app.js, viewApply). */
+.jump-now { position: fixed; z-index: 41; transform: translateX(-50%); min-height: 36px; padding: 0 14px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; font-size: 14px;
+  box-shadow: 0 4px 14px #0007; cursor: pointer; touch-action: manipulation; }
+.jump-now[hidden] { display: none; }
+.jump-now:active { background: var(--panel-2); }
+.scrub-badge { position: fixed; z-index: 90; min-width: 80px; text-align: center; padding: 6px 10px; border-radius: 999px;
+  background: #000c; color: #fff; font-size: 15px; font-weight: 600; pointer-events: none; font-variant-numeric: tabular-nums; }
+.scrub-badge[hidden] { display: none; }
+.msg mark.speaking { background: #2b3f63; color: inherit; border-radius: 4px; box-shadow: 0 0 0 2px #2b3f63; }
+/* The play button lives at the BOTTOM of the bubble (notice chips from other
+   sessions pop up at the top and kept covering it there). The bubble's first child is a rail:
+   an absolute strip the bubble's full height down its right padding (58 px), no footprint and
+   no touches of its own. The button sits at the rail's foot, 6 px in from the bottom right
+   corner, and is sticky to the bottom: while a bubble runs past the bottom of the transcript
+   its button rides up the strip, 6 px above the transcript's bottom edge (so above the
+   transport bar and the mic area, which are below the scroller), and stops at the bubble's
+   top. Only that bubble's button moves, and sticky never changes layout or scroll height.
+   Stop, Next and Speed are in the transport bar beside the status pill, not beside the
+   bubbles. */
+.replay-rail { position: absolute; top: 0; right: 0; bottom: 0; width: 58px; display: flex; flex-direction: column;
+  justify-content: flex-end; align-items: center; pointer-events: none; }
+.replay-btn { position: sticky; bottom: 6px; flex: none; margin: 6px 0; pointer-events: auto;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); color: var(--text);
+  box-shadow: 0 4px 14px #0007; cursor: pointer; padding: 0; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.replay-btn:active { background: var(--panel-2); }
+.replay-btn svg { width: 16px; height: 16px; fill: currentColor; }
+.replay-btn .i-stop, .msg.playing > .replay-rail > .replay-btn .i-play { display: none; }
+.msg.playing > .replay-rail > .replay-btn .i-stop { display: block; }
+.msg.playing > .replay-rail > .replay-btn { color: #fff; background: var(--accent-2); border-color: var(--accent-2); }
+/* A reply the owner has not heard (class "unheard", app.js heardStore: not yet played to the end): a
+   thin, static outline in the accent color. No animation; it simply goes once it is heard. */
+.msg.assistant.unheard { border-color: color-mix(in srgb, var(--accent) 65%, var(--line));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
+.read-caret { position: fixed; width: 3px; background: var(--accent); border-radius: 2px; z-index: 50; pointer-events: none;
+  box-shadow: 0 0 0 1px #0006; }
+.read-caret::before { content: ""; position: absolute; left: -6px; top: -12px; width: 15px; height: 15px; border-radius: 50%;
+  background: var(--accent); }
+.mute-sub { font-size: 12px; color: var(--muted); }
+.mute[aria-pressed="true"] { border-color: var(--bad); background: #b3262b; color: #fff; }
+.mute-label { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; } /* icon over the words: one line */
+.mute-label svg { width: 22px; height: 22px; fill: currentColor; flex: 0 0 auto; }
+.mute[aria-pressed="true"] .mute-sub { color: #ffd9d9; }
+/* Hold to mute or unmute (mutehold.js): a bar fills the button with the colour it is about to
+   become (red to mute, the plain button colour to unmute), full at --hold-ms. Transform only, so
+   nothing moves; letting go early drains it. Under Reduce Motion the fill still shows progress
+   (linear, no easing) and the drain is instant. */
+.mute { position: relative; overflow: hidden; isolation: isolate; }
+.mute > .mute-label, .mute > .mute-sub { position: relative; z-index: 1; }
+.mute-hold {
+  position: absolute; inset: 0; z-index: 0; pointer-events: none; background: #b3262b;
+  transform-origin: left center; transform: scaleX(0); transition: transform 0.18s ease-out;
+}
+.mute[aria-pressed="true"] .mute-hold { background: var(--panel-2); }
+.mute[data-holding="on"] .mute-hold { transform: scaleX(1); transition: transform var(--hold-ms, 1000ms) linear; }
+.mute[data-holding="done"] .mute-hold { transition: none; }
+.mute[data-holding="on"] .mute-sub { color: var(--text); } /* readable over the bar */
+.mute[data-hint="true"] .mute-sub { color: var(--text); font-weight: 700; }
+.mute[aria-pressed="true"][data-hint="true"] .mute-sub { color: #fff; }
+@media (prefers-reduced-motion: reduce) {
+  .mute[data-holding="on"] .mute-hold { transition: transform var(--hold-ms, 1000ms) linear !important; }
+}
+/* Muted: one surface (mutehold.js). No mic button; the red mute button is the whole row. The mic
+   keeps its place unseen (no touches, no focus), so the row keeps its height and nothing above it
+   moves at mute or unmute. Hold to unmute, hold on to talk: its slides are the talk's (cancel,
+   text, confirm only), never a pan. */
+.mic-row[data-muted="true"] .mic { visibility: hidden; }
+.mic-row[data-muted="true"] .mute { position: absolute; inset: 0; min-height: 0; touch-action: none; }
+.muted-banner { background: #b3262b; color: #fff; font-size: 13px; font-weight: 600; text-align: center; padding: 4px 8px; }
+.muted-banner[hidden] { display: none; }
+.mic-sub { font-size: 13px; color: var(--muted); }
+.mic[data-on="true"] { border-color: var(--ok); background: #13261e; }
+.mic[data-held="true"] { border-color: var(--bad); background: #2a1515; }
+.mic[data-lost="true"] { border-color: var(--warn); background: #2b2412; }
+.mic, .mic * {
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+  touch-action: none; -webkit-tap-highlight-color: transparent;
+}
+.status[data-state="recording"] .dot { background: var(--bad); animation: pulse 0.9s infinite; }
+.type-form { display: flex; gap: 8px; position: relative; align-items: flex-end; } /* + and Send sit at the bottom */
+.type-form > .btn { min-height: 44px; flex-shrink: 0; }
+.attach-btn { min-width: 44px; font-size: 22px; padding: 0 10px; }
+.attach-menu { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 30; display: flex; flex-direction: column;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; box-shadow: 0 6px 20px #0009; }
+.attach-menu[hidden] { display: none; }
+.attach-menu button { min-height: 46px; padding: 0 18px; background: none; border: 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.attach-menu button + button { border-top: 1px solid var(--line); }
+.attach-tray { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0; }
+.attach-tray[hidden] { display: none; }
+.att-item { position: relative; flex: 0 0 auto; width: 64px; height: 64px; border-radius: 10px; overflow: hidden;
+  border: 1px solid var(--line); background: var(--panel-2); display: flex; align-items: center; justify-content: center;
+  font-size: 11px; color: var(--muted); text-align: center; }
+.att-item img { width: 100%; height: 100%; object-fit: cover; }
+.att-item[data-status="uploading"] { opacity: 0.6; }
+.att-item[data-status="error"] { border-color: var(--bad); }
+.att-remove { position: absolute; top: 2px; right: 2px; width: 24px; height: 24px; border-radius: 50%; border: 0;
+  background: #000a; color: #fff; font-size: 14px; line-height: 24px; padding: 0; cursor: pointer; }
+.att-strip { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.att-strip img { width: 96px; height: 96px; object-fit: cover; border-radius: 8px; display: block; }
+.att-chip { font-size: 13px; padding: 4px 8px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line); color: var(--text); }
+/* Files dragged over the conversation (filedrop.js): the whole view says where they go. */
+.main.file-over { position: relative; }
+.main.file-over::after { content: "Drop to attach"; position: absolute; inset: 6px; z-index: 50; pointer-events: none;
+  display: flex; align-items: center; justify-content: center; border: 2px dashed var(--accent); border-radius: 14px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--text); font-size: 17px; font-weight: 600; }
+/* Grows with its text up to 4 lines (app.js sets the height), then scrolls inside. */
+.type-form textarea {
+  flex: 1; min-width: 0; min-height: 44px; max-height: calc(4 * 1.35em + 18px); resize: none; overflow-y: hidden;
+  font: inherit; color: inherit; line-height: 1.35; background: var(--panel-2); border: 1px solid var(--line);
+  border-radius: 10px; padding: 8px 10px; display: block;
+}
+
+/* Phone width: roster becomes a drawer */
+@media (max-width: 760px) {
+  .roster {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: min(86vw, 340px);
+    z-index: 56; /* over every float of the page (Stacking, top of this file) */
+    transform: translateX(-102%);
+    transition: transform 0.2s ease;
+  }
+  body.roster-open .roster { transform: none; }
+  body.roster-open .scrim { display: block; position: absolute; inset: 0; background: #0008; z-index: 55; }
+  .health { font-size: 12px; }
+  .topbar { gap: 6px; padding-left: 8px; padding-right: 8px; }
+  .voice-row label { width: 90px; }
+}
+@media (min-width: 761px) {
+  #rosterToggle { display: none; }
+}
+
+/* Settings */
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; }
+.icon-btn svg { width: 18px; height: 18px; fill: currentColor; }
+.sheet-card.settings section { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.sheet-card.settings h3 { font-size: 15px; margin: 0 0 6px; }
+/* Settings > Developer: tuning and test tools in one closed box at the bottom (devbox.js) */
+.dev-box { padding: 10px 0; }
+.dev-box > summary { display: flex; align-items: center; min-height: 44px; font-size: 15px; font-weight: 600; cursor: pointer; list-style: none; }
+.dev-box > summary::-webkit-details-marker { display: none; }
+.dev-box > summary::after { content: "\203A"; margin-left: 8px; color: var(--muted); }
+.dev-box[open] > summary::after { content: "\2039"; }
+.dev-box > section:last-child { border-bottom: 0; }
+.hint { font-size: 12px; color: var(--muted); margin: 4px 0 8px; }
+/* Settings > Sounds: every cue with a Play button (soundlist.js); its text selectable */
+.sound-list { display: flex; flex-direction: column; gap: 2px; margin: 6px 0; }
+.sound-row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 0; border-top: 1px solid var(--line); }
+.sound-txt { flex: 1; min-width: 0; -webkit-user-select: text; user-select: text; }
+.sound-name { font-size: 15px; }
+.sound-what { margin: 2px 0 0; }
+.sound-row .btn { flex-shrink: 0; min-width: 56px; min-height: 36px; }
+/* Settings > Action button: the slots of the press cycle (actionbutton.js) */
+.ab-help { font-size: 15px; margin: 8px 0; }
+.ab-slots { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.ab-slot { display: flex; align-items: center; gap: 6px; }
+.ab-num { width: 18px; flex-shrink: 0; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ab-slot .ab-pick { flex: 1; min-width: 0; height: 44px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; } /* height: the iPhone's select ignores min-height (37 px in the simulator) */
+#abAdd { min-height: 44px; }
+#actionButtonSection > label:not(.check) { display: block; margin: 6px 0; } /* one setting per line ("Talk goes to ... Keep" ran together) */
+.ab-btn { width: 44px; height: 44px; flex-shrink: 0; padding: 0; font-size: 17px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--text); }
+.ab-btn:disabled { opacity: 0.3; }
+/* Settings > Bluetooth buttons: one block per button, a Press and a Hold picker (buttonmap.js) */
+.button-map { border-top: 1px solid var(--line); padding-top: 6px; margin-top: 8px; }
+.button-name { font-size: 15px; margin: 4px 0 0; }
+#buttonsSection select { height: 44px; } /* the iPhone's select ignores min-height */
+/* Flic buttons (remotebutton.js): a label over a copyable address and its Copy button. */
+.flic-row { flex-wrap: wrap; gap: 6px; }
+.flic-row .hint { flex: 1 1 100%; margin: 0; }
+.flic-copy { flex: 1; min-width: 0; font-size: 13px; padding: 6px 8px; user-select: text; -webkit-user-select: text; }
+.button-note { margin: 0 0 6px; }
+.ab-skip { margin: -2px 0 2px 24px; }
+.machine-list { display: flex; flex-direction: column; gap: 8px; }
+.update-list { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted, inherit); overflow-wrap: anywhere; }
+.update-row::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: #3a9d5d; }
+.update-row[data-level="warn"]::before { background: #c9902b; }
+.update-row[data-level="bad"]::before { background: #c94a3b; }
+.machine-row { display: flex; align-items: center; gap: 8px; }
+.machine-row .m-emoji { width: 52px; min-height: 44px; text-align: center; font-size: 22px; padding: 0; }
+.machine-row .m-name { flex: 1; min-width: 0; min-height: 44px; }
+.machine-row .m-id { font-size: 11px; color: var(--faint); width: 64px; overflow: hidden; text-overflow: ellipsis; }
+.machine-row[data-saved="true"] .m-name { outline: 2px solid var(--ok); }
+
+.net-pill { font-size: 12px; padding: 3px 8px; border-radius: 999px; background: #3a2f12; color: #f5b546;
+  border: 1px solid #8a6420; white-space: nowrap; }
+.net-pill[hidden] { display: none; }
+/* Driving mode (driving.js): a small pill in the header while it is on. */
+.driving-pill { flex: 0 0 auto; font-size: 12px; padding: 3px 8px; border-radius: 999px; background: #12303a; color: #6cc7e6;
+  border: 1px solid #1f6a82; white-space: nowrap; }
+.driving-pill[hidden] { display: none; }
+/* What driving mode left out of the owner's dictation (navigation audio), under their words. */
+.msg.user .navcut { font-size: 12px; opacity: 0.75; margin-top: 4px; font-style: italic; }
+/* The one place that says the Mac is out of reach (W7, I5, I6): a strip under the header,
+   cleared by itself when the link is back. */
+.link-banner { flex: 0 0 auto; padding: 6px 12px; text-align: center; font-size: 14px; background: #3a2f12; color: #f5b546;
+  border-bottom: 1px solid #8a6420; }
+.link-banner[hidden] { display: none; }
+/* The owner's headset was taken away mid-session (routewatch.js): replies wait, one line says so. */
+.route-banner { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; padding: 6px 12px;
+  font-size: 14px; background: #3a2f12; color: #f5b546; border-bottom: 1px solid #8a6420; text-align: center; }
+.route-banner[hidden] { display: none; }
+.route-banner .route-play { min-height: 36px; padding: 0 12px; font-size: 14px; }
+.speak-pill { font-size: 12px; padding: 3px 8px; border-radius: 999px; background: var(--panel-2); color: var(--muted); white-space: nowrap; }
+.topbar > .speak-pill { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* A phone: a thin line under the header, so the session's name keeps the header's room. */
+.speak-pill.below { flex: 0 0 auto; display: block; border-radius: 0; text-align: center; padding: 2px 12px; background: var(--panel);
+  border-bottom: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; }
+.speak-pill[hidden] { display: none; }
+
+/* per-session controls */
+#sessionList li { position: relative; }
+/* On the title line, which keeps room for it: it never covers text. */
+.s-more { position: absolute; right: 4px; top: 3px; width: 40px; height: 40px; border: 0; background: transparent; color: var(--muted);
+  padding: 0; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; border-radius: 8px; }
+#sessionList .session .s-top { padding-right: 34px; }
+/* A pinned row's number, under the "..." button: its button count (1: double press), and the
+   handle to drag it up or down (bindPinDrag). touch-action none: the drag, not the list scroll. */
+#sessionList li.pin-li .session { padding-right: 46px; }
+.s-grip { position: absolute; right: 4px; top: 43px; bottom: 7px; width: 40px; min-height: 30px; border: 0; padding: 0;
+  background: transparent; color: var(--muted); border-radius: 8px; display: inline-flex; align-items: center;
+  justify-content: center; gap: 0; cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none;
+  -webkit-touch-callout: none; }
+.s-grip .s-num { font-weight: 700; font-size: 15px; color: var(--accent, #4c8dff); font-variant-numeric: tabular-nums; }
+.s-grip svg { width: 16px; height: 16px; fill: currentColor; opacity: 0.7; }
+.s-grip:active { background: var(--panel-2); }
+li.pin-dragging { z-index: 5; }
+li.pin-dragging .session { background: var(--panel-2); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
+body.pin-drag, body.pin-drag * { -webkit-user-select: none !important; user-select: none !important; cursor: grabbing; }
+.s-more:active { background: var(--panel-2); }
+.s-meta .s-model { font-size: 11px; opacity: 0.85; }
+.ctl-scrim { position: fixed; inset: 0; z-index: 90; background: rgba(0, 0, 0, 0.45); }
+/* Like the other sheets: at most 520 px wide, centered, scrolling inside. */
+.ctl-sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 91; background: var(--panel); color: var(--text);
+  width: min(520px, 100%); margin: 0 auto; border: 1px solid var(--line); border-bottom: 0;
+  border-radius: 16px 16px 0 0; padding: 0 16px calc(14px + env(safe-area-inset-bottom)); max-height: 85vh; overflow: auto; }
+/* A change under way: the content dims, the sheet itself never does (an opacity on the whole
+   sheet let the transcript show through it). The head and Done stay live. */
+.ctl-sheet.busy > :not(.sheet-head) { opacity: 0.45; pointer-events: none; }
+.ctl-sheet .sheet-head { flex-wrap: wrap; }
+.ctl-status { flex: 1 1 100%; margin: 0; font-size: 14px; color: var(--muted); user-select: text; -webkit-user-select: text; }
+.ctl-status:empty { display: none; }
+.ctl-status.err { color: var(--warn); }
+/* Rename sheet (spoken names): the name, 3 alternates, warnings, Test it. */
+.name-input { display: block; width: 100%; box-sizing: border-box; min-height: 44px; margin: 0 0 6px; padding: 0 12px; border-radius: 10px;
+  border: 1px solid var(--border, #444); background: var(--panel-2); color: var(--text); font: inherit; font-size: 16px; }
+.name-alt { font-size: 15px; }
+.name-msgs { list-style: none; margin: 6px 0 10px; padding: 0; font-size: 14px; }
+.name-msgs li { margin: 4px 0; user-select: text; -webkit-user-select: text; }
+.name-msgs .name-err { color: #e5534b; }
+.name-msgs .name-warn { color: var(--text); }
+.name-msgs .name-warn::before { content: "! "; color: #d29922; font-weight: 600; }
+.name-msgs .name-hint { color: var(--muted); }
+.name-test { touch-action: none; user-select: none; -webkit-user-select: none; }
+.name-test.rec { border-color: #e5534b; outline: 1px solid #e5534b; }
+.name-test-out { margin: 8px 0 6px; user-select: text; -webkit-user-select: text; }
+.name-test-out[data-result="match"] { color: var(--text); }
+.name-now { margin-bottom: 6px; user-select: text; -webkit-user-select: text; }
+.ctl-title { font-weight: 600; }
+.ctl-note { color: var(--muted); font-size: 14px; margin-bottom: 10px; }
+.ctl-label { font-size: 12px; color: var(--muted); margin: 8px 0 4px; }
+.ctl-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.ctl-btn { min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--border, #444); background: var(--panel-2); color: var(--text); font: inherit; font-size: 15px; cursor: pointer; }
+.ctl-btn.on { border-color: var(--accent, #4c8dff); outline: 1px solid var(--accent, #4c8dff); }
+.ctl-btn.danger { background: #b3261e; color: #fff; border-color: #b3261e; }
+/* The question on its own line, Cancel and the red button together under it. */
+.ctl-confirm { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; padding: 8px; border-radius: 10px; background: var(--panel-2); }
+.ctl-confirm > span { flex: 1 1 100%; }
+.ctl-confirm > .ctl-btn:first-of-type { margin-left: auto; }
+.ctl-confirm[hidden] { display: none; }
+/* Model menu: one row per family with a check, then "More models" opening older versions. */
+.ctl-list { display: flex; flex-direction: column; border: 1px solid var(--border, #444); border-radius: 10px; overflow: hidden; background: var(--panel-2); }
+.ctl-item { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 14px; border: 0;
+  border-top: 1px solid var(--border, #444); background: transparent; color: var(--text); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+.ctl-list > .ctl-item:first-child { border-top: 0; }
+.ctl-item.on { font-weight: 600; }
+.ctl-item.sub { padding-left: 28px; font-size: 14px; }
+.ctl-check { color: var(--accent, #4c8dff); min-width: 1em; text-align: right; }
+/* A model this session cannot switch to (eg its process predates the model): dimmed, with why. */
+.ctl-item-text { display: flex; flex-direction: column; padding: 6px 0; }
+.ctl-item.off { color: var(--muted); cursor: default; }
+.ctl-note-inline { font-size: 12px; color: var(--muted); font-weight: 400; }
+.ctl-chev { color: var(--muted); transition: transform 0.15s; }
+.ctl-more[aria-expanded="true"] .ctl-chev { transform: rotate(90deg); }
+.ctl-sub[hidden] { display: none; }
+.ctl-sub { display: flex; flex-direction: column; }
+.ctl-refresh { align-self: flex-start; margin: 6px 14px 8px 28px; padding: 4px 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
+
+/* Standby listening (wake words): dim and dashed, so it never reads as "Listening". */
+.mic[data-standby="true"] { border-color: #3d4a5c; border-style: dashed; background: #15181e; }
+.mic[data-standby="true"] .mic-label { color: var(--muted); font-weight: 500; }
+.mic[data-standby="true"] .mic-meter[data-mode="live"] { opacity: 0.25; }
+.mic[data-dictating="true"] { border-color: var(--accent); background: #16263d; }
+.status[data-state="standby"] .dot { background: #5b6577; }
+.status[data-state="dictating"] .dot { background: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .status .dot, .msg.live::after { animation: none !important; } }
+.msg.wake-draft { outline: 1px dashed #ffffff66; outline-offset: 2px; }
+.listen-modes { display: grid; gap: 8px; margin-top: 10px; }
+.listen-modes button { min-height: 52px; text-align: left; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.listen-modes button small { font-size: 12px; color: var(--muted); font-weight: 400; }
+.listen-modes button[aria-checked="true"] { border-color: var(--accent); background: #16263d; }
+.phrase-input { flex: 1; min-width: 0; font-size: 16px; }
+#muteBtn { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+/* Replies held for other sessions: chips above the transcript, in the flow (never over its
+ * text); up to two, then a "+N more" row. */
+.held-chips { flex: none; position: relative; z-index: 25; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; padding: 8px 16px; }
+.held-chips:empty { display: none; }
+.held-more { pointer-events: auto; background: none; border: 0; color: var(--muted); font: inherit; font-size: 12px; padding: 2px 8px; min-height: 28px; cursor: pointer; }
+.held-chip { pointer-events: auto; min-height: 44px; max-width: 100%; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px;
+  padding: 6px 14px; border-radius: 22px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; font-size: 13px; text-align: left;
+  box-shadow: 0 4px 14px #0007; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.held-chip strong { font-size: 13px; }
+.held-chip span { color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Each chip can be put away: the X (36 px target, a 20 px circle drawn) or a sideways swipe. */
+.held-chip-wrap { pointer-events: auto; position: relative; max-width: 100%; touch-action: pan-y; }
+.held-chip-wrap .held-chip { width: 100%; padding-right: 40px; }
+.notice-x { position: absolute; top: 4px; right: 4px; width: 36px; height: 36px; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer;
+  display: grid; place-items: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.notice-x::before { content: "\00d7"; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line); background: var(--bg, var(--panel)); font-size: 15px; line-height: 1; }
+.notice-x:hover::before, .notice-x:focus-visible::before { color: var(--text); border-color: var(--muted); }
+.notice-x:focus-visible { outline: 2px solid var(--accent, var(--text)); outline-offset: -4px; border-radius: 50%; }
+
+.alert-banner { position: absolute; top: 0; left: 0; right: 0; z-index: 35; min-height: 44px; padding: 10px 16px; border: 0; border-bottom: 2px solid var(--bad); background: #3a1616; color: #fff;
+  font: inherit; font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; }
+.alert-banner[hidden] { display: none; }
+
+/* Rendered markdown in reply bubbles */
+.md-body { white-space: normal; }
+.md-body p { margin: 0 0 0.55em; white-space: pre-wrap; }
+.md-body > :last-child { margin-bottom: 0; }
+.md-body ul, .md-body ol { margin: 0 0 0.55em; padding-left: 1.4em; }
+.md-body li { margin: 0.15em 0; }
+.md-body code { font-family: ui-monospace, Menlo, monospace; font-size: 0.9em; background: #0004; padding: 1px 5px; border-radius: 4px; }
+.md-body pre { margin: 0 0 0.55em; padding: 8px 10px; background: #0005; border-radius: 8px; overflow-x: auto; white-space: pre; }
+.md-body pre code { background: none; padding: 0; font-size: 0.85em; }
+/* Copy: a button on each fenced block (copycode.js), a short tap on inline code (app.js). */
+.md-body .code-wrap { position: relative; margin: 0 0 0.55em; }
+.md-body .code-wrap > pre { margin: 0; padding-top: 36px; min-height: 30px; box-sizing: border-box; } /* the copy button has its own strip */
+.code-copy { position: absolute; top: 3px; right: 3px; width: 28px; height: 28px; padding: 0; display: grid; place-items: center;
+  border: 1px solid #ffffff1f; border-radius: 6px; background: #12151b; color: var(--muted); cursor: pointer;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation; } /* opaque: scrolled code passes under it */
+.code-copy::before { content: ""; position: absolute; inset: -8px; } /* a 44 px thumb target */
+.code-copy:hover, .code-copy:focus-visible, .code-copy:active { color: var(--text); }
+.code-copy svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.code-copy .i-done, .code-copy.copied .i-copy { display: none; }
+.code-copy.copied .i-done { display: block; }
+.code-copy.copied { color: var(--ok); border-color: currentColor; }
+.md-body :not(pre) > code { cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background 0.2s; }
+.md-body :not(pre) > code.copied { background: #2b3f63; }
+.copy-chip { position: fixed; z-index: 60; transform: translate(-50%, -130%); padding: 4px 10px; border-radius: 8px;
+  background: #16263d; border: 1px solid var(--accent); color: #fff; font-size: 13px; pointer-events: none; white-space: nowrap; }
+/* Copy the whole message: a quiet icon beside the bubble's time (copycode.js messageCopyButton). */
+.msg-copy { position: relative; display: inline-grid; place-items: center; width: 20px; height: 18px; padding: 0; margin: 0 0 0 6px;
+  vertical-align: -4px; border: 0; background: none; color: inherit; opacity: 0.8; cursor: pointer;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.msg-copy::before { content: ""; position: absolute; inset: -8px -12px -12px; } /* a thumb-sized target, mostly below the text */
+.msg-copy:hover, .msg-copy:focus-visible, .msg-copy:active { opacity: 1; color: var(--text); }
+.msg.user .msg-copy:hover, .msg.user .msg-copy:focus-visible, .msg.user .msg-copy:active { color: #fff; }
+.msg-copy svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.msg-copy .i-done, .msg-copy.copied .i-copy { display: none; }
+.msg-copy.copied .i-done { display: block; }
+.msg-copy.copied { opacity: 1; color: var(--ok); }
+.msg.user .msg-copy.copied { color: #fff; }
+/* Links in bubbles (links.js): a tap opens outside the app; long-press keeps the system link menu. */
+.msg a.msg-link { color: #8fc0ff; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px;
+  overflow-wrap: anywhere; word-break: break-word; -webkit-touch-callout: default; -webkit-user-drag: none; -webkit-tap-highlight-color: #5b9dff33; cursor: pointer; }
+.msg a.msg-link:visited { color: #b9a6ff; }
+.msg.user a.msg-link, .msg.user a.msg-link:visited { color: #fff; text-decoration-thickness: 1.5px; }
+.msg a.msg-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
+.md-body blockquote { margin: 0 0 0.55em; padding-left: 10px; border-left: 3px solid var(--line); color: var(--muted); white-space: pre-wrap; }
+/* A quote's copy button (copycode.js): the code block's button, top right, the text clear of it. */
+.md-body .quote-wrap { position: relative; margin: 0 0 0.55em; }
+.md-body .quote-wrap > blockquote { margin: 0; padding-right: 36px; min-height: 34px; }
+.md-table { overflow-x: auto; margin: 0 0 0.55em; }
+.md-body table { border-collapse: collapse; font-size: 0.92em; }
+.md-body th, .md-body td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top;
+  overflow-wrap: normal; word-break: normal; min-width: 5em; max-width: 18em; }
+.md-body th { white-space: nowrap; }
+.md-body th { background: #ffffff12; }
+@media (max-width: 600px) { .mock-badge { display: none; } } /* dev badge: the header needs the room for the usage pill */
+
+.other-voices { margin: 6px 0; }
+.other-voices summary { cursor: pointer; color: var(--muted); padding: 6px 0; }
+.other-voices[hidden] { display: none; }
+.blend-slot select { flex: 1.2; min-width: 0; }
+.blend-slot output { width: 2.4em; text-align: right; color: var(--muted); }
+#blendName { flex: 1; min-width: 0; }
+.blend-saved-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 6px 0; font-size: 0.9em; }
+.voice-hint.error { color: #d9534f; }
+
+#muteBtn { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+
+/* hold a play button: it swells while the hold builds, a ring shows it fired (play this and every
+   reply after it). While that run plays, the playing reply's button keeps a ring and a small
+   "playing on" badge, so a run never looks like a single play. */
+.replay-btn.holding { transform: scale(1.18); transition: transform 0.55s linear; background: var(--panel-2); }
+.replay-btn.run-fired { box-shadow: 0 0 0 4px var(--accent), 0 4px 14px #0007; }
+.msg.playing.run > .replay-rail > .replay-btn { box-shadow: 0 0 0 3px var(--accent), 0 4px 14px #0007; }
+.msg.playing.run > .replay-rail > .replay-btn::after { content: "\00BB"; position: absolute; right: -4px; bottom: -4px;
+  min-width: 18px; height: 18px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 14px; font-weight: 700;
+  line-height: 16px; text-align: center; pointer-events: none; }
+.replay-btn { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+/* page carousel while an edge swipe drags */
+.main.swiping { position: relative; overflow: hidden; }
+.swipe-pane { position: absolute; left: 0; right: 0; z-index: 4; background: var(--bg); overflow: hidden; justify-content: flex-end; pointer-events: none; will-change: transform; }
+.swipe-pane .swipe-skel { color: var(--muted); text-align: center; margin: auto; }
+.swipe-line { position: absolute; left: 0; width: 2px; margin-left: -1px; z-index: 5; background: var(--accent); box-shadow: 0 0 8px var(--accent); pointer-events: none; will-change: transform; opacity: 0; }
+.swipe-name { position: fixed; z-index: 30; pointer-events: none; opacity: 0; }
+
+/* Approval requests (approvals.js): a blocking layer of cards, no default button */
+/* Approval requests never cover the app: one strip in the page's flow above the conversation,
+   closed until tapped; open, its cards scroll inside a limited height. */
+.appr-layer { flex: 0 0 auto; display: flex; flex-direction: column; align-items: stretch; padding: 6px 12px 0; }
+.appr-layer[hidden] { display: none; }
+.appr-bar { display: block; width: 100%; min-height: 36px; padding: 6px 12px; text-align: left; font: inherit; font-size: 14px; font-weight: 600;
+  color: var(--warn); background: var(--panel); border: 1px solid var(--warn); border-radius: var(--radius); cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.appr-quiet .appr-bar { color: var(--muted); border-color: var(--line); }
+.appr-stack { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; max-height: 42vh; overflow-y: auto; overscroll-behavior: contain; }
+.appr-stack[hidden], .appr-card[hidden] { display: none; }
+.appr-cant .appr-q, .appr-cant .appr-meta { display: none; }
+.appr-cant .appr-title { font-size: 15px; }
+.appr-cant { padding: 10px 12px; }
+.appr-actions .appr-later { margin-left: auto; }
+.appr-card { background: var(--panel); border: 1px solid var(--warn); border-radius: var(--radius); padding: 14px 16px; user-select: text; -webkit-user-select: text; }
+.appr-card.appr-done { border-color: var(--line); opacity: 0.85; }
+.appr-head { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--muted); }
+.appr-badge { color: var(--warn); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+.appr-done .appr-badge { color: var(--muted); }
+.appr-title { font-size: 18px; margin: 6px 0 4px; }
+.appr-q { margin: 0 0 4px; overflow-wrap: anywhere; }
+.appr-meta, .appr-note { margin: 0; font-size: 13px; color: var(--muted); }
+.appr-actions { display: flex; gap: 12px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
+.appr-actions .appr-btn { flex: 1; min-height: var(--tap); background: var(--panel-2); border-color: var(--line); color: var(--text); font-weight: 600; }
+.appr-actions .appr-deny { color: var(--bad); }
+.appr-actions .appr-allow { color: var(--ok); }
+.appr-status { margin: 8px 0 0; font-size: 14px; }
+.appr-status:empty { display: none; }
+.pair-list { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.pair-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+
+/* Settings on any width: each label on its own line above its control, the value right-aligned. */
+.sheet-card.settings .voice-row { flex-direction: column; align-items: stretch; gap: 2px; margin: 10px 0; }
+.sheet-card.settings .voice-row > label { width: auto; display: flex; justify-content: space-between; gap: 8px; }
+.sheet-card.settings .voice-row > label output { color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sheet-card.settings .voice-row > input, .sheet-card.settings .voice-row > select { width: 100%; }
+.q-burn summary { cursor: pointer; }
+
+/* Phone header: the usage pill shows its two numbers as two short lines. */
+@media (max-width: 600px) {
+  .quota-pill { white-space: pre; line-height: 1.15; font-size: 11px; padding: 3px 7px; border-radius: 9px; text-align: center; }
+  #rosterToggle { padding: 0 12px; }
+}
+
+/* The mic button keeps one height whatever its help text says: room for the longest. */
+.mic-sub { line-height: 1.35; min-height: calc(2 * 1.35em); display: flex; align-items: center; justify-content: center; text-align: center; }
+@media (max-width: 760px) { .mic-sub { min-height: calc(3 * 1.35em); } }
+.mic > .mic-label, .mic > .mic-sub { position: relative; z-index: 1; }
+
+/* Reduce Motion: no pulsing dots, no blinking live bubble, no sliding. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+
+/* Delivery (delivery.js): the owner's message is quiet until the terminal has it, then ticked; a wait
+   says why under it; a failure keeps the words with a way to put them back. */
+.msg.user.pending { opacity: 0.72; }
+.msg.user .dlv { font-size: 12px; line-height: 1.35; color: #dbe7ff; margin-top: 6px; }
+.msg.user.failed { background: color-mix(in srgb, var(--accent-2) 55%, var(--bad)); }
+.msg.user.failed .dlv { color: #fff; }
+.msg.user .dlv .dlv-put { margin-left: 4px; color: #fff; border-color: #ffffff66; }
+.msg.user .dlv-ok { font-weight: 600; }
+.status[data-state="sending"] .dot { background: transparent; box-shadow: inset 0 0 0 2px var(--accent); }
+.session .s-mark { font-size: 11px; color: var(--warn); margin-left: 6px; white-space: nowrap; }
+.ctl-app { margin-top: 14px; } /* Settings, last in the session menu (I20) */
+/* Settings: one short line per setting; the long explanation waits behind "More" (I22, W36). */
+.more-help { margin: -4px 0 6px; }
+.more-help > summary { display: inline-flex; align-items: center; min-height: 32px; font-size: 12px; color: var(--accent); cursor: pointer; list-style: none; }
+.more-help > summary::-webkit-details-marker { display: none; }
+.more-help > summary::after { content: " \203A"; margin-left: 4px; }
+.more-help[open] > summary::after { content: " \2039"; }
+
+/* "Hands-free for now" in the session menu and Settings: the button, then one line on it. */
+.ctl-handsfree .ctl-note { margin: 6px 0 4px; font-size: 13px; }
+
+/* Bluetooth lab (blelab.js): the header line while an agent drives Bluetooth, and its Settings section. */
+.ble-banner { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 6px 12px;
+  font-size: 14px; background: #10304f; color: #cfe3ff; }
+.ble-banner[hidden] { display: none; }
+.ble-banner-text { min-width: 0; overflow-wrap: anywhere; }
+.ble-banner .btn.danger { background: #b3261e; color: #fff; border-color: #b3261e; min-height: 32px; }
+#bleLabSection h4 { margin: 12px 0 4px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.ble-row { margin: 8px 0; }
+.ble-list { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+.ble-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0;
+  border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.ble-attention { color: var(--warn); }
+.ble-log { max-height: 240px; overflow: auto; margin: 0; padding: 8px; background: var(--panel-2); border-radius: 8px;
+  font: 11px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+
+/* Images an agent's reply made or showed (images.js): fixed square boxes, so nothing jumps as they load. */
+.agent-imgs { display: grid; grid-template-columns: repeat(auto-fill, 96px); gap: 6px; margin-top: 8px; }
+.aimg { position: relative; width: 96px; height: 96px; border-radius: 8px; overflow: hidden; background: var(--panel-2); border: 1px solid var(--line); box-sizing: border-box; }
+.aimg-open { all: unset; display: block; width: 100%; height: 100%; cursor: zoom-in; -webkit-touch-callout: none; }
+.aimg-open:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.agent-imgs .aimg img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 0; }
+.aimg-fail { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px; height: 100%; padding: 6px; box-sizing: border-box;
+  font-size: 11px; line-height: 1.25; text-align: center; color: var(--muted); user-select: text; -webkit-user-select: text; }
+.aimg-retry, .aimg-more { font: inherit; font-size: 12px; padding: 3px 9px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; }
+.aimg-more { grid-column: 1 / -1; justify-self: start; font-size: 13px; padding: 6px 10px; }
+
+.sheet.img-viewer { z-index: 120; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start;
+  background: rgb(0 0 0 / calc(var(--iv-fade, 1) * 0.94)); overscroll-behavior: contain; touch-action: none; }
+.iv-bar { display: flex; align-items: center; gap: 8px; padding: calc(env(safe-area-inset-top, 0px) + 8px) 16px 8px; color: #fff; }
+.iv-title { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; user-select: text; -webkit-user-select: text; }
+.iv-name { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iv-count { font-size: 12px; color: #fffa; }
+.iv-copy, .iv-close { flex: 0 0 auto; min-height: 40px; border-radius: 10px; border: 1px solid #fff3; background: #ffffff14; color: #fff; font: inherit; font-size: 14px; padding: 0 12px; cursor: pointer; }
+.iv-close { width: 44px; padding: 0; font-size: 24px; line-height: 1; }
+.iv-stage { position: relative; flex: 1 1 auto; overflow: hidden; display: flex; align-items: center; justify-content: center; touch-action: none; cursor: zoom-in; }
+.iv-img { max-width: 100%; max-height: 100%; object-fit: contain; transform-origin: center center; user-select: none; -webkit-user-select: none; will-change: transform; }
+.iv-msg { color: #fffc; font-size: 15px; padding: 16px; text-align: center; user-select: text; -webkit-user-select: text; }
+.iv-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 44px; height: 64px; border: 0; border-radius: 10px; background: #ffffff14; color: #fff; font-size: 32px; cursor: pointer; }
+.iv-prev { left: 8px; }
+.iv-next { right: 8px; }
+@media (hover: none) and (pointer: coarse) { .iv-nav { display: none; } } /* phones swipe */
+@media (prefers-reduced-motion: reduce) { .iv-img { transition: none !important; } }
+
+/* New agent sheet (newagent.js). All of its text can be selected. */
+.sheet-card.newagent { user-select: text; -webkit-user-select: text; }
+#newAgentBody { display: flex; flex-direction: column; gap: 14px; padding: 4px 0 12px; }
+.na-field { display: flex; flex-direction: column; gap: 4px; }
+.na-label { font-size: 13px; font-weight: 600; color: var(--muted); }
+.na-field input[type=text], .na-field select, .na-field textarea, .na-newdir input { width: 100%; min-height: 40px; font-size: 16px; }
+.na-field textarea { resize: vertical; padding: 8px 10px; font: inherit; font-size: 16px; }
+.na-lead { font-size: 16px; margin: 4px 0 0; }
+.na-folder { display: flex; flex-direction: column; gap: 4px; }
+.na-choose { justify-content: flex-start; text-align: left; }
+.na-path, .na-here { word-break: break-all; }
+.na-browser { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; display: flex; flex-direction: column; gap: 4px; max-height: 46vh; overflow-y: auto; }
+.na-browser-head { display: flex; align-items: center; gap: 8px; position: sticky; top: -8px; background: var(--panel); padding: 4px 0; z-index: 1; }
+.na-here { font-size: 12px; color: var(--muted); }
+.na-sub { font-size: 12px; font-weight: 600; color: var(--muted); margin: 6px 0 0; }
+.na-dir { display: flex; flex-direction: column; align-items: flex-start; gap: 0; width: 100%; min-height: 40px; padding: 6px 10px; text-align: left; font: inherit; font-size: 15px;
+  color: var(--text); background: transparent; border: 0; border-bottom: 1px solid var(--line); cursor: pointer; justify-content: center; }
+.na-dir .hint { margin: 0; word-break: break-all; }
+.na-browser-foot { display: flex; gap: 8px; flex-wrap: wrap; position: sticky; bottom: -8px; background: var(--panel); padding: 8px 0 4px; }
+.na-newdir { display: flex; gap: 8px; align-items: center; }
+.na-mode { display: flex; flex-direction: column; gap: 4px; }
+.na-mode .hint { margin: 0; user-select: text; -webkit-user-select: text; }
+.na-mode-warn { color: var(--warn); }
+.na-mode-id { font-size: 12px; user-select: all; -webkit-user-select: all; }
+.na-why { min-height: 16px; margin: 0; }
+.na-error { color: var(--warn); margin: 4px 0; font-size: 14px; }
+.na-screen { font-size: 12px; white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow-y: auto; margin: 4px 0 0; padding: 8px;
+  border: 1px solid var(--line); border-radius: var(--radius); user-select: text; -webkit-user-select: text; }
+.na-entries { display: flex; gap: 8px; flex-wrap: wrap; }
+.na-entries .btn { flex: 1 1 auto; }
+.na-entry-on { pointer-events: none; }
+.na-adopt-note, .na-adopt-caution { margin: 0; }
+.na-existing { display: flex; flex-direction: column; gap: 6px; }
+.na-session { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); }
+.na-session-text { display: flex; flex-direction: column; gap: 2px; flex: 1 1 0; min-width: 0; }
+.na-session-name { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.na-session .hint { margin: 0; overflow-wrap: anywhere; }
+.na-session-why { font-size: 13px; color: var(--muted); }
+.na-blocked .na-session-name { color: var(--muted); }
+.na-session .na-add { flex: 0 0 auto; }
+.na-session > p, .na-session > pre { flex: 1 0 100%; }
+.na-scratch { border-top: 1px solid var(--line); padding: 10px 0 4px; }
+.na-scratch summary { cursor: pointer; font-size: 14px; color: var(--muted); }
+.na-scratch .new-session { padding: 8px 0 0; border-bottom: 0; }
+/* Add a Mac (addmac.js): beside New agent; each step in plain words. */
+aside .new-session:has(#addMacBtn) { flex-direction: row; }
+aside .new-session #newAgentBtn { flex: 1 1 auto; }
+aside .new-session #addMacBtn { flex: 0 0 auto; }
+.sheet-card.addmac { user-select: text; -webkit-user-select: text; }
+.sheet-card.addmac #addMacBody { display: flex; flex-direction: column; gap: 12px; }
+.am-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.am-step-head { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.am-dot { width: 10px; height: 10px; border-radius: 50%; flex: 0 0 auto; border: 1px solid var(--line); }
+.am-dot.ok { background: var(--ok); border-color: var(--ok); }
+.am-dot.bad { background: var(--bad); border-color: var(--bad); }
+.am-dot.wait { background: var(--warn); border-color: var(--warn); }
+.am-dot.busy { background: var(--accent); border-color: var(--accent); animation: am-pulse 1.2s ease-in-out infinite; }
+@keyframes am-pulse { 50% { opacity: 0.35; } }
+.am-say { margin: 2px 0 0 18px; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.am-failed .am-say { color: var(--bad); }
+.am-lines { margin: 4px 0 0 18px; font-size: 13px; color: var(--muted); }
+.am-need { border: 1px solid var(--warn); border-radius: var(--radius); padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.am-need p { margin: 0; }
+.am-need input { width: 100%; min-height: 40px; font-size: 16px; }
+.am-key { max-height: 120px; }
+.am-foot { display: flex; gap: 8px; flex-wrap: wrap; }
+.am-need a.btn { display: flex; align-items: center; justify-content: center; text-decoration: none; }
+/* Needs you (needsyou.js): what an agent's terminal asks, answered here. No default button. */
+.ny-card { position: fixed; z-index: 80; left: 50%; transform: translateX(-50%); top: max(56px, calc(env(safe-area-inset-top) + 52px));
+  width: min(520px, calc(100% - 24px)); max-height: min(70vh, 640px); overflow-y: auto; background: var(--panel);
+  border: 1px solid var(--warn); border-radius: var(--radius); padding: 12px 14px; box-shadow: 0 8px 28px #000a;
+  user-select: text; -webkit-user-select: text; }
+.ny-card[hidden] { display: none; }
+/* Text left in the terminal's box: a slim note in the page's flow above the status line.
+   Never fixed, never over the transcript; both buttons plain, neither is the default. */
+.ny-inline { margin: 0 0 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2);
+  font-size: 13px; color: var(--muted); user-select: text; -webkit-user-select: text; }
+.ny-inline[hidden] { display: none; }
+.ny-inline .ny-q { margin: 0; color: var(--text); font-size: 13px; overflow-wrap: anywhere; }
+.ny-inline .ny-more summary { font-size: 12px; margin: 2px 0 0; }
+.ny-inline .ny-ctx { max-height: 30vh; overflow-y: auto; white-space: pre-wrap; margin: 4px 0 0; }
+.ny-inline .ny-actions { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.ny-inline .ny-actions .ny-btn { min-height: 34px; padding: 4px 12px; font-size: 13px; text-align: center; font-weight: 400; }
+.ny-inline .ny-close { margin-left: auto; }
+.ny-inline .ny-status { margin: 4px 0 0; font-size: 13px; }
+.ny-head { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.ny-badge { color: var(--warn); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+.ny-who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ny-title { font-size: 17px; margin: 6px 0 4px; }
+.ny-q { margin: 0 0 6px; overflow-wrap: anywhere; }
+.ny-ctx { margin: 0 0 6px; padding: 8px; border-radius: 8px; background: var(--panel-2); color: var(--muted); font-size: 12px;
+  white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow-y: auto; }
+.ny-more summary { color: var(--muted); font-size: 13px; margin-bottom: 4px; }
+.ny-hint { margin: 0 0 6px; font-size: 14px; color: var(--muted); }
+.ny-hint.ny-hint-change { color: var(--warn); }
+.ny-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.ny-card[data-kind="typed"] .ny-actions, .ny-card[data-kind="text"] .ny-actions { flex-direction: row; flex-wrap: wrap; }
+.ny-card[data-kind="typed"] .ny-btn, .ny-card[data-kind="text"] .ny-btn { flex: 1; }
+.ny-actions .ny-btn { min-height: var(--tap); text-align: left; background: var(--panel-2); border: 1px solid var(--line); color: var(--text);
+  font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
+.ny-actions .ny-btn.ny-caution { border-color: var(--warn); color: var(--warn); font-weight: 500; }
+.ny-actions .ny-lost { flex: 1 1 100%; }
+.ny-detail { display: block; font-weight: 400; font-size: 13px; color: var(--muted); }
+.ny-note { margin: 0; font-size: 13px; color: var(--muted); flex: 1 1 100%; }
+.ny-status { margin: 8px 0 0; font-size: 14px; }
+.ny-textrow { display: flex; gap: 8px; }
+.ny-text { flex: 1; min-width: 0; min-height: var(--tap); box-sizing: border-box; padding: 0 12px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font: inherit; font-size: 16px; }
+.ny-actions .ny-btn.ny-send { flex: 0 0 auto; text-align: center; }
+.ny-actions .ny-btn.ny-cancel { color: var(--muted); }
+.ny-status:empty { display: none; }
+.session .s-need.s-answer { text-decoration: underline; text-underline-offset: 3px; }
+.rs-sheet { user-select: text; -webkit-user-select: text; }
+.rs-body { margin: 8px 0 12px; overflow-wrap: anywhere; }
+.rs-actions { flex-wrap: wrap; justify-content: flex-end; }
+.ctl-model-restart { align-items: center; justify-content: space-between; margin-top: 8px; }
+/* A quick tap on the text paused or resumed the reply (taptoggle.js): a brief, subtle dip on the
+   spoken bubble. Reduce Motion turns it off with every other animation. */
+@keyframes tap-ack { 0% { opacity: 1; } 35% { opacity: 0.72; } 100% { opacity: 1; } }
+.msg.tap-ack { animation: tap-ack 0.42s ease-out; }
+
+/* Bluetooth buttons: one "Buttons" line that opens the gesture grid in place (buttongrid.js). */
+.bgrid-wrap { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 4px; }
+.bgrid-wrap > summary { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+.bgrid-wrap > summary .bgrid-sum { color: var(--muted); font-size: 13px; flex: 1; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bgrid { display: grid; gap: 4px; margin: 6px 0 8px; font-size: 13px; }
+.bgrid .bg-col { color: var(--muted); text-align: center; font-weight: 600; padding: 2px 0; }
+.bgrid .bg-row { color: var(--muted); align-self: center; font: inherit; text-align: left; padding: 0; background: none; border: 0; }
+.bgrid .bg-more { color: var(--accent); min-height: 40px; cursor: pointer; }
+.bgrid .bg-more::after { content: " \25B8"; }
+.bgrid .bg-more[aria-expanded="true"]::after { content: " \25BE"; }
+.bgrid .bg-cell { position: relative; display: flex; flex-direction: column; justify-content: center; min-height: 44px; min-width: 0;
+  padding: 4px 6px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; line-height: 1.2; }
+.bgrid .bg-cell .bg-short { overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.bgrid .bg-cell .bg-when { color: var(--warn); font-size: 11px; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.bgrid .bg-fixed { background: transparent; color: var(--muted); }
+/* The cell's picker: the whole cell, invisible; a tap opens the system's list. */
+#buttonsSection .bgrid .bg-cell select { position: absolute; inset: -1px; width: calc(100% + 2px); height: calc(100% + 2px); min-height: 0; opacity: 0; padding: 0; border: 0; }
+.bgrid .bg-cell:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }

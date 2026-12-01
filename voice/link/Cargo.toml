@@ -1,0 +1,33 @@
+[package]
+name = "ao-link"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Agent Operator link: reach the Mac's bridge from a paired phone over iroh, no Tailscale"
+
+[lib]
+name = "ao_link"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ao-link"
+path = "src/bin/ao-link.rs"
+
+[[bin]]
+name = "ao-link-client"
+path = "src/bin/ao-link-client.rs"
+
+# Exact pins: the iroh API moves fast. Bump deliberately, together, and rerun tests/e2e.sh.
+[dependencies]
+iroh = { version = "=1.4.1", features = ["tls-ring"] }
+tokio = { version = "=1.54.1", features = ["full"] }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
+sha2 = "=0.11.1"
+getrandom = "=0.4.3"
+data-encoding = "=2.11.1"
+qrcode = { version = "=0.14.1", default-features = false }
+tracing-subscriber = { version = "=0.3.23", features = ["env-filter"] }
+
+[profile.release]
+strip = true

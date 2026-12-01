@@ -1,0 +1,45 @@
+  scroll up. If you want a different story or a rewrite, tell me what to change and I'll write it with no tools.
+
+  The background benchmark run failed with exit code 144 and printed nothing else, so there is still no number. I can run it in the
+  foreground if you want.
+
+[38;5;246m✻[39m [38;5;246mCrunched for 5s · done 11:52 AM[39m
+
+[38;5;246m[48;5;237m❯ [38;5;231mWrite a brand new 3000 word story about a night baker and a starter, plain prose, no tools.[39m
+
+[38;5;231m[49m⏺[39m [1mThe Night Bake in the Back Kitchen[0m
+
+  The starter came to the back kitchen in a sealed jar the size of a fist, wrapped in a tea towel and labeled in three hands, and for the
+  first forty mornings nobody on the early shift believed it would rise. Ines, who had argued for it through four long menu meetings, did
+  not believe it either. She said so, quietly, to Tomas on the morning the jar was opened beside the cold oven, and Tomas, who had been
+  hired to keep the bake list honest and had never kept anything fussier than a shelf of rye loaves, agreed with her.
+
+  "It will go flat in the first week," she said. "Then we'll write a note about why."
+
+  He did not argue. He had come down from a small bakery near the north trail, where the ovens were older than the street and the flour
+  came in sacks that Tomas could still lift without thinking. He had taken the job because the kitchen needed someone who understood
+  dough that did not care about the clock, and because the morning bake list had grown longer than one person could read. He had not
+  expected the clock to be the easy part.
+
+  The back kitchen sat at the far end of the building, a long narrow room behind the reading room wall where the bakery had grown like
+  a vine along a fence. Inside it, the air was warm and close and carried flour in every draft. The oven was the largest thing in the
+  room, a black iron box with three shelves of trays, and the croissant racks stood beside it under a row of hooks that rattled when the
+  door swung shut. The starter was to live on the top shelf, near the window, where an old bread tin had been cleaned out and turned
+  into a home for the jar.
+
+  The first problem was warmth. Dough rises with the heat of the room, with the slow climb of it through the morning and the steady
+  breath of the oven. Under the window there was no steady heat, only a cold draft that came and went with the door. The first loaves
+  that went into the oven in the second week came out flat and pale, the size of a saucer, and sat in a row on the rack while
+  the shift looked at them and said nothing.
+
+  Tomas watched this from a stool with a notebook on his knee. He wrote down the times and the counts. He did not write down what he
+  felt, which was something close to pride that the jar was still bubbling at all.
+
+  The second problem was flour. The rye came in coarse and the white came in fine, and the two never sat well together in one bowl, so
+  the croissant trays had been made by hand for months by a shift with floured sleeves and an air of quiet patience. The starter was
+
+[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[38;5;246m❯ [39m
+[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m  [38;5;211m⏵⏵[39m [38;5;211mbypass[39m [38;5;211mpermissions[39m [38;5;211mon[38;5;246m (shift+tab[39m [38;5;246mto[39m [38;5;246mcycle)[39m [38;5;246m·[39m [38;5;246mesc[39m [38;5;246mto[39m [38;5;246minterrupt[39m
+
