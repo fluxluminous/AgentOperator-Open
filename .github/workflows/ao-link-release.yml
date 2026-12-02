@@ -17,7 +17,8 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-14
+    # macos-14 is retired ("configuration macos-14-arm64 is not supported"); latest is arm64.
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
