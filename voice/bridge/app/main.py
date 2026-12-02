@@ -36,6 +36,7 @@ from . import livehandoff
 from . import driving
 from . import places
 from . import phonealerts
+from . import linkpair
 from . import settings as settings_mod
 from . import rename as rename_mod
 from .clients import ClientRegistry, latest_ota
@@ -142,6 +143,7 @@ app.include_router(livehandoff.router)  # trial: an agent passes the owner to an
 app.include_router(driving.router)  # driving mode on or off from a Shortcuts automation (a button key)
 app.include_router(places.router)  # named places the iPhone watches; arrive / leave events go to agents
 app.include_router(phonealerts.router)  # the fleet's priority 2 and 3 alerts as silent phone pop-ups
+app.include_router(linkpair.router)  # connect an iPhone by QR code from this Mac's own pages (owner at the Mac only)
 
 # --------------------------------------------------------------------------
 # In-app approvals (approvals.py, devices.py). Pairing a device is itself a fleet approval:
