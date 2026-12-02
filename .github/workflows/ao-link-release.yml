@@ -8,6 +8,9 @@ name: ao-link release
 on:
   push:
     tags: ["ao-link-v*"]
+  # By hand: Actions, "ao-link release", Run workflow, and pick the tag (not a branch) under
+  # "Use workflow from". The release takes that tag's name.
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -60,6 +63,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          case "$TAG" in ao-link-v*) ;; *) echo "run this on a tag ao-link-vX.Y.Z, not $TAG" >&2; exit 1 ;; esac
           api="https://api.github.com/repos/$REPO"
           hdr=(-H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28")
           sum=$(cut -d' ' -f1 dist/ao-link.sha256)
