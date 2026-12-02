@@ -4453,6 +4453,12 @@ installCrashLog({ send: clog, version: PAGE_VERSION });
 // iPhone app: the mic and playback are native (native-engine.js, ios/.../AgentAudio.swift), so
 // WebKit never switches the audio session under the mic. No-op in browsers and the Mac app.
 setNativeLog(clog);
+// iPhone app with the link on: LinkShell.swift hands its scrubbed "link:" lines here and keeps
+// them until this returns true, so they reach client.log through the buffered report above.
+window.__aoLinkLog = (lines) => {
+  for (const l of lines || []) clog("link", { line: String(l.line || "").slice(0, 300), at: l.at });
+  return true;
+};
 wireTrace();
 // Native mic (shells with fvNative.capture.background): what keeps it running when the app
 // leaves the foreground or the phone locks: hands-free listening, an utterance being heard

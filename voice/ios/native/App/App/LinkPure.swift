@@ -497,3 +497,103 @@ enum LinkCarry {
         """
     }
 }
+
+// MARK: time limits, the stall watchdog, and link lines for the client log
+
+/// How long each iroh call may take. iroh-ffi calls cannot be cancelled from Swift, so every
+/// await in LinkEngine is raced against one of these (linkTimeout); none may wait forever.
+enum LinkTimeouts {
+    static let start: TimeInterval = 15          // bind an endpoint
+    static let connect: TimeInterval = 20        // dial the Mac
+    static let pair: TimeInterval = 15           // send the code and read the answer
+    static let open: TimeInterval = 10           // open one stream (openBi)
+    static let header: TimeInterval = 5          // the 2-byte stream header; longer is a dead path
+    static let watchStop: TimeInterval = 3       // stop the path watcher
+    static let endpointClose: TimeInterval = 5   // wait for the old endpoint before binding the same key again
+    static let closeGrace: TimeInterval = 5      // after this iPhone closes a connection, wait this long for closed()
+    static let closedPoll: TimeInterval = 5      // while connected, check closeReason() this often
+    static let missesBeforeRenew = 3             // failed connects in a row before a new endpoint
+
+    /// Bind a new endpoint before the next connect?
+    static func renewEndpoint(asked: Bool, misses: Int) -> Bool { asked || misses >= missesBeforeRenew }
+}
+
+/// Counts stream opens that failed while the connection still looked open. Two in a row on the
+/// same connection mean the path is dead without iroh knowing: renew the endpoint.
+struct LinkWatchdog: Equatable {
+    static let limit = 2
+    private(set) var conn: UInt64?
+    private(set) var fails = 0
+
+    mutating func connected(_ id: UInt64) { conn = id; fails = 0 }
+    mutating func opened(_ id: UInt64) { if id == conn { fails = 0 } }
+    /// True: renew now (and the count starts over). A closed or older connection does not count.
+    mutating func failed(_ id: UInt64, connOpen: Bool) -> Bool {
+        guard id == conn, connOpen else { return false }
+        fails += 1
+        if fails >= Self.limit { fails = 0; return true }
+        return false
+    }
+}
+
+/// Keeps only lines safe for the client log: `link:` lines, with no pairing code, query secret
+/// or long key-like run left in them.
+enum LinkLogScrub {
+    static let maxLength = 300
+    private static let query = try! NSRegularExpression(pattern: "([?&](?:s|t|token|key)=)[^&\\s)]+")
+    private static let longRun = try! NSRegularExpression(pattern: "[A-Za-z0-9]{24,}")
+
+    static func clean(_ raw: String) -> String? {
+        let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard line.hasPrefix("link:"), !line.lowercased().contains("agentoperator://") else { return nil }
+        var s = line
+        s = query.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "$1<redacted>")
+        s = longRun.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "<redacted>")
+        return String(s.prefix(maxLength))
+    }
+}
+
+/// Link lines waiting for the page's buffered client report. Kept across a missing or frozen
+/// page; the oldest go first when full, and the next batch says how many were dropped.
+struct LinkLogBuffer {
+    struct Line: Equatable { let seq: UInt64; let line: String; let at: Double }
+    struct Batch: Equatable { let last: UInt64; let dropped: Int; let json: String }
+    static let cap = 200
+    static let batchSize = 50
+    private(set) var pending: [Line] = []
+    private(set) var dropped = 0
+    private var next: UInt64 = 1
+
+    var isEmpty: Bool { pending.isEmpty && dropped == 0 }
+
+    /// False: the line was not a safe `link:` line and was not kept.
+    @discardableResult
+    mutating func add(_ raw: String, at: Double) -> Bool {
+        guard let line = LinkLogScrub.clean(raw) else { return false }
+        pending.append(Line(seq: next, line: line, at: at))
+        next += 1
+        if pending.count > Self.cap {
+            let n = pending.count - Self.cap
+            pending.removeFirst(n)
+            dropped += n
+        }
+        return true
+    }
+
+    /// The oldest lines as a JSON array of {line, at}, for window.__aoLinkLog.
+    func batch(max: Int = batchSize) -> Batch? {
+        guard !isEmpty else { return nil }
+        let take = pending.prefix(max)
+        var rows: [[String: Any]] = []
+        if dropped > 0 { rows.append(["line": "link: \(dropped) older link lines were dropped", "at": take.first?.at ?? 0]) }
+        rows += take.map { ["line": $0.line, "at": $0.at] }
+        let data = (try? JSONSerialization.data(withJSONObject: rows)) ?? Data("[]".utf8)
+        return Batch(last: take.last?.seq ?? 0, dropped: dropped, json: String(data: data, encoding: .utf8) ?? "[]")
+    }
+
+    /// The page took this batch.
+    mutating func ack(_ b: Batch) {
+        pending.removeAll { $0.seq <= b.last }
+        dropped -= min(dropped, b.dropped)
+    }
+}

@@ -136,7 +136,10 @@ final class LinkRuntime: NSObject, WKScriptMessageHandler {
         let svc = LinkService(.init(token: token, mode: LinkStore.mode, mac: mac,
                                     key: LinkStore.deviceKey(create: false),
                                     tailscale: LinkTarget.parse(Self.tailscaleURL)),
-                              log: { CAPLog.print("AgentOperator: \($0)") },
+                              log: { [weak self] line in
+                                  CAPLog.print("AgentOperator: \(line)")
+                                  DispatchQueue.main.async { self?.linkLog(line) }
+                              },
                               onStatus: { [weak self] st in DispatchQueue.main.async { self?.publish(st) } })
         guard svc.start() else {
             // Port taken (another copy of the app?): stay on the plain URL rather than break.
@@ -154,9 +157,49 @@ final class LinkRuntime: NSObject, WKScriptMessageHandler {
             let frozen = Date().timeIntervalSince(self.lastAlive) > 20
             self.lastAlive = Date()
             self.service?.foreground(suspended: frozen)
+            self.flushLinkLog()
         }
         heartbeat = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.lastAlive = Date() }
         publish(svc.status)
+    }
+
+    // MARK: link lines for the client log
+    // The page's own buffered report (clog, then /api/clientlog, kept across failures and page
+    // hides) carries them to logs/client.log. Not NativeEventLog: with the link on, its base URL
+    // is this proxy, so it fails exactly when the link is down. Lines are scrubbed (LinkLogScrub)
+    // and held here until the page takes them, so launch-time lines and lines from a frozen page
+    // are not lost.
+
+    private var logBuf = LinkLogBuffer()
+    private var logSending = false
+    private var logTimer: Timer?
+
+    /// Main thread. One engine, router or proxy line.
+    private func linkLog(_ line: String) {
+        guard logBuf.add(line, at: Date().timeIntervalSince1970 * 1000) else { return }
+        flushLinkLog()
+    }
+
+    /// Main thread. Hand the oldest lines to window.__aoLinkLog (app.js); keep them until it says true.
+    private func flushLinkLog() {
+        guard !logSending, let wv = webView, let b = logBuf.batch() else { return armLogTimer() }
+        logSending = true
+        wv.evaluateJavaScript("typeof window.__aoLinkLog === 'function' ? window.__aoLinkLog(\(b.json)) : false") { [weak self] r, _ in
+            guard let self else { return }
+            self.logSending = false
+            if (r as? Bool) == true {
+                self.logBuf.ack(b)
+                if !self.logBuf.isEmpty { return self.flushLinkLog() }
+            }
+            self.armLogTimer()
+        }
+    }
+
+    /// Retry every 5 s while lines are waiting; no timer otherwise.
+    private func armLogTimer() {
+        if logBuf.isEmpty { logTimer?.invalidate(); logTimer = nil; return }
+        guard logTimer == nil else { return }
+        logTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.flushLinkLog() }
     }
 
     /// The token as a cookie for the web view (page, fetch, WebSocket) and for the app's own

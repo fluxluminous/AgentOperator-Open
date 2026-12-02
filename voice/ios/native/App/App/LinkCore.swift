@@ -31,6 +31,28 @@ final class LinkOnce: @unchecked Sendable {
     func take() -> Bool { lock.lock(); defer { lock.unlock() }; if done { return false }; done = true; return true }
 }
 
+/// Fires once with the first value from any thread; every waiter gets that value.
+final class LinkLatch: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: String?
+    private var waiters: [CheckedContinuation<String, Never>] = []
+    func fire(_ v: String) {
+        lock.lock()
+        guard value == nil else { lock.unlock(); return }
+        value = v
+        let w = waiters
+        waiters = []
+        lock.unlock()
+        for c in w { c.resume(returning: v) }
+    }
+    func wait() async -> String {
+        await withCheckedContinuation { (c: CheckedContinuation<String, Never>) in
+            lock.lock()
+            if let v = value { lock.unlock(); c.resume(returning: v) } else { waiters.append(c); lock.unlock() }
+        }
+    }
+}
+
 /// Race an operation against a clock. The iroh calls cannot be cancelled from Swift, so a
 /// late result is handed to `late` (to close it) instead of being waited for.
 func linkTimeout<T: Sendable>(_ seconds: TimeInterval, _ what: String,
@@ -166,6 +188,9 @@ actor LinkEngine {
     private var renew = false   // bind a new endpoint before the next connect
     private var misses = 0      // connects that failed in a row
     private var stopped = false
+    private var latch: LinkLatch?           // fires when the current connection is over
+    private var connSeq: UInt64 = 0         // which connection the watchdog is counting
+    private var watchdog = LinkWatchdog()
     private(set) var state: LinkState = .connecting
 
     init(mac: LinkMac, key: Data, log: @escaping @Sendable (String) -> Void, onState: @escaping @Sendable (LinkState) -> Void) {
@@ -189,16 +214,39 @@ actor LinkEngine {
         EndpointAddr(id: try EndpointId.fromString(s: id), relayUrl: relay, addresses: [])
     }
 
+    /// A bind that finishes after its timeout: close it, so no endpoint with this key lingers.
+    static let lateEndpoint: @Sendable (Endpoint) -> Void = { ep in Task.detached { try? await ep.close() } }
+
+    /// Close an endpoint and wait (bounded) for it, so a new one with the same key does not
+    /// start while the old one still holds the key. On timeout, log and go on.
+    static func close(_ ep: Endpoint, log: (@Sendable (String) -> Void)? = nil) async {
+        do { _ = try await linkTimeout(LinkTimeouts.endpointClose, "endpoint close") { try await ep.close() } }
+        catch { log?("link: the old endpoint did not close (\(String(error.localizedDescription.prefix(80)))); going on") }
+    }
+
+    /// Stop a path watcher, bounded.
+    static func stopWatch(_ w: WatchHandle, log: @escaping @Sendable (String) -> Void) async {
+        do { _ = try await linkTimeout(LinkTimeouts.watchStop, "watch stop") { await w.stop() } }
+        catch { log("link: the path watcher did not stop in \(Int(LinkTimeouts.watchStop)) s; going on") }
+    }
+
     /// Present the one-time code to the Mac. Returns the Mac to remember.
     static func pair(_ p: LinkPairPayload, key: Data, deviceName: String) async throws -> LinkMac {
         let ep: Endpoint
-        do { ep = try await linkTimeout(15, "start") { try await bind(key: key, relay: p.relay, relayCustom: p.relayCustom) } }
+        do { ep = try await linkTimeout(LinkTimeouts.start, "start", late: lateEndpoint) { try await bind(key: key, relay: p.relay, relayCustom: p.relayCustom) } }
         catch { throw LinkError("Could not start the connection.") }
-        defer { Task.detached { try? await ep.close() } }
+        // The caller binds the link with this same key right after: wait for this one to close.
+        let result: Result<LinkMac, Error>
+        do { result = .success(try await pair(on: ep, p, deviceName: deviceName)) } catch { result = .failure(error) }
+        await close(ep)
+        return try result.get()
+    }
+
+    private static func pair(on ep: Endpoint, _ p: LinkPairPayload, deviceName: String) async throws -> LinkMac {
         let conn: Connection
         do {
             let addr = try address(id: p.id, relay: p.relay)
-            conn = try await linkTimeout(20, "connect", late: { (c: Connection) in try? c.close(errorCode: 0, reason: Data()) }) {
+            conn = try await linkTimeout(LinkTimeouts.connect, "connect", late: { (c: Connection) in try? c.close(errorCode: 0, reason: Data()) }) {
                 try await ep.connect(addr: addr, alpn: LinkWire.alpnPair)
             }
         } catch {
@@ -208,7 +256,7 @@ actor LinkEngine {
         let answer: Data
         do {
             let request = p.request(deviceName: deviceName)
-            answer = try await linkTimeout(15, "pair") {
+            answer = try await linkTimeout(LinkTimeouts.pair, "pair") {
                 let bi = try await conn.openBi()
                 try await bi.send().writeAll(buf: request)
                 try await bi.send().finish()
@@ -234,11 +282,12 @@ actor LinkEngine {
         stopped = true
         keeper?.cancel()
         nap?.cancel()
-        await watch?.stop()
+        if let w = watch { watch = nil; await LinkEngine.stopWatch(w, log: log) }
         try? conn?.close(errorCode: 0, reason: Data("bye".utf8))
         conn = nil
-        if let ep = endpoint { try? await ep.close() }
-        endpoint = nil
+        latch?.fire("stopped")
+        // LinkService.set(mac:) awaits this before the next engine binds the same key.
+        if let ep = endpoint { endpoint = nil; await LinkEngine.close(ep, log: log) }
     }
 
     /// Reconnect now instead of waiting out the backoff (the app came to the front).
@@ -248,10 +297,19 @@ actor LinkEngine {
             // iOS may have taken the sockets of a frozen app: start from a new endpoint.
             log("link: reconnecting after a pause")
             renew = true
-            if let c = conn { try? c.close(errorCode: 0, reason: Data("resume".utf8)) }
+            if let c = conn { drop(c, "resume") }
         }
         backoff.reset()
         nap?.cancel()
+    }
+
+    /// Close a connection from this side and renew the endpoint. If iroh never reports the
+    /// close, the connection counts as over after the grace time anyway.
+    private func drop(_ c: Connection, _ why: String) {
+        renew = true
+        try? c.close(errorCode: 0, reason: Data(why.utf8))
+        guard conn === c, let l = latch else { return }
+        DispatchQueue.global().asyncAfter(deadline: .now() + LinkTimeouts.closeGrace) { l.fire("closed by this iPhone (\(why))") }
     }
 
     private func set(_ s: LinkState) {
@@ -269,25 +327,38 @@ actor LinkEngine {
         while !stopped && !Task.isCancelled {
             var refused = false
             do {
-                if renew || misses >= 3, let old = endpoint {
-                    renew = false
+                if LinkTimeouts.renewEndpoint(asked: renew, misses: misses), let old = endpoint {
                     misses = 0
                     endpoint = nil
-                    Task.detached { try? await old.close() }
+                    // Same key next: wait for the old endpoint to let go of it (bounded).
+                    await LinkEngine.close(old, log: log)
                 }
                 renew = false
+                if stopped { break }
                 if endpoint == nil {
                     let (k, m) = (key, mac)
-                    endpoint = try await linkTimeout(15, "start") { try await LinkEngine.bind(key: k, relay: m.relay, relayCustom: m.relayCustom) }
+                    let ep = try await linkTimeout(LinkTimeouts.start, "start", late: LinkEngine.lateEndpoint) {
+                        try await LinkEngine.bind(key: k, relay: m.relay, relayCustom: m.relayCustom)
+                    }
+                    if stopped { await LinkEngine.close(ep, log: log); break }
+                    endpoint = ep
                 }
                 guard let ep = endpoint else { continue }
                 if !state.connected { set(.connecting) }
                 let addr = try LinkEngine.address(id: mac.id, relay: mac.relay)
                 let t0 = Date()
-                let c = try await linkTimeout(20, "connect", late: { (c: Connection) in try? c.close(errorCode: 0, reason: Data()) }) {
+                let c = try await linkTimeout(LinkTimeouts.connect, "connect", late: { (c: Connection) in try? c.close(errorCode: 0, reason: Data()) }) {
                     try await ep.connect(addr: addr, alpn: LinkWire.alpnLink)
                 }
+                if stopped { try? c.close(errorCode: 0, reason: Data("bye".utf8)); break }
+                // The connection is over at the first of: iroh's closed(), a closeReason() seen by
+                // the poll, or the grace time after this side closed it (drop). closed() alone
+                // can wait forever.
+                let over = LinkLatch()
+                latch = over
                 conn = c
+                connSeq += 1
+                watchdog.connected(connSeq)
                 misses = 0
                 log("link: connected to \(mac.shortID) in \(Int(Date().timeIntervalSince(t0) * 1000)) ms")
                 paths(c.paths(), of: c)
@@ -295,11 +366,19 @@ actor LinkEngine {
                 watch = c.watchPaths(callback: LinkPathWatcher { [weak self] list in
                     Task { await self?.paths(list, of: c) }
                 })
+                Task.detached { over.fire(await c.closed()) }
+                let poll = Task.detached {
+                    while !Task.isCancelled {
+                        try? await Task.sleep(nanoseconds: UInt64(LinkTimeouts.closedPoll * 1_000_000_000))
+                        if let r = c.closeReason() { over.fire(r); return }
+                    }
+                }
                 let t1 = Date()
-                let reason = await c.closed()
-                await watch?.stop()
-                watch = nil
-                conn = nil
+                let reason = await over.wait()
+                poll.cancel()
+                if latch === over { latch = nil }
+                if let w = watch { watch = nil; await LinkEngine.stopWatch(w, log: log) }
+                if conn === c { conn = nil }
                 refused = LinkState.isRefusal(reason)
                 // A connection that held for a while was a good one: start the backoff over.
                 if Date().timeIntervalSince(t1) > 10 { backoff.reset() }
@@ -324,9 +403,21 @@ actor LinkEngine {
         let deadline = Date().addingTimeInterval(wait)
         while true {
             if let c = conn, c.closeReason() == nil {
-                let bi = try await linkTimeout(10, "open") { try await c.openBi() }
-                try await bi.send().writeAll(buf: LinkWire.streamHeader)
-                return LinkStream(bi)
+                let id = connSeq
+                do {
+                    let bi = try await linkTimeout(LinkTimeouts.open, "open", late: { (b: BiStream) in LinkStream(b).abort() }) { try await c.openBi() }
+                    let s = LinkStream(bi)
+                    do { _ = try await linkTimeout(LinkTimeouts.header, "header") { try await s.write(LinkWire.streamHeader) } }
+                    catch { s.abort(); throw error }
+                    watchdog.opened(id)
+                    return s
+                } catch {
+                    if watchdog.failed(id, connOpen: c.closeReason() == nil) {
+                        log("link: watchdog: \(LinkWatchdog.limit) stream opens failed on a live connection; renewing the endpoint")
+                        drop(c, "watchdog")
+                    }
+                    throw error
+                }
             }
             if state == .refused { throw LinkError("the Mac no longer knows this iPhone") }
             if stopped || Date() >= deadline { throw LinkError("the link is not connected") }

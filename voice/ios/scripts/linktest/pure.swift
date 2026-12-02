@@ -146,5 +146,69 @@ check(!script.contains("</script>\"]]\"") && script.contains("JSON.parse("), "ca
 check(LinkCarry.dumpScript.contains("indexedDB.open(\"fleetvoice-outbox\", 1)") && LinkCarry.dumpScript.contains("createObjectStore(\"items\", { keyPath: \"id\" })")
       && script.contains("createObjectStore(\"items\", { keyPath: \"id\" })"), "carry: the outbox database is opened the way outbox.js opens it")
 
+// ---- time limits
+check(LinkTimeouts.start == 15 && LinkTimeouts.connect == 20 && LinkTimeouts.open == 10 && LinkTimeouts.pair == 15, "timeouts: start, connect, open, pair as before")
+check(LinkTimeouts.header == 5 && LinkTimeouts.watchStop == 3 && LinkTimeouts.endpointClose == 5, "timeouts: header 5 s, watch stop 3 s, endpoint close 5 s")
+check(LinkTimeouts.closeGrace == 5 && LinkTimeouts.closedPoll == 5, "timeouts: close grace 5 s, closed poll 5 s")
+check(LinkTimeouts.closeGrace + LinkTimeouts.closedPoll + LinkTimeouts.endpointClose + LinkTimeouts.start < 60, "timeouts: a dead connection is noticed and replaced within a minute")
+check(!LinkTimeouts.renewEndpoint(asked: false, misses: 2) && LinkTimeouts.renewEndpoint(asked: false, misses: 3) && LinkTimeouts.renewEndpoint(asked: true, misses: 0), "renew: asked, or 3 failed connects in a row")
+
+// ---- stall watchdog
+var wd = LinkWatchdog()
+wd.connected(1)
+check(!wd.failed(1, connOpen: true), "watchdog: one failed open does not renew")
+check(wd.failed(1, connOpen: true), "watchdog: the 2nd failed open in a row on a live connection renews")
+check(wd.fails == 0 && !wd.failed(1, connOpen: true), "watchdog: the count starts over after a renew")
+wd.opened(1)
+check(!wd.failed(1, connOpen: true), "watchdog: a good open in between resets the count")
+wd.connected(1)
+check(!wd.failed(1, connOpen: false) && !wd.failed(1, connOpen: false), "watchdog: failures on a closed connection never count")
+check(!wd.failed(1, connOpen: true), "watchdog: closed-connection failures left no count behind")
+check(!wd.failed(9, connOpen: true) && !wd.failed(9, connOpen: true), "watchdog: an older connection's failures do not count")
+wd.connected(2)
+check(wd.fails == 0 && !wd.failed(2, connOpen: true), "watchdog: a new connection starts at zero")
+wd.opened(1)
+check(wd.failed(2, connOpen: true), "watchdog: an open on another connection does not reset this one")
+var wd0 = LinkWatchdog()
+check(!wd0.failed(1, connOpen: true) && !wd0.failed(1, connOpen: true), "watchdog: before any connection, nothing counts")
+
+// ---- link lines for the client log
+check(LinkLogScrub.clean("link: connected to abcdef0123 in 120 ms") == "link: connected to abcdef0123 in 120 ms", "scrub: an ordinary link line passes unchanged")
+check(LinkLogScrub.clean("  link: closed (x)\n") == "link: closed (x)", "scrub: surrounding space trimmed")
+check(LinkLogScrub.clean("AgentOperator: link paired") == nil && LinkLogScrub.clean("proxy: x") == nil, "scrub: only lines starting link:")
+check(LinkLogScrub.clean("link: got \(code)") == nil && LinkLogScrub.clean("link: AgentOperator://pair?v=1") == nil, "scrub: a line with a pairing code is dropped")
+let q = LinkLogScrub.clean("link: GET /x?a=1&token=tok-deadbeef&s=ABCD&t=zz&key=k1 done")!
+check(!q.contains("tok-deadbeef") && !q.contains("ABCD") && !q.contains("t=zz") && !q.contains("k1 ") && q.contains("a=1") && q.contains("token=<redacted>"), "scrub: token, s, t and key query values redacted")
+let hexKey = String(repeating: "0f", count: 32)
+let k = LinkLogScrub.clean("link: key \(hexKey) and secret ABCDEFGHIJKLMNOPQRSTUVWXYZ end")!
+check(!k.contains(hexKey) && !k.contains("ABCDEFGHIJKLMNOPQRSTUVWXYZ") && k.hasSuffix("end"), "scrub: 24+ letter or digit runs redacted (keys, secrets)")
+check(LinkLogScrub.clean("link: " + String(repeating: "ab ", count: 200))!.count == LinkLogScrub.maxLength, "scrub: capped at 300 characters")
+check(LinkLogScrub.clean("link: id \(id.prefix(10)) ok") == "link: id \(id.prefix(10)) ok", "scrub: the 10-character short Mac id stays")
+
+var lb = LinkLogBuffer()
+check(lb.isEmpty && lb.batch() == nil, "log buffer: empty gives no batch")
+check(!lb.add("not a link line", at: 1) && lb.isEmpty, "log buffer: other lines not kept")
+lb.add("link: one", at: 1); lb.add("link: two", at: 2)
+let b1 = lb.batch()!
+let rows = try! JSONSerialization.jsonObject(with: Data(b1.json.utf8)) as! [[String: Any]]
+check(rows.count == 2 && rows[0]["line"] as? String == "link: one" && rows[1]["at"] as? Double == 2, "log buffer: batch is a JSON array of {line, at}")
+lb.add("link: three", at: 3)
+lb.ack(b1)
+check(lb.pending.map(\.line) == ["link: three"], "log buffer: ack removes only what the page took")
+check(lb.batch()!.last > b1.last, "log buffer: sequence keeps rising")
+var full = LinkLogBuffer()
+for i in 0..<(LinkLogBuffer.cap + 7) { full.add("link: n\(i)", at: Double(i)) }
+check(full.pending.count == LinkLogBuffer.cap && full.dropped == 7 && full.pending.first?.line == "link: n7", "log buffer: capped at 200, oldest dropped and counted")
+let fb = full.batch()!
+let frows = try! JSONSerialization.jsonObject(with: Data(fb.json.utf8)) as! [[String: Any]]
+check(frows.count == LinkLogBuffer.batchSize + 1 && (frows[0]["line"] as? String ?? "").contains("7 older link lines were dropped"), "log buffer: a batch of 50 led by the dropped count")
+full.add("link: late", at: 999)
+full.ack(fb)
+check(full.dropped == 1 && full.pending.count == LinkLogBuffer.cap - LinkLogBuffer.batchSize + 1,"log buffer: drops after the batch stay counted for the next one")
+var sec = LinkLogBuffer()
+sec.add("link: opened \(code)", at: 1); sec.add("link: x?s=ABCDEFG&token=tok-1234 \(hexKey)", at: 2)
+let sj = sec.batch()!.json
+check(!sj.contains("ABCDEFG") && !sj.contains("tok-1234") && !sj.contains(hexKey) && !sj.contains("agentoperator"), "log buffer: no code, token or key reaches the batch")
+
 print(fails == 0 ? "PASS \(n) checks" : "FAIL \(fails) of \(n)")
 exit(fails == 0 ? 0 : 1)
