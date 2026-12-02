@@ -5,8 +5,9 @@
 // call the phone, so this page holds a long-poll (GET api/ble/next) while it is open in front,
 // runs each command in the native module, and posts the result back. It also uploads the
 // native Bluetooth log to the bridge, says hello (with the lab's status) every 20 s, and shows:
-//  - in the header, while an agent drives Bluetooth: "Agent is using Bluetooth" with Stop
-//    (disconnects everything and refuses every command until the owner turns agents back on)
+//  - in the header, while an agent drives Bluetooth: "<agent> is using this iPhone's Bluetooth"
+//    with Stop (disconnects everything and refuses every command until the owner turns agents back
+//    on) and Dismiss (hides the line only; see createBannerGate)
 //  - Settings > Bluetooth lab: what is scanned or connected, the allow list (Remove), a switch
 //    for agents, the user's own 5 s scan, and the live log
 // Safety rules live in the native module and on the bridge, not here.
@@ -19,10 +20,52 @@ const LOG_LINES = 80;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** The header indicator's text, or null when no agent is using Bluetooth. */
-export function bannerText(s) {
+/** The header indicator's two parts (who, rest), or null when no agent is using Bluetooth.
+ *  Split so the agent name alone can be cut short at phone width. */
+export function bannerParts(s, onIPhone = true) {
   if (!s || !s.agentActive || s.stopped) return null;
-  return `Agent is using Bluetooth${s.agent ? ` (${s.agent})` : ""}`;
+  return { who: s.agent || "An agent", rest: ` is using this ${onIPhone ? "iPhone" : "device"}'s Bluetooth` };
+}
+
+/** The header indicator's text, or null when no agent is using Bluetooth. */
+export function bannerText(s, onIPhone = true) {
+  const p = bannerParts(s, onIPhone);
+  return p ? p.who + p.rest : null;
+}
+
+/** True on an iPhone (the plugin only runs in the iOS app, so anything that is not an iPad). */
+export function isIPhone(nav = globalThis.navigator) {
+  const ua = String(nav?.userAgent || "");
+  return !(/iPad/.test(ua) || (/Macintosh/.test(ua) && Number(nav?.maxTouchPoints) > 1));
+}
+
+/**
+ * Dismiss for the header indicator. It only hides the line; it never stops anything (Stop stays
+ * in Settings > Bluetooth lab). Hidden for the rest of that agent's session; back when a new
+ * session starts (another agent, or the same one after its session ended), when the agent
+ * connects a device it had not connected when dismissed, or on its first write after a
+ * dismiss made while it had not written yet.
+ */
+export function createBannerGate() {
+  let hidden = null; // { agent, ids, wrote } while dismissed
+  let wrote = false; // the current session has written
+  const agentIds = (s) => (s?.connected || []).filter((c) => c.byAgent).map((c) => c.id);
+  return {
+    get hidden() { return Boolean(hidden); },
+    dismiss(s) { hidden = { agent: s?.agent || "", ids: new Set(agentIds(s)), wrote }; },
+    onStatus(s) {
+      if (!bannerParts(s)) { hidden = null; wrote = false; return; }
+      if (!hidden) return;
+      if ((s.agent || "") !== hidden.agent || agentIds(s).some((id) => !hidden.ids.has(id))) hidden = null;
+    },
+    onLog(e) {
+      if (e?.kind === "session-start" || e?.kind === "session-end") { hidden = null; wrote = false; }
+      else if (e?.kind === "write" && e.agent !== "The owner") {
+        if (hidden && !hidden.wrote) hidden = null;
+        wrote = true;
+      }
+    },
+  };
 }
 
 /** One plain line about the radio and what it is doing. */
@@ -216,6 +259,8 @@ export function mountBleLab(ctx, P = globalThis.window?.Capacitor?.Plugins?.BLEL
   let lastScan = null;
   const pump = createPump({ P, api, device, name, log });
   const up = createUploader({ P, api, device, log });
+  const gate = createBannerGate();
+  const onIPhone = isIPhone();
 
   function el(tag, cls, text) {
     const n = document.createElement(tag);
@@ -225,27 +270,45 @@ export function mountBleLab(ctx, P = globalThis.window?.Capacitor?.Plugins?.BLEL
   }
 
   function renderBanner() {
-    const text = bannerText(status);
+    gate.onStatus(status);
+    const parts = bannerParts(status, onIPhone);
     let b = document.getElementById?.("bleBanner");
-    if (!text) {
+    if (!parts || gate.hidden) {
       if (b) b.hidden = true;
       return;
     }
+    const where = onIPhone ? "this iPhone's" : "this device's";
     if (!b) {
       b = el("div", "ble-banner");
       b.id = "bleBanner";
       b.setAttribute("role", "status");
       const t = el("span", "ble-banner-text");
+      t.append(el("span", "ble-banner-who"), el("span", "ble-banner-rest"));
       const stop = el("button", "btn small danger", "Stop");
       stop.type = "button";
+      stop.setAttribute("aria-label", `Stop agents using ${where} Bluetooth`);
       stop.addEventListener("click", () => setStopped(true));
-      b.append(t, stop);
+      const dismiss = el("button", "btn small ghost ble-banner-dismiss", "\u00d7");
+      dismiss.type = "button";
+      dismiss.setAttribute("aria-label", "Dismiss (the agent keeps using Bluetooth)");
+      dismiss.title = "Dismiss";
+      dismiss.addEventListener("click", dismissBanner);
+      b.append(t, stop, dismiss);
       const h = ctx.header?.();
       if (h?.after) h.after(b);
       else document.body?.prepend?.(b);
     }
-    b.firstChild.textContent = text;
+    const [who, rest] = b.firstChild.children;
+    who.textContent = parts.who;
+    rest.textContent = parts.rest;
+    b.firstChild.title = parts.who + parts.rest;
     b.hidden = false;
+  }
+
+  function dismissBanner() {
+    log("ble-banner-dismiss", { agent: status?.agent || "" });
+    gate.dismiss(status);
+    renderBanner();
   }
 
   function renderLab() {
@@ -364,6 +427,9 @@ export function mountBleLab(ctx, P = globalThis.window?.Capacitor?.Plugins?.BLEL
       lines.push(logLine(ev.entry));
       if (lines.length > 400) lines.splice(0, lines.length - 400);
       up.add(ev.entry);
+      const was = gate.hidden;
+      gate.onLog(ev.entry);
+      if (was !== gate.hidden) renderBanner();
       renderLab();
     } else if (ev?.kind === "state") {
       const was = Boolean(bannerText(status));

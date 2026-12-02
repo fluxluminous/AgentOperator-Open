@@ -216,7 +216,7 @@ Agents explore BLE buttons and rings through the phone: fleet MCP tools `ble_*` 
 (`GET /api/ble/next`, `web/blelab.js`) -> `Capacitor.Plugins.BLELab` -> `BLELabEngine` -> the radio.
 The answer goes back by `POST /api/ble/result/{id}`; the native log is uploaded to `POST /api/ble/log`.
 Settings > "Bluetooth lab" (iPhone app only) shows status, the allow list, the live log and the user's own
-5 s scan; while an agent drives Bluetooth the header says "Agent is using Bluetooth" with Stop.
+5 s scan; while an agent drives Bluetooth the header says "<agent> is using this iPhone's Bluetooth" with Stop and a Dismiss (x) that only hides the line until a new session, a new connection or the first write.
 
 Safety, enforced on the bridge and again natively: read-only unless the device is on the allow
 list (only the user's Allow in the on-phone dialog adds it; `config/ble-devices.json` 0600 on the bridge,

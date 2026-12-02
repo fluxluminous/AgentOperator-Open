@@ -4,7 +4,7 @@
 // the native log is uploaded (and caught up after the page was frozen), the header indicator
 // and its Stop, the lab section, and nothing at all without the plugin.
 import assert from "node:assert/strict";
-import { bannerText, statusText, logLine, createPump, createUploader, mountBleLab, LAB_TITLE } from "../blelab.js";
+import { bannerText, createBannerGate, isIPhone, statusText, logLine, createPump, createUploader, mountBleLab, LAB_TITLE } from "../blelab.js";
 
 let failed = 0;
 async function test(name, fn) {
@@ -23,8 +23,45 @@ async function settle(n = 20) { for (let i = 0; i < n; i++) await tick(); }
 await test("bannerText: only while an agent drives Bluetooth and not stopped", () => {
   assert.equal(bannerText(null), null);
   assert.equal(bannerText({ agentActive: false }), null);
-  assert.equal(bannerText({ agentActive: true, agent: "operator" }), "Agent is using Bluetooth (operator)");
+  assert.equal(bannerText({ agentActive: true, agent: "operator" }), "operator is using this iPhone's Bluetooth");
+  assert.equal(bannerText({ agentActive: true }), "An agent is using this iPhone's Bluetooth");
+  assert.equal(bannerText({ agentActive: true, agent: "operator" }, false), "operator is using this device's Bluetooth");
   assert.equal(bannerText({ agentActive: true, agent: "operator", stopped: true }), null);
+});
+await test("isIPhone: iPad (and iPad posing as a Mac) is not", () => {
+  assert.equal(isIPhone({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)" }), true);
+  assert.equal(isIPhone({ userAgent: "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)" }), false);
+  assert.equal(isIPhone({ userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", maxTouchPoints: 5 }), false);
+});
+await test("banner gate: dismiss holds for the session; new session, new connection or first write bring it back", () => {
+  const g = createBannerGate();
+  const on = (agent, ids = []) => ({ agentActive: true, agent, connected: ids.map((id) => ({ id, byAgent: true })) });
+  g.onStatus(on("A"));
+  g.dismiss(on("A"));
+  assert.equal(g.hidden, true);
+  g.onStatus({ ...on("A"), scanning: true });
+  assert.equal(g.hidden, true, "same session, still scanning");
+  g.onStatus(on("A", ["d1"]));
+  assert.equal(g.hidden, false, "connected a new device");
+  g.dismiss(on("A", ["d1"]));
+  g.onStatus(on("A", ["d1"]));
+  assert.equal(g.hidden, true);
+  g.onLog({ kind: "write", agent: "The owner" });
+  assert.equal(g.hidden, true, "the owner's own write does not count");
+  g.onLog({ kind: "write", agent: "A" });
+  assert.equal(g.hidden, false, "started writing");
+  g.dismiss(on("A", ["d1"]));
+  g.onLog({ kind: "write", agent: "A" });
+  assert.equal(g.hidden, true, "dismissed while writing: stays hidden");
+  g.onStatus(on("B", ["d1"]));
+  assert.equal(g.hidden, false, "another agent");
+  g.dismiss(on("B"));
+  g.onStatus({ agentActive: false });
+  g.onStatus(on("B"));
+  assert.equal(g.hidden, false, "same agent after its session ended");
+  g.dismiss(on("B"));
+  g.onLog({ kind: "session-start", agent: "B" });
+  assert.equal(g.hidden, false, "a session-start in the log also counts");
 });
 await test("statusText: plain words", () => {
   assert.match(statusText({ radio: "not started" }), /asks for permission the first time/);
@@ -237,7 +274,9 @@ await test("header indicator while an agent drives Bluetooth; Stop disconnects a
   P.fire({ kind: "state", status: { ...P.status, radio: "poweredOn", agentActive: true, agent: "operator" } });
   const b = document.getElementById("bleBanner");
   assert.ok(b && !b.hidden);
-  assert.equal(b.firstChild.textContent, "Agent is using Bluetooth (operator)");
+  assert.equal(b.firstChild.textContent, "operator is using this iPhone's Bluetooth");
+  assert.equal(b.children[1].attrs["aria-label"], "Stop agents using this iPhone's Bluetooth");
+  assert.equal(b.children[2].attrs["aria-label"], "Dismiss (the agent keeps using Bluetooth)");
   assert.equal(b.parent, body, "right after the header");
   b.children[1].click(); // Stop
   await settle();
@@ -250,6 +289,32 @@ await test("header indicator while an agent drives Bluetooth; Stop disconnects a
   for (const f of t.listeners.change) f({ target: t });
   await settle();
   assert.deepEqual(P.calls.filter((c) => c[0] === "setStopped").at(-1), ["setStopped", false]);
+});
+
+await test("Dismiss hides the indicator without stopping; a new session shows it again", async () => {
+  body.children = [];
+  const P = fakePlugin();
+  const card = el("div");
+  const lab = mountBleLab(ctxFor(card, fakeApi()), P);
+  await settle();
+  lab.pump.stop();
+  const active = { ...P.status, radio: "poweredOn", agentActive: true, agent: "operator" };
+  P.fire({ kind: "state", status: active });
+  const b = document.getElementById("bleBanner");
+  assert.equal(b.firstChild.textContent, "operator is using this iPhone's Bluetooth");
+  b.children[2].click(); // Dismiss
+  await settle();
+  assert.equal(b.hidden, true);
+  assert.equal(P.calls.some((c) => c[0] === "setStopped"), false, "Dismiss never stops");
+  assert.equal(card.querySelector("#bleAgentsToggle").checked, true, "Settings still offers the switch");
+  P.fire({ kind: "state", status: { ...active, scanning: true } });
+  assert.equal(b.hidden, true, "stays hidden for that session");
+  P.fire({ kind: "log", entry: { seq: 1, kind: "write", agent: "operator", id: "x", char: "FFE1", hex: "01" } });
+  assert.equal(b.hidden, false, "back when it starts writing");
+  b.children[2].click();
+  P.fire({ kind: "state", status: { ...active, agentActive: false } });
+  P.fire({ kind: "state", status: active });
+  assert.equal(b.hidden, false, "back for a new session");
 });
 
 await test("pairing request: the owner is told on screen", async () => {

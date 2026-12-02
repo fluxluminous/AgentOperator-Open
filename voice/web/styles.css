@@ -1053,11 +1053,17 @@ body.pin-drag, body.pin-drag * { -webkit-user-select: none !important; user-sele
 .ctl-handsfree .ctl-note { margin: 6px 0 4px; font-size: 13px; }
 
 /* Bluetooth lab (blelab.js): the header line while an agent drives Bluetooth, and its Settings section. */
-.ble-banner { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 6px 12px;
-  font-size: 14px; background: #10304f; color: #cfe3ff; }
+/* One line at phone width: only the agent name is cut short (ellipsis); Stop stays the red action,
+   Dismiss is a quiet outlined x. */
+.ble-banner { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 6px 10px;
+  font-size: 13px; background: #10304f; color: #cfe3ff; }
 .ble-banner[hidden] { display: none; }
-.ble-banner-text { min-width: 0; overflow-wrap: anywhere; }
+.ble-banner-text { display: flex; min-width: 0; white-space: nowrap; -webkit-user-select: text; user-select: text; }
+.ble-banner-who { min-width: 3ch; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.ble-banner-rest { flex: 0 0 auto; }
+.ble-banner .btn { flex: 0 0 auto; }
 .ble-banner .btn.danger { background: #b3261e; color: #fff; border-color: #b3261e; min-height: 32px; }
+.ble-banner .ble-banner-dismiss { min-height: 32px; min-width: 32px; padding: 0 8px; color: #cfe3ff; border-color: rgba(207, 227, 255, 0.4); }
 #bleLabSection h4 { margin: 12px 0 4px; font-size: 13px; color: var(--muted); font-weight: 600; }
 .ble-row { margin: 8px 0; }
 .ble-list { list-style: none; margin: 0; padding: 0; font-size: 13px; }

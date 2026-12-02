@@ -3,8 +3,8 @@
 // faked inside the page (the mock server has no lab):
 //  1. Settings > Bluetooth lab exists, plain status, no command run by opening it (no prompt)
 //  2. a command from the bridge's long-poll runs once natively; its answer is posted back
-//  3. while an agent drives Bluetooth the header shows "Agent is using Bluetooth (operator)"
-//     with Stop, under the header, within the screen width
+//  3. while an agent drives Bluetooth the header shows "operator is using this iPhone's Bluetooth"
+//     with Stop and Dismiss, under the header, on one line within the screen width
 //  4. Stop: the native module is stopped, the indicator goes, the switch is off, the bridge
 //     hears it at once; the switch turns agents back on
 //  5. all lab text is selectable (status, allow list, log, indicator)
@@ -157,7 +157,9 @@ check("2: and the lab's live log", /seen {2}Test Ring/.test(await ev(`document.g
 // 3. The header indicator
 await ev(`(document.getElementById("settingsClose").click(), true)`);
 check("3: indicator shown", await waitFor(`!!document.getElementById("bleBanner") && !document.getElementById("bleBanner").hidden`, 3000));
-check("3: its words", (await ev(`document.querySelector("#bleBanner .ble-banner-text").textContent`)) === "Agent is using Bluetooth (operator)");
+check("3: its words", (await ev(`document.querySelector("#bleBanner .ble-banner-text").textContent`)) === "operator is using this iPhone's Bluetooth");
+check("3: one line", await ev(`(() => { const t = document.querySelector("#bleBanner .ble-banner-text"); return t.getBoundingClientRect().height < 24 && t.getBoundingClientRect().right <= innerWidth; })()`));
+check("3: Dismiss within the screen and labelled", await ev(`(() => { const d = document.querySelector("#bleBanner .ble-banner-dismiss"); const r = d.getBoundingClientRect(); return r.width >= 30 && r.right <= innerWidth && d.getAttribute("aria-label").startsWith("Dismiss"); })()`));
 check("3: right under the header", await ev(`(() => { const b = document.getElementById("bleBanner"); const h = document.querySelector(".topbar"); return b.getBoundingClientRect().top >= h.getBoundingClientRect().bottom - 1 && b.getBoundingClientRect().top < h.getBoundingClientRect().bottom + 40; })()`));
 check("3: Stop button visible and within the screen", await ev(`(() => { const r = document.querySelector("#bleBanner button").getBoundingClientRect(); return r.width > 30 && r.right <= innerWidth && document.querySelector("#bleBanner button").textContent === "Stop"; })()`));
 check("3: no sideways scroll", await ev(`document.documentElement.scrollWidth <= innerWidth`));

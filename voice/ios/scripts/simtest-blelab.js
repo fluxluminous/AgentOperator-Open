@@ -69,8 +69,8 @@
       check(sc.ok && ring && ring.manufacturer === "4c000215" && ring.seen > 1, "scan: advertisement data and RSSI updates");
       check(devs.find((d) => d.id === METER)?.blocked === "glucose meter", "scan lists the glucose meter as blocked, name and RSSI only");
       check((sc.data?.connectedToIPhone || [])[0]?.name === "Scroll Ring", "scan lists the ring connected to the iPhone");
-      check(await until(() => !document.getElementById("bleBanner")?.hidden && /Agent is using Bluetooth \(simtest\)/.test(document.getElementById("bleBanner")?.textContent || ""), 3000),
-        "header: Agent is using Bluetooth (simtest)");
+      check(await until(() => !document.getElementById("bleBanner")?.hidden && /simtest is using this iPhone's Bluetooth/.test(document.getElementById("bleBanner")?.textContent || ""), 3000),
+        "header: simtest is using this iPhone's Bluetooth");
       check((await cmd("connect", { id: METER })).code === "blocked", "connect to the glucose meter refused");
       const c = await cmd("connect", { id: RING });
       check(c.ok && c.data.services.join(",") === "180F,180A,FFE0", "connect and discover");
