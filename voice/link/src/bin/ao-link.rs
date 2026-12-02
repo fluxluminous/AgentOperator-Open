@@ -503,17 +503,20 @@ async fn try_pair(st: &Shared, id: &EndpointId, req: &PairRequest) -> PairRespon
     }
     if !ct_eq(sha256_hex(&req.secret).as_bytes(), pending.secret_sha256.as_bytes()) {
         pending.failures += 1;
-        if pending.failures >= 5 {
+        // Fail closed: if the failure count cannot be saved, close the window instead.
+        if pending.failures >= 5 || write_json(&p, &pending).is_err() {
             let _ = std::fs::remove_file(&p);
-            log("pairing window closed after 5 wrong codes");
-        } else {
-            let _ = write_json(&p, &pending);
+            log(format!("pairing window closed after {} wrong code(s)", pending.failures));
         }
         log(format!("pairing refused for {}: wrong code", short(id)));
         return refused("wrong pairing code");
     }
-    // Single use: close the window before anything else.
-    let _ = std::fs::remove_file(&p);
+    // Single use: close the window before anything else. If it cannot be closed, pair
+    // nobody (otherwise the same code would keep working).
+    if let Err(e) = std::fs::remove_file(&p) {
+        log(format!("could not close the pairing window ({e}); refusing"));
+        return refused("could not save");
+    }
     let name: String = req
         .name
         .chars()

@@ -83,7 +83,18 @@ pub fn is_local_only_path(target: &[u8]) -> bool {
         let folded: Vec<u8> = cur.iter().map(|b| if *b == b'\\' { b'/' } else { b.to_ascii_lowercase() }).collect();
         let segs: Vec<&[u8]> =
             folded.split(|b| *b == b'/').filter(|s| !s.is_empty() && *s != b".").collect();
-        if segs.windows(2).any(|w| w[0] == b"api" && w[1].starts_with(b"admin")) {
+        // Also check the path with `..` segments resolved: the bridge does not resolve them
+        // today, but a proxy or server that does would turn /api/x/../admin into /api/admin.
+        let mut resolved: Vec<&[u8]> = Vec::new();
+        for s in &segs {
+            if *s == b".." {
+                resolved.pop();
+            } else {
+                resolved.push(s);
+            }
+        }
+        let admin = |v: &[&[u8]]| v.windows(2).any(|w| w[0] == b"api" && w[1].starts_with(b"admin"));
+        if admin(&segs) || admin(&resolved) {
             return true;
         }
         let next = pct_decode(&cur);
@@ -283,6 +294,8 @@ mod tests {
             "/api%2Fadmin%2Fdrain",
             "/api\\admin\\drain",
             "/x/../api/admin/drain",
+            "/api/x/../admin/drain",
+            "/api/x/%2E%2E/admin/drain",
             "/api/administrator",
         ] {
             assert_eq!(refused(&format!("POST {t} HTTP/1.1\r\nHost: x\r\n\r\n")), 403, "{t}");
