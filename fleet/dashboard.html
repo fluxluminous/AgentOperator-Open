@@ -138,6 +138,7 @@
     </span>
   </div>
 </div>
+<div id="linkcard" class="machine" hidden></div>
 <div id="machines"></div>
 <div id="toast"></div>
 <script>
@@ -649,6 +650,13 @@ async function tick() {
 }
 tick();
 setInterval(tick, 5000);
+// "Connect your iPhone" card: voice/web/linkpair.js, served by the voice service on :8010.
+// Only when this page is opened on this Mac itself; the card stays hidden on any failure.
+if (location.hostname === "127.0.0.1" || location.hostname === "localhost") {
+  import("http://" + location.hostname + ":8010/linkpair.js")
+    .then(m => m.mountLinkPair(document.getElementById("linkcard")))
+    .catch(() => {});
+}
 </script>
 </body>
 </html>

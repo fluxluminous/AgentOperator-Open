@@ -14689,6 +14689,9 @@ async function boot() {
   mountNewAgent({ machines: () => api.machines(), models: () => api.models(), names: () => state.sessions.map(displayName),
     openPairing: () => approvals.openPairing(), onCreated: agentCreated });
   mountAddMac({ openPairing: () => approvals.openPairing(), onAdded: () => loadSessions() }); // join another Mac (addmac.js)
+  // Connect an iPhone by code, shown only to the owner at this Mac (linkpair.js). Loaded late so
+  // a missing file can never stop the app from starting.
+  import("./linkpair.js").then((m) => m.mountLinkPair($("linkPairSection"))).catch(() => {});
   // What a terminal asks, answered here; text stuck in its box; restart a session (needsyou.js).
   // It is also the pop-up for a prompt in another session, wherever the user is (setting phoneAlerts).
   needsYou = mountNeedsYou({ mock: MOCK, activeId: () => state.activeId,
