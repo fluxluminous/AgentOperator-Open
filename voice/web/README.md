@@ -19,6 +19,7 @@ Vanilla JS ES modules, no build step. All URLs are relative, so it also works be
 |---|---|---|
 | `vendor/vad/bundle.min.js`, `bundle.min.js.LICENSE.txt`, `vad.worklet.bundle.min.js`, `silero_vad_v5.onnx` | `@ricky0123/vad-web@0.0.31` (ISC, published 2026-09-12) | `npm pack @ricky0123/vad-web@0.0.31`, files from `dist/` |
 | `vendor/ort/ort.wasm.min.js`, `ort-wasm-simd-threaded.mjs`, `ort-wasm-simd-threaded.wasm` | `onnxruntime-web@1.22.0` (MIT) | `https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/<file>` |
+| `vendor/qrcode/qrcode.mjs`, `LICENSE-qrcode.txt`, `LICENSE-dijkstrajs.txt` | `qrcode@1.5.4` `lib/core` and `dijkstrajs@1.0.3` (both MIT) | `node dev/make-qrcode-bundle.mjs <node_modules/qrcode> <node_modules/dijkstrajs>`; output checked module for module against the package (12 texts and levels identical) |
 
 onnxruntime-web 1.22.0 is the version compiled into vad-web 0.0.31's `bundle.min.js`, so the
 wasm must match it. `ort.wasm.min.js` only provides the global `ort` the UMD bundle expects.
