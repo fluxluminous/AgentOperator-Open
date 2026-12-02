@@ -8,7 +8,7 @@ func check(_ ok: Bool, _ what: String) { n += 1; print((ok ? "ok   " : "FAIL ") 
 
 // ---- pairing code
 let id = String(repeating: "ab", count: 32)
-let code = "agentoperator://pair?v=1&id=\(id)&relay=https%3A%2F%2Fusw1-1.relay.n0.iroh.link.%2F&s=ABCDEFGHIJKLMNOPQRSTUVWXYZ&exp=2000&n=the owner%27s%20Mac%20mini"
+let code = "agentoperator://pair?v=1&id=\(id)&relay=https%3A%2F%2Fusw1-1.relay.n0.iroh.link.%2F&s=ABCDEFGHIJKLMNOPQRSTUVWXYZ&exp=2000&n=The%20owner%27s%20Mac%20mini"
 switch LinkPairPayload.parse(code, now: 1000) {
 case .success(let p):
     check(p.id == id && p.secret == "ABCDEFGHIJKLMNOPQRSTUVWXYZ" && p.expires == 2000, "code: id, secret, expiry")
