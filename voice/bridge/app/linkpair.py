@@ -25,6 +25,7 @@ Who may call these: only the owner sitting at this Mac. A request is refused whe
 The 4-digit device pairing (devices.py) and every Tailscale route are untouched.
 
 Paths: $AO_LINK_HOME (default ~/.agentoperator/link, as the sidecar) and $AO_LINK_BIN (default
+~/.agentoperator/bin/ao-link, where voice/link/install.sh puts it, else
 voice/link/target/release/ao-link in this checkout).
 """
 
@@ -99,8 +100,15 @@ def link_home() -> Path:
 
 
 def link_bin() -> Path | None:
-    p = Path(os.environ.get("AO_LINK_BIN") or BRIDGE_DIR.parent / "link" / "target" / "release" / "ao-link")
-    return p if p.is_file() and os.access(p, os.X_OK) else None
+    env = os.environ.get("AO_LINK_BIN")
+    cands = [Path(env)] if env else [
+        Path.home() / ".agentoperator" / "bin" / "ao-link",  # voice/link/install.sh
+        BRIDGE_DIR.parent / "link" / "target" / "release" / "ao-link",  # a local cargo build
+    ]
+    for p in cands:
+        if p.is_file() and os.access(p, os.X_OK):
+            return p
+    return None
 
 
 def _read_json(p: Path):

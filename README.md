@@ -80,9 +80,13 @@ Recommended rules for every agent are in [`templates/session-rules.md`](template
 cd ~/code/AgentOperator/voice
 voice-service/install.sh && voice-service/install-launchd.sh     # local speech on :8000
 python3 -m venv bridge/.venv && bridge/.venv/bin/pip install -r bridge/requirements.txt
-bridge/install-launchd.sh                                        # bridge and web app on :8010
+bridge/install-launchd.sh                                        # bridge and web app on :8010, then the phone link
 open http://127.0.0.1:8010/
 ```
+
+`bridge/install-launchd.sh` ends by running `voice/link/install.sh`, which installs the
+ready-made phone link helper (no Rust needed) so "Connect your iPhone" works. Run it on its
+own to repair or update the helper.
 
 Later updates: `voice/scripts/deploy.sh`.
 

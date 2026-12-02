@@ -21,8 +21,16 @@ phone app: WKWebView -> http://127.0.0.1:P (in-app proxy) == iroh QUIC, E2E ==> 
 | `ao-link-client pair --payload-file F` / `proxy --listen 127.0.0.1:18444 [--relay-only]` | test client playing the phone |
 | `tests/e2e.sh` | end-to-end proof on one Mac (stub bridge for writes, live bridge read-only) |
 
-`com.agentoperator.link.plist` is a launchd job template for installing by hand (edit its paths
-to your checkout first). It raises the open-file limit to 4096 (launchd's default soft limit is 256).
+## Install (no Rust needed)
+
+`voice/link/install.sh` downloads the ready-made universal helper pinned in `RELEASE` (built by
+`.github/workflows/ao-link-release.yml` on a tag `ao-link-vX.Y.Z`), checks its sha256, puts it at
+`~/.agentoperator/bin/ao-link`, writes `~/Library/LaunchAgents/com.agentoperator.link.plist` from
+the template `com.agentoperator.link.plist`, starts it, and waits for `status.json`. Idempotent,
+no password. `--from-source` builds with cargo instead; `--direct` drops the default
+`--relay-only` (direct paths can raise the macOS Local Network prompt). The job raises the
+open-file limit to 4096 (launchd's default soft limit is 256). The bridge's "Connect your
+iPhone" card uses the same helper and `~/.agentoperator/link`.
 
 The endpoint never runs iroh's portmapper (UPnP, PCP, NAT-PMP): its UPnP discovery is SSDP
 multicast, which can raise the macOS Local Network dialog. Relay and hole punching still work.

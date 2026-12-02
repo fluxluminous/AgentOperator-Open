@@ -130,6 +130,23 @@ check: python3 .../fleet/fleet.py doctor
 Optional, same Mac: `fleet/install_updater.sh` (pulls main and restarts every 2 minutes;
 the app's "Add a Mac" runs it), `fleet/install_menubar.sh`, `fleet/install_voice.sh`.
 
+### 3a. Phone link (no Tailscale)
+
+On the Mac the iPhone should reach, after the voice bridge (`voice/bridge/install-launchd.sh`
+already ends with this step; run it alone to repair or update):
+
+```bash
+~/code/AgentOperator/voice/link/install.sh
+```
+
+It downloads the ready-made `ao-link` helper pinned in `voice/link/RELEASE` (no Rust needed),
+checks its sha256, installs it at `~/.agentoperator/bin/ao-link`, loads the LaunchAgent
+`com.agentoperator.link` (state in `~/.agentoperator/link`, logs in `voice/link/logs`) and
+waits until it is up. No password, no dialog: by default it uses relays only, so macOS shows
+no Local Network prompt. Idempotent. The last line is `Phone link is on. ...`; a line starting
+`link: error:` names what failed. Then the owner opens "Connect your iPhone" on the dashboard
+or in the voice app's Settings and scans the code with the iPhone.
+
 Checks:
 
 ```bash

@@ -1,11 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  Agent Operator link sidecar. A template for installing by hand. To install:
-    cd voice/link && cargo build --release --locked
-    mkdir -p logs && cp com.agentoperator.link.plist ~/Library/LaunchAgents/
-    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.agentoperator.link.plist
-  Paths assume the main checkout at /Users/alex/code/AgentOperator.
+  Agent Operator link sidecar. A template: voice/link/install.sh writes the real job from it,
+  replacing the placeholder paths under /Users/alex with the user's own (the helper at
+  ~/.agentoperator/bin/ao-link) and adding relay-only unless asked for direct paths.
 -->
 <plist version="1.0">
 <dict>

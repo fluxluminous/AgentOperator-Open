@@ -27,9 +27,17 @@ for _ in $(seq 1 20); do launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1 |
 for _ in 1 2 3 4 5; do launchctl bootstrap "gui/$(id -u)" "$DEST" && break; sleep 1; done
 launchctl kickstart -k "gui/$(id -u)/$LABEL"
 echo "installed $DEST (PATH=$P)"
+up=0
 for i in $(seq 1 20); do
-  if curl -fsS http://127.0.0.1:8010/api/health; then echo; exit 0; fi
+  if curl -fsS http://127.0.0.1:8010/api/health; then echo; up=1; break; fi
   sleep 1
 done
-echo "bridge did not answer on :8010; see logs/bridge.err.log" >&2
-exit 1
+if [ "$up" = 0 ]; then
+  echo "bridge did not answer on :8010; see logs/bridge.err.log" >&2
+  exit 1
+fi
+# The phone link helper, so "Connect your iPhone" works without Tailscale. AO_SKIP_LINK=1 skips
+# it; a failure here leaves the bridge running and says how to retry.
+if [ "${AO_SKIP_LINK:-0}" != 1 ]; then
+  ../link/install.sh || echo "phone link not installed yet; run voice/link/install.sh again later" >&2
+fi
