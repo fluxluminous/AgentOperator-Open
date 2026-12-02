@@ -119,3 +119,17 @@ def test_hosts_add_pushes_operator_config(fleet_dir, monkeypatch, capsys):
     fleet.cmd_hosts(["add", "newmac", "newmac"])
     assert calls == [("newmac", ["operator", "set-config", "studiomac", "operator"])]
     assert "written" in capsys.readouterr().out
+
+
+def test_operator_set_matches_machine_name_in_any_case(fleet_dir, monkeypatch):
+    # `operator set "$(hostname -s)"` passes the name with capitals; the fleet keys it lowercase
+    tmp, _ = fleet_dir
+    created = []
+    monkeypatch.setattr(fleet, "_operator_sid", lambda: "")
+    monkeypatch.setattr(fleet, "_operator_workspace", lambda: str(tmp / "op"))
+    monkeypatch.setattr(fleet, "_create_persona", lambda *a, **k: created.append(a) or {"ok": True})
+    monkeypatch.setattr(fleet, "_push_operator_cfg", lambda *a, **k: {})
+    r = fleet._set_operator("KitchenMac")
+    assert r["operator"] == "kitchenmac" and created
+    assert json.loads((tmp / "operator.json").read_text())["machine"] == "kitchenmac"
+    assert "error" in fleet._set_operator("nosuchmac")

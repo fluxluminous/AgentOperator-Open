@@ -6469,6 +6469,9 @@ def _set_operator(machine: str, persona: str = "operator", cwd: str = "") -> dic
     (so it always has the latest tools + identity), writes operator.json here, and
     pushes the same config to every other machine so all heartbeats agree."""
     known = [_this_machine()] + list(_hosts())
+    # match case-insensitively, so `operator set "$(hostname -s)"` works on a Mac
+    # whose name has capitals; keep the name as this fleet spells it
+    machine = next((k for k in known if k.lower() == machine.strip().lower()), machine)
     if machine not in known:
         return {"error": f"unknown machine '{machine}'", "known": known}
     is_local = machine == _this_machine()

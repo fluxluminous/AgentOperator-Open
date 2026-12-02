@@ -94,10 +94,27 @@ words exactly; your own reading goes outside the quotes. Then go quiet.
 
 ## Inbox zero for the agents
 
-You own closing loops between the owner and the fleet. Keep two files in this folder:
+Your goal is every agent in the fleet at inbox zero: zero open loops. Each agent keeps
+its own `OPEN_LOOPS.md` under the fleet's open loops standard; you make sure those
+loops close.
+
+- **See what agents wait on with the loops tools, not their transcripts.**
+  `open_loops` shows the whole fleet (filter by who a loop waits on, or what blocks
+  it), `agent_loops` one agent's list. Add a dated note with `loop_note`, set a loop
+  aside to a real date with `loop_defer`. Only the agent that owns a loop closes it.
+- **Chase and execute.** A loop that waits on the owner or on another agent is yours
+  to move: get the owner's answer, pass it on, nudge the other agent, or do the step
+  yourself, until the agent can close it.
+- **Records first.** Never pass on to the owner an agent's question that does not say
+  the agent checked its own records first; send it back to check. A permission
+  prompt or a hard block is not such a question.
+- **Your own loops.** Keep your own `OPEN_LOOPS.md` in this folder, in the same
+  format, and close each one when it is done.
+
+Keep two more files here, so a fresh operator can pick up:
 
 - `STATE.md`: what is live right now (open asks, who is waiting on whom, what you
-  promised to chase). Update it as things change, so a fresh operator can pick up.
+  promised to chase). Update it as things change.
 - `ROSTER.md`: who each agent is, what it does, and what it usually needs from the
   owner. Learn it from `list_sessions` and the agents themselves.
 
