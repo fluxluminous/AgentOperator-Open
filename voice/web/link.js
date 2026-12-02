@@ -1,4 +1,5 @@
-// link.js: "Connect without Tailscale (test)" in Settings, iPhone app only.
+// link.js: "Connect without Tailscale" in Settings, iPhone app only ("Your Mac" in a copy
+// with no Mac address, where the link is the only route and the words are plain).
 // Loaded by the shell itself (LinkShell.swift imports it at document end), so app.js needs no
 // change; outside the shell, or in a shell without the link, it does nothing.
 //
@@ -18,6 +19,7 @@
 /** The one line under the heading. st: the native status, or null before it is known. */
 export function linkLine(st) {
   if (!st) return "";
+  if (st.address === false) return st.line ? `${st.line}.` : ""; // no address: always on, plain words
   if (st.switch === false && !st.enabled) return "Off. This iPhone reaches your Mac over Tailscale.";
   if (st.switch === true && !st.enabled) return "On the next time the app starts.";
   if (st.switch === false && st.enabled) return "Off the next time the app starts.";
@@ -93,10 +95,11 @@ function render(st, note) {
       "<h3>Connection</h3>" +
       '<p class="hint" id="linkLine"></p>' +
       '<p class="hint" id="linkAgentNote" hidden></p>' +
-      '<button type="button" class="btn" id="linkOpen">Connect without Tailscale (test)</button>';
+      '<button type="button" class="btn" id="linkOpen"></button>';
     card.appendChild(sec);
     sec.querySelector("#linkOpen").onclick = () => plugin()?.open().catch(() => {});
   }
+  sec.querySelector("#linkOpen").textContent = st?.address === false ? "Your Mac" : "Connect without Tailscale";
   sec.querySelector("#linkLine").textContent = linkLine(st);
   if (note !== undefined) {
     const n = sec.querySelector("#linkAgentNote");

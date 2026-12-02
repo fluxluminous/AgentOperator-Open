@@ -12,6 +12,22 @@
 const CHECK_EVERY_MS = 30 * 60 * 1000;
 let latest = null;
 
+// The https origin iOS installs from: the shell's otaBase (the Tailscale address while the page
+// comes through the app's local proxy), else the page's own origin. null when neither is https
+// (a copy with no Mac address, updated by TestFlight): then no check, no banner, no Settings row.
+export function otaOrigin(otaBase, origin) {
+  for (const u of [otaBase, origin]) {
+    if (!u) continue;
+    try {
+      const x = new URL(u);
+      return x.protocol === "https:" ? x.origin : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 function installLink(l) {
   // iOS itself fetches the manifest, over https: when the page is loaded through the app's
   // local proxy ("Connect without Tailscale"), the shell names the Tailscale address to use.
@@ -116,7 +132,7 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 }
 
-if (window.fvNative) {
+if (typeof window !== "undefined" && window.fvNative && otaOrigin(window.fvNative.otaBase, location.origin)) {
   check();
   setInterval(check, CHECK_EVERY_MS);
   document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && check());

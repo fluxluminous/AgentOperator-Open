@@ -4,6 +4,8 @@ import { agentNote, linkLine, linkRefusal, NATIVE, planApply } from "../link.js"
 
 assert.equal(linkLine(null), "");
 assert.equal(linkLine({ switch: false, enabled: false, line: "Off" }), "Off. This iPhone reaches your Mac over Tailscale.");
+// No Mac address in this copy: the plain line only, never Tailscale.
+assert.equal(linkLine({ address: false, switch: true, enabled: true, line: "Connected to studio" }), "Connected to studio.");
 assert.equal(linkLine({ switch: true, enabled: false }), "On the next time the app starts.");
 assert.equal(linkLine({ switch: false, enabled: true, line: "Tailscale" }), "Off the next time the app starts.");
 assert.equal(linkLine({ switch: true, enabled: true, line: "Direct to studiomac, 12 ms" }), "Direct to studiomac, 12 ms.");

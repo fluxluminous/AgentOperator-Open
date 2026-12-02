@@ -1,6 +1,7 @@
 // Run: node web/tests/updates.test.mjs
 import assert from "node:assert/strict";
 import { ago, updateLine } from "../updates.js";
+import { otaOrigin } from "../native-update.js";
 
 let passed = 0;
 function test(name, fn) {
@@ -60,3 +61,10 @@ test("studiomac's voice app part", () => {
 });
 
 console.log(`${passed} passed`);
+
+// iPhone app updates need an https origin; a copy with no Mac address has none.
+assert.equal(otaOrigin(undefined, "https://mac.example.ts.net:8444"), "https://mac.example.ts.net:8444");
+assert.equal(otaOrigin("https://mac.example.ts.net:8444/x", "http://127.0.0.1:48010"), "https://mac.example.ts.net:8444");
+assert.equal(otaOrigin(undefined, "http://127.0.0.1:48010"), null);
+assert.equal(otaOrigin("", "capacitor://localhost"), null);
+assert.equal(otaOrigin(undefined, undefined), null);
