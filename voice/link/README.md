@@ -21,7 +21,11 @@ phone app: WKWebView -> http://127.0.0.1:P (in-app proxy) == iroh QUIC, E2E ==> 
 | `ao-link-client pair --payload-file F` / `proxy --listen 127.0.0.1:18444 [--relay-only]` | test client playing the phone |
 | `tests/e2e.sh` | end-to-end proof on one Mac (stub bridge for writes, live bridge read-only) |
 
-`com.agentoperator.link.plist` is prepared for launchd but not installed.
+`com.agentoperator.link.plist` is a launchd job template for installing by hand (edit its paths
+to your checkout first). It raises the open-file limit to 4096 (launchd's default soft limit is 256).
+
+The endpoint never runs iroh's portmapper (UPnP, PCP, NAT-PMP): its UPnP discovery is SSDP
+multicast, which can raise the macOS Local Network dialog. Relay and hole punching still work.
 
 ## State (`$AO_LINK_HOME`, default `~/.agentoperator/link`, dir 0700, files 0600)
 
@@ -73,7 +77,9 @@ runs" the same thing, a stream carries exactly one request: it is forwarded with
 `Connection: close` and at most `Content-Length` body bytes, chunked request bodies get 411,
 malformed heads get 400, and only a real WebSocket upgrade is piped raw. Every forwarded
 request carries `X-AO-Link-Device: <device id>` (a value sent by the device is dropped), so
-the bridge can tell link traffic apart later. `ao-link serve --relay-only` is a test switch
+the bridge can tell link traffic apart later. `X-Forwarded-*`, `X-Real-IP` and `Forwarded` from
+the device are dropped too: uvicorn trusts proxy headers from 127.0.0.1, so a device could
+otherwise claim any client address. `ao-link serve --relay-only` is a test switch
 (no IP transports, every device is forced onto the relay).
 
 ## Not done here

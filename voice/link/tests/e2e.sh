@@ -113,6 +113,8 @@ H1=$(curl -sf http://127.0.0.1:18010/api/hits)
 WHO=$(curl -sf -H 'X-AO-Link-Device: forged' "$B/api/whoami")
 PHONE_ID=$(cli phone id)
 echo "$WHO" | grep -q "\"device\":\"$PHONE_ID\"" && pass "bridge is told which device calls (a forged header is replaced)" || fail "whoami: $WHO"
+WHO=$(curl -sf -H 'X-Forwarded-For: 127.0.0.1' -H 'X-Real-IP: 127.0.0.1' -H 'Forwarded: for=127.0.0.1' "$B/api/whoami")
+echo "$WHO" | grep -q '"forwarded":\[\]' && pass "forged X-Forwarded-For, X-Real-IP and Forwarded do not reach the bridge" || fail "forwarded headers reached the bridge: $WHO"
 grep -q "refused local-only path" "$T/mac.log" && pass "Mac log: refused local-only path" || fail "no local-only refusal in the Mac log"
 
 echo "== unpaired key"

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  Agent Operator link sidecar. PREPARED, NOT INSTALLED. To install later (by hand):
+  Agent Operator link sidecar. A template for installing by hand. To install:
     cd voice/link && cargo build --release --locked
     mkdir -p logs && cp com.agentoperator.link.plist ~/Library/LaunchAgents/
     launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.agentoperator.link.plist
@@ -26,6 +26,12 @@
   <!-- Carries the phone's traffic to the bridge: Interactive like the bridge, never Background
        (2026-11-28). voice/scripts/apply-priority.sh updates an installed copy. -->
   <key>ProcessType</key><string>Interactive</string>
+  <!-- launchd's default soft limit is 256 open files; every link stream holds a socket to the
+       bridge, and the sidecar has hit "Too many open files" (EMFILE) under that limit. -->
+  <key>SoftResourceLimits</key>
+  <dict>
+    <key>NumberOfFiles</key><integer>4096</integer>
+  </dict>
   <key>StandardOutPath</key><string>/Users/alex/code/AgentOperator/voice/link/logs/link.out.log</string>
   <key>StandardErrorPath</key><string>/Users/alex/code/AgentOperator/voice/link/logs/link.err.log</string>
 </dict>

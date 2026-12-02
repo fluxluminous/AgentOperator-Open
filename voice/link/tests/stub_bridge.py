@@ -6,7 +6,7 @@ without touching the live bridge. Run with the bridge venv:
 Routes: GET /api/health, GET /api/sessions, POST /api/upload (multipart, echoes size and
 sha256), GET /api/sse (3 server-sent events), WS /api/sessions/{sid}/stream (ping -> pong,
 anything else echoed), GET /api/big?n=BYTES (a large body), POST /api/echo (the body back),
-GET /api/whoami (the X-AO-Link-Device header the sidecar set), and stand-ins for the bridge's
+GET /api/whoami (the X-AO-Link-Device header the sidecar set, and any forwarded-address headers), and stand-ins for the bridge's
 local-only routes: GET /api/admin/health and POST /api/admin/drain count every call, and
 GET /api/hits reports the count (the link must keep it at zero).
 """
@@ -44,7 +44,13 @@ async def hits():
 
 @app.get("/api/whoami")
 async def whoami(request: Request):
-    return {"device": request.headers.get("x-ao-link-device"), "connection": request.headers.get("connection")}
+    h = request.headers
+    return {
+        "device": h.get("x-ao-link-device"),
+        "connection": h.get("connection"),
+        # Address claims a device might forge; the sidecar must strip them all.
+        "forwarded": [h.get(k) for k in ("x-forwarded-for", "x-real-ip", "forwarded") if h.get(k)],
+    }
 
 
 @app.post("/api/echo")

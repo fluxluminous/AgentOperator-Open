@@ -16,7 +16,8 @@
 //!    raw: the bridge speaks WebSocket on that connection from then on, never HTTP again.
 //!
 //! The sidecar also names the calling device to the bridge in `X-AO-Link-Device` (and drops
-//! any such header the device sent), so the bridge can tell link traffic apart later.
+//! any such header the device sent), so the bridge can tell link traffic apart later. It drops
+//! `X-Forwarded-*`, `X-Real-IP` and `Forwarded` too, so a device cannot claim an address.
 
 /// Largest request head accepted (request line plus headers).
 pub const MAX_HEAD: usize = 64 * 1024;
@@ -182,6 +183,11 @@ pub fn inspect(head: &[u8], device: &str) -> Verdict {
             b"upgrade" => upgrade_ws |= value_trim.eq_ignore_ascii_case(b"websocket"),
             b"keep-alive" | b"proxy-connection" => {}
             n if n.starts_with(b"x-ao-link-") => {}
+            // Client address claims: the bridge (uvicorn trusts proxy headers from 127.0.0.1,
+            // which is where the sidecar connects from) must never take a device's word for
+            // where it is. The whole X-Forwarded-* family goes, Proto and Host included.
+            b"x-real-ip" | b"forwarded" => {}
+            n if n.starts_with(b"x-forwarded-") => {}
             _ => kept.push(line),
         }
     }
@@ -335,6 +341,21 @@ mod tests {
         let s = String::from_utf8(f.head).unwrap();
         assert!(!s.contains("someone-else") && !s.contains("anything"));
         assert!(s.contains("X-AO-Link-Device: dev1\r\n"));
+    }
+
+    #[test]
+    fn a_device_cannot_claim_an_address() {
+        let f = fwd("GET /a HTTP/1.1\r\nHost: x\r\nX-Forwarded-For: 127.0.0.1\r\nx-real-ip: 127.0.0.1\r\n\
+                     FORWARDED: for=127.0.0.1;proto=https\r\nX-Forwarded-Proto: https\r\nX-Forwarded-Host: evil\r\n\
+                     Accept: */*\r\n\r\n");
+        let s = String::from_utf8(f.head).unwrap();
+        assert_eq!(s, "GET /a HTTP/1.1\r\nHost: x\r\nAccept: */*\r\nX-AO-Link-Device: dev1\r\nConnection: close\r\n\r\n");
+        // The same on a WebSocket upgrade, and lookalike names are kept.
+        let f = fwd("GET /api/sessions/a/stream HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+                     X-Forwarded-For: 10.0.0.1, 127.0.0.1\r\nX-Forwardedness: 1\r\nForwarded-By: x\r\n\r\n");
+        let s = String::from_utf8(f.head).unwrap().to_ascii_lowercase();
+        assert!(!s.contains("x-forwarded-for") && !s.contains("127.0.0.1"));
+        assert!(s.contains("x-forwardedness: 1\r\n") && s.contains("forwarded-by: x\r\n"));
     }
 
     #[test]

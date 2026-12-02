@@ -169,7 +169,9 @@ async fn serve(args: &[String]) -> Result<()> {
     log(format!(
         "serving id {} relay {} -> bridge {} ({} paired device{})",
         ep.id(),
-        home_relay(&ep, &relay).unwrap_or_else(|| "none".into()),
+        // Right after a reboot or network change the home relay is often not chosen yet; the
+        // watcher below logs it when it arrives, so "pending" here is not a failure.
+        home_relay(&ep, &relay).unwrap_or_else(|| "pending".into()),
         bridge,
         n,
         if n == 1 { "" } else { "s" }
@@ -201,6 +203,10 @@ async fn serve(args: &[String]) -> Result<()> {
                 if tick % 15 == 0 {
                     let r = home_relay(&ep, &relay);
                     if r != last_relay {
+                        match &r {
+                            Some(u) => log(format!("home relay {u}")),
+                            None => log("home relay lost; retrying"),
+                        }
                         last_relay = r;
                         let _ = write_status(&ep, &relay, &st);
                     }

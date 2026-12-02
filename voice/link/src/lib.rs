@@ -21,7 +21,10 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use iroh::{endpoint::presets, Endpoint, EndpointId, RelayMode, RelayUrl, SecretKey};
+use iroh::{
+    endpoint::{presets, PortmapperConfig},
+    Endpoint, EndpointId, RelayMode, RelayUrl, SecretKey,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
@@ -157,6 +160,10 @@ impl RelayChoice {
 }
 
 /// Build an endpoint. `relay_only` drops the IP transports (test switch: forces the relay path).
+///
+/// The portmapper (UPnP, PCP, NAT-PMP) is always off: its UPnP discovery is SSDP multicast,
+/// which can raise the macOS Local Network dialog, and a stranger's Mac must not show one
+/// just because the link started. Relay and public hole punching still work without it.
 pub async fn bind_endpoint(
     key: SecretKey,
     relay: &RelayChoice,
@@ -170,7 +177,7 @@ pub async fn bind_endpoint(
             Endpoint::builder(presets::Minimal).relay_mode(RelayMode::custom([url.clone()]))
         }
     };
-    b = b.secret_key(key).alpns(alpns);
+    b = b.secret_key(key).alpns(alpns).portmapper_config(PortmapperConfig::Disabled);
     if relay_only {
         b = b.clear_ip_transports();
     }
@@ -406,6 +413,11 @@ impl Default for MacPaths {
 /// Pipe a TCP-like (reader, writer) pair and a QUIC stream pair until both directions end.
 /// EOF on one side becomes finish/shutdown on the other. An error on either direction
 /// resets the QUIC stream and drops the TCP side.
+///
+/// When the device side fails (stream reset or connection lost), the other direction is
+/// aborted at once, so the TCP socket to the bridge is closed even if the bridge is silent.
+/// Otherwise the socket could linger until the bridge next wrote or closed (one descriptor per
+/// dead stream; Nov 28 the sidecar hit "Too many open files" under launchd's limit of 256).
 pub async fn pipe<R, W>(
     tcp_r: R,
     tcp_w: W,
@@ -437,17 +449,23 @@ where
         match tokio::io::copy(&mut q_recv, &mut tcp_w).await {
             Ok(n) => {
                 let _ = tcp_w.shutdown().await;
-                n
+                Some(n)
             }
             Err(_) => {
                 let _ = q_recv.stop(0u8.into());
                 let _ = tcp_w.shutdown().await;
-                0
+                None
             }
         }
     });
+    let b = match down.await {
+        Ok(Some(n)) => n,
+        _ => {
+            up.abort();
+            0
+        }
+    };
     let a = up.await.unwrap_or(0);
-    let b = down.await.unwrap_or(0);
     (a, b)
 }
 
