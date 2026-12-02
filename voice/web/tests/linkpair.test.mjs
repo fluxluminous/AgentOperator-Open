@@ -21,7 +21,7 @@ test("the countdown reads as minutes and seconds", () => {
 });
 
 test("each state has plain words", () => {
-  assert.equal(connectedText("Brian's iPhone"), "Connected: Brian's iPhone");
+  assert.equal(connectedText("Jordan's iPhone"), "Connected: Jordan's iPhone");
   assert.equal(connectedText(""), "Connected: iPhone");
   assert.equal(confirmText("Work phone"), "Remove Work phone? It will stop connecting to this Mac.");
   assert.deepEqual(endWords("expired"), { line: "This code has expired.", button: "Show a new code" });

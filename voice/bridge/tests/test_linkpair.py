@@ -98,7 +98,7 @@ REFUSED_HEADERS = [
     {"Tailscale-User-Login": "someone@example.com"},          # tailscale serve
     {"Tailscale-Headers-Info": "x"},
     {"Host": "evil.example"},                                 # DNS rebinding
-    {"Host": "littlemac.tail1234.ts.net"},
+    {"Host": "mymac.tail1234.ts.net"},
     {"Host": "127.0.0.1.evil.example:8010"},
     {"Origin": "https://evil.example"},                       # another web page (CSRF)
     {"Origin": "null"},
@@ -160,9 +160,9 @@ def test_status_follows_the_window(home, monkeypatch):
     c.post("/api/link/pair")
     s = c.get("/api/link/pair/status").json()
     assert s["state"] == "waiting" and s["seconds"] > 0
-    add_device(home, DEV_B, "Brian's iPhone")
+    add_device(home, DEV_B, "Jordan's iPhone")
     s = c.get("/api/link/pair/status").json()
-    assert s == {"state": "paired", "device": {"id": DEV_B, "name": "Brian's iPhone"}}
+    assert s == {"state": "paired", "device": {"id": DEV_B, "name": "Jordan's iPhone"}}
     assert c.get("/api/link/pair/status").headers["cache-control"] == "no-store"
 
 
