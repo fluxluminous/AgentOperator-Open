@@ -26,17 +26,26 @@
   <p id="state"></p>
   <p id="url"></p>
   <button id="retry" type="button">Retry</button>
-  <button id="l" type="button" hidden style="background:#1f2530;border-color:#1f2530;color:#e6e9ef">Connect without Tailscale (test)</button>
+  <button id="l" type="button" hidden style="background:#1f2530;border-color:#1f2530;color:#e6e9ef">Connect without Tailscale</button>
 <script>
   // The native Connection screen (pairing with the Mac, the switch), when this app has it.
+  // A copy with no Mac address (FV_HAS_ADDRESS false) reaches the Mac only through the app:
+  // the button scans a new code instead.
   const link = () => window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Link;
-  setTimeout(() => { if (link()) { const l = document.getElementById("l"); l.hidden = false; l.onclick = () => link().open(); } }, 300);
+  const noAddress = window.FV_HAS_ADDRESS === false;
+  setTimeout(() => {
+    if (!link()) return;
+    const l = document.getElementById("l");
+    if (noAddress) l.textContent = "Scan a new code";
+    l.hidden = false;
+    l.onclick = () => link().open({ scan: noAddress });
+  }, 300);
 </script>
 <script>
   // Shown by the iOS shell when the bridge page cannot be loaded (capacitor.config.json
   // errorPath). The shell passes the load error as ?code=<NSURLError code> and injects the
   // bridge URL (window.FV_BRIDGE_URL). Plain words, a Retry, and it recovers by itself.
-  const url = window.FV_BRIDGE_URL || "https://studiomac.your-tailnet.ts.net:8444/";
+  const url = window.FV_BRIDGE_URL || ""; // none: no address and not connected yet, so nothing to retry
   const code = Number(new URLSearchParams(location.search).get("code") || 0);
   let host = "";
   try { host = new URL(url).hostname; } catch {}
@@ -52,6 +61,7 @@
       $("why").textContent = "Connect to Wi-Fi or mobile data.";
       return;
     }
+    if (noAddress) { plain(); return; }
     $("title").textContent = "Can't reach " + (name ? name : "your Mac");
     if (code === -1003) $("why").textContent = `This iPhone can't find ${mac}. Tailscale may be off on this iPhone.`;
     else if (code === -1004) $("why").textContent = `${Mac} is not answering. It may be asleep, or Agent Operator is not running on it.`;
@@ -59,9 +69,22 @@
     else $("why").textContent = `${Mac} is not answering. It may be asleep, or Tailscale may be off on this iPhone.`;
   }
 
+  // No address: plain words from the app's own status (the Mac's name, and whether it still knows this iPhone).
+  function plain() {
+    $("title").textContent = "Agent Operator can't reach your Mac";
+    $("why").textContent = "Check that the Mac is awake and online.";
+    const l = link();
+    if (!l) return;
+    l.status().then((st) => {
+      $("title").textContent = "Agent Operator can't reach " + ((st && st.mac) || "your Mac");
+      if (st && st.state === "refused" && st.line) $("why").textContent = st.line + ".";
+    }).catch(() => {});
+  }
+
   // The address, broken only after a slash, dot or colon (never inside a number).
   const parts = url.split(/(?<=[/.:])/);
   $("url").replaceChildren(...parts.flatMap((p, i) => (i ? [document.createElement("wbr"), p] : [p])));
+  if (noAddress) $("url").hidden = true;
 
   const time = () => new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
   let health = url + "api/health";
@@ -70,7 +93,7 @@
   let tries = 0;
   // Reachable when the bridge answers at all (any status); no-cors, so no headers needed.
   async function check(byHand) {
-    if (busy) return;
+    if (busy || !url) return;
     busy = true;
     tries++;
     $("retry").disabled = true;
@@ -95,7 +118,8 @@
   explain(navigator.onLine === false);
   $("retry").onclick = () => check(true);
   // Every 3 s for the first minute (the phone may just be joining the tailnet), then every 10 s.
-  (function loop() { setTimeout(() => check(false).finally(loop), tries < 20 ? 3000 : 10000); })();
+  if (url) (function loop() { setTimeout(() => check(false).finally(loop), tries < 20 ? 3000 : 10000); })();
+  else $("retry").hidden = true;
   addEventListener("online", () => check(false));
   document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && check(false));
 </script>
