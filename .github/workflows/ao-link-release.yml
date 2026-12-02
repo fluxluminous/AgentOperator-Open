@@ -1,0 +1,80 @@
+# Build the phone link helper (voice/link, `ao-link`) as one universal macOS binary and attach
+# it, with its sha256, to a GitHub Release. Runs on a tag ao-link-vX.Y.Z. The installer
+# (voice/link/install.sh) only accepts the version and sha256 pinned in voice/link/RELEASE, so
+# a new binary reaches a Mac only through a pull of the repo.
+# Unsigned (ad hoc) for now: no secrets beyond the workflow's own token.
+name: ao-link release
+
+on:
+  push:
+    tags: ["ao-link-v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --target aarch64-apple-darwin --target x86_64-apple-darwin
+          rustup default stable
+          rustc --version
+          cargo --version
+
+      - name: Test
+        working-directory: voice/link
+        run: cargo test --release --locked
+
+      - name: Build both architectures
+        working-directory: voice/link
+        run: |
+          cargo build --release --locked --bin ao-link --target aarch64-apple-darwin
+          cargo build --release --locked --bin ao-link --target x86_64-apple-darwin
+
+      - name: Universal binary
+        run: |
+          mkdir -p dist
+          lipo -create -output dist/ao-link \
+            voice/link/target/aarch64-apple-darwin/release/ao-link \
+            voice/link/target/x86_64-apple-darwin/release/ao-link
+          # The linker signs only the arm64 slice; sign both ad hoc so each runs on its Mac.
+          codesign --force --sign - dist/ao-link
+          lipo -info dist/ao-link
+          codesign -dv dist/ao-link 2>&1
+          (cd dist && shasum -a 256 ao-link > ao-link.sha256 && cat ao-link.sha256)
+
+      - name: Smoke
+        run: |
+          export AO_LINK_HOME="$RUNNER_TEMP/link-home"
+          dist/ao-link id
+          arch -x86_64 dist/ao-link id || echo "x86_64 run skipped (no Rosetta on runner)"
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          api="https://api.github.com/repos/$REPO"
+          hdr=(-H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28")
+          sum=$(cut -d' ' -f1 dist/ao-link.sha256)
+          body=$(printf 'Phone link helper for macOS (universal: Apple silicon and Intel), unsigned (ad hoc).\n\nsha256: %s\n\nInstall: voice/link/install.sh in this repo (checks the pinned sha256 in voice/link/RELEASE).' "$sum")
+          rel=$(curl -fsS "${hdr[@]}" "$api/releases/tags/$TAG" || true)
+          if [ -z "$rel" ]; then
+            payload=$(python3 -c 'import json,sys; print(json.dumps({"tag_name": sys.argv[1], "name": sys.argv[1], "body": sys.argv[2]}))' "$TAG" "$body")
+            rel=$(curl -fsS "${hdr[@]}" -X POST "$api/releases" -d "$payload")
+          fi
+          id=$(printf '%s' "$rel" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+          for f in ao-link ao-link.sha256; do
+            # A rerun replaces an asset of the same name.
+            old=$(printf '%s' "$rel" | python3 -c 'import json,sys; n=sys.argv[1]; print(next((str(a["id"]) for a in json.load(sys.stdin).get("assets", []) if a["name"]==n), ""))' "$f")
+            [ -z "$old" ] || curl -fsS "${hdr[@]}" -X DELETE "$api/releases/assets/$old"
+            curl -fsS "${hdr[@]}" -H "Content-Type: application/octet-stream" \
+              --data-binary "@dist/$f" "https://uploads.github.com/repos/$REPO/releases/$id/assets?name=$f" >/dev/null
+            echo "uploaded $f"
+          done

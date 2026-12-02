@@ -1,0 +1,7 @@
+# The ao-link release that voice/link/install.sh accepts. A new binary reaches a Mac only
+# through a pull of this file. To ship one: push a tag ao-link-vX.Y.Z (the workflow
+# .github/workflows/ao-link-release.yml builds it), then set version and sha256 here from the
+# release's ao-link.sha256.
+repo=fluxluminous/AgentOperator-Open
+version=0.1.0
+sha256=PENDING
