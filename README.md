@@ -144,7 +144,7 @@ Keep everything personal outside this repo, so you can pull updates freely:
   `link/` (phone to Mac without Tailscale).
 - `templates/`: the default operator `CLAUDE.md`, a starter agent `CLAUDE.md`, and the
   recommended per-session rules.
-- `docs/`: onboarding and Mac setup.
+- `docs/`: onboarding and Mac setup; [`docs/AGENTS.md`](docs/AGENTS.md) explains agents and how to make one.
 - `scripts/`: deploy to every Mac, and `scan-personal.py` (checks a tree for personal data).
 
 ## Licence
