@@ -20,10 +20,12 @@ import handoff  # noqa: E402
 import humanfiles  # noqa: E402
 import loops  # noqa: E402
 
-# The block with the amendment's first two bullets and the defer bullet. Never reword it.
+# The block with the amendment's first two bullets and the defer bullet, plus (2026-12-02)
+# check your own records before asking the owner. Never reword it.
 ANNOUNCED = """## Open loops (fleet standard)
 - Keep every open item in `OPEN_LOOPS.md` in this folder, in the fleet format: one `### L-<number> <title>` entry per loop with the lines `Waits on:` (Jordan, an agent's fleet name, self, or `external: <name>` for an outside party), optional `Blocked by:` (what the one you wait on is waiting for, same form, with a short reason), `Since:`, `Closes when:`, `Status:` (open, or closed <date> by <name>) and dated `Notes:`. Open loops go under `## Open`, closed ones under `## Closed`.
 - Add a loop the moment something is left waiting: on Jordan, on another agent, on an outside party, or on your own unfinished work. Close it yourself when it is done. Only you close your loops; others may add a dated note, never edit or close.
+- Before you set a loop to wait on Jordan or send a question for Jordan to the operator, check your own records first (memory, notes, handoffs, loops, chat history, logs) and what other agents' loops already say; if they settle it, answer it yourself and close the loop. Look up old facts Jordan is unlikely to remember instead of asking, and say in every question you send that you checked your records.
 - A loop is not a to-do unless Jordan says so. Numbers are never reused. Move loops closed more than 14 days ago to `OPEN_LOOPS_ARCHIVE.md`.
 - Your goal is zero open loops. To see what other agents are waiting on, use the fleet loops tools, not their transcripts.
 - To put a loop aside, add `Deferred until: YYYY-MM-DD (by <who>, <date>; reason)` after `Closes when:`; it must carry a real date, and you remove the line when the loop is taken up again. Add `Due: YYYY-MM-DD` only for a real deadline.
@@ -213,6 +215,13 @@ def test_block_is_the_announced_text_for_the_owner_owner():
 def test_block_names_the_configured_owner_or_the_owner():
     assert "Jordan" not in loops.block("Alex") and "on Alex," in loops.block("Alex")
     assert "(the owner, an agent's" in loops.block("")
+    assert "wait on the owner or send a question for the owner" in loops.block("")
+
+
+def test_block_says_check_your_records_before_asking():
+    b = loops.block("Jordan")
+    assert b.count("\n- ") == 6 and "\u2014" not in b
+    assert "check your own records first" in b and "you checked your records" in b
 
 
 def test_ensure_block_is_idempotent_and_keeps_existing_text(tmp_path):
@@ -754,7 +763,9 @@ def test_cli_loop_defer_and_loops_deferred(fl, capsys, monkeypatch):
 
 # ------------------------------------------------------------------ the inserter updates
 
-OLD_BLOCK = ANNOUNCED.rsplit("- To put a loop aside", 1)[0]
+CHECK_BULLET = ANNOUNCED.split("\n- Before you set a loop")[1].split("\n- ")[0]
+BLOCK_2026_12_01 = ANNOUNCED.replace("\n- Before you set a loop" + CHECK_BULLET, "")
+OLD_BLOCK = BLOCK_2026_12_01.rsplit("- To put a loop aside", 1)[0]
 
 
 def test_ensure_block_updates_an_older_block_in_place(tmp_path):
@@ -801,3 +812,13 @@ def test_standard_rules_updates_the_loops_block_only_with_an_owner_name(tmp_path
     monkeypatch.setattr(fleet, "_owner_name", lambda: "Jordan")
     assert fleet._ensure_standard_rules(str(tmp_path))["open_loops"] == "updated"
     assert p.read_text().startswith("# Bot\n\n" + ANNOUNCED)
+
+
+def test_standard_rules_add_the_check_records_bullet_to_the_2026_12_01_block(tmp_path, monkeypatch):
+    assert "Before you set a loop" not in BLOCK_2026_12_01 and BLOCK_2026_12_01.count("\n- ") == 5
+    (tmp_path / "CLAUDE.md").write_text("# Mine\n\n" + BLOCK_2026_12_01 + "\n## After\nkept\n")
+    monkeypatch.setattr(fleet, "_owner_name", lambda: "Jordan")
+    assert fleet._ensure_standard_rules(str(tmp_path))["open_loops"] == "updated"
+    assert (tmp_path / "CLAUDE.md").read_text().startswith(
+        "# Mine\n\n" + ANNOUNCED + "\n## After\nkept\n")  # every other byte kept
+    assert fleet._ensure_standard_rules(str(tmp_path))["open_loops"] == "present"

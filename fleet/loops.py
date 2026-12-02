@@ -37,8 +37,9 @@ FILE = "OPEN_LOOPS.md"
 RULE_HEADING = "## Open loops (fleet standard)"
 OWNER_WORDS = ("owner", "the owner")  # always the owner, whatever the configured name
 
-# The block as fixed, with its amendment. OWNER is replaced by the owner's name
-# from settings ("The owner" gives the exact announced text).
+# The block as fixed, with its amendment, plus (2026-12-02) check your own records before
+# asking the owner. OWNER is replaced by the owner's name from settings ("The owner" gives
+# the exact announced text).
 _BLOCK_TEMPLATE = (
     "## Open loops (fleet standard)\n"
     "- Keep every open item in `OPEN_LOOPS.md` in this folder, in the fleet format: one "
@@ -50,6 +51,11 @@ _BLOCK_TEMPLATE = (
     "- Add a loop the moment something is left waiting: on OWNER, on another agent, on an "
     "outside party, or on your own unfinished work. Close it yourself when it is done. Only "
     "you close your loops; others may add a dated note, never edit or close.\n"
+    "- Before you set a loop to wait on OWNER or send a question for OWNER to the operator, "
+    "check your own records first (memory, notes, handoffs, loops, chat history, logs) and "
+    "what other agents' loops already say; if they settle it, answer it yourself and close "
+    "the loop. Look up old facts OWNER is unlikely to remember instead of asking, and say in "
+    "every question you send that you checked your records.\n"
     "- A loop is not a to-do unless OWNER says so. Numbers are never reused. Move loops "
     "closed more than 14 days ago to `OPEN_LOOPS_ARCHIVE.md`.\n"
     "- Your goal is zero open loops. To see what other agents are waiting on, use the fleet "

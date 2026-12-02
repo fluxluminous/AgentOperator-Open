@@ -387,7 +387,10 @@ root of its folder: `## Open` and `## Closed`, one `### L-<n> <title>` per loop 
 `Blocked by:` (same forms plus a reason in brackets), `Since:`, `Closes when:`,
 optional `Deferred until: YYYY-MM-DD (by <who>, <date set>; reason)` (a loop put aside
 until a real date; removed when it is taken up again) and optional `Due: YYYY-MM-DD` (a
-real deadline), `Status:` (open, or closed <date> by <name>) and dated `Notes:`. The owner's name is the
+real deadline), `Status:` (open, or closed <date> by <name>) and dated `Notes:`. Since 2026-12-02 the block also says: before a loop waits on the
+owner or a question goes to the operator, check your own records and other agents'
+loops, answer it yourself when they settle it, and say in every question that the
+records were checked (the operator sends back a question that does not). The owner's name is the
 setting `owner_name` (fleet/config.json, else voice/config/site.json), never a literal.
 The parser is tolerant; an old free-form file reads as `unformatted`, never an error.
 The fleet only reads the files (no database), across Macs over the usual ssh transport:
