@@ -210,5 +210,35 @@ sec.add("link: opened \(code)", at: 1); sec.add("link: x?s=ABCDEFG&token=tok-123
 let sj = sec.batch()!.json
 check(!sj.contains("ABCDEFG") && !sj.contains("tok-1234") && !sj.contains(hexKey) && !sj.contains("agentoperator"), "log buffer: no code, token or key reaches the batch")
 
+// ---- a build with no Mac address (stage 7) and updates without https (stage 8)
+check(LinkStart.decide(hasAddress: true, macs: 0) == .asBuilt && LinkStart.decide(hasAddress: true, macs: 2) == .asBuilt, "start: an address keeps the build as it was")
+check(LinkStart.decide(hasAddress: false, macs: 0) == .connect, "start: no address, no Mac: the first screen")
+check(LinkStart.decide(hasAddress: false, macs: 1) == .link, "start: no address, a Mac: the link, Link only")
+let ts = "https://studiomac.your-tailnet.ts.net:8444"
+check(LinkAddress.configured(override: nil, bundled: ts) == ts, "address: the built-in one, unchanged")
+check(LinkAddress.configured(override: "https://other.example:9", bundled: ts) == "https://other.example:9", "address: iOS Settings wins")
+check(LinkAddress.configured(override: nil, bundled: nil) == nil && LinkAddress.configured(override: "  ", bundled: "") == nil, "address: none")
+check(LinkAddress.usable("capacitor://localhost") == nil && LinkAddress.usable("studiomac") == nil && LinkAddress.usable("https://") == nil, "address: not a web address")
+check(LinkOTA.base(ts) == ts, "updates: the https address is the update origin")
+check(LinkOTA.base(nil) == nil && LinkOTA.base("http://127.0.0.1:48010") == nil && LinkOTA.base("") == nil, "updates: no https address, no update check")
+let banned = ["tailscale", "link", "relay", "pair", "bridge", "(test)"]
+let leaks = LinkPlain.all.filter { s in banned.contains { s.lowercased().contains($0) } }
+check(leaks.isEmpty, "plain words: no technical words (\(leaks))")
+check(!LinkPlain.all.contains { $0.contains("\u{2014}") }, "plain words: no em dash")
+check(LinkPlain.cannotReach("Studio") + ". " + LinkPlain.check == "Agent Operator can't reach Studio. Check that the Mac is awake and online.", "plain words: the unreachable sentence")
+var plain = LinkStatus()
+plain.address = false; plain.enabled = true; plain.mode = .link; plain.mac = "Studio"; plain.route = .link
+plain.link = .direct(rttMs: 5)
+check(plain.line == "Connected to Studio" && plain.json["address"] as? Bool == false, "status, no address: plain line, address false in the page's status")
+plain.link = .refused
+check(plain.line.contains("Scan a new code") && !plain.line.lowercased().contains("pair"), "status, no address: a refusal asks for a new code")
+plain.route = nil; plain.link = .down
+check(plain.line == "Agent Operator can't reach Studio. Check that the Mac is awake and online", "status, no address: down")
+var owner = LinkStatus()
+owner.enabled = true; owner.mode = .auto; owner.mac = "studiomac"; owner.route = .link; owner.link = .direct(rttMs: 5)
+check(owner.line == "Direct to studiomac, 5 ms" && owner.json["address"] as? Bool == true, "status, with an address: the line as before")
+let down = String(data: LinkGate.downPage, encoding: .utf8) ?? ""
+check(down.contains("st.address === false") && down.contains("Scan a new code") && down.contains("Check that the Mac is awake and online.") && down.contains("scan: conn.dataset.scan"), "down page: plain words and Scan a new code when there is no address")
+
 print(fails == 0 ? "PASS \(n) checks" : "FAIL \(fails) of \(n)")
 exit(fails == 0 ? 0 : 1)

@@ -224,9 +224,13 @@ struct LinkStatus: Equatable {
     var link: LinkState = .off
     var route: LinkRoute?       // the route the last connection used
     var tailscaleUp: Bool?
+    /// This build has a Mac address (site.json or iOS Settings). false: the link is the only
+    /// way to the Mac, and every line is in plain words (LinkPlain).
+    var address = true
 
     /// One short line: what carries the app right now.
     var line: String {
+        guard address else { return LinkPlain.line(mac: mac, state: link, enabled: enabled) }
         guard enabled else { return "Off" }
         let m = mac ?? "the Mac"
         switch route {
@@ -254,7 +258,7 @@ struct LinkStatus: Equatable {
 
     /// For the page: fvnative {type: "link", ...} and Capacitor.Plugins.Link.status().
     var json: [String: Any] {
-        var d: [String: Any] = ["enabled": enabled, "mode": mode.rawValue, "state": link.name, "line": line]
+        var d: [String: Any] = ["enabled": enabled, "mode": mode.rawValue, "state": link.name, "line": line, "address": address]
         if let mac { d["mac"] = mac }
         if let route { d["route"] = route.rawValue }
         if let tailscaleUp { d["tailscale"] = tailscaleUp }
@@ -364,8 +368,19 @@ enum LinkGate {
     <script>
     const L = () => window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Link;
     document.getElementById("again").onclick = () => location.reload();
-    document.getElementById("conn").onclick = () => { const l = L(); if (l) l.open(); };
-    const show = (st) => { if (st && st.line) document.getElementById("why").textContent = st.line + "."; };
+    const conn = document.getElementById("conn");
+    conn.onclick = () => { const l = L(); if (l) l.open({ scan: conn.dataset.scan === "1" }); };
+    const show = (st) => {
+      if (!st) return;
+      if (st.address === false) { // no Mac address in this build: plain words, and a new code fixes a refusal
+        document.querySelector("h1").textContent = "Agent Operator can't reach " + (st.mac || "your Mac");
+        document.getElementById("why").textContent = st.state === "refused" ? st.line + "." : "Check that the Mac is awake and online.";
+        conn.textContent = "Scan a new code";
+        conn.dataset.scan = "1";
+        return;
+      }
+      if (st.line) document.getElementById("why").textContent = st.line + ".";
+    };
     try { L().status().then(show); } catch (e) {}
     window.addEventListener("fvnative", (e) => { if (e.detail && e.detail.type === "link") show(e.detail); });
     let n = 0;
@@ -595,5 +610,80 @@ struct LinkLogBuffer {
     mutating func ack(_ b: Batch) {
         pending.removeAll { $0.seq <= b.last }
         dropped -= min(dropped, b.dropped)
+    }
+}
+
+// MARK: a build with no Mac address
+
+/// A build made for someone else carries no Mac address (no Tailscale URL from site.json, none
+/// typed in iOS Settings). The link is then the only way to the Mac: the app starts on "Connect
+/// to your Mac", one scanned or pasted code connects it, and the link stays on, Link only. A
+/// build with an address (the owner's) behaves exactly as before.
+enum LinkStart: Equatable {
+    case asBuilt   // an address is set: the page loads from it, the switch decides (as before)
+    case link      // no address, a Mac connected: the link on, Link only
+    case connect   // no address, no Mac yet: the first screen
+
+    static func decide(hasAddress: Bool, macs: Int) -> LinkStart {
+        if hasAddress { return .asBuilt }
+        return macs > 0 ? .link : .connect
+    }
+}
+
+/// The Mac address the shell may use: a non-empty http or https URL with a host, as given.
+enum LinkAddress {
+    static func usable(_ s: String?) -> String? {
+        guard let s = s?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty, let u = URL(string: s),
+              let scheme = u.scheme?.lowercased(), scheme == "https" || scheme == "http", let h = u.host, !h.isEmpty else { return nil }
+        return s
+    }
+
+    /// The iOS Settings address wins, then the one built in; nil: no address.
+    static func configured(override: String?, bundled: String?) -> String? { usable(override) ?? usable(bundled) }
+}
+
+/// App updates over the air install from an https address iOS itself fetches. No https
+/// address (a TestFlight build, which TestFlight updates): no update check and no banner.
+enum LinkOTA {
+    static func base(_ address: String?) -> String? {
+        guard let a = LinkAddress.usable(address), a.lowercased().hasPrefix("https://") else { return nil }
+        return a
+    }
+}
+
+/// The words on the no-address path: short and plain, for people who never see a terminal.
+/// Never "Tailscale", "link", "relay", "pair" or "bridge" here.
+enum LinkPlain {
+    static let title = "Connect to your Mac"
+    static let howTo = "On your Mac, open Agent Operator and choose Connect your iPhone. Then scan the code."
+    static let scan = "Scan the code"
+    static let paste = "Paste a code instead"
+    static let pasteField = "Paste the code here"
+    static let connect = "Connect"
+    static let connecting = "Connecting"
+    static let badCode = "That code did not work. Make a new code on your Mac and try again."
+    static let scanNew = "Scan a new code"
+    static let check = "Check that the Mac is awake and online."
+    static let cannotStart = "Agent Operator could not start. Close it and open it again."
+
+    static func cannotReach(_ mac: String?) -> String { "Agent Operator can't reach \(mac ?? "your Mac")" }
+    static func connected(_ mac: String?) -> String { "Connected to \(mac ?? "your Mac")" }
+
+    /// LinkStatus.line when the build has no address. No period at the end (the page adds one).
+    static func line(mac: String?, state: LinkState, enabled: Bool) -> String {
+        guard enabled, let m = mac else { return "Not connected yet" }
+        switch state {
+        case .direct, .relayed: return connected(m)
+        case .connecting, .off: return "Connecting to \(m)"
+        case .refused: return "\(m) does not know this iPhone anymore. Scan a new code"
+        case .down: return "\(cannotReach(m)). Check that the Mac is awake and online"
+        }
+    }
+
+    /// Every sentence above, for the test that keeps technical words out.
+    static var all: [String] {
+        [title, howTo, scan, paste, pasteField, connect, connecting, badCode, scanNew, check, cannotStart, cannotReach("M"), connected("M")]
+            + [LinkState.direct(rttMs: 1), .relayed(rttMs: 1), .connecting, .off, .refused, .down].map { line(mac: "M", state: $0, enabled: true) }
+            + [line(mac: nil, state: .off, enabled: false)]
     }
 }
