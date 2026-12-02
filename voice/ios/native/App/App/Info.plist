@@ -43,7 +43,7 @@
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Agent Operator uses Bluetooth for the talk button you choose, and in its Bluetooth lab to find and test buttons and rings you are setting up, when you or your agents ask it to.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Agent Operator uses the camera only when you choose to take a photo to send to a session, or to scan the pairing code on your Mac.</string>
+	<string>Agent Operator uses the camera only when you choose to take a photo to send to a session, or to scan the code on your Mac.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Agent Operator connects straight to your Mac when both are on the same Wi-Fi.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>

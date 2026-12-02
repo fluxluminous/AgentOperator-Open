@@ -16,6 +16,7 @@ The native project is committed, so this only matters after a fresh `npx cap add
   - installs the app icon set, launch screen and Now Playing art from ios/scripts/make_art.swift
 AppDelegate.swift and SceneDelegate.swift carry two small hand edits (see docs/IOS.md).
 """
+import os
 import plistlib
 import re
 import subprocess
@@ -48,7 +49,11 @@ SITE = _site()
 _IOS_SITE = SITE.get("ios") or {}
 # site.json wins; otherwise keep what the committed project already has.
 BUNDLE_ID = _IOS_SITE.get("bundle_id") or _cap()["appId"]
-BRIDGE_URL = (SITE.get("bridge_url") or _cap()["server"]["url"]).rstrip("/")
+# A copy with no Mac address (for other people): AO_NO_BRIDGE_URL=1, or "bridge_url": "" in
+# site.json. It starts at "Connect to your Mac" and reaches the Mac over the link only
+# (LinkStart in LinkPure.swift). The owner's site.json has an address: unchanged.
+_NO_URL = os.environ.get("AO_NO_BRIDGE_URL") == "1" or ("bridge_url" in SITE and not SITE.get("bridge_url"))
+BRIDGE_URL = "" if _NO_URL else (SITE.get("bridge_url") or _cap().get("server", {}).get("url") or "").rstrip("/")
 _m = re.search(r"DEVELOPMENT_TEAM = (\w+);", PBX.read_text()) if PBX.exists() else None  # "" in the public tree
 TEAM = _IOS_SITE.get("team_id") or (_m.group(1) if _m else "")
 
@@ -269,7 +274,7 @@ def patch_info_plist() -> None:
         "what you say to your own Mac to turn it into text for your Claude sessions.")
     d["NSCameraUsageDescription"] = (
         "Agent Operator uses the camera only when you choose to take a photo to send to a session, "
-        "or to scan the pairing code on your Mac.")
+        "or to scan the code on your Mac.")
     # The link (LinkShell.swift): the phone may reach the Mac directly on the same Wi-Fi. Asked
     # the first time the link connects; if refused the link still works through the relay.
     d["NSLocalNetworkUsageDescription"] = (
@@ -321,6 +326,9 @@ def write_settings_bundle() -> None:
             {"Type": "PSGroupSpecifier", "Title": "Screen",
              "FooterText": "Keeps the iPhone from locking while Agent Operator is open, so hands-free keeps listening."},
             {"Type": "PSToggleSwitchSpecifier", "Title": "Keep screen awake", "Key": "keep_awake", "DefaultValue": True},
+        ] + ([] if not BRIDGE_URL else [
+            # Only with an address: a copy without one has no address to override and no switch
+            # (the link is its only route).
             {"Type": "PSGroupSpecifier", "Title": "Bridge",
              "FooterText": f"Leave empty for {BRIDGE_URL}. Takes effect the next time Agent Operator starts."},
             {"Type": "PSTextFieldSpecifier", "Title": "Bridge URL", "Key": "bridge_url", "DefaultValue": "",
@@ -328,7 +336,8 @@ def write_settings_bundle() -> None:
             {"Type": "PSGroupSpecifier", "Title": "Connection",
              "FooterText": "Reach your Mac with no Tailscale on this iPhone. Pair with the Mac first, in the app: "
                            "Settings, Connection. Takes effect the next time Agent Operator starts."},
-            {"Type": "PSToggleSwitchSpecifier", "Title": "Connect without Tailscale (test)", "Key": "link_enabled", "DefaultValue": False},
+            {"Type": "PSToggleSwitchSpecifier", "Title": "Connect without Tailscale", "Key": "link_enabled", "DefaultValue": False},
+        ]) + [
             {"Type": "PSGroupSpecifier", "Title": "Testing",
              "FooterText": "Lock probe: the headphone or ring Play/Pause button tries to open the microphone and logs "
                            "what iOS allows, even with the phone locked. Off for normal use (the button then controls replies)."},
@@ -410,12 +419,16 @@ def install_art() -> None:
 
 
 def sync_capacitor_config():
-    """Write the site's bundle id and bridge URL into capacitor.config.json (run before cap sync)."""
+    """Write the site's bundle id and bridge URL into capacitor.config.json (run before cap sync).
+    No address: drop server.url (Capacitor then serves the bundled page; errorPath stays)."""
     import json
     c = _cap()
-    if c.get("appId") != BUNDLE_ID or c.get("server", {}).get("url") != BRIDGE_URL:
+    if c.get("appId") != BUNDLE_ID or c.get("server", {}).get("url") != (BRIDGE_URL or None):
         c["appId"] = BUNDLE_ID
-        c.setdefault("server", {})["url"] = BRIDGE_URL
+        if BRIDGE_URL:
+            c.setdefault("server", {})["url"] = BRIDGE_URL
+        else:
+            c.setdefault("server", {}).pop("url", None)
         CAP_CONFIG.write_text(json.dumps(c, indent=2) + "\n")
 
 

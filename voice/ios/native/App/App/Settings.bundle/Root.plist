@@ -60,7 +60,7 @@
 			<key>Key</key>
 			<string>link_enabled</string>
 			<key>Title</key>
-			<string>Connect without Tailscale (test)</string>
+			<string>Connect without Tailscale</string>
 			<key>Type</key>
 			<string>PSToggleSwitchSpecifier</string>
 		</dict>
