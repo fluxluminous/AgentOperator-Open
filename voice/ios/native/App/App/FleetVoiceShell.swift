@@ -23,7 +23,17 @@ import UIKit
 import WebKit
 
 enum ShellSettings {
-    static let defaultURL = "https://studiomac.your-tailnet.ts.net:8444"
+    /// The Mac address built into this copy (capacitor.config.json server.url), nil when the build
+    /// has none: then the app starts at "Connect to your Mac" and reaches the Mac over the link only.
+    static let bundledURL: String? = {
+        guard let u = Bundle.main.url(forResource: "capacitor.config", withExtension: "json"),
+              let d = try? Data(contentsOf: u), let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+              let server = j["server"] as? [String: Any] else { return nil }
+        return LinkAddress.usable(server["url"] as? String)
+    }()
+
+    /// The address the shell uses: the iOS Settings one, else the built-in one; nil: none.
+    static var configuredURL: String? { LinkAddress.configured(override: bridgeURLOverride, bundled: bundledURL) }
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: ["keep_awake": true, "bridge_url": "", "lock_probe": false])
@@ -546,13 +556,8 @@ final class NativeEventLog {
     /// web view would set is worked out here: the Settings override, else the bundled config.
     func ensureBaseURL() {
         guard baseURL == nil else { return }
-        var s = LinkRuntime.shared.pageURL ?? ShellSettings.bridgeURLOverride // the in-app proxy while the link switch is on
-        if s == nil, let u = Bundle.main.url(forResource: "capacitor.config", withExtension: "json"),
-           let d = try? Data(contentsOf: u), let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
-           let server = j["server"] as? [String: Any], let url = server["url"] as? String {
-            s = url
-        }
-        let str = s ?? ShellSettings.defaultURL
+        // The in-app proxy while the link is on, else the address; none (no address, not connected yet): no log.
+        guard let str = LinkRuntime.shared.pageURL ?? ShellSettings.configuredURL else { return }
         baseURL = URL(string: str.hasSuffix("/") ? str : str + "/")
     }
 
@@ -890,7 +895,7 @@ class FleetVoiceViewController: CAPBridgeViewController {
         if let url = ShellSettings.bridgeURLOverride {
             d.serverURL = url
         }
-        // "Connect without Tailscale (test)": the page loads from the proxy inside the app,
+        // "Connect without Tailscale" (or no address): the page loads from the proxy inside the app,
         // which reaches the Mac over Tailscale or the link (LinkShell.swift). Off: nil.
         if let url = LinkRuntime.shared.pageURL {
             d.serverURL = url
@@ -907,18 +912,28 @@ class FleetVoiceViewController: CAPBridgeViewController {
         return c
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        LinkRuntime.shared.viewDidAppear() // no address, no Mac yet: "Connect to your Mac"
+    }
+
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
         guard let webView else { return }
         var hosts: Set<String> = []
         if let h = bridge?.config.serverURL.host { hosts.insert(h) }
-        if let h = URL(string: ShellSettings.defaultURL)?.host { hosts.insert(h) }
+        if let h = ShellSettings.bundledURL.flatMap({ URL(string: $0)?.host }) { hosts.insert(h) }
+        if let h = ShellSettings.bridgeURLOverride.flatMap({ URL(string: $0)?.host }) { hosts.insert(h) }
+        // No address: the page only ever loads from the proxy in the app, so its mic grant needs this host.
+        if !LinkRuntime.hasAddress { hosts.insert("127.0.0.1") }
         // Capacitor installs its own WKUserContentController after webViewConfiguration(for:),
         // so the scripts go in here, before the first load.
         let ucc = webView.configuration.userContentController
-        let bridgeURL = (bridge?.config.serverURL.absoluteString ?? ShellSettings.defaultURL)
+        // No address and not connected yet: Capacitor serves the bundled page (capacitor://), so no URL.
+        let bridgeURL = LinkAddress.usable(bridge?.config.serverURL.absoluteString) ?? ""
         let js = """
-        window.FV_BRIDGE_URL = \(jsString(bridgeURL.hasSuffix("/") ? bridgeURL : bridgeURL + "/"));
+        window.FV_BRIDGE_URL = \(jsString(bridgeURL.isEmpty || bridgeURL.hasSuffix("/") ? bridgeURL : bridgeURL + "/"));
+        window.FV_HAS_ADDRESS = \(LinkRuntime.hasAddress ? "true" : "false");
         window.fvNative = {
           platform: "ios",
           shellVersion: \(jsString(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")),

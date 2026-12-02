@@ -1,4 +1,5 @@
-// LinkShell.swift: the link in the app. "Connect without Tailscale (test)", off by default.
+// LinkShell.swift: the link in the app. "Connect without Tailscale", off by default; a copy
+// with no Mac address starts at "Connect to your Mac" and uses the link only.
 //
 // With the switch off nothing here runs and the app loads the bridge URL as before.
 // With it on, the app starts a small proxy on 127.0.0.1 (LinkCore.swift) and loads the page
@@ -98,11 +99,15 @@ final class LinkRuntime: NSObject, WKScriptMessageHandler {
     private var lastAlive = Date()
     private var heartbeat: Timer?
     private var startProblem: String?
+    private var observing = false
+    private var connectScriptAdded = false
+    /// No address and no Mac yet: "Connect to your Mac" shows once the page's view appears.
+    private var needsConnect = false
     let model = LinkModel()
 
     /// The page address while the switch is on: the local proxy. nil: the shell's own URL.
     /// Same path and query as the bridge URL (a `?mock=1` test URL stays a mock page).
-    var pageURL: String? { service.map { "http://127.0.0.1:\($0.port)" + Self.pathAndQuery(Self.tailscaleURL) } }
+    var pageURL: String? { service.map { "http://127.0.0.1:\($0.port)" + Self.pathAndQuery(Self.tailscaleURL ?? "") } }
 
     static func pathAndQuery(_ url: String) -> String {
         guard let c = URLComponents(string: url) else { return "" }
@@ -111,14 +116,10 @@ final class LinkRuntime: NSObject, WKScriptMessageHandler {
         return out
     }
 
-    /// The bridge URL the shell would load with the switch off: the Tailscale route.
-    static var tailscaleURL: String {
-        if let o = ShellSettings.bridgeURLOverride { return o }
-        if let u = Bundle.main.url(forResource: "capacitor.config", withExtension: "json"), let d = try? Data(contentsOf: u),
-           let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let server = j["server"] as? [String: Any],
-           let url = server["url"] as? String, !url.isEmpty { return url }
-        return ShellSettings.defaultURL
-    }
+    /// The bridge URL the shell would load with the switch off: the Tailscale route. nil: this
+    /// build has no address, so the link is the only route (LinkStart).
+    static var tailscaleURL: String? { ShellSettings.configuredURL }
+    static var hasAddress: Bool { tailscaleURL != nil }
 
     private static var carryFile: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -126,16 +127,33 @@ final class LinkRuntime: NSObject, WKScriptMessageHandler {
         return dir.appendingPathComponent("link-carry.json")
     }
 
-    /// AppDelegate, before the web view exists. Does nothing while the switch is off.
+    /// AppDelegate, before the web view exists. With an address: does nothing while the switch is
+    /// off. No address: the link always runs once a Mac is connected; before that, the first screen.
     func launch() {
         UserDefaults.standard.register(defaults: ["link_enabled": false, "link_mode": LinkMode.auto.rawValue])
         model.reload()
-        guard LinkStore.enabled else { return }
-        guard let token = LinkStore.proxyToken() else { startProblem = "Could not read the Keychain."; return }
+        switch LinkStart.decide(hasAddress: Self.hasAddress, macs: LinkStore.macs.count) {
+        case .asBuilt:
+            guard LinkStore.enabled else { return }
+        case .link:
+            LinkStore.enabled = true
+            LinkStore.mode = .link
+            model.reload()
+        case .connect:
+            needsConnect = true
+            return
+        }
+        if !startService(), !Self.hasAddress { needsConnect = true } // show why, on the first screen
+    }
+
+    /// Start the proxy and the link (once). False when it could not start.
+    @discardableResult func startService() -> Bool {
+        if service != nil { return true }
+        guard let token = LinkStore.proxyToken() else { startProblem = "Could not read the Keychain."; return false }
         let mac = LinkStore.macs.first
         let svc = LinkService(.init(token: token, mode: LinkStore.mode, mac: mac,
                                     key: LinkStore.deviceKey(create: false),
-                                    tailscale: LinkTarget.parse(Self.tailscaleURL)),
+                                    tailscale: Self.tailscaleURL.flatMap(LinkTarget.parse)),
                               log: { [weak self] line in
                                   CAPLog.print("AgentOperator: \(line)")
                                   DispatchQueue.main.async { self?.linkLog(line) }
@@ -143,13 +161,16 @@ final class LinkRuntime: NSObject, WKScriptMessageHandler {
                               onStatus: { [weak self] st in DispatchQueue.main.async { self?.publish(st) } })
         guard svc.start() else {
             // Port taken (another copy of the app?): stay on the plain URL rather than break.
-            startProblem = "Could not start (port \(LinkWire.proxyPort) is in use). Using Tailscale."
+            startProblem = Self.hasAddress ? "Could not start (port \(LinkWire.proxyPort) is in use). Using Tailscale." : LinkPlain.cannotStart
             CAPLog.print("AgentOperator: link proxy could not listen; loading the bridge URL directly")
-            return
+            return false
         }
         self.token = token
         service = svc
         setCookie(token)
+        publish(svc.status)
+        guard !observing else { return true }
+        observing = true
         let nc = NotificationCenter.default
         nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
@@ -160,7 +181,43 @@ final class LinkRuntime: NSObject, WKScriptMessageHandler {
             self.flushLinkLog()
         }
         heartbeat = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.lastAlive = Date() }
-        publish(svc.status)
+        return true
+    }
+
+    /// FleetVoiceViewController.viewDidAppear: no address and no Mac yet, so show "Connect to your Mac".
+    func viewDidAppear() {
+        guard needsConnect else { return }
+        openScreen(scan: true)
+    }
+
+    /// No address: the first Mac was just connected. Start the link and load the page from the
+    /// proxy in place, with no app restart.
+    private func connectInPlace() {
+        LinkStore.enabled = true
+        LinkStore.mode = .link
+        if service == nil {
+            guard startService() else { model.message = LinkPlain.cannotStart; model.reload(); return }
+        } else {
+            service?.set(mode: .link)
+        }
+        needsConnect = false
+        let base = "http://127.0.0.1:\(LinkWire.proxyPort)/"
+        if !connectScriptAdded, let ucc = webView?.configuration.userContentController {
+            // Runs after the shell's own scripts, so these win on every later load.
+            connectScriptAdded = true
+            ucc.addUserScript(WKUserScript(source: """
+            window.FV_BRIDGE_URL = "\(base)"; if (window.fvNative) window.fvNative.link = {enabled: true, port: \(LinkWire.proxyPort)};
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+        NativeEventLog.shared.baseURL = URL(string: base)
+        model.reload()
+        guard let token, let page = pageURL.flatMap({ URL(string: $0) }) else { return }
+        setCookie(token) { [weak self] in
+            guard let self else { return }
+            self.webView?.load(URLRequest(url: page))
+            self.host?.presentedViewController?.dismiss(animated: true)
+            self.model.reload()
+        }
     }
 
     // MARK: link lines for the client log
@@ -204,7 +261,7 @@ final class LinkRuntime: NSObject, WKScriptMessageHandler {
 
     /// The token as a cookie for the web view (page, fetch, WebSocket) and for the app's own
     /// URLSession requests. HttpOnly: page scripts never see it.
-    private func setCookie(_ token: String) {
+    private func setCookie(_ token: String, done: (() -> Void)? = nil) {
         let props: [HTTPCookiePropertyKey: Any] = [
             .name: LinkWire.cookieName, .value: token, .domain: "127.0.0.1", .path: "/",
             .expires: Date().addingTimeInterval(10 * 365 * 86400),
@@ -213,9 +270,9 @@ final class LinkRuntime: NSObject, WKScriptMessageHandler {
             // has this cookie at all.
             HTTPCookiePropertyKey("HttpOnly"): "TRUE", .sameSitePolicy: "Lax",
         ]
-        guard let c = HTTPCookie(properties: props) else { return }
+        guard let c = HTTPCookie(properties: props) else { done?(); return }
         HTTPCookieStorage.shared.setCookie(c)
-        WKWebsiteDataStore.default().httpCookieStore.setCookie(c, completionHandler: nil)
+        WKWebsiteDataStore.default().httpCookieStore.setCookie(c) { done?() }
     }
 
     /// FleetVoiceViewController.capacitorDidLoad: the plugin, and the page's scripts.
@@ -229,10 +286,10 @@ final class LinkRuntime: NSObject, WKScriptMessageHandler {
         let info: [String: Any] = ["enabled": on, "port": on ? Int(LinkWire.proxyPort) : 0]
         let infoJSON = (try? JSONSerialization.data(withJSONObject: info)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
         var js = "if (window.fvNative) { window.fvNative.link = \(infoJSON);"
-        if on {
+        if on, let otaBase = LinkOTA.base(Self.tailscaleURL) {
             // App updates install from an https address the system itself fetches: always the
-            // Tailscale URL, never the local proxy (voice/web/native-update.js).
-            let ota = (try? JSONSerialization.data(withJSONObject: [Self.tailscaleURL])).flatMap { String(data: $0, encoding: .utf8) } ?? "[\"\"]"
+            // Tailscale URL, never the local proxy (voice/web/native-update.js). None: no updates.
+            let ota = (try? JSONSerialization.data(withJSONObject: [otaBase])).flatMap { String(data: $0, encoding: .utf8) } ?? "[\"\"]"
             js += " window.fvNative.otaBase = \(ota)[0];"
         }
         js += " }"
@@ -279,14 +336,17 @@ final class LinkRuntime: NSObject, WKScriptMessageHandler {
     }
 
     var status: LinkStatus {
-        if let s = service?.status { return s }
+        if var s = service?.status { s.address = Self.hasAddress; return s }
         var s = LinkStatus()
         s.mode = LinkStore.mode
         s.mac = LinkStore.macs.first?.name
+        s.address = Self.hasAddress
         return s
     }
 
     private func publish(_ st: LinkStatus) {
+        var st = st
+        st.address = Self.hasAddress
         model.status = st
         AudioSessionGuard.shared.emit?("link", st.json)
     }
@@ -294,6 +354,7 @@ final class LinkRuntime: NSObject, WKScriptMessageHandler {
     // MARK: actions (main thread)
 
     func set(mode: LinkMode) {
+        guard Self.hasAddress else { return model.reload() } // the link is the only route: never cut it
         LinkStore.mode = mode
         service?.set(mode: mode)
         model.reload()
@@ -318,6 +379,7 @@ final class LinkRuntime: NSObject, WKScriptMessageHandler {
                     self.model.reload()
                     CAPLog.print("AgentOperator: link paired with \(mac.shortID)")
                     done(nil)
+                    if !Self.hasAddress { self.connectInPlace() }
                 }
             } catch {
                 let text = (error as? LinkError)?.text ?? "Pairing did not work. Try a new code."
@@ -345,10 +407,10 @@ final class LinkRuntime: NSObject, WKScriptMessageHandler {
     /// Flip the switch. It takes effect the next time the app starts (the page address
     /// changes); before that, the page's web storage is read so it can be carried over.
     func setEnabled(_ on: Bool, done: @escaping () -> Void) {
-        guard on != LinkStore.enabled else { return done() }
-        let from = LinkCarry.origin(of: pageURL ?? Self.tailscaleURL)
-        let to = LinkCarry.origin(of: on ? "http://127.0.0.1:\(LinkWire.proxyPort)" : Self.tailscaleURL)
-        if on { _ = LinkStore.proxyToken().map(setCookie) } // in place well before the first load
+        guard Self.hasAddress, on != LinkStore.enabled else { return done() } // no address: always on
+        let from = LinkCarry.origin(of: pageURL ?? Self.tailscaleURL ?? "")
+        let to = LinkCarry.origin(of: on ? "http://127.0.0.1:\(LinkWire.proxyPort)" : Self.tailscaleURL ?? "")
+        if on, let t = LinkStore.proxyToken() { setCookie(t) } // in place well before the first load
         let finish: (String?) -> Void = { items in
             if let items, let to, from != to {
                 Self.saveCarry(items: items, to: to, stamp: String(Int(Date().timeIntervalSince1970)))
@@ -366,17 +428,28 @@ final class LinkRuntime: NSObject, WKScriptMessageHandler {
         }
     }
 
-    func openScreen() {
+    /// fresh: "Connect to your Mac" (full screen, no Cancel until a Mac is connected); else the
+    /// Connection screen. No address and no Mac: always the first one.
+    func openScreen(scan fresh: Bool = false) {
         guard let host, host.presentedViewController == nil else { return }
         model.reload()
-        let vc = UIHostingController(rootView: LinkScreen(model: model))
+        if !Self.hasAddress { model.message = startProblem; model.failed = false }
+        let vc: UIViewController
+        if fresh || (!Self.hasAddress && LinkStore.macs.isEmpty) {
+            let w = UIHostingController(rootView: LinkWelcome(model: model, canCancel: Self.hasAddress || !LinkStore.macs.isEmpty))
+            w.modalPresentationStyle = .fullScreen
+            w.isModalInPresentation = true
+            vc = w
+        } else {
+            vc = UIHostingController(rootView: LinkScreen(model: model))
+        }
         host.present(vc, animated: true)
     }
 
     /// agentoperator://pair?... from the system camera or a link: open the screen and pair.
     func open(url: URL) {
         guard url.absoluteString.hasPrefix(LinkWire.scheme) else { return }
-        openScreen()
+        openScreen(scan: !Self.hasAddress)
         model.pair(url.absoluteString)
     }
 }
@@ -441,7 +514,16 @@ public class LinkPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func open(_ call: CAPPluginCall) {
-        DispatchQueue.main.async { LinkRuntime.shared.openScreen(); call.resolve() }
+        let fresh = call.getBool("scan") ?? false // the down page's "Scan a new code"
+        DispatchQueue.main.async { LinkRuntime.shared.openScreen(scan: fresh); call.resolve() }
+    }
+
+    /// Capacitor opens any address outside the app's own in Safari. The local proxy is this
+    /// app's page (no address: loaded in place after the first connect), so it stays here.
+    override public func shouldOverrideLoad(_ navigationAction: WKNavigationAction) -> NSNumber? {
+        guard let u = navigationAction.request.url, u.scheme == "http", u.host == "127.0.0.1",
+              u.port == Int(LinkWire.proxyPort) else { return nil }
+        return NSNumber(value: false) // allow, inside the app
     }
 
     @objc func pair(_ call: CAPPluginCall) {
@@ -479,6 +561,7 @@ final class LinkModel: ObservableObject {
     @Published var message: String?
     @Published var busy = false
     @Published var code = ""
+    @Published var failed = false
 
     func reload() {
         enabled = LinkStore.enabled
@@ -490,12 +573,16 @@ final class LinkModel: ObservableObject {
     func pair(_ text: String) {
         guard !busy else { return }
         busy = true
-        message = "Pairing"
+        failed = false
+        message = LinkPlain.connecting
         LinkRuntime.shared.pair(code: text) { [weak self] problem in
             guard let self else { return }
             self.busy = false
             self.code = ""
-            self.message = problem ?? "Paired with \(LinkStore.macs.first?.name ?? "the Mac")."
+            self.failed = problem != nil
+            // No address: one plain sentence for every failure (the details are technical).
+            if let problem { self.message = LinkRuntime.hasAddress ? problem : LinkPlain.badCode }
+            else { self.message = LinkPlain.connected(LinkStore.macs.first?.name) + "." }
         }
     }
 }
@@ -512,8 +599,12 @@ struct LinkScreen: View {
     var body: some View {
         NavigationStack {
             Form {
+                if !LinkRuntime.hasAddress {
+                    // No address: the link is the only route, so no switch and no route choice.
+                    Section { Text(model.status.line) }
+                } else {
                 Section {
-                    Toggle("Connect without Tailscale (test)", isOn: Binding(get: { model.enabled }, set: { confirm = $0 }))
+                    Toggle("Connect without Tailscale", isOn: Binding(get: { model.enabled }, set: { confirm = $0 }))
                     if pending {
                         Text(model.enabled ? "On the next time the app starts." : "Off the next time the app starts.")
                     } else if model.enabled {
@@ -535,6 +626,7 @@ struct LinkScreen: View {
                         Text("Automatic uses Tailscale when it answers and the link when it does not.")
                     }
                 }
+                }
                 Section {
                     ForEach(model.macs, id: \.id) { mac in
                         HStack {
@@ -550,19 +642,19 @@ struct LinkScreen: View {
                             Button("Remove", role: .destructive) { LinkRuntime.shared.remove(id: mac.id) }.buttonStyle(.borderless)
                         }
                     }
-                    Button("Scan the code at the Mac") { scanning = true }.disabled(model.busy)
+                    Button(LinkPlain.scan) { scanning = true }.disabled(model.busy)
                     HStack {
-                        TextField("or paste the code here", text: $model.code)
+                        TextField(LinkPlain.pasteField, text: $model.code)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        Button("Pair") { model.pair(model.code) }
+                        Button(LinkPlain.connect) { model.pair(model.code) }
                             .disabled(model.busy || model.code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                             .buttonStyle(.borderless)
                     }
                     if let m = model.message { Text(m) }
                 } header: {
-                    Text(model.macs.isEmpty ? "Pair with a Mac" : "Paired Macs")
+                    Text(model.macs.isEmpty ? "Add a Mac" : "Your Macs")
                 } footer: {
-                    Text("At the Mac, run ao-link pair to show a code. It works once, for 5 minutes. Removing a Mac here only forgets it on this iPhone.")
+                    Text("On your Mac, open Agent Operator and choose Connect your iPhone. The code works once, for 5 minutes.")
                 }
             }
             .navigationTitle("Connection")
@@ -587,6 +679,62 @@ struct LinkScreen: View {
             Button("Cancel", role: .cancel) { confirm = nil }
         } message: {
             Text("The app closes now. Open it again to finish.")
+        }
+    }
+}
+
+/// "Connect to your Mac": the first screen of a copy with no Mac address, and the down page's
+/// "Scan a new code". Full screen; Cancel only once a Mac is connected (else nothing to go back to).
+struct LinkWelcome: View {
+    @ObservedObject var model: LinkModel
+    let canCancel: Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var scanning = false
+    @State private var pasting = false
+
+    private var codeEmpty: Bool { model.code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 20) {
+                    Text(LinkPlain.title).font(.largeTitle.bold()).multilineTextAlignment(.center)
+                    Text(LinkPlain.howTo).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    if model.busy {
+                        ProgressView(LinkPlain.connecting).padding(.top, 12)
+                    } else {
+                        Button { scanning = true } label: { Text(LinkPlain.scan).frame(maxWidth: .infinity) }
+                            .buttonStyle(.borderedProminent).controlSize(.large)
+                        if pasting {
+                            TextField(LinkPlain.pasteField, text: $model.code)
+                                .textFieldStyle(.roundedBorder)
+                                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            Button { model.pair(model.code) } label: { Text(LinkPlain.connect).frame(maxWidth: .infinity) }
+                                .buttonStyle(.bordered).controlSize(.large).disabled(codeEmpty)
+                        } else {
+                            Button { pasting = true } label: { Text(LinkPlain.paste).frame(maxWidth: .infinity) }
+                                .buttonStyle(.bordered).controlSize(.large)
+                        }
+                    }
+                    if let m = model.message, !model.busy {
+                        Text(m).foregroundStyle(model.failed ? Color.red : Color.secondary).multilineTextAlignment(.center)
+                    }
+                }
+                .padding(24)
+                .padding(.top, 40)
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    if canCancel { Button("Cancel") { dismiss() } }
+                }
+            }
+        }
+        .textSelection(.enabled) // all text in the UI is selectable
+        .sheet(isPresented: $scanning) {
+            LinkScanSheet { text in
+                scanning = false
+                if let text { model.pair(text) }
+            }
         }
     }
 }
