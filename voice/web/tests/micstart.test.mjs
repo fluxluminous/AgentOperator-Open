@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { StartGate, SharedBuild, StaleStart, isStale, pressKind, recoveryVerdict, RebuildFunnel, reloadHold, micReasonText, swipeGesture, DOUBLE_TAP_MS, TwoFingerTap, nearRect, TWO_FINGER_MS, TWO_FINGER_MAX_MS, TWO_FINGER_NEAR_PX } from "../micstart.js";
+import { StartGate, SharedBuild, StaleStart, isStale, pressKind, recoveryVerdict, RebuildFunnel, reloadHold, micReasonText, swipeGesture, DOUBLE_TAP_MS, TwoFingerTap, nearRect, TWO_FINGER_MS, TWO_FINGER_MAX_MS, TWO_FINGER_NEAR_PX, secondaryPress, rightClickAction } from "../micstart.js";
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const deferred = () => {
@@ -264,6 +264,38 @@ assert.ok(DOUBLE_TAP_MS >= 300 && DOUBLE_TAP_MS <= 400, "about 350 ms");
   assert.equal(g.down(3, 20, "on"), "more", "a third finger joins the gesture");
   g.up(1, 50); g.up(2, 60);
   assert.equal(g.up(3, 90), "tap");
+}
+
+// Right-click on the mic button: the mouse's two-finger tap.
+{
+  const base = { mode: "hey", activeId: "s1" };
+  // Chrome: contextmenu is a PointerEvent with its own pointerType.
+  assert.equal(rightClickAction({ ...base, pointerType: "mouse" }), "enter", "a mouse right-click turns hands-free on");
+  assert.equal(rightClickAction({ ...base, pointerType: "mouse", mode: "handsfree" }), "leave", "and the same again off");
+  assert.equal(rightClickAction({ ...base, pointerType: "mouse", mode: "off" }), "enter", "from Mic off too");
+  // WebKit (WKWebView): a MouseEvent without pointerType; the last pointerdown decides.
+  assert.equal(rightClickAction({ ...base, lastPointerType: "mouse" }), "enter", "WebKit shape: the mouse's pointerdown");
+  assert.equal(rightClickAction({ ...base, pointerType: undefined, lastPointerType: "mouse", mode: "handsfree" }), "leave");
+  // A touch long-press raises contextmenu too: nothing, in either shape.
+  assert.equal(rightClickAction({ ...base, pointerType: "touch" }), null, "Chrome long-press: nothing");
+  assert.equal(rightClickAction({ ...base, pointerType: "touch", lastPointerType: "mouse" }), null, "the event's own type wins");
+  assert.equal(rightClickAction({ ...base, lastPointerType: "touch" }), null, "WebKit long-press: nothing");
+  assert.equal(rightClickAction({ ...base, mode: "handsfree", lastPointerType: "touch" }), null, "hands-free stays on");
+  assert.equal(rightClickAction({ ...base, pointerType: "pen" }), null, "a pen: nothing");
+  assert.equal(rightClickAction({ ...base }), null, "no pointer seen at all: nothing");
+  // No session: the flash, never hands-free.
+  assert.equal(rightClickAction({ pointerType: "mouse", mode: "hey", activeId: null }), "pick", "no session: Pick a session first.");
+  assert.equal(rightClickAction({ pointerType: "mouse", mode: "handsfree", activeId: null }), "leave", "leaving needs no session");
+  // A hold (or two fingers) under way is left alone.
+  assert.equal(rightClickAction({ ...base, pointerType: "mouse", busy: true }), null, "a hold in progress: untouched");
+  // The press side: a right-click never starts a press.
+  assert.equal(secondaryPress({ pointerType: "mouse", button: 2 }), true, "right button: no press");
+  assert.equal(secondaryPress({ pointerType: "mouse", button: 1 }), true, "middle button: no press");
+  assert.equal(secondaryPress({ pointerType: "mouse", button: 0, ctrlKey: true, mac: true }), true, "ctrl-click on a Mac: a right-click, no press");
+  assert.equal(secondaryPress({ pointerType: "mouse", button: 0, ctrlKey: true, mac: false }), false, "ctrl-click elsewhere: a press");
+  assert.equal(secondaryPress({ pointerType: "touch", button: 0, ctrlKey: true, mac: true }), false, "a touch is always a press");
+  assert.equal(secondaryPress({ pointerType: "mouse", button: 0 }), false, "a left click: a press");
+  assert.equal(secondaryPress({ pointerType: "touch", button: 0 }), false);
 }
 
 console.log("micstart ok");

@@ -39,7 +39,9 @@ import { openButtonTalk, gestureAct, clipPlan, mustClaim, NativeTalks } from "./
 import { isReplacedError, friendlyError, migrateSidKeys, resolveSid, REBOUND_MESSAGE } from "./rebind.js";
 import { createDrafts, landWords } from "./drafts.js";
 import { HandsFreeVAD, PushToTalkRecorder, preloadVad, setEchoCancellation, PRE_ROLL_MS, segmentStats } from "./vad.js";
-import { pressKind, recoveryVerdict, reloadHold, micReasonText, swipeGesture, DOUBLE_TAP_MS, TwoFingerTap, nearRect } from "./micstart.js";
+import { pressKind, recoveryVerdict, reloadHold, micReasonText, swipeGesture, DOUBLE_TAP_MS, TwoFingerTap, nearRect, secondaryPress, rightClickAction } from "./micstart.js";
+// A Mac (ctrl-click is a right-click there). An iPad says Mac too; its fingers are never "mouse".
+const IS_MAC = /Mac/.test(globalThis.navigator?.platform || globalThis.navigator?.userAgent || "");
 import { AUDIO_LOCKS, nativeAlwaysOn, nativeAlwaysOnCapable, nativeAudioLockCapable, nativeStandby, onNativeStandby } from "./native-engine.js";
 import { kickNativeAudio, nativeConversationLive, setNativeBgTurnWhen, makeAudio, nativeAudioAvailable, nativeCaptureStopIsCheap, nativeConversationEnd, nativeFallback, nativeKeepsCapture, nativeKeepsPageAwake, nativeMic, nativeTyping, nativeTypingCapable, setNativeKeepCaptureWhen, setNativeLog, setNativeTypingEnd, startNativeAudio } from "./native-engine.js";
 import { TypingMic, typingMicSetting, typingPrior } from "./typingmic.js";
@@ -5599,6 +5601,25 @@ function twoFingerEnd(v) {
     return void renderMic();
   }
   return enterHandsFree("two-finger tap");
+}
+
+// ---------- right-click on the mic button: the mouse's two-finger tap ----------
+// micstart.js rightClickAction. A mouse's second button, a trackpad's
+// two-finger click or ctrl-click on a Mac; a touch long-press does nothing. Never a press
+// (secondaryPress in micPointerDown), and a hold under way is left alone.
+let lastPointerType = ""; // the last pointerdown's (WebKit's contextmenu carries none)
+function micRightClick(e) {
+  const busy = Boolean(state.hold && !state.hold.released) || twoFinger.busy;
+  const act = rightClickAction({ pointerType: e.pointerType, lastPointerType, busy, mode: micMode(), activeId: state.activeId });
+  if (!act) return;
+  clog("right-click", { act });
+  trace.action("mic-right-click", { act });
+  if (act === "leave") return leaveHandsFree("right-click");
+  if (act === "pick") {
+    flash("Pick a session first.");
+    return void renderMic();
+  }
+  return enterHandsFree("right-click");
 }
 
 /** keepWatchdog: a mic repair runs with this tap; its own reaction is what the watchdog waits for.
@@ -13043,7 +13064,7 @@ function handsFreeGroup(after = () => {}) {
     else enterHandsFree("menu");
   });
   const t = Object.assign(document.createElement("div"), { className: "ctl-label", textContent: "Microphone" });
-  const note = Object.assign(document.createElement("div"), { className: "ctl-note", textContent: noSession ? "Pick a session first." : "Hands-free sends every pause to this session. It turns itself off after 3 minutes with nothing sent." });
+  const note = Object.assign(document.createElement("div"), { className: "ctl-note", textContent: noSession ? "Pick a session first." : "Hands-free sends every pause to this session. It turns itself off after 3 minutes with nothing sent. A two-finger tap on the mic button turns it on or off, or right-click it with a mouse." });
   const row = Object.assign(document.createElement("div"), { className: "ctl-row" });
   row.append(b);
   g.append(t, row, note);
@@ -14230,6 +14251,7 @@ function bindUi() {
   // and the gesture's fingers reach no press, no tap and nothing under them.
   const whereOnMic = (e) => (mic.contains(e.target) || (cardGrabs() && card.contains(e.target)) ? "on" : nearRect(mic.getBoundingClientRect(), e.clientX, e.clientY));
   document.addEventListener("pointerdown", (e) => {
+    lastPointerType = e.pointerType || ""; // a right-click's contextmenu asks (micRightClick)
     if (e.pointerType !== "touch") return;
     const r = twoFinger.down(e.pointerId, e.timeStamp, whereOnMic(e));
     if (r !== "two" && r !== "more") return;
@@ -14253,7 +14275,8 @@ function bindUi() {
     e.stopPropagation();
   }, true);
   function micPointerDown(e) {
-    if (e.button !== undefined && e.button > 0) return; // left button, touch or pen only
+    // Left button, touch or pen only: a right-click (ctrl-click on a Mac too) is micRightClick's.
+    if (secondaryPress({ pointerType: e.pointerType, button: e.button, ctrlKey: e.ctrlKey, mac: IS_MAC })) return;
     e.preventDefault(); // no compatibility mouse events (does not affect scrolling)
     if (holdHeld()) {
       // Another finger on the button joins the hold: no press, no tap, nothing to hear.
@@ -14358,7 +14381,12 @@ function bindUi() {
     };
     if (Math.abs(v) > 0.1) glide = requestAnimationFrame(step);
   });
-  mic.addEventListener("contextmenu", (e) => e.preventDefault());
+  mic.addEventListener("contextmenu", (e) => {
+    e.preventDefault(); // never the browser's menu (a long-press stays nothing)
+    micRightClick(e);
+  });
+  // With a mouse, the tooltip says so (a phone has no hover to show it).
+  if (window.matchMedia?.("(pointer: fine)").matches) mic.title = "Right-click: hands-free on or off.";
   mic.addEventListener("selectstart", (e) => e.preventDefault());
   // Keyboard activation (Enter on the focused button) counts as a tap.
   mic.addEventListener("click", (e) => {

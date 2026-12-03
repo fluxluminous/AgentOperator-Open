@@ -311,3 +311,25 @@ export class TwoFingerTap {
     return Boolean(this.active);
   }
 }
+
+// Right-click on the mic button: the mouse's two-finger tap, for a computer without touch. A mouse's
+// second button, a trackpad's two-finger click and ctrl-click on a Mac all raise contextmenu.
+// Only a mouse or trackpad acts: a touch long-press raises contextmenu too and stays nothing.
+
+/** A pointerdown that is no press of the button: another button than the first, or ctrl-click
+ *  with a mouse on a Mac (a right-click there, followed by contextmenu). */
+export function secondaryPress({ pointerType = "", button = 0, ctrlKey = false, mac = false } = {}) {
+  if (button > 0) return true;
+  return Boolean(mac && ctrlKey && pointerType === "mouse");
+}
+
+/** What a contextmenu on the mic button does. pointerType: the event's own (Chrome sends a
+ *  PointerEvent); WebKit sends a MouseEvent without one, so lastPointerType (the last
+ *  pointerdown's) decides. busy: a hold or a two-finger tap is under way (left alone).
+ *  -> "leave" | "enter" | "pick" (no session: "Pick a session first.") | null (nothing). */
+export function rightClickAction({ pointerType = "", lastPointerType = "", busy = false, mode = "", activeId = null } = {}) {
+  if ((pointerType || lastPointerType) !== "mouse") return null;
+  if (busy) return null;
+  if (mode === "handsfree") return "leave";
+  return activeId ? "enter" : "pick";
+}
