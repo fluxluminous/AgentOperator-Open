@@ -71,7 +71,7 @@ if [ "${#MISSING[@]}" -gt 0 ]; then
 fi
 echo "prereq: ok ($(python3 -V 2>&1), git, $TMUX_NOTE, claude)"
 # The MCP server (`fleet.py serve`) needs the `mcp` package. Pick a python that
-# can actually import it — prefer fleet/.venv, else any python3 on PATH that
+# can actually import it: prefer fleet/.venv, else any python3 on PATH that
 # has mcp. A bare python3 without mcp registers a server that dies on import, so
 # below we SKIP registration (with a fix hint) rather than wire a broken one.
 SERVE_PY="$FLEET_DIR/.venv/bin/python"
@@ -118,8 +118,8 @@ EOF
 if "$CLAUDE_BIN" mcp list 2>/dev/null | grep -q "^fleet:"; then
   echo "mcp: fleet already registered"
 elif [ -z "$SERVE_PY" ]; then
-  echo "mcp: SKIPPED — no python3 with the 'mcp' package found (tried backend venv + PATH)." >&2
-  echo "mcp: install it (e.g. 'python3 -m pip install \"mcp<2\"') then re-run ./install.sh." >&2
+  echo "mcp: SKIPPED. No python3 with the 'mcp' package was found (tried fleet/.venv and PATH)." >&2
+  echo "mcp: make the venv (see docs/SETUP.md: python3.12 -m venv fleet/.venv, then pip install -r fleet/requirements.txt), then run ./install.sh again." >&2
 elif [ "$DRY" = 1 ]; then
   echo "mcp: would register fleet (user scope) via $SERVE_PY $FLEET_DIR/fleet.py serve"
 else

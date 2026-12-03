@@ -10049,9 +10049,16 @@ def _doctor_checks(hosts: bool = True, login: bool = False) -> list:
                       ("git", "the checkout and updates")):
         path = TMUX if name == "tmux" and not _require_tmux() else _find_bin(name)
         add(name, bool(path), path or why, TOOL_FIX[name])
-    for name in ("ssh", "perl"):  # macOS's own; perl is the remote watchdog (_remote_cmdline)
+    # ssh and perl (the remote watchdog, _remote_cmdline) only matter when this Mac talks to
+    # other Macs; on a one-Mac install they are information, never a reason to exit 1.
+    me = _this_machine()
+    other_macs = {n: str(e.get("ssh")) for n, e in _hosts().items()
+                  if n != me and isinstance(e, dict) and e.get("ssh")}
+    for name in ("ssh", "perl"):  # macOS's own
         path = _shutil.which(name) or (f"/usr/bin/{name}" if os.path.exists(f"/usr/bin/{name}") else "")
-        add(name, bool(path), path, "it ships with macOS; reinstall the command line tools: xcode-select --install")
+        add(name, bool(path), path or "needed only to reach other Macs",
+            "it ships with macOS; reinstall the command line tools: xcode-select --install",
+            level="missing" if other_macs else "info")
     brew = _find_bin("brew")
     add("brew", bool(brew), brew or "needed only to install tmux and python",
         TOOL_FIX["brew"], level="warn")
@@ -10070,10 +10077,14 @@ def _doctor_checks(hosts: bool = True, login: bool = False) -> list:
         level="warn")
     rc, origin, _ = _doctor_run(["git", "-C", str(repo), "remote", "get-url", "origin"], 5)
     origin = origin.strip()
-    add("git origin (ssh)", rc == 0 and (origin.startswith("git@") or origin.startswith("ssh://")),
-        origin or "no origin",
-        "git remote set-url origin git@github.com:<owner>/<repo>.git "
-        "(https cannot pull headless)", level="warn")
+    if rc == 0 and origin.startswith("https://"):
+        # A public repo pulls over https with no sign-in; only a private copy needs ssh.
+        add("git origin", True, origin + " (https: the public repo updates with no sign-in; "
+            "a private copy needs an ssh origin)")
+    else:
+        add("git origin", rc == 0 and (origin.startswith("git@") or origin.startswith("ssh://")),
+            origin or "no origin",
+            "git remote set-url origin <the repo's https or ssh URL>", level="warn")
 
     settings = _json_file(CLAUDE_SETTINGS)
     hooks = settings.get("hooks") if isinstance(settings.get("hooks"), dict) else {}
@@ -10146,9 +10157,7 @@ def _doctor_checks(hosts: bool = True, login: bool = False) -> list:
 
     if hosts:
         import concurrent.futures
-        me = _this_machine()
-        targets = {n: str(e.get("ssh")) for n, e in _hosts().items()
-                   if n != me and isinstance(e, dict) and e.get("ssh")}
+        targets = other_macs
 
         def probe_host(item):
             name, target = item

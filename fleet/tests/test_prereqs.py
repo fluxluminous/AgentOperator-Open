@@ -236,6 +236,30 @@ def test_doctor_reads_each_host_and_says_why_one_fails(doc):
     assert rows["host travelmac"]["status"] == "warn" and "tailnet name" in rows["host travelmac"]["fix"]
 
 
+def test_doctor_one_mac_never_requires_ssh_or_perl(doc, monkeypatch):
+    """A one-Mac install (no other host in hosts.json) does not need ssh or perl: if they
+    are absent doctor says so as info and still exits 0. With another Mac they are required."""
+    which, exists = fleet._shutil.which, fleet.os.path.exists
+    gone = ("ssh", "perl", "/usr/bin/ssh", "/usr/bin/perl")
+    monkeypatch.setattr(fleet._shutil, "which", lambda n, *a, **k: None if n in gone else which(n, *a, **k))
+    monkeypatch.setattr(fleet.os.path, "exists", lambda p: False if p in gone else exists(p))
+    rows = rows_by_item()
+    assert rows["ssh"]["status"] == "info" and rows["perl"]["status"] == "info"
+    assert not [r for r in rows.values() if r["status"] == "missing"]
+    doc["ssh"] = {"workmac": "workmac@workmac"}
+    rows = rows_by_item()
+    assert rows["ssh"]["status"] == "missing" and rows["perl"]["status"] == "missing"
+
+
+def test_doctor_https_origin_is_fine(doc, monkeypatch):
+    """The public repo is cloned over https; that pulls with no sign-in, so it is not a warning."""
+    run = fleet._doctor_run
+    monkeypatch.setattr(fleet, "_doctor_run", lambda argv, timeout=10: (
+        (0, "https://github.com/your-org/AgentOperator.git\n", "") if str(argv[0]) == "git"
+        else run(argv, timeout)))
+    assert rows_by_item()["git origin"]["status"] == "ok"
+
+
 def test_ssh_fix_names_each_known_failure():
     assert "ssh-keygen -R travelmac" in fleet._ssh_fix(
         "@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@", "travelmac")
