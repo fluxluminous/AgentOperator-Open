@@ -1,118 +1,96 @@
 # Setting up Agent Operator on a Mac (for an agent)
 
-You are an agent asked to put Agent Operator on a new Mac, or to check one. Run the steps in
-order; after each, run its check and compare with the expected output. Stop and report when
-a check fails. Steps marked **The owner** need a human at the Mac (see "Only the owner can do"); hand
-the owner the exact command and wait.
+You are an agent asked to put Agent Operator on a Mac, or to check one. The normal install
+is **one Mac, one person and an iPhone**: no Tailscale, no ssh, no Remote Login, no GitHub
+key. Run the steps in order; after each, run its check and compare with the expected
+output. Stop and report when a check fails. Steps marked **The owner** need the person at
+the Mac (see "Only the owner can do"); hand them the exact command and wait.
 
-Names used below: `NEW` is the new Mac's short name, `OP` is the operator host (see
-`fleet.py operator`). Other docs: [`../fleet/README.md`](../fleet/README.md) (the
-command reference), [`ONBOARDING.md`](ONBOARDING.md) (the long human guide, bots and the
-operator). Commands checked against the code on 2026-11-18; anything not run end to end is
-marked **unverified**.
+Adding a second Mac, or using Tailscale, is optional: [`MULTI-MAC.md`](MULTI-MAC.md).
 
-## Fast path
-
-The app's "Add a Mac" sheet (`voice/bridge/app/addmac.py`) does most of steps 2 to 5 from the
-phone: ssh key, clone, Claude Code, `install.sh`, the updater, `hosts.json` on both Macs and
-the Claude sign-in. It does not write `~/.ssh/config` or `operator.json`. Use the manual steps below when it is not available or a step failed.
+Other docs: [`../fleet/README.md`](../fleet/README.md) (the command reference),
+[`ONBOARDING.md`](ONBOARDING.md) (the longer guide: bots, the operator, messaging). Commands
+checked against the code on 2026-12-03; anything not run end to end is marked **unverified**.
 
 ## 0. Prerequisites
 
 | Needs | Why | Installed by |
 |---|---|---|
-| macOS (Apple silicon assumed, brew at `/opt/homebrew`) | launchd, Keychain, osascript | |
-| Homebrew | installs tmux and python | the owner (asks for the owner's password) |
-| tmux | every agent runs in a detached tmux pane | `install.sh` (with brew) or `brew install tmux` |
-| python3 3.9+ | hooks, CLI, dashboard | macOS / `brew install python@3.12` |
-| python 3.10+ with `mcp<2` | the fleet MCP server (`mcp.server.fastmcp`; mcp 2.x renamed it) | `fleet/.venv`, step 3 |
-| git, ssh, perl, launchctl, osascript, security, curl | clone/updates, remote calls, the remote watchdog, LaunchAgents, dialogs, keychain | macOS (`xcode-select --install` for git) |
-| Claude Code CLI (`claude`) | the agents | `curl -fsSL https://claude.ai/install.sh \| bash` |
-| Tailscale, signed in | Macs and the phone reach each other | the owner |
-| Remote Login on (System Settings > General > Sharing) | ssh between Macs | the owner |
-| optional: codex CLI | only `--harness codex` and `failover` | `npm install -g @openai/codex` |
+| A Mac with Apple silicon (M1 or later), macOS 13 or later | launchd, local speech, the Mac app | |
+| Homebrew | installs tmux and Python | the owner (asks for the login password) |
+| git (Xcode command line tools) | the checkout and updates | Homebrew's installer adds them, or `xcode-select --install` (a GUI installer) |
+| tmux | every agent runs in a detached tmux pane | `brew install tmux` (or `install.sh` does it) |
+| Python 3.12 | the fleet's MCP server and the voice bridge (3.11 or later) | `brew install python@3.12` |
+| uv, in `~/.local/bin` | the speech service installer | `curl -LsSf https://astral.sh/uv/install.sh \| sh` |
+| Claude Code CLI (`claude`), signed in with a Pro or Max plan | the agents; Remote Control needs the plan | `curl -fsSL https://claude.ai/install.sh \| bash`, sign-in by the owner |
+| About 3 GB of free disk | local speech models | |
+| An iPhone with the Agent Operator app | talking from anywhere | see step 8 |
 
-One command reports all of it once the checkout exists:
+Nothing else. The code comes from the public repo over https, so no GitHub account or key
+is needed, and the phone connects through the built-in phone link, so no Tailscale.
+
+One command reports the state of all of it once the code is there:
 
 ```bash
-python3 ~/code/AgentOperator/fleet/fleet.py doctor            # add --no-hosts to skip ssh, --json for machines
+python3 ~/code/AgentOperator/fleet/fleet.py doctor            # --json for machines
 ```
 
 Each line is `ok`, `missing` (required: exit code 1), `warn` or `info`, with a `fix:` line under
-anything not ok. Read only, no dialogs. `--login` adds a live Claude login check (as a new pane
-would see it); without it the launcher's cached result is shown.
+anything not ok. Read only, no dialogs. On one Mac, `ssh` and `perl` show as `info` and a
+`hosts.json` line says no other Macs are listed; both are fine. `--login` adds a live Claude
+login check (as a new pane would see it); without it the launcher's cached result is shown.
 
-## 1. Tools (on NEW)
-
-If you only have ssh to NEW, wrap every command so Homebrew and `~/.local/bin` are on PATH
-(a non-login ssh shell has neither):
+## 1. Tools
 
 ```bash
-R() { ssh -o BatchMode=yes NEW "zsh -lc $(printf %q "export PATH=\$HOME/.local/bin:/opt/homebrew/bin:\$PATH; $1")"; }
-R 'for b in brew tmux git python3 claude; do printf "%s: " $b; command -v $b || echo MISSING; done'
+for b in brew git tmux python3.12 uv claude; do printf "%s: " $b; PATH=$HOME/.local/bin:/opt/homebrew/bin:$PATH command -v $b || echo MISSING; done
 ```
 
 Expected: a path for each. Fixes:
-- brew MISSING: **The owner** runs at NEW: `/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"`
-- tmux MISSING: `R 'brew install tmux'` (or let `install.sh` do it in step 3)
-- claude MISSING: `R 'curl -fsSL https://claude.ai/install.sh | bash'`
-- git MISSING: **The owner** runs `xcode-select --install` at NEW (a GUI installer)
+- brew MISSING: **The owner** runs in Terminal: `/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"`, then follows the two `echo ... >> ~/.zprofile` lines it prints.
+- git MISSING: **The owner** runs `xcode-select --install` (a GUI installer).
+- tmux or python3.12 MISSING: `brew install tmux python@3.12`
+- uv MISSING: `curl -LsSf https://astral.sh/uv/install.sh | sh` (it must land in `~/.local/bin`; the speech installer looks there)
+- claude MISSING: `curl -fsSL https://claude.ai/install.sh | bash`
 
-Check: `R 'tmux -V; claude --version; python3 -V'` prints three versions.
+Check: `tmux -V; claude --version; /opt/homebrew/bin/python3.12 -V` prints three versions.
 
-## 2. ssh between the Macs
+## 2. Claude sign-in **The owner**
 
-From OP (and from any other Mac that must reach NEW):
+The owner opens Terminal on this Mac, runs `claude`, signs in with their claude.ai account
+(a browser window opens), then types `/exit`. Remote Control (agents showing in the Claude
+apps) needs this login.
 
-```bash
-/Applications/Tailscale.app/Contents/MacOS/Tailscale status | grep -i NEW   # its tailnet IP and name
-ssh-keygen -F NEW.<tailnet>.ts.net          # a known_hosts entry already there? see pitfalls
-```
+Check, after step 4: `python3 ~/code/AgentOperator/fleet/fleet.py auth` shows `"login_usable": true`.
 
-Add a block to OP's `~/.ssh/config`, using the **tailnet name**, never `NEW.local`:
+## 3. Get the code
 
-```
-Host NEW
-    HostName NEW.<tailnet>.ts.net
-    User <NEW's login short name>
-```
-
-Then **The owner** authorizes OP's key on NEW: `ssh-copy-id NEW` (typing NEW's password once), or
-the app's "Add a Mac" does the same. Repeat in the other direction if NEW must reach OP.
-
-Check (no prompt allowed): `ssh -o BatchMode=yes -o ConnectTimeout=5 NEW true && echo ok` prints `ok`.
-
-## 3. Clone and install (on NEW)
+The code expects to live at `~/code/AgentOperator`. Use the public repo's https address (as
+given on the install page, `https://github.com/<owner>/<repo>.git`):
 
 ```bash
-mkdir -p ~/code && git clone git@github.com:your-org/AgentOperator.git ~/code/AgentOperator
+mkdir -p ~/code && git clone <the repo's https URL> ~/code/AgentOperator
 ```
 
-Use an SSH origin (https cannot pull headless without a credential prompt). A fresh Mac has no
-`github.com` in `~/.ssh/known_hosts`, so a headless pull (the updater, `deploy_all.sh`) fails
-with `Host key verification failed`. Check with `ssh-keygen -F github.com`; pin it once with
-`ssh -T git@github.com` at the Mac (compare the fingerprint with GitHub's published one). The path matters: other
-Macs call `~/code/AgentOperator/fleet/fleet.py` unless `hosts.json` names another one. If GitHub
-refuses NEW's key, the "Add a Mac" sheet can make a read-only deploy key, or **The owner** adds NEW's
-key to GitHub.
+No password and no key: a public repo clones and updates over https without signing in.
 
-The MCP server's python (`install.sh` prefers `fleet/.venv`):
+## 4. The fleet (hooks, MCP server, dashboard)
 
 ```bash
 cd ~/code/AgentOperator
-/opt/homebrew/bin/python3.12 -m venv fleet/.venv           # brew install python@3.12 first if missing
+/opt/homebrew/bin/python3.12 -m venv fleet/.venv
 fleet/.venv/bin/pip install -q --upgrade pip -r fleet/requirements.txt
-cd fleet && ./install.sh
+fleet/install.sh
 ```
 
 `install.sh` checks the prerequisites first and stops before changing anything if one is
 missing, naming the fix (`prereq: missing tmux. ...`, last line `error: install.sh stopped
 before changing anything; missing: ...`). It installs tmux with brew when brew is there. Then
-it wires the five hooks in `~/.claude/settings.json`, registers the `fleet` MCP server (user
-scope) with a python that can import `mcp.server.fastmcp`, and loads two LaunchAgents:
-`com.superorchestrator.fleet-dashboard` (dashboard on :8878, nagger, heartbeat) and
-`com.superorchestrator.fleet-revive` (revives dead personas every 5 minutes). Idempotent;
-`./install.sh --dry-run` shows what it would do.
+it wires five hooks in `~/.claude/settings.json`, registers the `fleet` MCP server (user
+scope) with a python that can import `mcp.server.fastmcp` (it prefers `fleet/.venv`), and
+loads two LaunchAgents: `com.superorchestrator.fleet-dashboard` (dashboard on :8878, nagger,
+heartbeat) and `com.superorchestrator.fleet-revive` (revives dead agents every 5 minutes).
+Idempotent; `fleet/install.sh --dry-run` shows what it would do. No password, no dialog.
 
 Expected output ends with:
 
@@ -125,117 +103,22 @@ done. ...
 check: python3 .../fleet/fleet.py doctor
 ```
 
-`mcp: SKIPPED` means no python with `mcp<2` was found; fix the venv and re-run.
-
-Optional, same Mac: `fleet/install_updater.sh` (pulls main and restarts every 2 minutes;
-the app's "Add a Mac" runs it).
-
-### 3a. Phone link (no Tailscale)
-
-On the Mac the iPhone should reach, after the voice bridge (`voice/bridge/install-launchd.sh`
-already ends with this step; run it alone to repair or update):
-
-```bash
-~/code/AgentOperator/voice/link/install.sh
-```
-
-It downloads the ready-made `ao-link` helper pinned in `voice/link/RELEASE` (no Rust needed),
-checks its sha256, installs it at `~/.agentoperator/bin/ao-link`, loads the LaunchAgent
-`com.agentoperator.link` (state in `~/.agentoperator/link`, logs in `voice/link/logs`) and
-waits until it is up. No password, no dialog: by default it uses relays only, so macOS shows
-no Local Network prompt. Idempotent. The last line is `Phone link is on. ...`; a line starting
-`link: error:` names what failed. Then the owner opens "Connect your iPhone" on the dashboard
-or in the voice app's Settings and scans the code with the iPhone.
+`mcp: SKIPPED` means no python with `mcp<2` was found; fix the venv and run it again.
 
 Checks:
 
 ```bash
-claude mcp list | grep '^fleet:'                                            # a fleet: line, connected
-launchctl print gui/$(id -u)/com.superorchestrator.fleet-dashboard | grep -m1 'state ='   # state = running
-curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8878/              # 200
-python3 ~/code/AgentOperator/fleet/fleet.py doctor --no-hosts               # no "missing" lines, exit 0
+claude mcp list | grep '^fleet:'                                    # a fleet: line, connected
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8878/      # 200
+python3 ~/code/AgentOperator/fleet/fleet.py doctor                  # no "missing" lines, exit 0
 ```
 
-If `install.sh` ran over ssh, the LaunchAgents may sit outside the GUI login and cannot read
-the Keychain. Re-home them (ONBOARDING section 5 has the same loop):
+Optional settings (both files are gitignored, and every key has a default):
+`cp fleet/config.example.json fleet/config.json` and
+`cp voice/config/site.example.json voice/config/site.json` (set `owner_name`; the other keys
+are for building the iPhone app yourself or for Tailscale).
 
-```bash
-for l in com.superorchestrator.fleet-dashboard com.superorchestrator.fleet-revive; do
-  launchctl bootout gui/$(id -u)/$l 2>/dev/null
-  launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/$l.plist
-done
-```
-
-## 4. Claude sign-in (on NEW) **The owner**
-
-The owner opens Terminal **at NEW** (not over ssh), runs `claude`, signs in with their claude.ai
-account, then `/exit`. Remote Control (agents showing in the Claude apps) needs this login;
-the long-lived token does not give it.
-
-Check: `python3 ~/code/AgentOperator/fleet/fleet.py auth` shows `"login_usable": true`. Run it
-at NEW or over ssh: with a tmux server up it checks through that server, as a new pane sees it.
-
-Headless fallback (agents work, but do not show in the Claude apps): **The owner** runs
-`claude setup-token` at NEW, then `python3 ~/code/AgentOperator/fleet/fleet.py token -` with the
-token on stdin. Check: `fleet.py token` prints `{"token": "set"}`.
-
-### 4a. Global instructions (on NEW)
-
-Every agent on the Mac reads `~/.claude/CLAUDE.md`. Put the owner's house rules there,
-starting from [`../templates/session-rules.md`](../templates/session-rules.md) (fleet
-messages, priority, quiet and attention replies, live handoff, voice, no dialogs, never
-speaking for the owner, secrets, staying in one's own repo). If the owner keeps that file in
-a private repo, link it instead of copying.
-
-Check: `grep -c "## Live handoff" ~/.claude/CLAUDE.md` prints `1`.
-
-## 5. Register the Macs with each other
-
-The key in `hosts.json` is the Mac's name as the fleet knows it, its own short hostname
-lowercased: `python3 -c 'import platform; print(platform.node().split(".")[0].lower())'` run there.
-
-On OP and every existing Mac that should see NEW:
-
-```bash
-python3 ~/code/AgentOperator/fleet/fleet.py hosts add NEW <user>@NEW.<tailnet>.ts.net   # or the ~/.ssh/config alias
-```
-
-On NEW, one entry per Mac it should reach (at least OP, plus any Mac whose sessions message it,
-or their messages arrive marked unverified):
-
-```bash
-python3 ~/code/AgentOperator/fleet/fleet.py hosts add studiomac <user>@studiomac.<tailnet>.ts.net
-python3 ~/code/AgentOperator/fleet/fleet.py operator set-config studiomac operator      # who the operator is
-```
-
-`operator set-config` writes NEW's `operator.json` only (the operator host and persona from
-`fleet.py operator` on OP). Never run `operator set` for this: it restarts the operator.
-`hosts add NEW` on OP already writes it, and `fleet.py operator sync NEW` on OP retries it. A Mac
-with no `operator.json` stays silent (no nagging, no speech), so check it with `fleet.py doctor`.
-
-Checks:
-
-```bash
-python3 ~/code/AgentOperator/fleet/fleet.py hosts                      # the entries above
-python3 ~/code/AgentOperator/fleet/fleet.py doctor                     # each "host X" line ok
-python3 ~/code/AgentOperator/fleet/fleet.py list --compact             # on OP: a "machine": "NEW" block
-```
-
-`scripts/deploy_all.sh` (run on OP) now deploys NEW too.
-
-## 6. The voice app's machine list
-
-The voice bridge (on studiomac) lists the Macs in studiomac's own `~/.agentoperator/fleet/hosts.json`,
-re-read on every request, so step 5 on studiomac is all it needs; no restart. A display name or
-emoji: the `set_machine_name` fleet MCP tool (writes `voice/bridge/config/machines.json`), default
-emoji from `machine_emoji` in `voice/config/site.json` (personal, gitignored).
-
-Check on studiomac: `curl -s localhost:8010/api/machines | python3 -m json.tool` lists NEW.
-
-## 6a. The operator and OP TECH (on OP only)
-
-On the Mac that runs the operator (the first Mac of a new install), from that Mac's own
-Terminal or an agent there:
+## 5. The operator and OP TECH
 
 ```bash
 python3 ~/code/AgentOperator/fleet/fleet.py operator set "$(hostname -s)"   # the operator, shown as OPERATOR
@@ -247,7 +130,8 @@ python3 ~/code/AgentOperator/fleet/fleet.py system-agent                    # OP
 `OPERATOR`) and also adds OP TECH. `system-agent` adds OP TECH (persona `system-agent`,
 folder `~/.agentoperator/system-agent`, shown as `OP TECH`) only when it is missing, so the
 second line is safe on every run, also on an existing install, and never restarts the
-operator.
+operator. Run both from this Mac's own Terminal or an agent here, so the tmux server starts
+inside the owner's login.
 
 Expected: `operator set` prints JSON with `"created"` and `"system_agent"`; `system-agent`
 prints `{"system_agent": "created", ...}` or `{"system_agent": "already there", ...}`.
@@ -255,8 +139,8 @@ Check: `python3 ~/code/AgentOperator/fleet/fleet.py list --compact` shows `opera
 `system-agent`.
 
 **Updating an operator made from an older template.** The operator's `CLAUDE.md` is a copy
-made when it was created, so an update of Agent Operator alone does not change it. An older
-copy says the operator never edits code or installs things. To refresh it:
+made when it was created, so an update of Agent Operator alone does not change it. To
+refresh it:
 
 - `python3 ~/code/AgentOperator/fleet/fleet.py operator workspace` rewrites it from the new
   template in place, keeps the fleet's standard blocks, and restarts nothing. The operator
@@ -266,14 +150,85 @@ copy says the operator never edits code or installs things. To refresh it:
 - If `~/.agentoperator/owner/OPERATOR.md` exists, it replaces the template whole and
   neither command changes it: edit that file instead.
 
-Then run `fleet.py system-agent` to add OP TECH if this install predates it.
+## 6. The voice app and the phone link
 
-## 7. Create an agent (a persona)
+```bash
+cd ~/code/AgentOperator/voice
+voice-service/install.sh && voice-service/install-launchd.sh        # local speech on :8000 (downloads about 3 GB)
+/opt/homebrew/bin/python3.12 -m venv bridge/.venv
+bridge/.venv/bin/pip install -q -r bridge/requirements.txt
+bridge/install-launchd.sh                                           # bridge and web app on :8010, then the phone link
+```
 
-Where the agent needs the screen (screen capture, input control), the first
-tmux server on NEW must start inside the GUI login: **The owner** runs the `create` in NEW's own
-Terminal. Read only first: `tmux ls` (a server started over ssh joins every new session to it,
-outside the GUI login). `fleet.py doctor` says `tmux server ... probably started over ssh`.
+`voice-service/install.sh` installs local text to speech and speech to text (some parts it
+downloads are GPL-licensed; they stay on this Mac, see `THIRD-PARTY-NOTICES`). Its last line
+is `== done`; `install-launchd.sh` ends with `voice-service up`.
+
+`bridge/install-launchd.sh` ends by running `voice/link/install.sh`, the phone link helper. It
+downloads the ready-made `ao-link` helper pinned in `voice/link/RELEASE` (no Rust needed),
+checks its sha256, installs it at `~/.agentoperator/bin/ao-link`, loads the LaunchAgent
+`com.agentoperator.link` and waits until it is up. No password, no dialog: by default it
+uses relays only, so macOS shows no Local Network prompt. The last line is
+`Phone link is on. ...`; a line starting `link: error:` names what failed. Run
+`voice/link/install.sh` on its own to repair or update it.
+
+Checks:
+
+```bash
+curl -s http://127.0.0.1:8010/api/health        # answers
+open http://127.0.0.1:8010/                     # the web app; the header says "voice ok"
+```
+
+## 7. The Mac app (optional)
+
+```bash
+~/code/AgentOperator/voice/desktop/install.sh --open
+```
+
+Downloads the signed app pinned in `voice/desktop/RELEASE`, checks it and puts it in
+`~/Applications`. No password. The first time it opens, macOS asks to use the microphone;
+the owner answers Allow. Details: [`../voice/docs/DESKTOP.md`](../voice/docs/DESKTOP.md).
+
+## 8. Connect the iPhone **The owner**
+
+1. Get the Agent Operator app on the iPhone (an invite link from whoever set Agent Operator
+   up for you; to build it yourself you need Xcode and an Apple developer account, see
+   [`../voice/docs/IOS.md`](../voice/docs/IOS.md)). **unverified**: how the app is handed out.
+2. On the Mac, open the dashboard (http://127.0.0.1:8878) or the voice app's Settings and
+   choose "Connect an iPhone". A code appears for 5 minutes.
+3. Open the Agent Operator app on the iPhone and scan the code. The card then says
+   "Connected: <the iPhone's name>".
+
+The card answers only someone sitting at this Mac. The phone reaches the Mac from anywhere
+through the link (end to end encrypted). Connected iPhones are listed on the same card,
+each with Remove.
+
+## 9. Automatic updates (optional)
+
+```bash
+~/code/AgentOperator/fleet/install_updater.sh --voice
+```
+
+Every 2 minutes it checks the repo, fast-forwards when there is something new, restarts
+the dashboard only when `fleet/` changed, and puts the old version back if the health
+check fails. `--voice` because this Mac also runs the voice app (voice changes go out
+through `voice/scripts/deploy.sh`, which waits for a quiet moment). It never touches a
+checkout with local changes. **unverified** end to end on a fresh one-Mac install.
+
+## 10. Global instructions
+
+Every agent on the Mac reads `~/.claude/CLAUDE.md`. Put the owner's house rules there,
+starting from [`../templates/session-rules.md`](../templates/session-rules.md) (fleet
+messages, priority, quiet and attention replies, live handoff, voice, no dialogs, never
+speaking for the owner, secrets, staying in one's own repo).
+
+Check: `grep -c "## Live handoff" ~/.claude/CLAUDE.md` prints `1`.
+
+## 11. Create an agent (a persona)
+
+Where the agent needs the screen (screen capture, input control), the first tmux server
+must start inside the owner's login: run `create` from this Mac's own Terminal or an agent
+here.
 
 ```bash
 mkdir -p ~/code/MyBot                                     # put the bot's CLAUDE.md there (templates/agent/CLAUDE.md)
@@ -282,9 +237,8 @@ python3 ~/code/AgentOperator/fleet/fleet.py create mybot ~/code/MyBot \
 ```
 
 Options: `--model <id>` (`fleet.py models` lists live ids), `--permission-mode <mode>`
-(`fleet.py permission-modes`), `--auth auto|login|token`, `--harness codex`. Names: 1 to 40
-letters, digits, `. _ -`. `create` pre-trusts the folder in `~/.claude.json` itself, so no
-trust dialog stalls it.
+(`fleet.py permission-modes`), `--auth auto|login|token`. Names: 1 to 40 letters, digits,
+`. _ -`. `create` pre-trusts the folder in `~/.claude.json` itself, so no trust dialog stalls it.
 
 Expected: one JSON line, `{"created": "mybot", "session_id": "...", "pane": "%N", ...,
 "auth": ..., "remote_control": ...}`. A failure is one `{"error": "..."}` line; with no tmux it
@@ -292,48 +246,32 @@ reads `tmux is not installed on this Mac; install it with `brew install tmux` ..
 
 Checks: `tmux ls | grep so-mybot`; `python3 ~/code/AgentOperator/fleet/fleet.py list --compact`
 shows `mybot`; the owner can watch with `tmux attach -t so-mybot` (detach: Ctrl-b d).
+[`AGENTS.md`](AGENTS.md) explains agents in plain words.
 
 ## Only the owner can do
 
 Hand the owner the command; do not try to work around these.
 
-1. **Claude sign-in** at the Mac's own Terminal (`claude`, sign in, `/exit`), and Remote
-   Control sign-in in the Claude apps. `claude setup-token` for the headless token.
-2. **macOS privacy grants**: Accessibility, Screen & System Audio Recording, Full Disk Access
-   (iMessage chat.db) and Automation prompts. System
-   Settings > Privacy & Security; an agent can only read the state, never grant.
-3. **Approving ssh keys**: typing the password for `ssh-copy-id` or in "Add a Mac", adding a
-   key or deploy key on GitHub, confirming a changed host key is really that Mac.
-4. **Starting tmux from the Mac's own Terminal** when an agent needs the screen: a tmux server
-   born over ssh is outside the GUI login, so screen capture and input fail. If one is already
-   running from ssh, the owner decides when to `tmux kill-server` (it ends every agent in it).
-5. **Tailscale sign-in** and keeping the Mac on the tailnet; **Remote Login** on.
-6. **Keychain**: unlocking the login keychain or answering a "wants to use the login keychain"
+1. **Claude sign-in** in this Mac's own Terminal (`claude`, sign in, `/exit`), and Remote
+   Control sign-in in the Claude apps.
+2. **Installing Homebrew and the Xcode command line tools** (the login password and a GUI installer).
+3. **Connecting the iPhone**: scanning the code with the phone.
+4. **macOS privacy grants**: Microphone (the Mac app), and only if an agent needs them,
+   Accessibility, Screen & System Audio Recording, Full Disk Access (iMessage chat.db) and
+   Automation prompts. System Settings > Privacy & Security; an agent can only read the
+   state, never grant.
+5. **Keychain**: unlocking the login keychain or answering a "wants to use the login keychain"
    dialog. Never kill a process that is waiting on one.
-7. Installing Homebrew and the Xcode command line tools (password and GUI installer).
 
 ## Known pitfalls
 
-- **Stale `known_hosts`.** A Mac name reused or a reinstall gives `REMOTE HOST IDENTIFICATION
-  HAS CHANGED` or `Host key verification failed`. studiomac's `travelmac` entry once held
-  spareMac's key. Check the fingerprint against another Mac that knows it, then
-  `ssh-keygen -R <host>` and one `ssh <host> true`. `doctor` names this.
-- **No `github.com` in a Mac's known_hosts.** `deploy_all.sh` reaches the Mac but its
-  `git pull` dies with `Host key verification failed`. Pin GitHub's key
-  there once (step 3).
-- **`.local` names do not resolve between Macs.** `travelmac.local` failed from workmac and made
-  every `/data` call wait 5 s. Use the tailnet name (`<name>.<tailnet>.ts.net`) in
-  `~/.ssh/config` and `hosts.json`. A failing Mac is now cached offline for 60 s
-  (`host-health.json`), but fix the name.
 - **launchd cannot read the Keychain** unless the job is in the GUI domain (`gui/<uid>`) of a
-  logged-in session. Agents launched from ssh or a headless LaunchAgent see "logged out". Fix:
-  the re-home loop in step 3, or create from the Mac's Terminal, or the token fallback.
+  logged-in session. Agents started outside it see "logged out". Fix: start them from this
+  Mac's own Terminal, or the headless token (**The owner** runs `claude setup-token`, then
+  `fleet.py token -` with the token on stdin; agents work but do not show in the Claude apps).
 - **launchd gives a bare PATH** (`/usr/bin:/bin:/usr/sbin:/sbin`). `install.sh` writes PATH into
   each plist; any new plist must too. A crash-looping KeepAlive job still shows exit 0 in
   `launchctl list`; read `/tmp/com.superorchestrator.fleet-*.log`.
-- **Never `osascript` an app over ssh.** ssh has no window server, so `display dialog` and
-  `tell application` fail there (`-1713`), and driving an app on a Mac the owner may be using is
-  the owner's call. Fleet dialogs go through `fleet.py gui-dialog` (a one-off `gui/<uid>` launchd job).
 - **Plugin failure cache.** One failed channel plugin (telegram, discord, imessage) in any
   session makes every session for the next 15 minutes skip it (`~/.claude/mcp-needs-auth-cache.json`).
   A bot restarted in that window comes back without its channel. `fleet.py restart` handles it;
@@ -342,9 +280,8 @@ Hand the owner the command; do not try to work around these.
   the old login session, whose keychain stays locked: Claude's Keychain reads then pop
   "security wants to use the login keychain" every few seconds or hang.
   Fix is the owner's: restart that tmux server and its agents from a Terminal in the current login.
-- **ssh timeouts do not stop the remote command.** Remote calls run under a perl watchdog
-  (`fleet._remote_cmdline`); any new remote call must too, or hung `claude` processes pile up.
-- **The tmux crash this doc came from**: `fleet.py create` on a Mac without tmux used to die
-  with `FileNotFoundError: 'tmux'`. `install.sh` now installs it and `create` answers one line.
+- **System python is 3.9.** macOS's own `python3` runs the hooks and the CLI, but the MCP
+  server and the bridge need the Homebrew 3.12 venvs above. `doctor` names a venv that cannot
+  import `mcp`.
 - **Python for tests**: the bridge's venv (`voice/bridge/.venv/bin/python`) runs both the
   bridge and the fleet tests.

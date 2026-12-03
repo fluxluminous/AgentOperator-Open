@@ -1,17 +1,17 @@
 # Agent Operator
 
-Run many Claude Code agents across your Macs, and talk to them from your phone.
+Run many Claude Code agents on your Mac, and talk to them from your phone.
 
 Agent Operator adds orchestration around the official Claude Code clients instead of
 replacing them: hooks record what every session is doing, an MCP server lets sessions
-(and you) list, read, message and wake each other across machines, a small dashboard
+(and you) list, read, message and wake each other (across Macs too, if you have several), a small dashboard
 shows it all, an **operator** agent tells you once when someone needs you, and a voice
 app lets you talk to any agent hands-free. The Claude Code clients still own every
 conversation, so new Claude Code features keep working.
 
 ## What you get
 
-- **One view of every session on every Mac**: state (working, blocked, done), last
+- **One view of every session**: state (working, blocked, done), last
   activity, and the ability to read, message or wake any of them.
 - **Long-lived specialist agents ("personas")**: a folder with a `CLAUDE.md`, running in
   a tmux pane that is revived if it dies. For example a bot that keeps a bakery's
@@ -29,26 +29,27 @@ conversation, so new Claude Code features keep working.
 
 ## Requirements
 
-- macOS on Apple silicon, with Homebrew.
+One Mac and, to talk from anywhere, an iPhone. That is all.
+
+- A Mac with Apple silicon, macOS 13 or later, with Homebrew.
 - Claude Code installed and signed in (`claude`, then log in). A Pro or Max plan is
   needed for Remote Control.
-- `tmux`, `git`, Python 3.11+ (`brew install tmux python@3.12`). The fleet alone runs on
-  Python 3.9+; the voice bridge and speech service need 3.11+.
-- For the voice app: [`uv`](https://docs.astral.sh/uv/) and about 3 GB of disk for local
-  speech models. The speech installer downloads some GPL-licensed parts (phonemizer-fork,
-  espeak-ng); they are installed on your Mac, not shipped in this repository (see
-  [`THIRD-PARTY-NOTICES`](THIRD-PARTY-NOTICES)).
-- For the phone, and for more than one Mac: [Tailscale](https://tailscale.com). It is
-  required for now (a LAN where the Macs can reach each other by name also works between
-  Macs), together with SSH keys between the Macs.
-- For the iPhone app: Xcode and an Apple developer account.
+- `tmux`, `git`, Python 3.12 and [`uv`](https://docs.astral.sh/uv/). The fleet alone runs
+  on Python 3.9+; the MCP server, the voice bridge and the speech service need newer.
+- About 3 GB of disk for local speech models. The speech installer downloads some
+  GPL-licensed parts (phonemizer-fork, espeak-ng); they are installed on your Mac, not
+  shipped in this repository (see [`THIRD-PARTY-NOTICES`](THIRD-PARTY-NOTICES)).
 
-## Install on one Mac
+No Tailscale, no ssh, no GitHub account: the code is cloned over https and the iPhone
+connects through the built-in phone link.
 
-The code expects the repo at `~/code/AgentOperator`.
+## Install
+
+The full, checked steps (written for an agent to follow) are in
+[`docs/SETUP.md`](docs/SETUP.md). In short, with the repo at `~/code/AgentOperator`:
 
 ```bash
-mkdir -p ~/code && git clone <this repo's URL> ~/code/AgentOperator
+mkdir -p ~/code && git clone <this repo's https URL> ~/code/AgentOperator
 cd ~/code/AgentOperator
 
 # The fleet: hooks, MCP server, dashboard (http://127.0.0.1:8878), revive job
@@ -56,74 +57,53 @@ cd ~/code/AgentOperator
 fleet/.venv/bin/pip install -r fleet/requirements.txt
 fleet/install.sh
 
-# Your name and machine settings (both files are gitignored)
-cp fleet/config.example.json fleet/config.json
-cp voice/config/site.example.json voice/config/site.json   # set owner_name, bridge_url, ios ids
+# The operator and OP TECH, the system agent
+python3 fleet/fleet.py operator set "$(hostname -s)"
+
+# The voice app: local speech on :8000, bridge and web app on :8010, then the phone link
+cd voice
+voice-service/install.sh && voice-service/install-launchd.sh
+/opt/homebrew/bin/python3.12 -m venv bridge/.venv && bridge/.venv/bin/pip install -r bridge/requirements.txt
+bridge/install-launchd.sh
 ```
 
-Check it: `claude mcp list | grep fleet`, then open a new Claude Code session and ask
-"what are my sessions doing?". The dashboard is at http://127.0.0.1:8878.
+Check it: `python3 fleet/fleet.py doctor` (no `missing` lines), then open a new Claude Code
+session and ask "what are my sessions doing?". The dashboard is at http://127.0.0.1:8878,
+the voice app at http://127.0.0.1:8010.
 
-Create your first agent and the operator:
+Create your first agent:
 
 ```bash
 mkdir -p ~/code/AtlasBot
 cp templates/agent/CLAUDE.md ~/code/AtlasBot/CLAUDE.md   # fill it in
-(cd ~/code/AtlasBot && claude)                           # trust the folder once, then /exit
 python3 fleet/fleet.py create atlasbot ~/code/AtlasBot "Read CLAUDE.md, then say hello."
-python3 fleet/fleet.py operator set "$(hostname -s)"        # the operator (and OP TECH) on this Mac
 ```
 
 The operator's job description is [`templates/operator/CLAUDE.md`](templates/operator/CLAUDE.md);
 OP TECH's is [`templates/system-agent/CLAUDE.md`](templates/system-agent/CLAUDE.md).
 Recommended rules for every agent are in [`templates/session-rules.md`](templates/session-rules.md).
 
-### The voice app (optional)
+## Connect your iPhone
 
-```bash
-cd ~/code/AgentOperator/voice
-voice-service/install.sh && voice-service/install-launchd.sh     # local speech on :8000
-python3 -m venv bridge/.venv && bridge/.venv/bin/pip install -r bridge/requirements.txt
-bridge/install-launchd.sh                                        # bridge and web app on :8010, then the phone link
-open http://127.0.0.1:8010/
-```
+On the Mac, choose "Connect an iPhone" on the dashboard (or in the voice app's Settings),
+then scan the code with the Agent Operator app on the iPhone. The phone then reaches the
+Mac from anywhere, end to end encrypted, with no Tailscale. `bridge/install-launchd.sh`
+installs the link helper; `voice/link/install.sh` repairs or updates it.
 
-`bridge/install-launchd.sh` ends by running `voice/link/install.sh`, which installs the
-ready-made phone link helper (no Rust needed) so "Connect your iPhone" works. Run it on its
-own to repair or update the helper.
+To build the iPhone app yourself (Xcode and an Apple developer account): set your Apple
+`team_id`, a `bundle_id` you own and your iPhone's name under `ios` in
+`voice/config/site.json` (copy `voice/config/site.example.json`), then run
+`voice/ios/scripts/ship.sh`. The committed project carries no team or real bundle id.
+For the iPhone Action button, build its Shortcut once with
+`python3 voice/ios/shortcuts/make_shortcut.py` (it embeds your team id, so it is not
+committed), then add it from the app's Settings, Action button. Details:
+[`voice/docs/IOS.md`](voice/docs/IOS.md). The Mac app installs with
+`voice/desktop/install.sh` ([`voice/docs/DESKTOP.md`](voice/docs/DESKTOP.md)).
 
-Later updates: `voice/scripts/deploy.sh`.
+## More than one Mac (optional)
 
-## Add the phone app
-
-1. Put the Mac on your tailnet and serve the bridge over HTTPS (pick a free port):
-   `tailscale serve --bg --https=8444 http://127.0.0.1:8010`
-2. In `voice/config/site.json` set `bridge_url` to that address, and under `ios` your
-   Apple `team_id`, a `bundle_id` you own and your iPhone's name as `device`.
-3. Build and install: `voice/ios/scripts/ship.sh`. The build writes your team and bundle
-   id into the Xcode project; the committed project carries no team or real bundle id.
-4. Optional, for the iPhone Action button: build its Shortcut once on the Mac with
-   `python3 voice/ios/shortcuts/make_shortcut.py` (it embeds your team id, so it is not
-   committed), then add it from the app's Settings, Action button. The same file's header
-   lists the steps to make it by hand in the Shortcuts app instead.
-
-An experimental built-in link lets the phone reach the Mac without Tailscale (pair it in
-the app under Settings, Connection). It is off by default and not yet reliable; a QR
-sign-in that needs no Tailscale is planned. Details: [`voice/docs/IOS.md`](voice/docs/IOS.md).
-The Mac app is in `voice/desktop` ([`voice/docs/DESKTOP.md`](voice/docs/DESKTOP.md)).
-
-## Add a second Mac
-
-1. On the new Mac: enable Remote Login, install Homebrew and Claude Code, run `claude`
-   in Terminal and sign in.
-2. From the first Mac: `ssh-copy-id you@newmac`, check `ssh -o BatchMode=yes newmac true`.
-3. On the new Mac: clone the repo to `~/code/AgentOperator` and run the fleet install
-   steps above.
-4. On the first Mac: `python3 fleet/fleet.py hosts add newmac newmac`.
-
-`python3 fleet/fleet.py list --compact` should now show both Macs' sessions. More,
-including the Keychain-over-ssh pitfalls: [`docs/ONBOARDING.md`](docs/ONBOARDING.md)
-and [`docs/SETUP.md`](docs/SETUP.md) (written for an agent to follow).
+Several Macs in one fleet, and Tailscale for the phone, are optional:
+[`docs/MULTI-MAC.md`](docs/MULTI-MAC.md).
 
 ## Your private layer
 
@@ -141,15 +121,14 @@ Keep everything personal outside this repo, so you can pull updates freely:
 
 ## Layout
 
-- `fleet/`: hooks, the MCP server, the CLI (`fleet.py`), the dashboard, the CLI voice
-  window. Command reference: [`fleet/README.md`](fleet/README.md).
+- `fleet/`: hooks, the MCP server, the CLI (`fleet.py`), the dashboard. Command reference: [`fleet/README.md`](fleet/README.md).
 - `voice/`: the voice app. `bridge/` (FastAPI on :8010, serves `web/`), `voice-service/`
   (local Kokoro TTS and Parakeet STT on :8000), `ios/` (iPhone app), `desktop/` (Mac app),
-  `link/` (phone to Mac without Tailscale).
+  `link/` (the phone link: phone to Mac without Tailscale).
 - `templates/`: the default operator `CLAUDE.md`, a starter agent `CLAUDE.md`, and the
   recommended per-session rules.
-- `docs/`: onboarding and Mac setup; [`docs/AGENTS.md`](docs/AGENTS.md) explains agents and how to make one.
-- `scripts/`: deploy to every Mac, and `scan-personal.py` (checks a tree for personal data).
+- `docs/`: Mac setup, onboarding, several Macs; [`docs/AGENTS.md`](docs/AGENTS.md) explains agents and how to make one.
+- `scripts/`: deploy to several Macs, and `scan-personal.py` (checks a tree for personal data).
 
 ## Licence
 

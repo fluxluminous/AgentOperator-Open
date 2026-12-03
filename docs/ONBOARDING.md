@@ -1,8 +1,9 @@
 # Agent Operator onboarding
 
 A guide for a technically capable newcomer who has never seen this system. It
-covers what the pieces are, how to install them on one Mac and then more, how to
-define a bot, and what goes wrong in practice.
+covers what the pieces are, how to install them on one Mac, how to define a bot,
+and what goes wrong in practice. The step-by-step install, checked command by command, is
+[`SETUP.md`](SETUP.md); more than one Mac is optional: [`MULTI-MAC.md`](MULTI-MAC.md).
 
 Worked examples use made-up names: Macs called `studiomac`, `workmac` and
 `kitchenmac`, and bots such as AtlasBot, MabelBot, WriterBot and HomeBot. Swap
@@ -18,7 +19,7 @@ Companion docs: [`../templates/agent/CLAUDE.md`](../templates/agent/CLAUDE.md)
 
 - **One view of every Claude Code session on every Mac.** Global hooks record
   each session's state; an MCP server lets any session (and you) list, read,
-  message and wake the others, across machines over ssh.
+  message and wake the others (with several Macs, across them over ssh).
 - **Specialist bots as long-lived personas.** A bot is a folder with a
   `CLAUDE.md`, running as one conversation in a detached tmux pane that is
   revived if it dies, reachable from terminal, phone (Remote Control) or voice.
@@ -51,24 +52,27 @@ adds hooks, an MCP server, a CLI (`fleet/fleet.py`), a dashboard and voice.
 
 ## 3. Prerequisites
 
-- macOS (Apple silicon assumed; brew paths are `/opt/homebrew`).
-- Claude Code installed and **logged in interactively** on each Mac (`claude`,
-  then log in). A Pro/Max subscription login is needed for Remote Control.
-- Homebrew, tmux (`brew install tmux`), git, rsync.
+- A Mac with Apple silicon (brew paths are `/opt/homebrew`), macOS 13 or later.
+- Claude Code installed and **logged in interactively** (`claude`, then log in). A
+  Pro/Max subscription login is needed for Remote Control.
+- Homebrew, tmux, git and Python 3.12 (`brew install tmux python@3.12`); `uv` in
+  `~/.local/bin` for the speech service.
 - Python 3.10+ for the MCP server (the `mcp` package). Hooks run on any system
   `python3`, but macOS ships 3.9 on some machines.
-- For more than one Mac: Remote Login enabled on each, ssh keys from the
-  operator host to every other Mac, and Tailscale (or a LAN where the hostnames
-  resolve). Tailscale is also how the phone reaches the voice app.
+- For the phone: the Agent Operator iPhone app. It reaches the Mac through the built-in
+  phone link, no Tailscale needed.
 
-## 4. Install on the first Mac
+That is all for one Mac. Several Macs need more (Tailscale, Remote Login, ssh keys):
+[`MULTI-MAC.md`](MULTI-MAC.md).
 
-The code assumes the repo lives at `~/code/AgentOperator` (remote calls default
-to `~/code/AgentOperator/fleet/fleet.py`), so clone it there.
+## 4. Install on the Mac
+
+The code assumes the repo lives at `~/code/AgentOperator`, so clone it there, over
+https (a public repo needs no key or password).
 
 ```bash
 brew install tmux python@3.12
-mkdir -p ~/code && git clone git@github.com:your-org/AgentOperator.git ~/code/AgentOperator
+mkdir -p ~/code && git clone <the repo's https URL> ~/code/AgentOperator
 cd ~/code/AgentOperator
 # install.sh prefers this venv for the MCP server
 /opt/homebrew/bin/python3.12 -m venv fleet/.venv
@@ -96,71 +100,10 @@ Then open any new Claude Code session and ask "what are my sessions doing?".
 Tip: put `alias fleet='python3 ~/code/AgentOperator/fleet/fleet.py'` in your
 shell profile. The rest of this guide writes `fleet.py` for short.
 
-## 5. Add another Mac
+## 5. More Macs (optional)
 
-The steps, in order:
-
-**On the new Mac (at its keyboard or over Screen Sharing):** enable Remote
-Login, install Homebrew and Claude Code, run `claude` in Terminal and log in.
-
-**On the operator host:**
-
-```bash
-ssh-copy-id you@newmac                      # or append your key to its authorized_keys
-cat >> ~/.ssh/config <<'EOF'
-Host kitchenmac
-    User alex
-EOF
-ssh -o BatchMode=yes kitchenmac true             # must succeed without a prompt
-fleet.py hosts add kitchenmac kitchenmac              # <name> <ssh target> [path to fleet.py]
-```
-
-**PATH gotcha.** A non-interactive ssh command does not load Homebrew or
-`~/.local/bin` (where `claude` installs). Fleet wraps remote calls in `zsh -lc`,
-so make sure the new Mac's `~/.zprofile` sets both. For your own setup commands,
-use the same wrapper:
-
-```bash
-R() { ssh -o BatchMode=yes kitchenmac "zsh -lc $(printf %q "export PATH=\$HOME/.local/bin:/opt/homebrew/bin:\$PATH; $1")"; }
-R 'command -v tmux >/dev/null || brew install tmux'
-R 'for b in claude tmux python3 git rsync; do command -v $b >/dev/null || echo missing $b; done'
-```
-
-**Repo and python.** Clone to `~/code/AgentOperator` (or ship a `git bundle` if
-the new Mac has no GitHub key), then build the venv from a 3.10+ python:
-
-```bash
-R 'mkdir -p ~/code && git clone -q git@github.com:your-org/AgentOperator.git ~/code/AgentOperator'
-R 'cd ~/code/AgentOperator && /opt/homebrew/bin/python3.12 -m venv fleet/.venv && fleet/.venv/bin/pip install -q -r fleet/requirements.txt'
-R 'cd ~/code/AgentOperator/fleet && ./install.sh'
-```
-
-(`brew install python@3.12` first if system python is 3.9.)
-
-**Keychain-over-ssh gotcha.** Claude Code keeps its login in the macOS login
-Keychain, which only the GUI session can read. Anything started from ssh runs
-outside it: `claude auth status` over ssh always says logged out, and the
-LaunchAgents that `install.sh` loaded over ssh cannot authenticate. Re-home them
-into the GUI domain:
-
-```bash
-R 'for l in com.superorchestrator.fleet-dashboard com.superorchestrator.fleet-revive; do
-     launchctl unload ~/Library/LaunchAgents/$l.plist 2>/dev/null
-     launchctl bootout gui/$(id -u)/$l 2>/dev/null
-     launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/$l.plist
-   done'
-```
-
-**Start personas inside the desktop session.** A persona created over ssh starts
-a tmux server that also cannot read the Keychain. Either run `fleet.py create`
-in Terminal on that Mac, or use a `gui/<uid>`
-LaunchAgent that starts a small tmux "waiter" that loops on `claude auth status`
-until the login exists, then runs `fleet.py create`. The alternative for a
-headless-only Mac is a long-lived token: `claude setup-token` on that Mac, then
-`fleet.py token -` with the token on stdin (stored 0600 in `~/.agentoperator/fleet/accounts/`).
-
-Verify from the operator host: `fleet.py list --compact` should show the new
-machine's sessions.
+Adding a Mac (ssh, Tailscale, `hosts.json`, the Keychain-over-ssh gotchas) is in
+[`MULTI-MAC.md`](MULTI-MAC.md).
 
 ## 6. Create your first bot
 
@@ -292,10 +235,10 @@ operator Mac:
 
 ```bash
 cd ~/code/AgentOperator/voice
-cp config/site.example.json config/site.json   # your bridge URL, machines, Apple team and bundle ids
+cp config/site.example.json config/site.json   # optional: owner_name; the rest is for self-built apps and Tailscale
 voice-service/install.sh && voice-service/install-launchd.sh
-python3 -m venv bridge/.venv && bridge/.venv/bin/pip install -r bridge/requirements.txt
-bridge/install-launchd.sh
+/opt/homebrew/bin/python3.12 -m venv bridge/.venv && bridge/.venv/bin/pip install -r bridge/requirements.txt
+bridge/install-launchd.sh            # ends by installing the phone link helper (voice/link/install.sh)
 open http://127.0.0.1:8010/          # header should say "voice ok"
 scripts/deploy.sh                    # later updates: tests, drain, restart bridge only
 ```
@@ -304,26 +247,22 @@ The install scripts write the plists with this checkout's path and your
 `$HOME`. Scratch sessions and uploads go to `voice/scratch/` and
 `voice/uploads/` (gitignored).
 
-**Phone access** goes over Tailscale. The Mac App Store Tailscale has no
-`tailscale` on PATH, so call it by path. Do not use Tailscale Funnel for this;
-pick a free port:
+**Phone access** goes through the phone link (`voice/link`), no Tailscale: on the Mac
+choose "Connect an iPhone" on the dashboard or in the voice app's Settings, and scan the code
+with the Agent Operator app on the iPhone. The phone then reaches the bridge from anywhere,
+end to end encrypted. Tailscale still works as another route: [`MULTI-MAC.md`](MULTI-MAC.md).
 
-```bash
-/Applications/Tailscale.app/Contents/MacOS/Tailscale serve --bg --https=8444 http://127.0.0.1:8010
-```
-
-**iPhone shell.** A Capacitor app (`ios/`) wrapping the same web client from the
-tailnet URL, adding a voice-chat audio session, background audio and keep
-awake. Build and install without opening Xcode: `voice/ios/scripts/ship.sh`.
-Put your own Apple developer team id and bundle id in `voice/config/site.json`
-(`ios.team_id`, `ios.bundle_id`); the build writes them into the project,
-which is committed with no team and the placeholder `com.example.agentoperator`.
-Details in `voice/docs/IOS.md`.
+**iPhone shell.** A Capacitor app (`ios/`) wrapping the same web client, adding a
+voice-chat audio session, background audio and keep awake. To build it yourself (without
+opening Xcode): `voice/ios/scripts/ship.sh`, with your own Apple developer team id and
+bundle id in `voice/config/site.json` (`ios.team_id`, `ios.bundle_id`); the build writes
+them into the project, which is committed with no team and the placeholder
+`com.example.agentoperator`. Details in `voice/docs/IOS.md`.
 
 **Mac app.** A Tauri shell ("Agent Operator.app") around the same page, with a
-global talk hotkey (Option+Space) and a menu bar icon:
-`voice/desktop/scripts/ship.sh` builds it and installs it here and on every
-host in `mac.install_hosts`. Details in `voice/docs/DESKTOP.md`.
+global talk hotkey (Option+Space) and a menu bar icon. `voice/desktop/install.sh --open`
+downloads the signed release and installs it in `~/Applications` (no password);
+`voice/desktop/scripts/ship.sh` builds it from source. Details in `voice/docs/DESKTOP.md`.
 
 **Relay mode.** Bots stay in their tmux panes. The bridge finds a session's pane,
 types your words in with `tmux send-keys` when the input box is free, and tails
@@ -383,15 +322,13 @@ for triage. If you run the operator in `persona` mode, watch `fleet.py usage`.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| A bot on another Mac answers "OAuth access token has expired" | That Mac's Claude login lapsed (seen on workmac) | At that Mac's screen (or Screen Sharing) run `claude`, then `/login`. Logging in over ssh does not reach the Keychain. Headless only: `claude setup-token` there, then `fleet.py token -` with the token on stdin. |
+| A bot answers "OAuth access token has expired" | This Mac's Claude login lapsed | At the Mac's own screen run `claude`, then `/login`. Headless only: `claude setup-token`, then `fleet.py token -` with the token on stdin. |
 | `{"error": "no transcript known for <id>"}` | That machine's status log never saw the session: wrong `machine=`, hooks not installed there, a session older than the install, or it fell out after two 5 MB log rotations | Check the machine, rerun `install.sh` there, find the id with `fleet.py dump`. |
-| `claude auth status` says logged out over ssh, personas never start | Keychain is unreadable outside the GUI session | Bootstrap LaunchAgents into `gui/$(id -u)` and start personas from the desktop session (section 5). |
+| `claude auth status` says logged out over ssh, personas never start | Keychain is unreadable outside the GUI session | Start personas from the Mac's own Terminal; with several Macs see [`MULTI-MAC.md`](MULTI-MAC.md). |
 | `install.sh` prints `mcp: SKIPPED` | No python 3.10+ with `mcp` (some Macs ship system 3.9) | Build `fleet/.venv` from `python@3.12`, `pip install -r fleet/requirements.txt`, rerun `install.sh`. |
-| `tailscale: command not found`, locally or over ssh | App Store Tailscale does not install a CLI on PATH | Use `/Applications/Tailscale.app/Contents/MacOS/Tailscale`, or alias it in `~/.zprofile`. |
-| `can't open file '.../code/AgentOperator/fleet/fleet.py'` for one host | Fleet missing or at another path on that Mac | Install it there, or `fleet.py hosts add <name> <ssh> /real/path/fleet.py`. |
 | `create` fails: "session never reported starting (folder-trust prompt?)" | New folder not yet trusted | Run `claude` in the folder once and accept, then create again. |
 | Several sessions for one folder; wake by name or voice "switch to" hits the wrong one | Relaunches and hand-opened sessions in the same cwd | `fleet.py release <name>` or `fleet.py register <id> --forget` for the strays; close extra terminals. The voice app collapses same folder and name to the newest. (Partly unverified.) |
-| Phone app shows an old UI or buttons do nothing | Safari cached an old JS module (happened once) | Fixed by the versioned `/v/<hash>/` path; deploy with `scripts/deploy.sh`, then reload or relaunch the app. |
+| Phone app shows an old UI or buttons do nothing | Safari cached an old JS module (happened once) | Fixed by the versioned `/v/<hash>/` path; deploy with `voice/scripts/deploy.sh`, then reload or relaunch the app. |
 | A bot's `request_grant` is denied while you are away | The Allow dialog appears on the Mac and gives up after 60 s | Grant it yourself: `fleet.py grant <from> <to>` in a terminal (Remote Control from the phone works). |
 | An agent refuses to look up a credential, list Keychain items, or grant itself access | Claude Code's permission classifier blocks credential searches and self-granting, even for the operator | Run those commands yourself in your own terminal; agents may use an exact, known item name once you give it. |
 | A new MCP tool (e.g. `fleet_quota`) is missing in a session | Each session runs its own `fleet.py serve` child | `/mcp` to reconnect, or restart the session; restart the dashboard LaunchAgent for HTTP endpoints. |

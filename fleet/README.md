@@ -2,7 +2,8 @@
 
 Session status for Claude Code, as an extension. No app required. Read-only slice.
 
-Setting up a new Mac (written for an agent): [`docs/SETUP.md`](../docs/SETUP.md).
+Setting up a Mac (written for an agent): [`docs/SETUP.md`](../docs/SETUP.md). More than one
+Mac (optional): [`docs/MULTI-MAC.md`](../docs/MULTI-MAC.md).
 
 - `fleet.py log` · a global hook that records every session's state
   (working / idle / needs_attention / closed) to `~/.agentoperator/fleet/status.jsonl`.
@@ -35,12 +36,9 @@ Setting up a new Mac (written for an agent): [`docs/SETUP.md`](../docs/SETUP.md)
   write allow list.
 - `fleet.py wake <session_id|name> <message> [sender]` · same as wake_session,
   for cron and external triggers (Todoist, etc.). CLI = owner, not gated.
-- `fleet.py create <name> <cwd> [prompt] [--harness codex] [--model <id>]` ·
+- `fleet.py create <name> <cwd> [prompt] [--model <id>]` ·
   spawn a persona: a long-lived CLI in a detached tmux, registered wakeable,
-  seeded with an identity prompt. Default harness is claude; `--harness codex`
-  spawns the codex CLI instead (registered under the synthetic key
-  `codex-<name>`, since codex has no SessionStart hook and no session id ·
-  pane-only wake). `--model` pins the claude `--model` to any live id (omit for
+  seeded with an identity prompt. `--model` pins the claude `--model` to any live id (omit for
   the CLI's own newest default). `--title <name>` shows the agent under that name in
   the Claude apps instead of its persona name (the operator is `operator`, shown as
   `OPERATOR`).
@@ -54,8 +52,7 @@ Setting up a new Mac (written for an agent): [`docs/SETUP.md`](../docs/SETUP.md)
   from this, defaulting to the newest. Any valid OAuth token works (the list is
   auth-agnostic); falls back to the last good cache if offline.
 - `fleet.py revive` · restart any persona whose tmux died, resuming the same
-  conversation. Run at login / from cron for immortal personas. Codex personas
-  get a fresh pane (codex has no resume path here).
+  conversation. Run at login / from cron for immortal personas.
 - `fleet.py adoptable` · read only: Claude Code sessions on this Mac (made in
   the Claude desktop app or a terminal, last 30 days, newest first) that are not
   personas, by their Claude name, each saying whether it can be added now or
@@ -72,15 +69,12 @@ Setting up a new Mac (written for an agent): [`docs/SETUP.md`](../docs/SETUP.md)
   `fleet.py release <persona>` is the
   reverse baton pass: graceful /exit (fires SessionEnd, so it's adoptable and
   force-turnable again), kill pane, deregister; open it anywhere after.
-- `fleet.py failover <persona-name> [--to codex]` · harness failover: reads the
-  persona's last ~15 transcript messages, builds a handoff brief, and creates a
-  codex twin `<name>-codex` in the same cwd seeded with it. Also an MCP tool
-  (`failover_persona`), gated by the same one-click approval as create_persona.
-  Requires the codex CLI on PATH (or ~/.local/bin, /opt/homebrew/bin).
 - `fleet.py doctor [--json] [--no-hosts] [--login]` · every prerequisite (tmux, claude, git,
   python, the MCP python) and health item (hooks, LaunchAgents, dashboard, Claude login, the
-  tmux server, ssh to each host) as ok / missing / warn / info, each with its fix. Exit 1 when
-  a required piece is missing. Read only. A command that needs a missing program (tmux for
+  tmux server, and with other Macs in `hosts.json`, ssh to each) as ok / missing / warn / info,
+  each with its fix. Exit 1 when a required piece is missing. On one Mac (no other host
+  listed) `ssh` and `perl` are only `info`, and an https origin is fine (the public repo
+  updates with no sign-in). Read only. A command that needs a missing program (tmux for
   `create`) answers one sentence with the install command, never a traceback.
 - `fleet.py register <session_id> <name> [--pane %N] [--cwd DIR]` · mark an
   existing session wakeable. `--forget` to remove.
@@ -179,7 +173,7 @@ process, so their inputs interleave into a single transcript and nothing
 forks. Fleet-spawned panes (create / revive / adopt / switch) arm Remote
 Control automatically via `--settings ~/.agentoperator/fleet/rc-on.json`
 (needs a subscription login; the pane shows `/rc active`); manually-opened
-sessions stay RC-free by design — RC is a property of fleet birth, not a
+sessions stay RC-free by design: RC is a property of fleet birth, not a
 machine default. The desktop app is
 the one surface that is NOT a live window: it only *hosts* sessions itself,
 never re-reads external turns; moving a conversation there is a baton pass
@@ -213,7 +207,7 @@ pane's shell is an ancestor of the session's claude process. Never: a relaunch, 
   toward them, even when it waits for the turn to end; a lift involving the recipient raises
   both to the pair ceiling.
 - `queued_cannot_wake` · with why: not running on that Mac, not in a tmux pane (the desktop
-  app, a plain terminal), a codex persona, or an older fleet on that Mac. Escalate instead
+  app, a plain terminal), or an older fleet on that Mac. Escalate instead
   of waiting.
 Opt out per message with `wake: false` (`--no-wake`), per session with
 `"auto_wake_off": ["name or id"]` in the recipient Mac's `policy.json`, per Mac with
@@ -241,22 +235,22 @@ pulls or `/mcp` reconnects.
   health (dashboard answers, a tool call through the shim works), and on failure rolls back
   to the previous commit and holds the bad one. Status: `~/.agentoperator/fleet/update-status.json`
   (`fleet.py update-status`), shown one line per Mac in the app's Settings > Updates.
-  studiomac runs it with `--voice`: voice changes go out only through
+  The Mac that runs the voice app runs it with `--voice`: voice changes go out only through
   `voice/scripts/deploy.sh --at-cap-gap` (tests, no restart under a recording); the bridge
   serves the page from `voice/bridge/release/web`, which only that script fills.
   Undo on a Mac: `launchctl bootout gui/$(id -u)/com.agentoperator.fleet-updater`.
 
 Try it: open any Claude Code session and ask "what are my sessions doing?"
 
-This is slice 1 of the v2 direction: SO's orchestration as portable extensions
+This is slice 1 of the v2 direction: Agent Operator's orchestration as portable extensions
 (hooks + MCP) over the official clients, instead of our own conversation GUI.
-Cross-machine: `fleet.py hosts add <name> <ssh-host>` registers another Mac
+Cross-machine (optional, [`docs/MULTI-MAC.md`](../docs/MULTI-MAC.md)): `fleet.py hosts add <name> <ssh-host>` registers another Mac
 (fleet must be installed there too). Every tool takes `machine=`; reads and
 wakes hop over SSH, permission-gated locally first. No daemons.
 
 Dashboard: `fleet.py dashboard [port]` serves a local auto-refreshing page
 (default http://127.0.0.1:8878) showing the fleet's ROSTER: only sessions the
-GUI created (personas) or inherited (`adopt` / `register`) appear — the ones
+GUI created (personas) or inherited (`adopt` / `register`) appear, the ones
 fleet tracks and can safely interact with. Ambient sessions (opened by hand in
 a terminal or app) stay out of the GUI; `fleet.py dump` without `--owned`
 still sees everything, and the nagger keeps full-fleet vision. Each machine
@@ -275,7 +269,7 @@ in a GUI client). Auto-refresh pauses while a panel is open. The ⧉ icon on a r
 resume command; click a persona to copy its session id. Closed sessions are
 hidden by default behind a per-machine "show N closed" toggle. "+ new session"
 on each machine card spawns a persona there: pick a folder (browsable, rooted
-at ~/code), optionally seed a first message — fleet spawns arm Remote Control,
+at ~/code), optionally seed a first message; fleet spawns arm Remote Control,
 so it's on your phone seconds later. Endpoints: `/data`,
 `/tail?sid=&machine=&n=`, `/dirs?machine=&path=`, `POST /send {sid, machine,
 text}`, `POST /create {machine, name, cwd, prompt}`. The dashboard is
@@ -435,7 +429,7 @@ root is the Agent Outputs sync's `source_root` (default `~/.agentoperator/for-ow
 so everything published reaches the Drive). The one way in is `publish_file(path,
 title, description="", draft=false)` (MCP) or `fleet.py publish <file> <title>
 [description] [--draft]`: the fleet establishes the caller as for other tools
-(verified on this Mac only; a codex twin uses its original's folder; an existing
+(verified on this Mac only; an existing
 folder whose name matches ignoring case and non-alphanumerics is reused, and a
 persona whose name differs entirely gets an alias in
 `~/.agentoperator/fleet/human-folders.json`, e.g. `{"designbot": "DesignBot"}`, per
@@ -497,5 +491,4 @@ every 5 minutes as a detached child, only on a Mac whose
 - Turn off: set `"enabled": false` (or delete the config). Takes effect on the next
   heartbeat; no restart. Files already on the Drive stay.
 
-Next slices: voice barge-in, Todoist adapter on fleet, codex login (`codex
-login` on each Mac finishes arming failover).
+Next slices: voice barge-in, Todoist adapter on fleet.
