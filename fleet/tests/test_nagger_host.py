@@ -127,7 +127,56 @@ def test_operator_set_matches_machine_name_in_any_case(fleet_dir, monkeypatch):
     monkeypatch.setattr(fleet, "_operator_workspace", lambda: str(tmp / "op"))
     monkeypatch.setattr(fleet, "_create_persona", lambda *a, **k: created.append(a) or {"ok": True})
     monkeypatch.setattr(fleet, "_push_operator_cfg", lambda *a, **k: {})
+    monkeypatch.setattr(fleet, "_ensure_system_agent", lambda: {"system_agent": "created"})
     r = fleet._set_operator("KitchenMac")
     assert r["operator"] == "kitchenmac" and created
+    assert r["system_agent"] == {"system_agent": "created"}
     assert json.loads((tmp / "operator.json").read_text())["machine"] == "kitchenmac"
     assert "error" in fleet._set_operator("nosuchmac")
+
+
+def test_operator_is_shown_in_capitals(fleet_dir, monkeypatch):
+    tmp, _ = fleet_dir
+    kw = {}
+    monkeypatch.setattr(fleet, "_operator_sid", lambda: "")
+    monkeypatch.setattr(fleet, "_operator_workspace", lambda: str(tmp / "op"))
+    monkeypatch.setattr(fleet, "_create_persona", lambda *a, **k: kw.update(k) or {"ok": True})
+    monkeypatch.setattr(fleet, "_push_operator_cfg", lambda *a, **k: {})
+    monkeypatch.setattr(fleet, "_ensure_system_agent", lambda: {})
+    fleet._set_operator("KitchenMac")
+    assert kw["title"] == "OPERATOR"
+
+
+def test_system_agent_is_added_once(fleet_dir, monkeypatch, tmp_path):
+    home = tmp_path / "sysagent"
+    monkeypatch.setattr(fleet, "SYSTEM_AGENT_HOME", home)
+    monkeypatch.setattr(fleet, "_pre_trust", lambda p: None)
+    reg = {}
+
+    def create(name, cwd, prompt="", **k):
+        reg["sid1"] = {"name": name, "cwd": cwd, "title": k.get("title")}
+        return {"created": name, "session_id": "sid1"}
+    monkeypatch.setattr(fleet, "_create_persona", create)
+    monkeypatch.setattr(fleet, "_personas", lambda: dict(reg))
+    first = fleet._ensure_system_agent()
+    assert first["system_agent"] == "created"
+    assert reg["sid1"]["name"] == fleet.SYSTEM_AGENT and reg["sid1"]["title"] == fleet.SYSTEM_AGENT_NAME
+    assert fleet._ensure_system_agent()["system_agent"] == "already there"  # never a second one
+    md = (home / "CLAUDE.md").read_text()
+    assert fleet.SYSTEM_AGENT_NAME in md and "{{" not in md
+    assert "Never commit in the Agent Operator folder" in md
+    settings = json.loads((home / ".claude" / "settings.json").read_text())
+    assert settings["permissions"]["additionalDirectories"] == [str(Path(fleet.__file__).resolve().parent.parent)]
+    (home / "CLAUDE.md").write_text("mine")
+    fleet._system_agent_workspace()
+    assert (home / "CLAUDE.md").read_text() == "mine"  # an existing CLAUDE.md is never overwritten
+
+
+def test_operator_template_lets_the_operator_act(fleet_dir):
+    md = fleet._fill_template((Path(fleet.__file__).resolve().parent.parent
+                               / "templates" / "operator" / "CLAUDE.md").read_text())
+    assert "{{" not in md
+    for gone in ("never edit code", "not a developer", "not a worker", "whole job is attention"):
+        assert gone not in md
+    assert "only the operator" in md and "never hand the owner a Terminal" in md
+    assert fleet.SYSTEM_AGENT_NAME in md and "fleet.py system-agent" in md

@@ -9,8 +9,16 @@ operator keeps the others moving.
 
 ## The operator
 
-The operator is the first agent you get. It is the one you talk to. It knows which agent
-does what, passes your requests to the right one, and tells you when an agent needs you.
+The operator is the first agent you get. It is the one you talk to, and it shows up as
+**OPERATOR** in the app. It knows which agent does what, passes your requests to the right
+one, and tells you when an agent needs you.
+
+It also does things. Ask it to install something, fix something or change a setting, and
+it does it, without handing you a Terminal command. A job that will take a while, or that
+belongs to a project with its own agent, it hands to that agent or to a helper, starts the
+helper itself, and stays free to talk. You never need to open another chat for it. It asks
+you first before anything that costs money, sends a message to other people, or deletes
+something that cannot be brought back.
 
 Its goal is "inbox zero" for the whole fleet (the fleet is all your agents together).
 Every agent keeps a list of things it is waiting on, called open loops. The operator
@@ -19,6 +27,18 @@ passes your answer on, or nudges the agent that is slow.
 
 Talk to the operator first, because you do not need to remember which agent does what.
 Say what you want. The operator finds the right agent, or offers to make one.
+
+## OP TECH, the system agent
+
+Besides the operator, everyone gets one more agent: **OP TECH**. Its job is the system
+itself: installing, updating and fixing Agent Operator, your Mac and the tools your agents
+use. The operator hands it any system job that takes more than a few minutes and tells
+you the result, so you rarely talk to OP TECH directly (you can: say "Hey OP TECH").
+
+It lives in its own folder (`~/.agentoperator/system-agent`) and works on the Agent
+Operator folder. It keeps its fixes so that an update never loses them or gets stuck on
+them, and it asks you the same things the operator does before spending money, sending
+messages or deleting anything.
 
 ## When to make a new agent (and when not to)
 

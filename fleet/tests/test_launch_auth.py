@@ -279,6 +279,16 @@ def test_name_flag_with_the_token_too(fl, tmp_path):
         f"exec /opt/bin/claude --name AtlasBot --settings {fl.FLEET_DIR / 'rc-on.json'}")
 
 
+def test_a_title_is_the_shown_name_and_the_key_stays(fl, tmp_path):
+    # the operator is shown as OPERATOR; its persona key stays "operator" for every lookup
+    fl._create_persona("operator", str(tmp_path), title="OPERATOR")
+    assert " --name OPERATOR" in fl._w.launch()
+    entry = next(iter(fl._personas().values()))
+    assert entry["name"] == "operator" and entry["title"] == "OPERATOR"
+    launch, _ = fl._claude_launch("system-agent", "/opt/bin/claude", entry={"title": "OP TECH"})
+    assert " --name 'OP TECH'" in launch
+
+
 def test_odd_names_are_quoted(fl):
     launch, _ = fl._claude_launch("Agent Operator", "/opt/bin/claude")
     assert " --name 'Agent Operator'" in launch

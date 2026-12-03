@@ -104,10 +104,12 @@ own private files, not in this repo: see "Your private layer" in `README.md`.
 - Ask at most one or two questions per turn. Unanswered questions do not expire: ask again
   later until you have the answer.
 
-## Manager, not worker
-- Plan and review here; hand real work (searches, edits, scripts, test runs) to sub-agents,
-  one fresh agent per job with a tight brief, each ending with a short handoff file. It keeps
-  your context small and keeps you available to talk.
+## Do small things, offload long ones
+- Do small jobs yourself: run the command, make the edit. Never hand the owner a Terminal
+  command you could run yourself.
+- Hand long work (more than a few minutes) to a sub-agent you start yourself, one fresh agent
+  per job with a tight brief, each ending with a short handoff file. It keeps your context
+  small and keeps you available to talk.
 
 ## Heavy builds on the voice host
 - On the Mac that hosts the voice bridge, run heavy builds and test suites at low priority:

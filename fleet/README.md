@@ -41,7 +41,13 @@ Setting up a new Mac (written for an agent): [`docs/SETUP.md`](../docs/SETUP.md)
   spawns the codex CLI instead (registered under the synthetic key
   `codex-<name>`, since codex has no SessionStart hook and no session id ·
   pane-only wake). `--model` pins the claude `--model` to any live id (omit for
-  the CLI's own newest default).
+  the CLI's own newest default). `--title <name>` shows the agent under that name in
+  the Claude apps instead of its persona name (the operator is `operator`, shown as
+  `OPERATOR`).
+- `fleet.py system-agent` · add OP TECH, the system agent (persona `system-agent`,
+  folder `~/.agentoperator/system-agent`, `templates/system-agent/CLAUDE.md`), on this
+  Mac if it is missing; never a second one. `operator set` runs it too. Its shown name
+  is `SYSTEM_AGENT_NAME` in `fleet.py`.
 - `fleet.py models [--refresh]` · the models Anthropic offers **right now**,
   read live from `/v1/models` (id, display name, real context window), cached
   1h, never hardcoded. The dashboard create modal's model dropdown is populated

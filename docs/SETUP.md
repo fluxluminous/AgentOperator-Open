@@ -232,6 +232,42 @@ emoji from `machine_emoji` in `voice/config/site.json` (personal, gitignored).
 
 Check on studiomac: `curl -s localhost:8010/api/machines | python3 -m json.tool` lists NEW.
 
+## 6a. The operator and OP TECH (on OP only)
+
+On the Mac that runs the operator (the first Mac of a new install), from that Mac's own
+Terminal or an agent there:
+
+```bash
+python3 ~/code/AgentOperator/fleet/fleet.py operator set "$(hostname -s)"   # the operator, shown as OPERATOR
+python3 ~/code/AgentOperator/fleet/fleet.py system-agent                    # OP TECH, the system agent
+```
+
+`operator set` writes `~/.agentoperator/operator/CLAUDE.md` from
+`templates/operator/CLAUDE.md`, starts the operator fresh (persona `operator`, shown as
+`OPERATOR`) and also adds OP TECH. `system-agent` adds OP TECH (persona `system-agent`,
+folder `~/.agentoperator/system-agent`, shown as `OP TECH`) only when it is missing, so the
+second line is safe on every run, also on an existing install, and never restarts the
+operator.
+
+Expected: `operator set` prints JSON with `"created"` and `"system_agent"`; `system-agent`
+prints `{"system_agent": "created", ...}` or `{"system_agent": "already there", ...}`.
+Check: `python3 ~/code/AgentOperator/fleet/fleet.py list --compact` shows `operator` and
+`system-agent`.
+
+**Updating an operator made from an older template.** The operator's `CLAUDE.md` is a copy
+made when it was created, so an update of Agent Operator alone does not change it. An older
+copy says the operator never edits code or installs things. To refresh it:
+
+- `python3 ~/code/AgentOperator/fleet/fleet.py operator workspace` rewrites it from the new
+  template in place, keeps the fleet's standard blocks, and restarts nothing. The operator
+  reads it after its next clear; until then, tell it "re-read your CLAUDE.md".
+- Or `fleet.py operator set "$(hostname -s)"`: a fresh operator with the new file (ask the
+  operator for a handoff first; its conversation starts over).
+- If `~/.agentoperator/owner/OPERATOR.md` exists, it replaces the template whole and
+  neither command changes it: edit that file instead.
+
+Then run `fleet.py system-agent` to add OP TECH if this install predates it.
+
 ## 7. Create an agent (a persona)
 
 Where the agent needs the screen (screen capture, input control), the first

@@ -17,8 +17,11 @@ conversation, so new Claude Code features keep working.
   a tmux pane that is revived if it dies. For example a bot that keeps a bakery's
   inventory, one that keeps a library catalogue, one that writes a hiking club
   newsletter. Agents message each other through the fleet, with grants you control.
-- **The operator**: one agent whose only job is your attention. A cheap triage step
-  decides what is worth interrupting you for; you hear about it once, consolidated.
+- **The operator**: the agent you talk to. It watches the others and gets things done,
+  small jobs itself and long ones through a helper it starts. A cheap triage step decides
+  what is worth interrupting you for; you hear about it once, consolidated.
+- **OP TECH, the system agent**: made with the operator, it installs, updates and fixes
+  Agent Operator, the Mac and its tools.
 - **Voice**: a local web app, an iPhone app and a Mac app. Local speech to text and
   text to speech (free, on your Mac), push to talk or hands-free, Bluetooth buttons.
 - **Shared conventions**: session handoffs, open loops, files for you, live handoff
@@ -68,10 +71,11 @@ mkdir -p ~/code/AtlasBot
 cp templates/agent/CLAUDE.md ~/code/AtlasBot/CLAUDE.md   # fill it in
 (cd ~/code/AtlasBot && claude)                           # trust the folder once, then /exit
 python3 fleet/fleet.py create atlasbot ~/code/AtlasBot "Read CLAUDE.md, then say hello."
-python3 fleet/fleet.py operator set "$(hostname -s)"        # the operator runs on this Mac
+python3 fleet/fleet.py operator set "$(hostname -s)"        # the operator (and OP TECH) on this Mac
 ```
 
-The operator's job description is [`templates/operator/CLAUDE.md`](templates/operator/CLAUDE.md).
+The operator's job description is [`templates/operator/CLAUDE.md`](templates/operator/CLAUDE.md);
+OP TECH's is [`templates/system-agent/CLAUDE.md`](templates/system-agent/CLAUDE.md).
 Recommended rules for every agent are in [`templates/session-rules.md`](templates/session-rules.md).
 
 ### The voice app (optional)

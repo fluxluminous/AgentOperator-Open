@@ -91,6 +91,13 @@ TRIAGE_LOG = FLEET_DIR / "triage.log"           # one JSON line per triage run
 TRIAGE_RULES = Path(__file__).resolve().parent / "triage-rules.md"
 TRIAGE_MODEL = "sonnet"  # default triage model alias; 'opus' allowed; never Fable
 OPERATOR_HOME = Path.home() / ".agentoperator" / "operator"  # operator's clean cwd (CLAUDE.md = its job)
+OPERATOR_TITLE = "OPERATOR"  # the operator's shown name (its Claude session name); the persona key stays "operator"
+# The system agent: the second agent every install gets, for installing, updating and fixing
+# Agent Operator, the Mac and its tools (templates/system-agent/CLAUDE.md). Its display name
+# lives in this one line; the persona key and folder stay put, so a rename never makes a second one.
+SYSTEM_AGENT_NAME = "OP TECH"
+SYSTEM_AGENT = "system-agent"  # persona key (fleet name), never shown as the title
+SYSTEM_AGENT_HOME = Path.home() / ".agentoperator" / SYSTEM_AGENT
 WAKE_LOG_DIR = FLEET_DIR / "wake-logs"
 ROTATE_BYTES = 5 * 1024 * 1024
 
@@ -396,19 +403,30 @@ def _operator_sid() -> str:
 OWNER_OVERLAY = Path.home() / ".agentoperator" / "owner"  # the owner's private layer (outside the repo)
 
 
+def _fill_template(text: str) -> str:
+    """A templates/ file with the fleet's names filled in: the owner's name line, the
+    operator's and the system agent's names, and this checkout's folder."""
+    name = _owner_name()
+    line = f"The owner is {name}. In this file \"the owner\" means {name}." if name else ""
+    text = text.replace("{{OWNER_LINE}}\n\n", line + "\n\n" if line else "")
+    for key, val in (("{{OPERATOR_NAME}}", OPERATOR_TITLE), ("{{SYSTEM_AGENT_NAME}}", SYSTEM_AGENT_NAME),
+                     ("{{SYSTEM_AGENT}}", SYSTEM_AGENT), ("{{NAME}}", SYSTEM_AGENT_NAME),
+                     ("{{KEY}}", SYSTEM_AGENT), ("{{REPO}}", str(Path(__file__).resolve().parent.parent))):
+        text = text.replace(key, val)
+    return text
+
+
 def _operator_claude_md() -> str:
     """The operator's CLAUDE.md: the owner's own ~/.agentoperator/owner/OPERATOR.md when
     present (it replaces the default whole), else templates/operator/CLAUDE.md with the
-    owner's name filled in. '' when neither exists."""
+    names filled in. '' when neither exists."""
     own = OWNER_OVERLAY / "OPERATOR.md"
     if own.exists():
         return own.read_text()
     src = Path(__file__).resolve().parent.parent / "templates" / "operator" / "CLAUDE.md"
     if not src.exists():
         return ""
-    name = _owner_name()
-    line = f"The owner is {name}. In this file \"the owner\" means {name}." if name else ""
-    return src.read_text().replace("{{OWNER_LINE}}\n\n", line + "\n\n" if line else "")
+    return _fill_template(src.read_text())
 
 
 def _operator_workspace() -> str:
@@ -422,6 +440,50 @@ def _operator_workspace() -> str:
         (OPERATOR_HOME / "CLAUDE.md").write_text(text)
     _pre_trust(str(OPERATOR_HOME))
     return str(OPERATOR_HOME)
+
+
+def _system_agent_workspace() -> str:
+    """The system agent's own folder, made on first use: its CLAUDE.md from
+    templates/system-agent/CLAUDE.md, and a .claude/settings.json that adds the Agent
+    Operator folder as a working folder (permissions.additionalDirectories). It does not
+    live in the checkout itself: the fleet's standard blocks, HANDOFF.md and OPEN_LOOPS.md
+    would leave the checkout changed, and a changed checkout can stop updates. An existing
+    CLAUDE.md or settings file is never overwritten. Returns the path."""
+    home = SYSTEM_AGENT_HOME
+    (home / "patches").mkdir(parents=True, exist_ok=True)
+    md = home / "CLAUDE.md"
+    src = Path(__file__).resolve().parent.parent / "templates" / "system-agent" / "CLAUDE.md"
+    if not md.exists() and src.exists():
+        md.write_text(_fill_template(src.read_text()))
+    settings = home / ".claude" / "settings.json"
+    if not settings.exists():
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        repo = str(Path(__file__).resolve().parent.parent)
+        settings.write_text(json.dumps({"permissions": {"additionalDirectories": [repo]}}, indent=2) + "\n")
+    _pre_trust(str(home))
+    return str(home)
+
+
+SYSTEM_AGENT_PROMPT = (f"You are {SYSTEM_AGENT_NAME}, the system agent. Read CLAUDE.md, then say hello "
+                       "in one sentence and wait for a job.")
+
+
+def _ensure_system_agent() -> dict:
+    """Add the system agent on this Mac if it is missing; never a second one (found by its
+    persona key). {"system_agent": "already there" | "created", ...} or {"error": ...}."""
+    if any(isinstance(e, dict) and e.get("name") == SYSTEM_AGENT for e in _personas().values()):
+        return {"system_agent": "already there", "name": SYSTEM_AGENT_NAME}
+    created = _create_persona(SYSTEM_AGENT, _system_agent_workspace(), prompt=SYSTEM_AGENT_PROMPT,
+                              title=SYSTEM_AGENT_NAME)
+    if created.get("error"):
+        return {"error": created["error"], "system_agent": "not created"}
+    return {"system_agent": "created", "name": SYSTEM_AGENT_NAME, "session_id": created.get("session_id")}
+
+
+def cmd_system_agent(argv: list) -> None:
+    """fleet.py system-agent - add the system agent (OP TECH, persona system-agent) on this
+    Mac if it is missing. Safe to run again: it never makes a second one."""
+    print(json.dumps(_ensure_system_agent()))
 
 
 CLAUDE_JSON = Path.home() / ".claude.json"  # Claude Code's own per-user state (folder trust)
@@ -4946,8 +5008,8 @@ def _claude_launch(name: str, binary: str, model: str = "", resume: str = "",
     if model:
         launch += f" --model {shlex.quote(model)}"
     named = bool(name) and not (resume and _has_user_title(resume))
-    if named:
-        launch += f" --name {shlex.quote(name)}"
+    if named:  # an explicit display name ("OPERATOR") wins over the persona key
+        launch += f" --name {shlex.quote(str((entry or {}).get('title') or name))}"
     launch += _mode_flag(entry)  # chosen at create; a revive keeps it
     launch += _rc_flag()
     auth["named"] = named
@@ -5301,7 +5363,7 @@ def _mcp_create_persona(name: str, cwd: str, prompt: str, sender: str, machine: 
 
 def _create_persona(name: str, cwd: str, prompt: str = "", harness: str = "claude",
                     model: str = "", auth: str = "", skip_permissions: bool = False,
-                    permission_mode: str = "") -> dict:
+                    permission_mode: str = "", title: str = "") -> dict:
     """Spawn a long-lived CLI (claude or codex) in a detached tmux and register it.
 
     codex has no SessionStart hook, so codex personas skip the session-id wait
@@ -5309,10 +5371,12 @@ def _create_persona(name: str, cwd: str, prompt: str = "", harness: str = "claud
     model pins the CLI's --model (any live id from fleet.py models; empty = the
     CLI's own default, which is already the newest).
     permission_mode is one of this Mac's _permission_modes() (empty = no flag, Claude's
-    own default here); anything else is refused before a thing starts."""
+    own default here); anything else is refused before a thing starts.
+    title is the Claude session name to show instead of the persona name ("OPERATOR")."""
     import shlex
     import subprocess
     name = (name or "").strip()
+    title = " ".join(str(title or "").split())[:40]
     permission_mode = (permission_mode or "").strip()
     cwd = os.path.expanduser(cwd)  # so a remote 'create <name> ~/code/...' resolves to the remote's home
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}", name):
@@ -5339,7 +5403,7 @@ def _create_persona(name: str, cwd: str, prompt: str = "", harness: str = "claud
         if harness == "claude":  # the fleet standards, in the persona's own folder only
             _ensure_standard_rules(cwd)
         return _spawn_persona(name, cwd, prompt, harness, model, auth, skip_permissions,
-                              permission_mode)
+                              permission_mode, title)
 
 
 _CREATE_LOCK = __import__("threading").Lock()
@@ -5359,7 +5423,7 @@ def _pane_tail(target: str, lines: int = 30) -> str:
 
 def _spawn_persona(name: str, cwd: str, prompt: str, harness: str,
                    model: str = "", auth: str = "", skip_permissions: bool = False,
-                   permission_mode: str = "") -> dict:
+                   permission_mode: str = "", title: str = "") -> dict:
     """permission_mode starts claude in that mode (already checked against this Mac's
     list by _create_persona); bypassPermissions is the bots' mode, it never stops to
     ask (skip_permissions is the older name for it). Empty: no flag, Claude's own
@@ -5380,7 +5444,8 @@ def _spawn_persona(name: str, cwd: str, prompt: str, harness: str,
     if harness == "claude":
         # the Mac's own login when it works here (so Remote Control registers),
         # else the fleet token; the persona name is the Claude session name
-        opts = {k: v for k, v in (("auth", auth), ("permission_mode", permission_mode)) if v}
+        opts = {k: v for k, v in (("auth", auth), ("permission_mode", permission_mode),
+                                  ("title", title)) if v}
         launch, launched = _claude_launch(name, binary, model, entry=opts or None)
         _pre_trust(cwd)  # or a new folder stalls on "do you trust this folder?"
     else:
@@ -5404,6 +5469,8 @@ def _spawn_persona(name: str, cwd: str, prompt: str, harness: str,
                  "started": int(start)}  # when it was created; a revive keeps it
         if auth:
             entry["auth"] = auth
+        if title:
+            entry["title"] = title  # the shown name; a revive starts it under the same one
         if permission_mode:
             entry["permission_mode"] = permission_mode
         if permission_mode == BYPASS_MODE:
@@ -5515,17 +5582,17 @@ def cmd_revive(argv: list) -> None:
 def cmd_create(argv: list) -> None:
     """fleet.py create <name> <cwd> [prompt] [--harness codex]
     [--voice <kokoro-id>] [--model <id>] [--auth auto|login|token]
-    [--permission-mode <mode>] [--skip-permissions]
+    [--permission-mode <mode>] [--skip-permissions] [--title <shown name>]
     (model ids: fleet.py models; auth: see fleet.py auth; modes: fleet.py
     permission-modes. --skip-permissions is the older way to say bypassPermissions.
     With neither, no mode flag is passed and Claude's own default applies.)"""
     usage = ("usage: fleet.py create <name> <cwd> [prompt] [--harness codex] "
              "[--voice <kokoro-id>] [--model <id>] [--auth auto|login|token] "
-             "[--permission-mode <mode>] [--skip-permissions]")
-    opts = {"harness": "claude", "voice": "", "model": "", "auth": "", "permission-mode": ""}
+             "[--permission-mode <mode>] [--skip-permissions] [--title <shown name>]")
+    opts = {"harness": "claude", "voice": "", "model": "", "auth": "", "permission-mode": "", "title": ""}
     skip = "--skip-permissions" in argv
     argv = [a for a in argv if a != "--skip-permissions"]
-    for flag in ("harness", "voice", "model", "auth", "permission-mode"):
+    for flag in ("harness", "voice", "model", "auth", "permission-mode", "title"):
         if f"--{flag}" in argv:
             i = argv.index(f"--{flag}")
             if i + 1 >= len(argv):
@@ -5536,7 +5603,7 @@ def cmd_create(argv: list) -> None:
         sys.exit(usage)
     result = _create_persona(argv[0], argv[1], argv[2] if len(argv) > 2 else "",
                              opts["harness"], opts["model"], opts["auth"], skip,
-                             opts["permission-mode"])
+                             opts["permission-mode"], title=opts["title"])
     if opts["voice"] and result.get("session_id"):
         vsid = result["session_id"]
         _edit_personas(lambda r: r[vsid].update({"voice": opts["voice"]}) if vsid in r else None)
@@ -6310,18 +6377,22 @@ def _set_operator(machine: str, persona: str = "operator", cwd: str = "") -> dic
         if _operator_sid():
             _release_quiet(persona)
         created = _create_persona(persona, os.path.expanduser(target_cwd),
-                                  prompt=OPERATOR_IDENTITY)
+                                  prompt=OPERATOR_IDENTITY, title=persona.upper())
+        system_agent = _ensure_system_agent()  # the second agent every install gets, once
     else:
         entry = _hosts()[machine]
         ws = _remote(entry, ["operator", "workspace"], timeout=15)
         target_cwd = cwd or ws.get("path", "~/.agentoperator/operator")
         _remote(entry, ["release", persona], timeout=30)  # no-op if absent
-        created = _remote(entry, ["create", persona, target_cwd, OPERATOR_IDENTITY], timeout=90)
+        created = _remote(entry, ["create", persona, target_cwd, OPERATOR_IDENTITY,
+                                  "--title", persona.upper()], timeout=90)
+        system_agent = _remote(entry, ["system-agent"], timeout=120)
     cfg = dict(_operator_cfg(), machine=machine, persona=persona)  # keeps "triage" settings
     cfg.setdefault("interval", 600)
     _save_json(OPERATOR, cfg)
     pushed = _push_operator_cfg(machine, persona)
     return {"operator": machine, "persona": persona, "created": created,
+            "system_agent": system_agent,
             "config_pushed_to": [n for n, r in pushed.items() if r.get("operator") == machine],
             "config_failed": {n: r.get("error") or r for n, r in pushed.items()
                               if r.get("operator") != machine}}
@@ -6391,8 +6462,11 @@ def cmd_operator(argv: list) -> None:
                                  **{key: float(val) if key == "reraise_min" else val})
             _save_json(OPERATOR, cfg)
         print(json.dumps(_triage_cfg())); return
-    if argv[0] == "workspace":
-        print(json.dumps({"path": _operator_workspace()})); return
+    if argv[0] == "workspace":  # also refreshes the operator's CLAUDE.md in place, no restart
+        path = _operator_workspace()
+        if _operator_sid():  # a live operator keeps its fleet standard blocks
+            _ensure_standard_rules(path)
+        print(json.dumps({"path": path})); return
     if argv[0] == "set-config" and len(argv) >= 3:
         cfg = dict(_operator_cfg(), machine=argv[1], persona=argv[2])  # keeps "triage" settings
         cfg.setdefault("interval", 600)
@@ -6433,12 +6507,13 @@ def cmd_alert(argv: list) -> None:
 
 
 OPERATOR_IDENTITY = (
-    "You are the fleet operator. Your CLAUDE.md IS your job description — follow "
-    "it. You watch every session on every machine and connect the owner to what "
-    "matters. Use your fleet MCP tools (list_sessions, read_recent, alert_owner, "
-    "message_session) — do NOT shell out to fleet.py or ssh, and do not edit code. "
-    "You hold this conversation between wakes, so remember what you've told the owner "
-    "and don't repeat yourself. No action yet; you'll be woken to review.")
+    "You are the fleet operator. Your CLAUDE.md IS your job description: follow it. "
+    "You watch every session on every machine and connect the owner to what matters, "
+    "and you get things done: do small jobs yourself, hand long ones to a helper you start "
+    "yourself, and stay available to the owner. For fleet work use your fleet MCP tools "
+    "(list_sessions, read_recent, alert_owner, message_session). You hold this conversation "
+    "between wakes, so remember what you've told the owner and don't repeat yourself. "
+    "No action yet; you'll be woken to review.")
 
 OPERATOR_REVIEW_TAG = "[operator review]"        # persona nudge: this tag, then the diff lines
 OPERATOR_ESCALATE_TAG = "[operator escalation]"  # triage agent handing a case to the persona
@@ -10797,6 +10872,8 @@ if __name__ == "__main__":
         cmd_self_clear(sys.argv[2:])
     elif mode == "standard-rules":
         cmd_standard_rules(sys.argv[2:])
+    elif mode == "system-agent":
+        cmd_system_agent(sys.argv[2:])
     elif mode == "loops":
         cmd_loops(sys.argv[2:])
     elif mode == "loop-note":
@@ -10815,5 +10892,5 @@ if __name__ == "__main__":
         sys.exit("usage: fleet.py {log|serve|wake|register|create|adopt|adoptable|release|revive|"
                  "failover|grant|revoke|grants|dump|list|dirs|tail|msg|hosts|dashboard|token|"
                  "operator|alert|ask-approval|nag|mute|unmute|usage|quota|nudge|waiting|lineage|"
-                 "restart|launch-records|doctor|pair-allow|keep-long|handoff-rule|standard-rules|"
+                 "restart|launch-records|doctor|pair-allow|keep-long|handoff-rule|standard-rules|system-agent|"
                  "loops|loop-note|loop-defer|publish|self-clear}")
