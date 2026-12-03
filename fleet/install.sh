@@ -3,6 +3,7 @@
 # 1. Wires fleet.py `log` into the global Claude Code hooks (~/.claude/settings.json).
 # 2. Registers the fleet MCP server (user scope, all projects).
 # 3. LaunchAgents: dashboard at login, persona revive every 5 minutes.
+# 4. The "Agent Operator Start" item on the Desktop (fleet/quickstart.py; AO_NO_DESKTOP=1 skips).
 # First it checks the prerequisites (macOS, python3 3.9+, git, ssh, perl, launchctl, tmux, the
 # claude CLI) and stops before changing anything when one is missing, with the command that
 # fixes it. tmux is installed with Homebrew when brew is here. No dialogs, no sudo.
@@ -161,6 +162,18 @@ write_agent com.superorchestrator.fleet-dashboard \
 write_agent com.superorchestrator.fleet-revive \
   "<string>$PY3</string><string>$FLEET_DIR/fleet.py</string><string>revive</string>" \
   "<key>RunAtLoad</key><true/><key>StartInterval</key><integer>300</integer>"
+
+# Desktop: the "Agent Operator Start" item (fleet/quickstart.py). AO_NO_DESKTOP=1 skips it.
+if [ "${AO_NO_DESKTOP:-0}" = 1 ]; then
+  :
+elif [ ! -f "$FLEET_DIR/quickstart.py" ]; then
+  if [ "$DRY" = 1 ]; then echo "desktop: would add the Agent Operator Start item to the Desktop"; fi
+elif [ "$DRY" = 1 ]; then
+  python3 "$FLEET_DIR/quickstart.py" install-desktop --dry-run || true
+else
+  python3 "$FLEET_DIR/quickstart.py" install-desktop --python "$PY3" \
+    || echo "desktop: the Desktop item was not made (see above); the rest is installed" >&2
+fi
 
 if [ "$DRY" = 1 ]; then
   echo "dry run done. Nothing was changed."
