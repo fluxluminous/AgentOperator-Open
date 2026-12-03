@@ -4991,6 +4991,22 @@ def _mode_flag(entry: dict) -> str:
     return f" --permission-mode {shlex.quote(mode)}" if mode else ""
 
 
+def _channels_flag(entry: dict) -> str:
+    """The --channels flag for a persona that talks over a channel plugin (Telegram,
+    Discord, iMessage). Set in personas.json as
+    "channels": ["plugin:telegram@claude-plugins-official"]; revive copies the whole
+    entry, so the flag survives revives and restarts. Anything that does not look like
+    plugin:<name>@<marketplace> or server:<name> is left off."""
+    import re
+    import shlex
+    chans = (entry or {}).get("channels") or []
+    if isinstance(chans, str):
+        chans = [chans]
+    ok = [c for c in chans if isinstance(c, str)
+          and re.fullmatch(r"plugin:[\w.-]+@[\w.-]+|server:[\w.-]+", c)]
+    return f" --channels {shlex.join(ok)}" if ok else ""
+
+
 def _claude_launch(name: str, binary: str, model: str = "", resume: str = "",
                    entry: dict = None, mode: str = "") -> tuple:
     """The one place a persona's claude launch string is built (create, revive,
@@ -5011,6 +5027,7 @@ def _claude_launch(name: str, binary: str, model: str = "", resume: str = "",
     if named:  # an explicit display name ("OPERATOR") wins over the persona key
         launch += f" --name {shlex.quote(str((entry or {}).get('title') or name))}"
     launch += _mode_flag(entry)  # chosen at create; a revive keeps it
+    launch += _channels_flag(entry)  # a revive or restart keeps Telegram etc.
     launch += _rc_flag()
     auth["named"] = named
     return launch, auth
@@ -5363,7 +5380,7 @@ def _mcp_create_persona(name: str, cwd: str, prompt: str, sender: str, machine: 
 
 def _create_persona(name: str, cwd: str, prompt: str = "", harness: str = "claude",
                     model: str = "", auth: str = "", skip_permissions: bool = False,
-                    permission_mode: str = "", title: str = "") -> dict:
+                    permission_mode: str = "", title: str = "", channels=None) -> dict:
     """Spawn a long-lived CLI (claude or codex) in a detached tmux and register it.
 
     codex has no SessionStart hook, so codex personas skip the session-id wait
@@ -5372,7 +5389,9 @@ def _create_persona(name: str, cwd: str, prompt: str = "", harness: str = "claud
     CLI's own default, which is already the newest).
     permission_mode is one of this Mac's _permission_modes() (empty = no flag, Claude's
     own default here); anything else is refused before a thing starts.
-    title is the Claude session name to show instead of the persona name ("OPERATOR")."""
+    title is the Claude session name to show instead of the persona name ("OPERATOR").
+    channels are the chat channel plugins it talks over (see _channels_flag), a list or
+    one string split on commas and spaces; one that does not fit the form is refused."""
     import shlex
     import subprocess
     name = (name or "").strip()
@@ -5400,10 +5419,20 @@ def _create_persona(name: str, cwd: str, prompt: str = "", harness: str = "claud
             if permission_mode not in modes:
                 return {"error": f"unknown permission mode '{permission_mode[:40]}' (Claude on "
                                  f"{_this_machine()} has: {', '.join(modes) or 'none it could list'})"}
+        if isinstance(channels, str):
+            channels = channels.replace(",", " ").split()
+        channels = list(channels or [])
+        if channels:
+            if harness != "claude":
+                return {"error": "chat channels can only be given to a claude agent"}
+            bad = [c for c in channels if not _channels_flag({"channels": [c]})]
+            if bad:
+                return {"error": f"not a channel: {str(bad[0])[:60]!r} (use "
+                                 "plugin:<name>@<marketplace> or server:<name>)"}
         if harness == "claude":  # the fleet standards, in the persona's own folder only
             _ensure_standard_rules(cwd)
         return _spawn_persona(name, cwd, prompt, harness, model, auth, skip_permissions,
-                              permission_mode, title)
+                              permission_mode, title, channels)
 
 
 _CREATE_LOCK = __import__("threading").Lock()
@@ -5423,7 +5452,7 @@ def _pane_tail(target: str, lines: int = 30) -> str:
 
 def _spawn_persona(name: str, cwd: str, prompt: str, harness: str,
                    model: str = "", auth: str = "", skip_permissions: bool = False,
-                   permission_mode: str = "", title: str = "") -> dict:
+                   permission_mode: str = "", title: str = "", channels=None) -> dict:
     """permission_mode starts claude in that mode (already checked against this Mac's
     list by _create_persona); bypassPermissions is the bots' mode, it never stops to
     ask (skip_permissions is the older name for it). Empty: no flag, Claude's own
@@ -5445,7 +5474,7 @@ def _spawn_persona(name: str, cwd: str, prompt: str, harness: str,
         # the Mac's own login when it works here (so Remote Control registers),
         # else the fleet token; the persona name is the Claude session name
         opts = {k: v for k, v in (("auth", auth), ("permission_mode", permission_mode),
-                                  ("title", title)) if v}
+                                  ("title", title), ("channels", channels)) if v}
         launch, launched = _claude_launch(name, binary, model, entry=opts or None)
         _pre_trust(cwd)  # or a new folder stalls on "do you trust this folder?"
     else:
@@ -5475,6 +5504,8 @@ def _spawn_persona(name: str, cwd: str, prompt: str, harness: str,
             entry["permission_mode"] = permission_mode
         if permission_mode == BYPASS_MODE:
             entry["skip_permissions"] = True  # the older key, for a fleet that predates modes
+        if channels:
+            entry["channels"] = list(channels)  # a revive starts it on the same channels
     if model:
         entry["model"] = model  # for display; --resume keeps the session's model on revive
     _edit_personas(lambda r: r.__setitem__(sid, entry))
@@ -5498,6 +5529,8 @@ def _spawn_persona(name: str, cwd: str, prompt: str, harness: str,
         result["model"] = model
     if permission_mode:
         result["permission_mode"] = permission_mode
+    if channels:
+        result["channels"] = list(channels)
     if launched:
         result["auth"] = launched["auth"]
         result["remote_control"] = launched["remote_control"]
@@ -5583,16 +5616,20 @@ def cmd_create(argv: list) -> None:
     """fleet.py create <name> <cwd> [prompt] [--harness codex]
     [--voice <kokoro-id>] [--model <id>] [--auth auto|login|token]
     [--permission-mode <mode>] [--skip-permissions] [--title <shown name>]
+    [--channels <plugin:telegram@claude-plugins-official,...>]
     (model ids: fleet.py models; auth: see fleet.py auth; modes: fleet.py
     permission-modes. --skip-permissions is the older way to say bypassPermissions.
-    With neither, no mode flag is passed and Claude's own default applies.)"""
+    With neither, no mode flag is passed and Claude's own default applies.
+    --channels: the chat channel plugins it talks over, kept for revives.)"""
     usage = ("usage: fleet.py create <name> <cwd> [prompt] [--harness codex] "
              "[--voice <kokoro-id>] [--model <id>] [--auth auto|login|token] "
-             "[--permission-mode <mode>] [--skip-permissions] [--title <shown name>]")
-    opts = {"harness": "claude", "voice": "", "model": "", "auth": "", "permission-mode": "", "title": ""}
+             "[--permission-mode <mode>] [--skip-permissions] [--title <shown name>] "
+             "[--channels <list>]")
+    opts = {"harness": "claude", "voice": "", "model": "", "auth": "", "permission-mode": "",
+            "title": "", "channels": ""}
     skip = "--skip-permissions" in argv
     argv = [a for a in argv if a != "--skip-permissions"]
-    for flag in ("harness", "voice", "model", "auth", "permission-mode", "title"):
+    for flag in ("harness", "voice", "model", "auth", "permission-mode", "title", "channels"):
         if f"--{flag}" in argv:
             i = argv.index(f"--{flag}")
             if i + 1 >= len(argv):
@@ -5603,7 +5640,8 @@ def cmd_create(argv: list) -> None:
         sys.exit(usage)
     result = _create_persona(argv[0], argv[1], argv[2] if len(argv) > 2 else "",
                              opts["harness"], opts["model"], opts["auth"], skip,
-                             opts["permission-mode"], title=opts["title"])
+                             opts["permission-mode"], title=opts["title"],
+                             channels=opts["channels"])
     if opts["voice"] and result.get("session_id"):
         vsid = result["session_id"]
         _edit_personas(lambda r: r[vsid].update({"voice": opts["voice"]}) if vsid in r else None)

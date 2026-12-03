@@ -85,6 +85,14 @@ Create agent is the approval.
 > other by default; only if you switched messaging to grants does a new agent need one
 > (section 8).
 
+## Chat channels
+
+An agent can also talk to you over Telegram, Discord or iMessage through Claude Code's
+channel plugins. Set up the plugin once in Claude (see Claude's channels docs). Then
+make the agent with `fleet.py create ... --channels plugin:telegram@claude-plugins-official`,
+or add `"channels": ["plugin:telegram@claude-plugins-official"]` to an existing agent's
+entry in `personas.json`. Every revive and restart starts it with that channel again.
+
 ## Good habits
 
 - **One folder per agent.** One project, one folder, one agent. Do not share a folder.

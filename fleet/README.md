@@ -341,6 +341,15 @@ the next new agent gets when nobody chooses: the same as the last one. The app's
 New agent sheet and the `create_persona` tool both use that default; the
 approval names the mode. A mode this Mac's Claude does not list is refused.
 
+**Chat channels.** An agent that talks over a Claude Code channel plugin (Telegram,
+Discord, iMessage) is started with Claude's `--channels` flag. Create it with
+`fleet.py create ... --channels plugin:telegram@claude-plugins-official` (several:
+comma separated), or add `"channels": ["plugin:telegram@claude-plugins-official"]` to
+its entry in `personas.json`. Revive, restart and `launch-line` build the launch from
+that entry, so the channel survives them. Only `plugin:<name>@<marketplace>` and
+`server:<name>` are passed; anything else is left off (and refused at create). The
+plugin must be installed and configured first, as in Claude's channels docs.
+
 **Session handoff** (`handoff.py`, fleet standard). Each agent keeps `HANDOFF.md`
 at the root of its folder (`Status: PENDING | TAKEN <date time> | NONE`,
 `Start: NOW | WAIT_FOR_OWNER`, `Written: <date time>`, then the sections In flight,
