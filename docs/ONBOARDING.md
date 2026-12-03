@@ -27,7 +27,7 @@ Companion docs: [`../templates/agent/CLAUDE.md`](../templates/agent/CLAUDE.md)
   reaches you once (Mac notification, phone pop-up in the voice app), and it gets things
   done, small jobs itself and long ones through a helper it starts. A cheap short-lived
   triage agent does routine judgment; the operator persona gets only the hard cases.
-- **OP TECH, the system agent**, made next to the operator: it installs, updates and
+- **OP HELPER, the system agent**, made next to the operator: it installs, updates and
   fixes Agent Operator, the Mac and its tools, so the operator stays free to talk.
 - **A voice front door (the Agent Operator voice app, in `voice/`)**: a local web app, iPhone app and Mac app to talk
   to any session hands-free, with local speech-to-text and text-to-speech.
@@ -150,7 +150,7 @@ fleet.py operator triage --dry-run     # show the triage agent's full input
 `operator set` creates `~/.agentoperator/operator/`, **overwrites** its
 `CLAUDE.md` with `templates/operator/CLAUDE.md` (with your `owner_name` filled in),
 pre-trusts it, starts a fresh persona named `operator` (shown as `OPERATOR` in the
-Claude apps and the voice app), adds the system agent OP TECH if this Mac has none
+Claude apps and the voice app), adds the system agent OP HELPER if this Mac has none
 (`fleet.py system-agent`, below), and pushes the same
 `operator.json` to every host so only that host runs the heartbeat. To use your
 own job description instead, put it at `~/.agentoperator/owner/OPERATOR.md` (it
@@ -159,12 +159,12 @@ replaces the default whole); for a few extra standing rules, use
 Never edit the live copy. For fleet work the operator uses its fleet MCP tools
 (`list_sessions` with `compact=true`, `read_recent`, `alert_owner`, `message_session`,
 `wake_session`). It may also run commands, install things and edit files itself; system
-work that takes more than a few minutes it hands to OP TECH, project work to that
+work that takes more than a few minutes it hands to OP HELPER, project work to that
 project's agent, and stays available.
 
-**The system agent (OP TECH).** `fleet.py system-agent` adds it on this Mac if it is
+**The system agent (OP HELPER).** `fleet.py system-agent` adds it on this Mac if it is
 missing and never makes a second one (`operator set` runs it too). Its folder is
-`~/.agentoperator/system-agent/` (persona `system-agent`, shown as `OP TECH`), with
+`~/.agentoperator/system-agent/` (persona `system-agent`, shown as `OP HELPER`), with
 `CLAUDE.md` from `templates/system-agent/CLAUDE.md` and a `.claude/settings.json` that
 adds the Agent Operator folder as a working folder. It works on the checkout but does
 not live in it, so the checkout stays clean for updates; it keeps its fixes as patches

@@ -285,8 +285,22 @@ def test_a_title_is_the_shown_name_and_the_key_stays(fl, tmp_path):
     assert " --name OPERATOR" in fl._w.launch()
     entry = next(iter(fl._personas().values()))
     assert entry["name"] == "operator" and entry["title"] == "OPERATOR"
-    launch, _ = fl._claude_launch("system-agent", "/opt/bin/claude", entry={"title": "OP TECH"})
-    assert " --name 'OP TECH'" in launch
+    launch, _ = fl._claude_launch("system-agent", "/opt/bin/claude", entry={"title": "OP HELPER"})
+    assert " --name 'OP HELPER'" in launch
+
+
+def test_a_revive_drops_a_retired_name_but_keeps_one_the_owner_chose(fl, tmp_path, monkeypatch):
+    """A system agent made as OP TECH carries that Claude name; a resume normally keeps a
+    chosen name, but a retired fleet name gives way to the registry's new title."""
+    jsonl = tmp_path / "s.jsonl"
+    monkeypatch.setattr(fleet, "_session_jsonl", lambda sid: str(jsonl))
+    entry = {"title": "OP HELPER"}
+    jsonl.write_text('{"type":"custom-title","customTitle":"OP TECH","sessionId":"s1"}\n')
+    launch, _ = fl._claude_launch("system-agent", "/opt/bin/claude", resume="s1", entry=entry)
+    assert " --name 'OP HELPER'" in launch
+    jsonl.write_text('{"type":"custom-title","customTitle":"Fixer","sessionId":"s1"}\n')
+    launch, _ = fl._claude_launch("system-agent", "/opt/bin/claude", resume="s1", entry=entry)
+    assert "--name" not in launch  # the owner's own /rename survives a revive
 
 
 def test_odd_names_are_quoted(fl):

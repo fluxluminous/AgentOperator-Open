@@ -28,12 +28,12 @@ passes your answer on, or nudges the agent that is slow.
 Talk to the operator first, because you do not need to remember which agent does what.
 Say what you want. The operator finds the right agent, or offers to make one.
 
-## OP TECH, the system agent
+## OP HELPER, the system agent
 
-Besides the operator, everyone gets one more agent: **OP TECH**. Its job is the system
+Besides the operator, everyone gets one more agent: **OP HELPER**. Its job is the system
 itself: installing, updating and fixing Agent Operator, your Mac and the tools your agents
 use. The operator hands it any system job that takes more than a few minutes and tells
-you the result, so you rarely talk to OP TECH directly (you can: say "Hey OP TECH").
+you the result, so you rarely talk to OP HELPER directly (you can: say "Hey OP HELPER").
 
 It lives in its own folder (`~/.agentoperator/system-agent`) and works on the Agent
 Operator folder. It keeps its fixes so that an update never loses them or gets stuck on

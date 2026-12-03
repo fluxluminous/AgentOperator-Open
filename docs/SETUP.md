@@ -118,19 +118,22 @@ Optional settings (both files are gitignored, and every key has a default):
 `cp voice/config/site.example.json voice/config/site.json` (set `owner_name`; the other keys
 are for building the iPhone app yourself or for Tailscale).
 
-## 5. The operator and OP TECH
+## 5. The operator and OP HELPER
 
 ```bash
 python3 ~/code/AgentOperator/fleet/fleet.py operator set "$(hostname -s)"   # the operator, shown as OPERATOR
-python3 ~/code/AgentOperator/fleet/fleet.py system-agent                    # OP TECH, the system agent
+python3 ~/code/AgentOperator/fleet/fleet.py system-agent                    # OP HELPER, the system agent
 ```
 
 `operator set` writes `~/.agentoperator/operator/CLAUDE.md` from
 `templates/operator/CLAUDE.md`, starts the operator fresh (persona `operator`, shown as
-`OPERATOR`) and also adds OP TECH. `system-agent` adds OP TECH (persona `system-agent`,
-folder `~/.agentoperator/system-agent`, shown as `OP TECH`) only when it is missing, so the
+`OPERATOR`) and also adds OP HELPER. `system-agent` adds OP HELPER (persona `system-agent`,
+folder `~/.agentoperator/system-agent`, shown as `OP HELPER`) only when it is missing, so the
 second line is safe on every run, also on an existing install, and never restarts the
-operator. Run both from this Mac's own Terminal or an agent here, so the tmux server starts
+operator. On an install whose system agent is still called OP TECH (its earlier name), it
+renames it to OP HELPER in place: the registry, its `CLAUDE.md` (only the name changes), and
+its Claude name (typed as `/rename` when it is idle, else at its next revive). Never a
+second agent. `operator workspace` does the same. Run both from this Mac's own Terminal or an agent here, so the tmux server starts
 inside the owner's login.
 
 Expected: `operator set` prints JSON with `"created"` and `"system_agent"`; `system-agent`

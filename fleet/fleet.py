@@ -95,7 +95,10 @@ OPERATOR_TITLE = "OPERATOR"  # the operator's shown name (its Claude session nam
 # The system agent: the second agent every install gets, for installing, updating and fixing
 # Agent Operator, the Mac and its tools (templates/system-agent/CLAUDE.md). Its display name
 # lives in this one line; the persona key and folder stay put, so a rename never makes a second one.
-SYSTEM_AGENT_NAME = "OP TECH"
+SYSTEM_AGENT_NAME = "OP HELPER"
+# Earlier display names. An install made under one is renamed in place by `fleet.py
+# system-agent` or `operator workspace` (_rename_system_agent): same persona, same session.
+SYSTEM_AGENT_OLD_NAMES = ("OP TECH",)
 SYSTEM_AGENT = "system-agent"  # persona key (fleet name), never shown as the title
 SYSTEM_AGENT_HOME = Path.home() / ".agentoperator" / SYSTEM_AGENT
 WAKE_LOG_DIR = FLEET_DIR / "wake-logs"
@@ -472,7 +475,11 @@ def _ensure_system_agent() -> dict:
     """Add the system agent on this Mac if it is missing; never a second one (found by its
     persona key). {"system_agent": "already there" | "created", ...} or {"error": ...}."""
     if any(isinstance(e, dict) and e.get("name") == SYSTEM_AGENT for e in _personas().values()):
-        return {"system_agent": "already there", "name": SYSTEM_AGENT_NAME}
+        out = {"system_agent": "already there", "name": SYSTEM_AGENT_NAME}
+        renamed = _rename_system_agent()
+        if renamed:
+            out["renamed"] = renamed
+        return out
     created = _create_persona(SYSTEM_AGENT, _system_agent_workspace(), prompt=SYSTEM_AGENT_PROMPT,
                               title=SYSTEM_AGENT_NAME)
     if created.get("error"):
@@ -480,9 +487,57 @@ def _ensure_system_agent() -> dict:
     return {"system_agent": "created", "name": SYSTEM_AGENT_NAME, "session_id": created.get("session_id")}
 
 
+def _rename_system_agent() -> dict:
+    """Bring an existing system agent made under an older name (SYSTEM_AGENT_OLD_NAMES) to
+    SYSTEM_AGENT_NAME, in place: never a second agent, never a restart.
+    - personas.json: its "title" (the name a revive or restart starts it under);
+    - its CLAUDE.md: each old name replaced, everything else (its own notes, the fleet's
+      standard blocks) kept;
+    - the running session's Claude name: asked of the voice bridge (`/rename`, typed only when
+      the session is idle, queued up to 15 minutes); without a bridge, the next revive or
+      restart names it (_claude_launch).
+    {} when there was nothing to do, else {"from", "to", "claude_md", "claude_name"}."""
+    found = next(((sid, e) for sid, e in _personas().items()
+                  if isinstance(e, dict) and e.get("name") == SYSTEM_AGENT), None)
+    if not found:
+        return {}
+    sid, entry = found
+    out = {}
+    old = entry.get("title")
+    if old in SYSTEM_AGENT_OLD_NAMES:
+        def retitle(reg):
+            if isinstance(reg.get(sid), dict):
+                reg[sid]["title"] = SYSTEM_AGENT_NAME
+        _edit_personas(retitle)
+        out.update({"from": old, "to": SYSTEM_AGENT_NAME})
+        import urllib.parse
+        live = _follow(sid)[-1]
+        r = _ble("POST", "/api/sessions/" + urllib.parse.quote(live, safe="") + "/rename",
+                 {"name": SYSTEM_AGENT_NAME, "when_idle": True, "by": "fleet:system-agent"}, 30)
+        if r.get("queued"):
+            out["claude_name"] = "queued for its next idle moment"
+        elif r.get("ok") is False or r.get("code"):
+            out["claude_name"] = f"at its next revive or restart ({r.get('code') or 'refused'})"
+        else:
+            out["claude_name"] = "renamed"
+    md = SYSTEM_AGENT_HOME / "CLAUDE.md"
+    try:
+        text = md.read_text()
+    except OSError:
+        text = ""
+    new = text
+    for name in SYSTEM_AGENT_OLD_NAMES:
+        new = new.replace(name, SYSTEM_AGENT_NAME)
+    if new != text:
+        _atomic_write(md, new)
+        out["claude_md"] = "updated"
+    return out
+
+
 def cmd_system_agent(argv: list) -> None:
-    """fleet.py system-agent - add the system agent (OP TECH, persona system-agent) on this
-    Mac if it is missing. Safe to run again: it never makes a second one."""
+    """fleet.py system-agent - add the system agent (OP HELPER, persona system-agent) on this
+    Mac if it is missing. Safe to run again: it never makes a second one, and an existing one
+    made under an older name is renamed in place (_rename_system_agent)."""
     print(json.dumps(_ensure_system_agent()))
 
 
@@ -4816,6 +4871,17 @@ def _launch_auth(name: str, entry: dict = None, mode: str = "") -> dict:
     return {"prefix": "", **rec}
 
 
+def _title_retired(session_id: str, entry: dict = None) -> bool:
+    """True when the session still carries a display name the fleet has since retired
+    (SYSTEM_AGENT_OLD_NAMES) and its registry entry names another: a revive then starts it
+    under the new name instead of keeping the old one as if the owner had chosen it."""
+    title = str((entry or {}).get("title") or "")
+    if not title or title in SYSTEM_AGENT_OLD_NAMES:
+        return False
+    path = _session_jsonl(session_id)
+    return bool(path) and _transcript_meta(Path(path)).get("title") in SYSTEM_AGENT_OLD_NAMES
+
+
 def _has_user_title(session_id: str) -> bool:
     """True when the session already carries a name someone chose (/rename or
     --name write a custom-title record). A resume keeps that name by itself, so
@@ -5023,7 +5089,8 @@ def _claude_launch(name: str, binary: str, model: str = "", resume: str = "",
         launch += f" --resume {shlex.quote(resume)}"
     if model:
         launch += f" --model {shlex.quote(model)}"
-    named = bool(name) and not (resume and _has_user_title(resume))
+    named = bool(name) and not (resume and _has_user_title(resume)
+                                and not _title_retired(resume, entry))
     if named:  # an explicit display name ("OPERATOR") wins over the persona key
         launch += f" --name {shlex.quote(str((entry or {}).get('title') or name))}"
     launch += _mode_flag(entry)  # chosen at create; a revive keeps it
@@ -6504,7 +6571,11 @@ def cmd_operator(argv: list) -> None:
         path = _operator_workspace()
         if _operator_sid():  # a live operator keeps its fleet standard blocks
             _ensure_standard_rules(path)
-        print(json.dumps({"path": path})); return
+        out = {"path": path}
+        renamed = _rename_system_agent()  # a system agent made under an older name, in place
+        if renamed:
+            out["system_agent_renamed"] = renamed
+        print(json.dumps(out)); return
     if argv[0] == "set-config" and len(argv) >= 3:
         cfg = dict(_operator_cfg(), machine=argv[1], persona=argv[2])  # keeps "triage" settings
         cfg.setdefault("interval", 600)

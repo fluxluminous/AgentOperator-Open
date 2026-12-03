@@ -42,9 +42,12 @@ Mac (optional): [`docs/MULTI-MAC.md`](../docs/MULTI-MAC.md).
   the CLI's own newest default). `--title <name>` shows the agent under that name in
   the Claude apps instead of its persona name (the operator is `operator`, shown as
   `OPERATOR`).
-- `fleet.py system-agent` · add OP TECH, the system agent (persona `system-agent`,
+- `fleet.py system-agent` · add OP HELPER, the system agent (persona `system-agent`,
   folder `~/.agentoperator/system-agent`, `templates/system-agent/CLAUDE.md`), on this
-  Mac if it is missing; never a second one. `operator set` runs it too. Its shown name
+  Mac if it is missing; never a second one. `operator set` runs it too. One made under an
+  older name (`SYSTEM_AGENT_OLD_NAMES`: OP TECH) is renamed in place, also by
+  `operator workspace`: registry title, its CLAUDE.md, and its Claude name (`/rename` through
+  the bridge when idle, else at the next revive). Its shown name
   is `SYSTEM_AGENT_NAME` in `fleet.py`.
 - `fleet.py models [--refresh]` · the models Anthropic offers **right now**,
   read live from `/v1/models` (id, display name, real context window), cached

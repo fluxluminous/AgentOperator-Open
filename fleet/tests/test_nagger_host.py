@@ -172,6 +172,40 @@ def test_system_agent_is_added_once(fleet_dir, monkeypatch, tmp_path):
     assert (home / "CLAUDE.md").read_text() == "mine"  # an existing CLAUDE.md is never overwritten
 
 
+def test_an_op_tech_install_is_renamed_in_place_never_a_second_agent(fleet_dir, monkeypatch, tmp_path):
+    """An install made when the system agent was called OP TECH: `fleet.py system-agent` (and
+    `operator workspace`) give it the new name in personas.json, its CLAUDE.md and Claude
+    itself, keep everything else, and never create another agent."""
+    home = tmp_path / "sysagent"
+    home.mkdir()
+    monkeypatch.setattr(fleet, "SYSTEM_AGENT_HOME", home)
+    (home / "CLAUDE.md").write_text("# OP TECH\nYou are OP TECH, the system agent.\nMy own note.\n")
+    reg = {"sid1": {"name": fleet.SYSTEM_AGENT, "cwd": str(home), "title": "OP TECH"}}
+    monkeypatch.setattr(fleet, "_personas", lambda: json.loads(json.dumps(reg)))
+    monkeypatch.setattr(fleet, "_edit_personas", lambda mutate: mutate(reg))
+    monkeypatch.setattr(fleet, "_follow", lambda sid, succ=None: [sid, "sid1-live"])
+    monkeypatch.setattr(fleet, "_create_persona", lambda *a, **k: pytest.fail("made a second agent"))
+    calls = []
+    monkeypatch.setattr(fleet, "_ble", lambda m, path, body=None, t=30, headers=None:
+                        calls.append((m, path, body)) or {"queued": True})
+    out = fleet._ensure_system_agent()
+    assert out["system_agent"] == "already there" and out["name"] == "OP HELPER"
+    assert out["renamed"]["from"] == "OP TECH" and out["renamed"]["to"] == "OP HELPER"
+    assert reg["sid1"]["title"] == "OP HELPER" and reg["sid1"]["name"] == fleet.SYSTEM_AGENT
+    assert (home / "CLAUDE.md").read_text() == "# OP HELPER\nYou are OP HELPER, the system agent.\nMy own note.\n"
+    assert calls == [("POST", "/api/sessions/sid1-live/rename",
+                      {"name": "OP HELPER", "when_idle": True, "by": "fleet:system-agent"})]
+    again = fleet._ensure_system_agent()  # second run: nothing left to do
+    assert "renamed" not in again and len(calls) == 1
+    # operator workspace does the same for an install it finds under the old name
+    reg["sid1"]["title"] = "OP TECH"
+    (home / "CLAUDE.md").write_text("OP TECH")
+    monkeypatch.setattr(fleet, "_operator_workspace", lambda: str(tmp_path / "op"))
+    monkeypatch.setattr(fleet, "_operator_sid", lambda: "")
+    fleet.cmd_operator(["workspace"])
+    assert reg["sid1"]["title"] == "OP HELPER" and (home / "CLAUDE.md").read_text() == "OP HELPER"
+
+
 def test_operator_template_lets_the_operator_act(fleet_dir):
     md = fleet._fill_template((Path(fleet.__file__).resolve().parent.parent
                                / "templates" / "operator" / "CLAUDE.md").read_text())
