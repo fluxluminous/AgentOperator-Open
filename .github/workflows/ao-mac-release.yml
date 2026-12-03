@@ -66,7 +66,7 @@ jobs:
           FLEETVOICE_SIGN_ID: "-"
         run: scripts/build.sh
 
-      - name: Check the bundle
+      - name: Check signature and Info.plist
         run: |
           set -euo pipefail
           lipo -info "$APP/Contents/MacOS/AgentOperator"
@@ -74,14 +74,32 @@ jobs:
           codesign -dv --verbose=2 "$APP" 2>&1
           plutil -p "$APP/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c 'Print NSMicrophoneUsageDescription' "$APP/Contents/Info.plist"
-          /usr/libexec/PlistBuddy -c 'Print NSAppTransportSecurity:NSAllowsLocalNetworking' "$APP/Contents/Info.plist"
-          strings -a "$APP/Contents/MacOS/AgentOperator" | grep -q 'http://127.0.0.1:8010/' || { echo "default bridge address missing" >&2; exit 1; }
+
+      - name: Check local networking allowed
+        run: /usr/libexec/PlistBuddy -c 'Print NSAppTransportSecurity:NSAllowsLocalNetworking' "$APP/Contents/Info.plist"
+
+      # Text runs go to a file first: `strings | grep -q` fails under pipefail (SIGPIPE).
+      - name: Check default bridge is this Mac
+        run: |
+          set -euo pipefail
+          strings -a -n 6 "$APP/Contents/MacOS/"* > "$RUNNER_TEMP/strings.txt"
+          wc -l "$RUNNER_TEMP/strings.txt"
+          grep -c 'http://127.0.0.1:8010/' "$RUNNER_TEMP/strings.txt"
+
+      - name: Check no tailnet address
+        run: |
+          set -uo pipefail
           # No other machine's address: no tailnet names and no tailnet (100.64.0.0/10) addresses.
-          tailnet='\.ts\.net([^a-z0-9]|$)|(^|[^0-9.])100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}'
-          if grep -rIlE -e "$tailnet" "$APP" || strings -a -n 6 "$APP/Contents/MacOS/"* | grep -E "$tailnet"; then
-            echo "the bundle names a tailnet address" >&2; exit 1
-          fi
-          cd voice/desktop/build
+          tailnet='\.ts\.net([^a-z0-9]|$)|(^|[^0-9.])100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}([^0-9.]|$)'
+          hits=0
+          grep -rIlE -e "$tailnet" "$APP" && hits=1
+          grep -E "$tailnet" "$RUNNER_TEMP/strings.txt" && hits=1
+          [ "$hits" = 0 ] || { echo "the bundle names a tailnet address (above)" >&2; exit 1; }
+          echo "no tailnet address"
+
+      - name: Checksum
+        working-directory: voice/desktop/build
+        run: |
           shasum -a 256 AgentOperator.zip > AgentOperator.zip.sha256
           cat AgentOperator.zip.sha256
           ls -l AgentOperator.zip
