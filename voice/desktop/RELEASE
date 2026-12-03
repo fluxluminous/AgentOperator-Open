@@ -3,5 +3,5 @@
 # .github/workflows/ao-mac-release.yml builds it), then set version and sha256 here from the
 # release's AgentOperator.zip.sha256.
 repo=fluxluminous/AgentOperator-Open
-version=
-sha256=
+version=0.1.1
+sha256=34d4d85acad6044d048d445d3b4fcf3bd18c47fb5943f392f23145865793865b
