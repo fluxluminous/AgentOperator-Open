@@ -154,13 +154,14 @@ def test_system_agent_is_added_once(fleet_dir, monkeypatch, tmp_path):
     reg = {}
 
     def create(name, cwd, prompt="", **k):
-        reg["sid1"] = {"name": name, "cwd": cwd, "title": k.get("title")}
+        reg["sid1"] = {"name": name, "cwd": cwd, "title": k.get("title"), "hidden": k.get("hidden")}
         return {"created": name, "session_id": "sid1"}
     monkeypatch.setattr(fleet, "_create_persona", create)
     monkeypatch.setattr(fleet, "_personas", lambda: dict(reg))
     first = fleet._ensure_system_agent()
     assert first["system_agent"] == "created"
     assert reg["sid1"]["name"] == fleet.SYSTEM_AGENT and reg["sid1"]["title"] == fleet.SYSTEM_AGENT_NAME
+    assert reg["sid1"]["hidden"] is True
     assert fleet._ensure_system_agent()["system_agent"] == "already there"  # never a second one
     md = (home / "CLAUDE.md").read_text()
     assert fleet.SYSTEM_AGENT_NAME in md and "{{" not in md
@@ -172,10 +173,11 @@ def test_system_agent_is_added_once(fleet_dir, monkeypatch, tmp_path):
     assert (home / "CLAUDE.md").read_text() == "mine"  # an existing CLAUDE.md is never overwritten
 
 
-def test_an_op_tech_install_is_renamed_in_place_never_a_second_agent(fleet_dir, monkeypatch, tmp_path):
-    """An install made when the system agent was called OP TECH: `fleet.py system-agent` (and
-    `operator workspace`) give it the new name in personas.json, its CLAUDE.md and Claude
-    itself, keep everything else, and never create another agent."""
+def test_a_visible_op_tech_is_converted_to_the_hidden_agent_never_a_second_one(fleet_dir, monkeypatch, tmp_path):
+    """An install made when the system agent was a visible "OP TECH" with Remote Control:
+    `fleet.py system-agent` marks it hidden, renames it, keeps its CLAUDE.md (names swapped, a
+    short hidden note added once), restarts it only through the fleet's idle-only restart,
+    and never creates another agent. Busy: it says the session keeps Remote Control."""
     home = tmp_path / "sysagent"
     home.mkdir()
     monkeypatch.setattr(fleet, "SYSTEM_AGENT_HOME", home)
@@ -185,25 +187,53 @@ def test_an_op_tech_install_is_renamed_in_place_never_a_second_agent(fleet_dir, 
     monkeypatch.setattr(fleet, "_edit_personas", lambda mutate: mutate(reg))
     monkeypatch.setattr(fleet, "_follow", lambda sid, succ=None: [sid, "sid1-live"])
     monkeypatch.setattr(fleet, "_create_persona", lambda *a, **k: pytest.fail("made a second agent"))
-    calls = []
-    monkeypatch.setattr(fleet, "_ble", lambda m, path, body=None, t=30, headers=None:
-                        calls.append((m, path, body)) or {"queued": True})
+    restarts = []
+    monkeypatch.setattr(fleet, "_restart_session", lambda ref, mode="now", **k:
+                        restarts.append((ref, mode)) or {"state": "busy", "why": "it is in the middle of a turn"})
     out = fleet._ensure_system_agent()
-    assert out["system_agent"] == "already there" and out["name"] == "OP HELPER"
-    assert out["renamed"]["from"] == "OP TECH" and out["renamed"]["to"] == "OP HELPER"
-    assert reg["sid1"]["title"] == "OP HELPER" and reg["sid1"]["name"] == fleet.SYSTEM_AGENT
-    assert (home / "CLAUDE.md").read_text() == "# OP HELPER\nYou are OP HELPER, the system agent.\nMy own note.\n"
-    assert calls == [("POST", "/api/sessions/sid1-live/rename",
-                      {"name": "OP HELPER", "when_idle": True, "by": "fleet:system-agent"})]
-    again = fleet._ensure_system_agent()  # second run: nothing left to do
-    assert "renamed" not in again and len(calls) == 1
-    # operator workspace does the same for an install it finds under the old name
-    reg["sid1"]["title"] = "OP TECH"
-    (home / "CLAUDE.md").write_text("OP TECH")
+    assert out["system_agent"] == "already there" and out["hidden"] is True
+    conv = out["converted"]
+    assert conv["renamed"] == {"from": "OP TECH", "to": "OPERATOR SUPPORT"}
+    assert "keeps Remote Control" in conv["session"] and "middle of a turn" in conv["session"]
+    assert restarts == [("sid1-live", "now")]  # the idle-only restart, never "interrupt"
+    assert reg["sid1"]["hidden"] is True and reg["sid1"]["title"] == "OPERATOR SUPPORT"
+    md = (home / "CLAUDE.md").read_text()
+    assert md.startswith("# OPERATOR SUPPORT\nYou are OPERATOR SUPPORT, the system agent.\nMy own note.\n")
+    assert md.count(fleet.HIDDEN_NOTE_MARK) == 1 and "The owner never talks to you" in md
+    again = fleet._ensure_system_agent()  # second run: already hidden, nothing left to do
+    assert "converted" not in again and len(restarts) == 1
+    assert (home / "CLAUDE.md").read_text() == md
+    # idle: restarted now, so Remote Control is gone at once
+    reg["sid1"].pop("hidden")
+    monkeypatch.setattr(fleet, "_restart_session", lambda ref, mode="now", **k: {"state": "restarted"})
+    assert "no Remote Control" in fleet._ensure_system_agent()["converted"]["session"]
+    # operator workspace converts too, but restarts nothing
+    reg["sid1"].pop("hidden")
+    monkeypatch.setattr(fleet, "_restart_session", lambda *a, **k: pytest.fail("workspace restarted it"))
     monkeypatch.setattr(fleet, "_operator_workspace", lambda: str(tmp_path / "op"))
     monkeypatch.setattr(fleet, "_operator_sid", lambda: "")
     fleet.cmd_operator(["workspace"])
-    assert reg["sid1"]["title"] == "OP HELPER" and (home / "CLAUDE.md").read_text() == "OP HELPER"
+    assert reg["sid1"]["hidden"] is True
+
+
+def test_a_new_system_agent_is_created_hidden(fleet_dir, monkeypatch, tmp_path):
+    monkeypatch.setattr(fleet, "SYSTEM_AGENT_HOME", tmp_path / "sysagent")
+    monkeypatch.setattr(fleet, "_pre_trust", lambda p: None)
+    monkeypatch.setattr(fleet, "_personas", lambda: {})
+    kw = {}
+    monkeypatch.setattr(fleet, "_create_persona", lambda *a, **k: kw.update(k) or {"session_id": "s"})
+    out = fleet._ensure_system_agent()
+    assert out["system_agent"] == "created" and out["hidden"] is True
+    assert kw["hidden"] is True and kw["title"] == "OPERATOR SUPPORT"
+
+
+def test_a_hidden_agents_wait_goes_to_the_operator_never_the_owner(fleet_dir):
+    v = {"name": "OPERATOR SUPPORT", "machine": "kitchenmac", "state": "needs_attention",
+         "summary": "Allow brew install?", "hidden": True, "ask": "", "persona": True}
+    assert fleet._owner_wait_class(v, {}, "s1") == "operator"
+    assert fleet._owner_wait_class(dict(v, hidden=False), {}, "s1") == "owner"
+    lines, *_ = fleet._fleet_triggers({"s1": dict(v, age_m=5, inbox={})}, {}, 30)
+    assert lines == []  # never in triage's diff, so never alerted to the owner from there
 
 
 def test_operator_template_lets_the_operator_act(fleet_dir):

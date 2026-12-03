@@ -20,8 +20,9 @@ conversation, so new Claude Code features keep working.
 - **The operator**: the agent you talk to. It watches the others and gets things done,
   small jobs itself and long ones through a helper it starts. A cheap triage step decides
   what is worth interrupting you for; you hear about it once, consolidated.
-- **OP HELPER, the system agent**: made with the operator, it installs, updates and fixes
-  Agent Operator, the Mac and its tools.
+- **The operator's support agent**: a hidden agent made with the operator that installs,
+  updates and fixes Agent Operator, the Mac and its tools. You never talk to it; the
+  operator does, and tells you the result.
 - **Voice**: a local web app, an iPhone app and a Mac app. Local speech to text and
   text to speech (free, on your Mac), push to talk or hands-free, Bluetooth buttons.
 - **Shared conventions**: session handoffs, open loops, files for you, live handoff
@@ -57,7 +58,7 @@ cd ~/code/AgentOperator
 fleet/.venv/bin/pip install -r fleet/requirements.txt
 fleet/install.sh
 
-# The operator and OP HELPER, the system agent
+# The operator (and its hidden support agent)
 python3 fleet/fleet.py operator set "$(hostname -s)"
 
 # The voice app: local speech on :8000, bridge and web app on :8010, then the phone link
@@ -80,7 +81,7 @@ python3 fleet/fleet.py create atlasbot ~/code/AtlasBot "Read CLAUDE.md, then say
 ```
 
 The operator's job description is [`templates/operator/CLAUDE.md`](templates/operator/CLAUDE.md);
-OP HELPER's is [`templates/system-agent/CLAUDE.md`](templates/system-agent/CLAUDE.md).
+its support agent's is [`templates/system-agent/CLAUDE.md`](templates/system-agent/CLAUDE.md).
 Recommended rules for every agent are in [`templates/session-rules.md`](templates/session-rules.md).
 
 ## Connect your iPhone

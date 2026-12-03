@@ -498,3 +498,19 @@ def test_wake_words_match_the_page():
     assert line, "web/wake.js: WAKE_WORDS must stay one line of JSON"
     page = json.loads(line.group(1))
     assert page == {w: {"quiet": bool(spec.get("quiet"))} for w, spec in WAKE_WORDS.items()}
+
+
+def test_a_hidden_agent_is_never_a_wake_target():
+    """The fleet's hidden support agent (roster row hidden_agent) cannot be woken by name, and
+    "hey op helper" or "hey operator support" never reach it or the operator by mistake."""
+    from app.wake import match_wake, roster_targets
+    rows = [{"session_id": "op1", "name": "OPERATOR", "cwd": "/Users/alex/.agentoperator/operator",
+             "attachable": True, "live": True},
+            {"session_id": "sys1", "name": "OPERATOR SUPPORT", "cwd": "/Users/alex/.agentoperator/system-agent",
+             "attachable": True, "live": True, "hidden_agent": True}]
+    t = roster_targets(rows)
+    assert [x["id"] for x in t] == ["op1"]
+    assert (match_wake("hey operator, what is open", t, aliases={}) or {}).get("id") == "op1"
+    for said in ("hey operator support", "hey system agent", "hey op helper"):
+        got = match_wake(said, t, aliases={})
+        assert not got or got.get("id") != "sys1"

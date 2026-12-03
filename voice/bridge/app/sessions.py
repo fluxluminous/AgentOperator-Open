@@ -60,6 +60,18 @@ def internal_cwd(cwd: str | None, home: Path = HOME) -> bool:
     return cwd == local or cwd.startswith(local + os.sep) or bool(_FLEET_HOME_RE.match(cwd))
 
 
+def is_hidden_row(row: dict, registry: dict) -> bool:
+    """True when the row is a hidden fleet persona's (its registry entry says "hidden": true)."""
+    e = claudeapp._entry_for(row, registry) if registry else None
+    return isinstance(e, dict) and bool(e.get("hidden"))
+
+
+def public_rows(rows: list[dict]) -> list[dict]:
+    """The rows anyone may see or address: without the fleet's hidden agents (hidden_agent).
+    The app's session list, the wake-name targets and live handoff all read through this."""
+    return [r for r in rows if not r.get("hidden_agent")]
+
+
 # --------------------------------------------------------------------------
 # Errors (mapped to HTTP codes in main.py)
 # --------------------------------------------------------------------------
@@ -1138,7 +1150,22 @@ class SessionManager:
         restarts.annotate(rows, self.persona_loader(), self.machine,
                           {m: d.get("personas") or [] for m, d in self.remote_cache.items() if d.get("ok")})
         await asyncio.to_thread(self._annotate_claude_app, rows)
+        await asyncio.to_thread(self._annotate_hidden, rows)
         return rows
+
+    def _annotate_hidden(self, rows: list[dict]) -> None:
+        """hidden_agent (and internal) on the rows of a hidden fleet persona: persona entry
+        "hidden": true (fleet.py _is_hidden), the operator's support agent. Such rows stay in
+        the roster for the bridge's own lookups (an agent answering its terminal prompt), but
+        everything shown or spoken drops them (public_rows: the app's lists, wake names, live
+        handoff)."""
+        local = claudeapp.load_registry(self.personas_path)
+        remote = {m: d.get("registry") or {} for m, d in self.remote_cache.items() if d.get("ok")}
+        for r in rows:
+            reg = local if r.get("machine") == self.machine else remote.get(r.get("machine")) or {}
+            if is_hidden_row(r, reg):
+                r["hidden_agent"] = True
+                r["internal"] = True
 
     async def _follow_cleared(self, agents: list[dict]) -> None:
         """A local relay whose session id is no longer live (/clear, a restart) follows the

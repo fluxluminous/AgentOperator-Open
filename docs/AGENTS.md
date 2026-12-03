@@ -28,17 +28,13 @@ passes your answer on, or nudges the agent that is slow.
 Talk to the operator first, because you do not need to remember which agent does what.
 Say what you want. The operator finds the right agent, or offers to make one.
 
-## OP HELPER, the system agent
+## Behind the operator: its support agent
 
-Besides the operator, everyone gets one more agent: **OP HELPER**. Its job is the system
-itself: installing, updating and fixing Agent Operator, your Mac and the tools your agents
-use. The operator hands it any system job that takes more than a few minutes and tells
-you the result, so you rarely talk to OP HELPER directly (you can: say "Hey OP HELPER").
-
-It lives in its own folder (`~/.agentoperator/system-agent`) and works on the Agent
-Operator folder. It keeps its fixes so that an update never loses them or gets stuck on
-them, and it asks you the same things the operator does before spending money, sending
-messages or deleting anything.
+The operator has a hidden support agent for the system itself: installing, updating and
+fixing Agent Operator, your Mac and the tools your agents use. You never talk to it and
+never see it in the apps; the operator gives it jobs, answers its questions, and tells you
+the result in plain words. Anything only you can decide (spending money, deleting things)
+still comes to you, through the operator.
 
 ## When to make a new agent (and when not to)
 

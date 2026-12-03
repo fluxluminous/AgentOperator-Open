@@ -1015,12 +1015,27 @@ async def handoff_resume(request: Request):
     return {"ok": True, "handoff": view(h)}
 
 
+HIDDEN_REFUSAL = {"ok": False, "code": "hidden",
+                  "detail": "That is the operator's hidden support agent: the owner is never put through to it. "
+                            "Relay its question to the owner in your own words."}
+
+
+def _hidden_target(request: Request, to: dict) -> bool:
+    """True when `to` is one of the fleet's hidden agents (the roster marks it hidden_agent):
+    never the target of a live handoff."""
+    sid = to.get("session_id")
+    rows = getattr(getattr(request.app.state, "mgr", None), "_last_rows", None) or []
+    return bool(sid) and any(r.get("session_id") == sid and r.get("hidden_agent") for r in rows)
+
+
 @router.post("/api/handoff/prepare")
 async def handoff_prepare(request: Request):
     b = await _body(request)
     if not _on(request):
         return JSONResponse(status_code=409, content={"ok": False, "code": "off", "detail": "The live handoff trial is switched off."})
     to = _who(b.get("to"))
+    if _hidden_target(request, to):
+        return JSONResponse(status_code=409, content=HIDDEN_REFUSAL)
     blocked = await blocked_on_prompt(request, to) if to["session_id"] else None
     if blocked:
         _book(request)._log({"event": "blocked_on_prompt", "to": to.get("name"), "at": "prepare", "about": blocked["about"]})
@@ -1071,6 +1086,8 @@ async def handoff_start(request: Request):
     if not device:
         device = str((request.app.state.switches.active_device() or {}).get("id") or "")
     to = _who(b.get("to"))
+    if _hidden_target(request, to):
+        return JSONResponse(status_code=409, content=HIDDEN_REFUSAL)
     cur = book.current()
     if to["session_id"] and not (cur and _same(to, cur["to"])):
         blocked = await blocked_on_prompt(request, to)

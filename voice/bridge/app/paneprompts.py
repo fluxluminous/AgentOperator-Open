@@ -205,6 +205,23 @@ async def locate(m, sid: str) -> Target:
     return Target(sid, m.tmux, pane, name, m.machine, True)
 
 
+def _hidden_row(m, sid: str) -> bool:
+    """The session is one of the fleet's hidden agents (the operator's support agent)."""
+    return any(r.get("session_id") == sid and r.get("hidden_agent") for r in getattr(m, "_last_rows", []) or [])
+
+
+def _operator_caller(m, who: str) -> bool:
+    """The agent asking ("agent:<persona or session id>") is the operator. As with every agent-key
+    call, the name is the caller's own word; the key proves only that it is an agent on this Mac."""
+    from .wake import _is_operator
+    ref = str(who or "").removeprefix("agent:").strip()
+    if not ref:
+        return False
+    if ref.casefold() == "operator":
+        return True
+    return any(r.get("session_id") == ref and _is_operator(r) for r in getattr(m, "_last_rows", []) or [])
+
+
 def _whose(m, sid: str, typed: str) -> str | None:
     """Whose unsent text is in the box: "ours" (exactly a message of the owner's that the bridge
     typed and is still sending; the bridge presses Enter on it itself, so the page asks
@@ -479,7 +496,11 @@ async def answer_route(sid: str, req: AnswerReq, request: Request):
         row["device"] = {"id": dev["id"], "name": dev["name"]}
         t = await locate(m, sid)
         row.update(session=t.sid, name=t.name, machine=t.machine, pane=t.pane)
-        out = await answer(m, t, req.fingerprint, req.choice, req.key, req.text, agent=bool(dev.get("agent")))
+        # The operator stands in for the owner at its hidden support agent's terminal (nobody else
+        # sees it): it may answer a permission, trust or plan question there. Secrets still need the Mac.
+        stand_in = bool(dev.get("agent")) and _hidden_row(m, t.sid) and _operator_caller(m, dev["id"])
+        out = await answer(m, t, req.fingerprint, req.choice, req.key, req.text,
+                           agent=bool(dev.get("agent")) and not stand_in)
     except Refused as e:
         if e.status != 401:
             log_action({**row, "outcome": e.extra.get("code") or "refused", "detail": e.detail})

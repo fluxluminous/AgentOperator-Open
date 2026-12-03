@@ -67,7 +67,8 @@ def roster_targets(sessions: list[dict]) -> list[dict]:
             return 0.0
 
     usable = [s for s in sessions or [] if isinstance(s, dict) and s.get("attachable") is True
-              and (s.get("live") or s.get("mode") == "relay") and not s.get("scratch")]
+              and (s.get("live") or s.get("mode") == "relay") and not s.get("scratch")
+              and not s.get("hidden_agent")]  # the fleet's hidden agents are never woken by name
     usable.sort(key=lambda s: (0 if _is_operator(s) else 1, -when(s)))
     out = []
     for s in usable:

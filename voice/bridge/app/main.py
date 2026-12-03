@@ -42,6 +42,7 @@ from . import rename as rename_mod
 from .clients import ClientRegistry, latest_ota
 from .health import HealthTracker
 from . import events as trace_events
+from . import sessions as sessions_mod
 from .sessions import BridgeError, SessionManager, Unavailable
 from .transcript import find_session_file, items_since, read_transcript
 from .voices import VoiceStore
@@ -451,9 +452,12 @@ async def undrain(request: Request):
 
 
 @app.get("/api/sessions")
-async def list_sessions(request: Request, archived: bool = False):
-    """The roster. ?archived=1 also lists archived scratch sessions (`archived: true`)."""
-    return await mgr(request).roster(archived)
+async def list_sessions(request: Request, archived: bool = False, hidden: bool = False):
+    """The roster. ?archived=1 also lists archived scratch sessions (`archived: true`).
+    The fleet's hidden agents (the operator's support agent) are left out unless ?hidden=1:
+    only the fleet's own agent tools ask for them (answering its terminal prompt)."""
+    rows = await mgr(request).roster(archived)
+    return rows if hidden else sessions_mod.public_rows(rows)
 
 
 class CreateReq(BaseModel):

@@ -189,15 +189,18 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
             out = dict(out, ok=False, message=out["detail"])  # the bridge's own refusal shape
         return out
 
-    def roster(archived: bool = False):
-        rows = http("GET", "/api/sessions" + ("?archived=1" if archived else ""), None, 45)
+    def roster(archived: bool = False, hidden: bool = False):
+        # hidden: also the fleet's hidden agents (the operator's support agent), which the app
+        # never shows; only the terminal prompt tools ask for them.
+        q = "&".join(k + "=1" for k, on in (("archived", archived), ("hidden", hidden)) if on)
+        rows = http("GET", "/api/sessions" + ("?" + q if q else ""), None, 45)
         if not isinstance(rows, list):
             return None, plain(rows if isinstance(rows, dict) else {"ok": False, "code": "bad_answer",
                                                                     "message": "The bridge gave no session list."})
         return rows, None
 
-    def target(session: str, machine: str, archived: bool = False):
-        rows, err = roster(archived)
+    def target(session: str, machine: str, archived: bool = False, hidden: bool = False):
+        rows, err = roster(archived, hidden)
         if err:
             return None, None, err
         row, err = pick(rows, session, machine)
@@ -347,7 +350,7 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
         auth, err = agent_auth()
         if err:
             return dump(err)
-        _rows, row, err = target(session, machine)
+        _rows, row, err = target(session, machine, hidden=True)
         if err:
             return dump(err)
         v = call("GET", sid_path(row, "/screen") + "?by=" + urllib.parse.quote(by(sender)), None, 30, headers=auth)
@@ -366,7 +369,9 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
         each key seen on screen before the next, and the answer confirmed (taken true/false, and
         said: what the terminal printed). Never a permission, trust or plan prompt and never
         The owner's unsent text (human_only), never a password or sign-in (needs_mac). Use it only
-        for a question or menu you were asked to answer, or your own session's."""
+        for a question or menu you were asked to answer, or your own session's. One exception:
+        the operator answers its hidden support agent's permission, trust and plan prompts too
+        (nobody else can see them); relay to the owner first when it is the owner's call."""
         err = need_sender(sender)
         if err:
             return dump(err)
@@ -375,7 +380,7 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
         auth, err = agent_auth()
         if err:
             return dump(err)
-        _rows, row, err = target(session, machine)
+        _rows, row, err = target(session, machine, hidden=True)
         if err:
             return dump(err)
         body = {"fingerprint": str(fingerprint or ""), "by": by(sender)}

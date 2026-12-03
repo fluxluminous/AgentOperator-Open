@@ -118,23 +118,28 @@ Optional settings (both files are gitignored, and every key has a default):
 `cp voice/config/site.example.json voice/config/site.json` (set `owner_name`; the other keys
 are for building the iPhone app yourself or for Tailscale).
 
-## 5. The operator and OP HELPER
+## 5. The operator and its support agent
 
 ```bash
 python3 ~/code/AgentOperator/fleet/fleet.py operator set "$(hostname -s)"   # the operator, shown as OPERATOR
-python3 ~/code/AgentOperator/fleet/fleet.py system-agent                    # OP HELPER, the system agent
+python3 ~/code/AgentOperator/fleet/fleet.py system-agent                    # the operator's hidden support agent
 ```
 
 `operator set` writes `~/.agentoperator/operator/CLAUDE.md` from
 `templates/operator/CLAUDE.md`, starts the operator fresh (persona `operator`, shown as
-`OPERATOR`) and also adds OP HELPER. `system-agent` adds OP HELPER (persona `system-agent`,
-folder `~/.agentoperator/system-agent`, shown as `OP HELPER`) only when it is missing, so the
-second line is safe on every run, also on an existing install, and never restarts the
-operator. On an install whose system agent is still called OP TECH (its earlier name), it
-renames it to OP HELPER in place: the registry, its `CLAUDE.md` (only the name changes), and
-its Claude name (typed as `/rename` when it is idle, else at its next revive). Never a
-second agent. `operator workspace` does the same. Run both from this Mac's own Terminal or an agent here, so the tmux server starts
-inside the owner's login.
+`OPERATOR`) and also adds its support agent. `system-agent` adds that agent (persona
+`system-agent`, folder `~/.agentoperator/system-agent`, named `OPERATOR SUPPORT`) only when it
+is missing, so the second line is safe on every run and never restarts the operator. The
+support agent is **hidden**: no Remote Control, not in the Claude apps or the voice app, not
+reachable by "Hey ...", and its questions go to the operator, never to the owner. The
+dashboard lists it in a small "system" card; a person gets in with `tmux attach -t so-system-agent`.
+
+On an older install where it is still a visible agent (named OP TECH or OP HELPER), the same
+`system-agent` command converts it in place, never a second agent: it marks it hidden,
+renames it, adds a short "You are hidden" part to its `CLAUDE.md`, and restarts it on the same
+conversation only if it is idle (so Remote Control goes away). If it is busy, it says the
+running session keeps Remote Control until its next restart. Run both from this Mac's own
+Terminal or an agent here, so the tmux server starts inside the owner's login.
 
 Expected: `operator set` prints JSON with `"created"` and `"system_agent"`; `system-agent`
 prints `{"system_agent": "created", ...}` or `{"system_agent": "already there", ...}`.

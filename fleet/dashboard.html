@@ -24,6 +24,7 @@
   .machine-name { font-size: 15px; font-weight: 600; }
   .machine-err { color: var(--dead); font-size: 12px; }
   .count { color: var(--dim); font-size: 12px; }
+  .machine.system { opacity: .75; }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; }
   table { width: 100%; border-collapse: collapse; }
   td { padding: 6px 10px 6px 0; border-top: 1px solid var(--line); vertical-align: top; }
@@ -307,6 +308,35 @@ function syntheticRow(p, machine, badge) {
     <td class="age"></td><td class="sid">${esc(String(p.session_id).slice(0, 8))}</td></tr>`;
 }
 
+// The operator's hidden support agent (persona "hidden": true in the fleet registry): kept out
+// of the lists above, as it is kept out of the apps, and shown only in one small "system" card
+// at the bottom so a technical person can find it. `tmux attach -t so-<name>` is the way in.
+function splitHidden(machines) {
+  const hidden = [];
+  const shown = machines.map(m => {
+    if (m.error) return m;
+    const hp = (m.personas || []).filter(p => p.hidden);
+    const hs = (m.sessions || []).filter(s => s.hidden);
+    const gone = new Set([...hp.map(p => p.session_id), ...hs.map(s => s.session_id)]);
+    for (const p of hp) hidden.push({ p, s: hs.find(s => s.session_id === p.session_id) || null, machine: m.machine });
+    for (const s of hs) if (!hp.some(p => p.session_id === s.session_id)) hidden.push({ p: null, s, machine: m.machine });
+    return { ...m, sessions: (m.sessions || []).filter(s => !gone.has(s.session_id)),
+             personas: (m.personas || []).filter(p => !p.hidden) };
+  });
+  return { shown, hidden };
+}
+
+function renderSystem(hidden, root) {
+  if (!hidden.length) return;
+  const card = document.createElement("div");
+  card.className = "machine system";
+  const ways = [...new Set(hidden.filter(h => h.p).map(h => "tmux attach -t so-" + h.p.name))];
+  card.innerHTML = `<div class="machine-head"><span class="machine-name">system</span>` +
+    `<span class="count">the operator's hidden support agent · not in the apps · open with ${esc(ways.join(", ") || "tmux attach")}</span></div>` +
+    "<table>" + hidden.map(({ p, s, machine }) => s ? sessionRow(s, machine, true, p) : syntheticRow(p, machine, true)).join("") + "</table>";
+  root.appendChild(card);
+}
+
 function render(machines) {
   installDelegation();
   lastData = machines;
@@ -314,8 +344,10 @@ function render(machines) {
     b => b.classList.toggle("active", b.dataset.sort === sortMode));
   const root = document.getElementById("machines");
   root.innerHTML = "";
-  if (sortMode === "machine") renderByMachine(machines, root);
-  else renderFlat(machines, root);
+  const { shown, hidden } = splitHidden(machines);
+  if (sortMode === "machine") renderByMachine(shown, root);
+  else renderFlat(shown, root);
+  renderSystem(hidden, root);
   document.getElementById("updated").textContent =
     "updated " + new Date().toLocaleTimeString();
 }

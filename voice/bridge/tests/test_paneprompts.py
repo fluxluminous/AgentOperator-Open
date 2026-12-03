@@ -306,6 +306,24 @@ def test_cancel_a_question(rig):
     assert r.json()["taken"] is True and pane.keys == ["Escape"]
 
 
+def test_the_operator_answers_its_hidden_agents_gate_and_no_one_else_does(rig, tmp_path, monkeypatch):
+    """Nobody sees the fleet's hidden support agent, so the operator stands in for the owner at
+    its terminal: it may answer a permission prompt there. Another agent may not, and the
+    operator may not on an ordinary session."""
+    c, m, pane, auth, _ = rig
+    pane.moves = BASH  # prompt_bash: a permission prompt
+    monkeypatch.setattr(ppm, "AGENT_KEY", tmp_path / "bridge-agent.key")
+    agent = {"Authorization": f"Agent {ppm.agent_key()}"}
+    f = c.get(f"/api/sessions/{SID}/screen?by=agent:operator", headers=agent).json()["fingerprint"]
+    r = c.post(f"/api/sessions/{SID}/answer", json={"fingerprint": f, "choice": 1, "by": "agent:operator"}, headers=agent)
+    assert r.status_code == 403 and r.json()["code"] == "human_only"  # not hidden: the owner's call
+    m._last_rows = [{"session_id": SID, "hidden_agent": True}]
+    r = c.post(f"/api/sessions/{SID}/answer", json={"fingerprint": f, "choice": 1, "by": "agent:helper"}, headers=agent)
+    assert r.status_code == 403 and pane.keys == []  # another agent: still never a gate
+    r = c.post(f"/api/sessions/{SID}/answer", json={"fingerprint": f, "choice": 1, "by": "agent:operator"}, headers=agent)
+    assert r.status_code == 200 and r.json()["taken"] is True
+
+
 def test_an_agent_on_this_mac_answers_with_the_key_but_never_a_gate(rig, tmp_path, monkeypatch):
     c, m, pane, auth, _ = rig
     monkeypatch.setattr(ppm, "AGENT_KEY", tmp_path / "bridge-agent.key")

@@ -95,10 +95,10 @@ OPERATOR_TITLE = "OPERATOR"  # the operator's shown name (its Claude session nam
 # The system agent: the second agent every install gets, for installing, updating and fixing
 # Agent Operator, the Mac and its tools (templates/system-agent/CLAUDE.md). Its display name
 # lives in this one line; the persona key and folder stay put, so a rename never makes a second one.
-SYSTEM_AGENT_NAME = "OP HELPER"
-# Earlier display names. An install made under one is renamed in place by `fleet.py
-# system-agent` or `operator workspace` (_rename_system_agent): same persona, same session.
-SYSTEM_AGENT_OLD_NAMES = ("OP TECH",)
+SYSTEM_AGENT_NAME = "OPERATOR SUPPORT"  # hidden (_is_hidden): nobody speaks to it, so the name matters little
+# Earlier display names. An install made under one is converted in place by `fleet.py
+# system-agent` or `operator workspace` (_convert_system_agent): same persona, same conversation.
+SYSTEM_AGENT_OLD_NAMES = ("OP TECH", "OP HELPER")
 SYSTEM_AGENT = "system-agent"  # persona key (fleet name), never shown as the title
 SYSTEM_AGENT_HOME = Path.home() / ".agentoperator" / SYSTEM_AGENT
 WAKE_LOG_DIR = FLEET_DIR / "wake-logs"
@@ -467,77 +467,115 @@ def _system_agent_workspace() -> str:
     return str(home)
 
 
-SYSTEM_AGENT_PROMPT = (f"You are {SYSTEM_AGENT_NAME}, the system agent. Read CLAUDE.md, then say hello "
-                       "in one sentence and wait for a job.")
+SYSTEM_AGENT_PROMPT = (f"You are {SYSTEM_AGENT_NAME}, the operator's hidden support agent. Read "
+                       "CLAUDE.md, then say hello in one sentence and wait for a job from the operator.")
+
+# Appended once to a system agent's CLAUDE.md made before it was hidden (its own text is kept).
+HIDDEN_NOTE_MARK = "<!-- fleet:hidden-agent -->"
+HIDDEN_NOTE = f"""
+
+{HIDDEN_NOTE_MARK}
+## You are hidden
+
+You are the operator's support agent. The owner never talks to you and cannot see you: you
+are not in the Claude apps or the voice app. Your jobs come from the operator, and you report
+to the operator (message_session to the operator). If you need the owner, ask the operator,
+who asks the owner in plain words. If you are stuck on a question in your terminal, the fleet
+tells the operator, who answers it or relays it.
+"""
 
 
-def _ensure_system_agent() -> dict:
-    """Add the system agent on this Mac if it is missing; never a second one (found by its
-    persona key). {"system_agent": "already there" | "created", ...} or {"error": ...}."""
-    if any(isinstance(e, dict) and e.get("name") == SYSTEM_AGENT for e in _personas().values()):
-        out = {"system_agent": "already there", "name": SYSTEM_AGENT_NAME}
-        renamed = _rename_system_agent()
-        if renamed:
-            out["renamed"] = renamed
+def _system_agent_entry() -> tuple:
+    """(registry key, entry) of this Mac's system agent, or (None, None)."""
+    return next(((sid, e) for sid, e in _personas().items()
+                 if isinstance(e, dict) and e.get("name") == SYSTEM_AGENT), (None, None))
+
+
+def _ensure_system_agent(restart: bool = True) -> dict:
+    """Add the system agent on this Mac if it is missing, hidden (_is_hidden); never a second
+    one (found by its persona key). One that exists from before it was hidden is converted in
+    place (_convert_system_agent). {"system_agent": "already there" | "created", ...} or
+    {"error": ...}."""
+    key, _ = _system_agent_entry()
+    if key:
+        out = {"system_agent": "already there", "name": SYSTEM_AGENT_NAME, "hidden": True}
+        converted = _convert_system_agent(restart=restart)
+        if converted:
+            out["converted"] = converted
         return out
     created = _create_persona(SYSTEM_AGENT, _system_agent_workspace(), prompt=SYSTEM_AGENT_PROMPT,
-                              title=SYSTEM_AGENT_NAME)
+                              title=SYSTEM_AGENT_NAME, hidden=True)
     if created.get("error"):
         return {"error": created["error"], "system_agent": "not created"}
-    return {"system_agent": "created", "name": SYSTEM_AGENT_NAME, "session_id": created.get("session_id")}
+    return {"system_agent": "created", "name": SYSTEM_AGENT_NAME, "hidden": True,
+            "session_id": created.get("session_id")}
 
 
-def _rename_system_agent() -> dict:
-    """Bring an existing system agent made under an older name (SYSTEM_AGENT_OLD_NAMES) to
-    SYSTEM_AGENT_NAME, in place: never a second agent, never a restart.
-    - personas.json: its "title" (the name a revive or restart starts it under);
-    - its CLAUDE.md: each old name replaced, everything else (its own notes, the fleet's
-      standard blocks) kept;
-    - the running session's Claude name: asked of the voice bridge (`/rename`, typed only when
-      the session is idle, queued up to 15 minutes); without a bridge, the next revive or
-      restart names it (_claude_launch).
-    {} when there was nothing to do, else {"from", "to", "claude_md", "claude_name"}."""
-    found = next(((sid, e) for sid, e in _personas().items()
-                  if isinstance(e, dict) and e.get("name") == SYSTEM_AGENT), None)
-    if not found:
+def _convert_system_agent(restart: bool = True) -> dict:
+    """Make an existing system agent the hidden one, in place: never a second agent.
+    - personas.json: "hidden": true, and "title" SYSTEM_AGENT_NAME when it still has an
+      earlier name (SYSTEM_AGENT_OLD_NAMES);
+    - its CLAUDE.md: each earlier name replaced and HIDDEN_NOTE appended once; everything
+      else (its own notes, the fleet's standard blocks) kept;
+    - its running session: Remote Control and the old Claude name belong to the process, so
+      with restart=True it is restarted on the same conversation, only if it is idle (the
+      fleet's own restart: /exit only with an empty box and no turn running, never an
+      interrupt). Busy, or restart=False: it keeps both until its next restart or revive,
+      and the answer says so.
+    {} when there was nothing to do, else what changed in plain words."""
+    sid, entry = _system_agent_entry()
+    if not sid:
         return {}
-    sid, entry = found
     out = {}
+    was_hidden = _is_hidden(entry)
     old = entry.get("title")
-    if old in SYSTEM_AGENT_OLD_NAMES:
-        def retitle(reg):
-            if isinstance(reg.get(sid), dict):
-                reg[sid]["title"] = SYSTEM_AGENT_NAME
-        _edit_personas(retitle)
-        out.update({"from": old, "to": SYSTEM_AGENT_NAME})
-        import urllib.parse
-        live = _follow(sid)[-1]
-        r = _ble("POST", "/api/sessions/" + urllib.parse.quote(live, safe="") + "/rename",
-                 {"name": SYSTEM_AGENT_NAME, "when_idle": True, "by": "fleet:system-agent"}, 30)
-        if r.get("queued"):
-            out["claude_name"] = "queued for its next idle moment"
-        elif r.get("ok") is False or r.get("code"):
-            out["claude_name"] = f"at its next revive or restart ({r.get('code') or 'refused'})"
-        else:
-            out["claude_name"] = "renamed"
+    retitle = old in SYSTEM_AGENT_OLD_NAMES or not old
+    if not was_hidden or retitle:
+        def mark(reg):
+            e = reg.get(sid)
+            if isinstance(e, dict):
+                e["hidden"] = True
+                if retitle:
+                    e["title"] = SYSTEM_AGENT_NAME
+        _edit_personas(mark)
+        if not was_hidden:
+            out["hidden"] = "now hidden: not in the Claude apps or the voice app"
+        if retitle:
+            out["renamed"] = {"from": old or SYSTEM_AGENT, "to": SYSTEM_AGENT_NAME}
     md = SYSTEM_AGENT_HOME / "CLAUDE.md"
     try:
         text = md.read_text()
     except OSError:
-        text = ""
-    new = text
-    for name in SYSTEM_AGENT_OLD_NAMES:
-        new = new.replace(name, SYSTEM_AGENT_NAME)
-    if new != text:
-        _atomic_write(md, new)
-        out["claude_md"] = "updated"
+        text = None
+    if text is not None:
+        new = text
+        for name in SYSTEM_AGENT_OLD_NAMES:
+            new = new.replace(name, SYSTEM_AGENT_NAME)
+        if not was_hidden and HIDDEN_NOTE_MARK not in new and "## You are hidden" not in new:
+            new = new.rstrip("\n") + HIDDEN_NOTE  # made before it was hidden: the template had no such part
+        if new != text:
+            _atomic_write(md, new)
+            out["claude_md"] = "updated (names, plus a short 'You are hidden' section)"
+    if not was_hidden:
+        live = _follow(sid)[-1]
+        keeps = ("The running session keeps Remote Control (it still shows in the Claude apps) "
+                 "until its next restart or revive")
+        if not restart:
+            out["session"] = keeps + "."
+        else:
+            r = _restart_session(live, mode="now")
+            if r.get("state") in ("restarted", "started", "unconfirmed"):
+                out["session"] = "restarted while idle: no Remote Control any more"
+            else:
+                why = r.get("message") or r.get("why") or r.get("state") or "not idle"
+                out["session"] = f"{keeps}: it was not restarted now ({_one_line(str(why), 120)})."
     return out
 
 
 def cmd_system_agent(argv: list) -> None:
-    """fleet.py system-agent - add the system agent (OP HELPER, persona system-agent) on this
-    Mac if it is missing. Safe to run again: it never makes a second one, and an existing one
-    made under an older name is renamed in place (_rename_system_agent)."""
+    """fleet.py system-agent - add the operator's hidden support agent (persona system-agent)
+    on this Mac if it is missing. Safe to run again: it never makes a second one, and one made
+    before it was hidden is converted in place (_convert_system_agent), restarted only if idle."""
     print(json.dumps(_ensure_system_agent()))
 
 
@@ -1106,6 +1144,8 @@ def _local_dump(hours: float = 24, include_closed: bool = False,
         if info.get("state") == "needs_attention" and info.get("notice"):
             info["summary"] = info["notice"]  # the actual permission ask
         entry = _persona_for(sid, reg)
+        if _is_hidden(entry):
+            info["hidden"] = True  # the operator's hidden agent: kept out of the apps (_is_hidden)
         if entry and entry.get("pane") and _pane_alive(entry["pane"]):
             info["wake"] = "instant"      # live persona pane; sends become turns now
         elif info.get("last_event") == "SessionEnd":
@@ -1125,6 +1165,8 @@ def _local_dump(hours: float = 24, include_closed: bool = False,
              "live": bool(e.get("pane")) and state != "closed" and _pane_alive(e["pane"])}
         if live_sid != key:
             p["registered_as"] = key  # registry not re-keyed yet; tools follow anyway
+        if _is_hidden(e):
+            p["hidden"] = True
         if p["live"] and p["harness"] == "claude":
             # in the Claude app or not, the real Claude name, and why not
             p.update(_persona_claude_status(e, live_sid, claude_live))
@@ -4696,6 +4738,25 @@ def _curl_config(url: str = "", headers: tuple = ()) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _is_hidden(entry) -> bool:
+    """A hidden agent (persona entry "hidden": true; today only the operator's support agent,
+    SYSTEM_AGENT): it runs in its tmux pane and the operator reaches it with the normal fleet
+    tools, but it is never in the Claude apps (no Remote Control, _claude_launch), never in the
+    voice app's lists, wake names or live handoffs (the bridge drops rows marked "hidden"), and
+    its waits go to the operator, never to the owner (_owner_wait_class, _fleet_triggers,
+    _nag_scan). `tmux attach -t so-<name>` is the way in for a person."""
+    return isinstance(entry, dict) and bool(entry.get("hidden"))
+
+
+def _hidden_sid(sid: str) -> bool:
+    """True when this session id (or one it replaced) is a hidden persona's on this Mac."""
+    if not sid:
+        return False
+    reg = _personas()
+    succ = _successors()
+    return any(_is_hidden(e) and sid in _follow(key, succ) for key, e in reg.items())
+
+
 def _rc_flag() -> str:
     """Per-session Remote Control arming for fleet-owned panes. Fleet-spawned
     sessions are phone-steerable by design; manually-opened sessions are not
@@ -5095,7 +5156,10 @@ def _claude_launch(name: str, binary: str, model: str = "", resume: str = "",
         launch += f" --name {shlex.quote(str((entry or {}).get('title') or name))}"
     launch += _mode_flag(entry)  # chosen at create; a revive keeps it
     launch += _channels_flag(entry)  # a revive or restart keeps Telegram etc.
-    launch += _rc_flag()
+    if _is_hidden(entry):  # a hidden agent never joins the Claude apps (no Remote Control)
+        auth.update(remote_control=False, reason="Hidden: not in the Claude apps, on purpose.")
+    else:
+        launch += _rc_flag()
     auth["named"] = named
     return launch, auth
 
@@ -5447,7 +5511,8 @@ def _mcp_create_persona(name: str, cwd: str, prompt: str, sender: str, machine: 
 
 def _create_persona(name: str, cwd: str, prompt: str = "", harness: str = "claude",
                     model: str = "", auth: str = "", skip_permissions: bool = False,
-                    permission_mode: str = "", title: str = "", channels=None) -> dict:
+                    permission_mode: str = "", title: str = "", channels=None,
+                    hidden: bool = False) -> dict:
     """Spawn a long-lived CLI (claude or codex) in a detached tmux and register it.
 
     codex has no SessionStart hook, so codex personas skip the session-id wait
@@ -5458,7 +5523,8 @@ def _create_persona(name: str, cwd: str, prompt: str = "", harness: str = "claud
     own default here); anything else is refused before a thing starts.
     title is the Claude session name to show instead of the persona name ("OPERATOR").
     channels are the chat channel plugins it talks over (see _channels_flag), a list or
-    one string split on commas and spaces; one that does not fit the form is refused."""
+    one string split on commas and spaces; one that does not fit the form is refused.
+    hidden makes a hidden agent (_is_hidden): no Remote Control, not in the apps."""
     import shlex
     import subprocess
     name = (name or "").strip()
@@ -5499,7 +5565,7 @@ def _create_persona(name: str, cwd: str, prompt: str = "", harness: str = "claud
         if harness == "claude":  # the fleet standards, in the persona's own folder only
             _ensure_standard_rules(cwd)
         return _spawn_persona(name, cwd, prompt, harness, model, auth, skip_permissions,
-                              permission_mode, title, channels)
+                              permission_mode, title, channels, hidden)
 
 
 _CREATE_LOCK = __import__("threading").Lock()
@@ -5519,7 +5585,8 @@ def _pane_tail(target: str, lines: int = 30) -> str:
 
 def _spawn_persona(name: str, cwd: str, prompt: str, harness: str,
                    model: str = "", auth: str = "", skip_permissions: bool = False,
-                   permission_mode: str = "", title: str = "", channels=None) -> dict:
+                   permission_mode: str = "", title: str = "", channels=None,
+                   hidden: bool = False) -> dict:
     """permission_mode starts claude in that mode (already checked against this Mac's
     list by _create_persona); bypassPermissions is the bots' mode, it never stops to
     ask (skip_permissions is the older name for it). Empty: no flag, Claude's own
@@ -5541,7 +5608,7 @@ def _spawn_persona(name: str, cwd: str, prompt: str, harness: str,
         # the Mac's own login when it works here (so Remote Control registers),
         # else the fleet token; the persona name is the Claude session name
         opts = {k: v for k, v in (("auth", auth), ("permission_mode", permission_mode),
-                                  ("title", title), ("channels", channels)) if v}
+                                  ("title", title), ("channels", channels), ("hidden", hidden)) if v}
         launch, launched = _claude_launch(name, binary, model, entry=opts or None)
         _pre_trust(cwd)  # or a new folder stalls on "do you trust this folder?"
     else:
@@ -5573,6 +5640,8 @@ def _spawn_persona(name: str, cwd: str, prompt: str, harness: str,
             entry["skip_permissions"] = True  # the older key, for a fleet that predates modes
         if channels:
             entry["channels"] = list(channels)  # a revive starts it on the same channels
+        if hidden:
+            entry["hidden"] = True  # see _is_hidden; a revive keeps it hidden
     if model:
         entry["model"] = model  # for display; --resume keeps the session's model on revive
     _edit_personas(lambda r: r.__setitem__(sid, entry))
@@ -6572,9 +6641,9 @@ def cmd_operator(argv: list) -> None:
         if _operator_sid():  # a live operator keeps its fleet standard blocks
             _ensure_standard_rules(path)
         out = {"path": path}
-        renamed = _rename_system_agent()  # a system agent made under an older name, in place
-        if renamed:
-            out["system_agent_renamed"] = renamed
+        converted = _convert_system_agent(restart=False)  # one made before it was hidden, in place
+        if converted:
+            out["system_agent"] = converted
         print(json.dumps(out)); return
     if argv[0] == "set-config" and len(argv) >= 3:
         cfg = dict(_operator_cfg(), machine=argv[1], persona=argv[2])  # keeps "triage" settings
@@ -6730,7 +6799,8 @@ def _fleet_view(machines: list, op_sid: str, mutes: dict) -> tuple:
                          "cwd": s.get("cwd") or "", "persona": sid in names,
                          "human_known": human_known,
                          "last_wait": s.get("last_wait") or "",
-                         "agent_ask": _one_line(s.get("agent_ask") or "", OWNER_ASK_MAX)}
+                         "agent_ask": _one_line(s.get("agent_ask") or "", OWNER_ASK_MAX),
+                         "hidden": bool(s.get("hidden"))}
     return view, down
 
 
@@ -6750,6 +6820,8 @@ def _fleet_triggers(view: dict, prev: dict, reraise_min: float) -> tuple:
     'atlasbot blocked: import the new arrivals ISBN list now? (2m)'."""
     found, reraised, asks, inbox = [], set(), {}, {}
     for sid, v in view.items():
+        if v.get("hidden"):
+            continue  # the operator's hidden agent: its waits reach the operator (_owner_wait_pass)
         st = v["state"]
         old = prev.get(sid) or {}
         ib = v.get("inbox") or {}
@@ -7006,11 +7078,15 @@ def _wait_helpers(view: dict) -> dict:
 
 def _owner_wait_class(v: dict, helpers: dict, sid: str) -> str:
     """Who a waiting session waits on: "owner" (told to the operator), "unsure" (listed in
-    waiting_on_owner(), never pushed) or "agent" (waits on its lead or another agent:
-    listed apart, never pushed). None when it is not waiting at all."""
+    waiting_on_owner(), never pushed), "agent" (waits on its lead or another agent:
+    listed apart, never pushed) or "operator" (the operator's hidden agent: a question or a
+    terminal prompt it is stuck on goes to the operator, never to the owner). None when it
+    is not waiting at all."""
     agent = v.get("last_wait") == "agent"
     if not _is_waiting(v) and not agent:
         return None
+    if v.get("hidden"):
+        return "operator"
     text = _wait_ask(v)
     if sid in helpers or agent or _TO_AGENT.search(text):
         return "agent"
@@ -7102,7 +7178,7 @@ def _owner_wait_pass(view: dict, down: set, op_sid: str, now: float = None) -> d
                    ask=ask, since=since, waiting=True, last_seen=now, told=told, cls=cls,
                    lead=helpers.get(sid) or "")
         items[sid] = rec
-        if cls != "owner":
+        if cls not in ("owner", "operator"):
             continue  # listed by waiting_on_owner(), never pushed
         if now - float(v.get("since") or since) < cfg["grace_s"] and not match:
             continue  # fresh; the owner may be answering it right now
@@ -7127,15 +7203,28 @@ def _owner_wait_pass(view: dict, down: set, op_sid: str, now: float = None) -> d
         else:
             due.sort(key=lambda d: d[2])  # oldest first
             shown, rest = due[:cfg["batch_max"]], len(due) - cfg["batch_max"]
-            lines = [_owner_wait_line(v, since, kind, now) for _, v, since, kind, _ in shown]
+            mine = [d for d in shown if items[d[0]].get("cls") == "operator"]
+            lines = [_owner_wait_line(v, since, kind, now) for sid, v, since, kind, _ in shown
+                     if items[sid].get("cls") != "operator"]
             if rest > 0:
                 lines.append(f"- and {rest} more, see waiting_on_owner()")
-            n = len(due)
-            text = (f"{OWNER_WAIT_TAG} {n} session{'s' if n != 1 else ''} waiting on the owner:\n"
-                    + "\n".join(lines)
-                    + "\n(The fleet's plain facts, sent whatever triage decides. You decide "
-                      "whether and how to tell them. Each ask comes once, plus one 'still "
-                      "waiting'. waiting_on_owner() lists everything waiting.)")
+            n = len(due) - len(mine)
+            parts = []
+            if lines:
+                parts.append(f"{n} session{'s' if n != 1 else ''} waiting on the owner:\n"
+                             + "\n".join(lines)
+                             + "\n(The fleet's plain facts, sent whatever triage decides. You decide "
+                               "whether and how to tell them. Each ask comes once, plus one 'still "
+                               "waiting'. waiting_on_owner() lists everything waiting.)")
+            if mine:
+                parts.append("Your hidden support agent is waiting on YOU (the owner never sees "
+                             "it):\n" + "\n".join(_owner_wait_line(v, since, kind, now)
+                                                   for _, v, since, kind, _ in mine)
+                             + "\n(Answer it yourself: terminal_prompt / answer_terminal_prompt "
+                               "for a terminal question, message_session for anything else. If "
+                               "only the owner can decide, ask the owner in plain words, then "
+                               "pass the answer on.)")
+            text = f"{OWNER_WAIT_TAG} " + "\n\n".join(parts)
             # Priority 1 (held while the owner talks with the operator), 2 once an ask is old.
             old_s = _wake_hold_cfg()["owner_wait_p2_after_min"] * 60
             pri = 2 if any(now - since >= old_s for _, _, since, _, _ in due) else 1
@@ -7233,9 +7322,11 @@ def _waiting_on_owner(hours: float = 24, inbox_min: float = None) -> dict:
         if cls is None:
             continue
         since = _wait_since(v)
-        if cls == "agent":
+        if cls in ("agent", "operator"):
+            lead = (str(_operator_cfg().get("persona") or "operator") if cls == "operator"
+                    else helpers.get(sid) or None)
             on_agent.append({"session": v["name"], "machine": v["machine"], "session_id": sid,
-                             "lead": helpers.get(sid) or None, "ask": _wait_ask(v),
+                             "lead": lead, "ask": _wait_ask(v),
                              "since": _ampm(since), "waiting": _age_label((now - since) / 60),
                              "_since": since})
             continue
@@ -8487,8 +8578,8 @@ def _nag_scan() -> list:
     for m in _all_machines(24):
         for s in m.get("sessions", []):
             kind = s.get("state")
-            if kind not in NAG_LADDERS:
-                continue
+            if kind not in NAG_LADDERS or s.get("hidden"):
+                continue  # a hidden agent waits on the operator, never pokes the owner
             sid = s["session_id"]
             seen.add(sid)
             until = mutes.get(sid)
@@ -10635,7 +10726,11 @@ def build_mcp():
         phone pop-up); 3 break through (chime plus one spoken sentence, phone
         pop-up even in quiet hours). Over-claiming 3 gets corrected by triage."""
         # The calling session (verified from the process tree): the phone pop-up opens it.
+        # The operator's hidden agent is not in the app: its alert is raised in the operator's name.
         src = _alert_source()
+        if src and _hidden_sid(src):
+            src = _operator_sid() or ""
+            message = f"{OPERATOR_TITLE}: {message}"
         return json.dumps(_alert_owner(message, urgent, _operator_sid(), priority, source=src))
 
     @mcp.tool()

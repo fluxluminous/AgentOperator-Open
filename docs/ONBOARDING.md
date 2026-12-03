@@ -27,8 +27,9 @@ Companion docs: [`../templates/agent/CLAUDE.md`](../templates/agent/CLAUDE.md)
   reaches you once (Mac notification, phone pop-up in the voice app), and it gets things
   done, small jobs itself and long ones through a helper it starts. A cheap short-lived
   triage agent does routine judgment; the operator persona gets only the hard cases.
-- **OP HELPER, the system agent**, made next to the operator: it installs, updates and
-  fixes Agent Operator, the Mac and its tools, so the operator stays free to talk.
+- **The operator's support agent**, hidden and made next to the operator: it installs,
+  updates and fixes Agent Operator, the Mac and its tools, so the operator stays free to
+  talk. You never talk to it; the operator does.
 - **A voice front door (the Agent Operator voice app, in `voice/`)**: a local web app, iPhone app and Mac app to talk
   to any session hands-free, with local speech-to-text and text-to-speech.
 
@@ -150,7 +151,7 @@ fleet.py operator triage --dry-run     # show the triage agent's full input
 `operator set` creates `~/.agentoperator/operator/`, **overwrites** its
 `CLAUDE.md` with `templates/operator/CLAUDE.md` (with your `owner_name` filled in),
 pre-trusts it, starts a fresh persona named `operator` (shown as `OPERATOR` in the
-Claude apps and the voice app), adds the system agent OP HELPER if this Mac has none
+Claude apps and the voice app), adds its hidden support agent if this Mac has none
 (`fleet.py system-agent`, below), and pushes the same
 `operator.json` to every host so only that host runs the heartbeat. To use your
 own job description instead, put it at `~/.agentoperator/owner/OPERATOR.md` (it
@@ -159,12 +160,16 @@ replaces the default whole); for a few extra standing rules, use
 Never edit the live copy. For fleet work the operator uses its fleet MCP tools
 (`list_sessions` with `compact=true`, `read_recent`, `alert_owner`, `message_session`,
 `wake_session`). It may also run commands, install things and edit files itself; system
-work that takes more than a few minutes it hands to OP HELPER, project work to that
+work that takes more than a few minutes it hands to its support agent, project work to that
 project's agent, and stays available.
 
-**The system agent (OP HELPER).** `fleet.py system-agent` adds it on this Mac if it is
-missing and never makes a second one (`operator set` runs it too). Its folder is
-`~/.agentoperator/system-agent/` (persona `system-agent`, shown as `OP HELPER`), with
+**The support agent (hidden).** `fleet.py system-agent` adds it on this Mac if it is
+missing and never makes a second one (`operator set` runs it too); an older visible one
+(OP TECH, OP HELPER) is converted in place. It is hidden: no Remote Control, not in the apps,
+no wake name, never a live handoff target, and its waits and terminal questions go to the
+operator, who answers them or asks the owner. The dashboard shows it in a "system" card; a
+person reaches it with `tmux attach -t so-system-agent`. Its folder is
+`~/.agentoperator/system-agent/` (persona `system-agent`, named `OPERATOR SUPPORT`), with
 `CLAUDE.md` from `templates/system-agent/CLAUDE.md` and a `.claude/settings.json` that
 adds the Agent Operator folder as a working folder. It works on the checkout but does
 not live in it, so the checkout stays clean for updates; it keeps its fixes as patches

@@ -42,13 +42,18 @@ Mac (optional): [`docs/MULTI-MAC.md`](../docs/MULTI-MAC.md).
   the CLI's own newest default). `--title <name>` shows the agent under that name in
   the Claude apps instead of its persona name (the operator is `operator`, shown as
   `OPERATOR`).
-- `fleet.py system-agent` · add OP HELPER, the system agent (persona `system-agent`,
-  folder `~/.agentoperator/system-agent`, `templates/system-agent/CLAUDE.md`), on this
-  Mac if it is missing; never a second one. `operator set` runs it too. One made under an
-  older name (`SYSTEM_AGENT_OLD_NAMES`: OP TECH) is renamed in place, also by
-  `operator workspace`: registry title, its CLAUDE.md, and its Claude name (`/rename` through
-  the bridge when idle, else at the next revive). Its shown name
-  is `SYSTEM_AGENT_NAME` in `fleet.py`.
+- `fleet.py system-agent` · add the operator's hidden support agent (persona `system-agent`,
+  folder `~/.agentoperator/system-agent`, `templates/system-agent/CLAUDE.md`) on this Mac if
+  it is missing; never a second one. `operator set` runs it too. Hidden = `"hidden": true` on
+  its persona entry (`_is_hidden`): launched without Remote Control (`_claude_launch`), left
+  out of the voice bridge's lists, wake names and live handoffs (`public_rows`,
+  `roster_targets`, `_hidden_target`), its waits sent to the operator (`_owner_wait_class`
+  "operator"; never in triage's diff or the nagger), its alerts raised in the operator's name,
+  and the operator may answer its terminal's permission prompts (`answer_terminal_prompt`).
+  The dashboard shows it in a "system" card; `tmux attach -t so-system-agent` is the way in.
+  One made before it was hidden (OP TECH, OP HELPER) is converted in place
+  (`_convert_system_agent`): marked hidden, renamed, restarted only if idle; `operator
+  workspace` converts without a restart. Its name is `SYSTEM_AGENT_NAME` in `fleet.py`.
 - `fleet.py models [--refresh]` · the models Anthropic offers **right now**,
   read live from `/v1/models` (id, display name, real context window), cached
   1h, never hardcoded. The dashboard create modal's model dropdown is populated

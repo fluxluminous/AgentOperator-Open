@@ -532,3 +532,19 @@ def test_recording_under_the_ceiling_still_holds(client):
     assert m.recording_clients() == ["phone"]
     r = asyncio.run(m.drain(timeout=0.3, quiet=1, quiet_timeout=0.3))
     assert r["deferred"] is True and r["still_recording"] == ["phone"] and r["ignored_stuck"] == [], r
+
+
+def test_hidden_fleet_agents_are_kept_out_of_the_public_list():
+    """A persona whose fleet registry entry says hidden (the operator's support agent) is marked
+    hidden_agent and internal, and public_rows (the app's list, wake names, live handoff) drops it."""
+    from app import sessions as sm
+    reg = {"sys1": {"name": "system-agent", "hidden": True, "pane": "%9"},
+           "a1": {"name": "atlasbot", "pane": "%3"}}
+    hidden = {"session_id": "sys1", "persona": "system-agent"}
+    cleared = {"session_id": "sys2", "pane": "%9"}  # after a /clear: found by its pane
+    plain = {"session_id": "a1", "persona": "atlasbot"}
+    other = {"session_id": "x9"}
+    assert sm.is_hidden_row(hidden, reg) and sm.is_hidden_row(cleared, reg)
+    assert not sm.is_hidden_row(plain, reg) and not sm.is_hidden_row(other, reg) and not sm.is_hidden_row(hidden, {})
+    rows = [dict(hidden, hidden_agent=True), plain, other]
+    assert [r["session_id"] for r in sm.public_rows(rows)] == ["a1", "x9"]

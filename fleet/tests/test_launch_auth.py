@@ -285,8 +285,24 @@ def test_a_title_is_the_shown_name_and_the_key_stays(fl, tmp_path):
     assert " --name OPERATOR" in fl._w.launch()
     entry = next(iter(fl._personas().values()))
     assert entry["name"] == "operator" and entry["title"] == "OPERATOR"
-    launch, _ = fl._claude_launch("system-agent", "/opt/bin/claude", entry={"title": "OP HELPER"})
-    assert " --name 'OP HELPER'" in launch
+    launch, _ = fl._claude_launch("system-agent", "/opt/bin/claude", entry={"title": "OPERATOR SUPPORT"})
+    assert " --name 'OPERATOR SUPPORT'" in launch
+
+
+def test_a_hidden_agent_never_gets_remote_control_and_others_are_unchanged(fl):
+    """A hidden persona (the operator's support agent) launches without the Remote Control
+    settings file, on create and on a revive; an ordinary persona's line is exactly as before."""
+    rc = f" --settings {fl.FLEET_DIR / 'rc-on.json'}"
+    plain, rec = fl._claude_launch("atlasbot", "/opt/bin/claude", entry={"title": "AtlasBot"})
+    assert plain.endswith(f"/opt/bin/claude --name AtlasBot{rc}")
+    hidden, rec = fl._claude_launch("system-agent", "/opt/bin/claude",
+                                    entry={"title": "OPERATOR SUPPORT", "hidden": True})
+    assert rc not in hidden and "--settings" not in hidden
+    assert hidden.endswith("/opt/bin/claude --name 'OPERATOR SUPPORT'")
+    assert rec["remote_control"] is False and "Hidden" in rec["reason"]
+    revive, _ = fl._claude_launch("system-agent", "/opt/bin/claude", resume="s1",
+                                  entry={"title": "OPERATOR SUPPORT", "hidden": True})
+    assert "--resume s1" in revive and rc not in revive
 
 
 def test_a_revive_drops_a_retired_name_but_keeps_one_the_owner_chose(fl, tmp_path, monkeypatch):
@@ -294,10 +310,10 @@ def test_a_revive_drops_a_retired_name_but_keeps_one_the_owner_chose(fl, tmp_pat
     chosen name, but a retired fleet name gives way to the registry's new title."""
     jsonl = tmp_path / "s.jsonl"
     monkeypatch.setattr(fleet, "_session_jsonl", lambda sid: str(jsonl))
-    entry = {"title": "OP HELPER"}
+    entry = {"title": fleet.SYSTEM_AGENT_NAME, "hidden": True}
     jsonl.write_text('{"type":"custom-title","customTitle":"OP TECH","sessionId":"s1"}\n')
     launch, _ = fl._claude_launch("system-agent", "/opt/bin/claude", resume="s1", entry=entry)
-    assert " --name 'OP HELPER'" in launch
+    assert " --name 'OPERATOR SUPPORT'" in launch
     jsonl.write_text('{"type":"custom-title","customTitle":"Fixer","sessionId":"s1"}\n')
     launch, _ = fl._claude_launch("system-agent", "/opt/bin/claude", resume="s1", entry=entry)
     assert "--name" not in launch  # the owner's own /rename survives a revive
