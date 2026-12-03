@@ -482,16 +482,6 @@ every 5 minutes as a detached child, only on a Mac whose
 - Turn off: set `"enabled": false` (or delete the config). Takes effect on the next
   heartbeat; no restart. Files already on the Drive stay.
 
-Voice (`./install_voice.sh` once, ~1GB of local models): `voice.py <persona>
-[--machine <name>]` is a voice window into any persona — mic -> Parakeet STT
-(local) -> fleet wake -> Stop event -> transcript tail -> Kokoro TTS (local).
-Half-duplex: the mic closes while the reply plays. All free, all local; the
-pane stays the conversation's owner, so this inherits every CLI improvement.
-`--wav <file>` tests without a mic; `--voice`/`--speed` pick the Kokoro voice;
-`--no-mask` kills the soft working-tick. Each send carries a style hint asking
-for 1-3 short spoken sentences. Personas can own a voice: `create --voice
-am_michael` registers it; voice.py uses it unless --voice overrides.
-
 Menu bar (`./install_menubar.sh`): SwiftBar + `menubar/fleet.30s.sh` — the
 fleet in the menu bar. ● N = sessions waiting on you; dropdown lists every
 live session (state-colored) per machine; click-through to the dashboard.

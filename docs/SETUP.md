@@ -128,7 +128,7 @@ check: python3 .../fleet/fleet.py doctor
 `mcp: SKIPPED` means no python with `mcp<2` was found; fix the venv and re-run.
 
 Optional, same Mac: `fleet/install_updater.sh` (pulls main and restarts every 2 minutes;
-the app's "Add a Mac" runs it), `fleet/install_menubar.sh`, `fleet/install_voice.sh`.
+the app's "Add a Mac" runs it), `fleet/install_menubar.sh`.
 
 ### 3a. Phone link (no Tailscale)
 

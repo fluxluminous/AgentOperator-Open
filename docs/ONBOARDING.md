@@ -94,7 +94,6 @@ Optional extras:
 
 ```bash
 ./install_menubar.sh   # SwiftBar plugin: "● N" = sessions waiting on you
-./install_voice.sh     # CLI voice window (about 1 GB of local models), see section 9
 ```
 
 Tip: put `alias fleet='python3 ~/code/AgentOperator/fleet/fleet.py'` in your
@@ -325,8 +324,6 @@ Claude thinking; no token streaming). Only turns sent from the voice app are
 spoken. Say "switch to <bot>", "speak faster", "use voice <name>", "say that
 again", "cancel that". A partly heard reply adds a one-line note to your next
 message. Real iPhone mic behavior was still being tested when this was written.
-The older desk tool `voice.py <persona> [--machine <name>]` (after
-`./install_voice.sh`) still works.
 
 ## 10. Usage and cost
 
