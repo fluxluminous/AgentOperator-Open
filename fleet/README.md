@@ -482,9 +482,5 @@ every 5 minutes as a detached child, only on a Mac whose
 - Turn off: set `"enabled": false` (or delete the config). Takes effect on the next
   heartbeat; no restart. Files already on the Drive stay.
 
-Menu bar (`./install_menubar.sh`): SwiftBar + `menubar/fleet.30s.sh` — the
-fleet in the menu bar. ● N = sessions waiting on you; dropdown lists every
-live session (state-colored) per machine; click-through to the dashboard.
-
 Next slices: voice barge-in, Todoist adapter on fleet, codex login (`codex
 login` on each Mac finishes arming failover).

@@ -57,7 +57,6 @@ adds hooks, an MCP server, a CLI (`fleet/fleet.py`), a dashboard and voice.
 - For more than one Mac: Remote Login enabled on each, ssh keys from the
   operator host to every other Mac, and Tailscale (or a LAN where the hostnames
   resolve). Tailscale is also how the phone reaches the voice app.
-- Optional: SwiftBar (menu bar).
 
 ## 4. Install on the first Mac
 
@@ -90,11 +89,6 @@ open http://127.0.0.1:8878
 ```
 
 Then open any new Claude Code session and ask "what are my sessions doing?".
-Optional extras:
-
-```bash
-./install_menubar.sh   # SwiftBar plugin: "● N" = sessions waiting on you
-```
 
 Tip: put `alias fleet='python3 ~/code/AgentOperator/fleet/fleet.py'` in your
 shell profile. The rest of this guide writes `fleet.py` for short.
@@ -354,7 +348,7 @@ for triage. If you run the operator in `persona` mode, watch `fleet.py usage`.
   operator only when something new needs you, once, consolidated.
 - **Dashboard** (http://127.0.0.1:8878): sort by attention, recency or machine;
   click a row to read and send; "+ new session" spawns a persona anywhere.
-  **Menu bar**: `● N` waiting. **Mute**: `fleet.py mute <name> 4` (hours).
+  **Mute**: `fleet.py mute <name> 4` (hours).
 - **Phone alerts**: the voice app shows each alert as a pop-up; a tap opens the
   session that raised it. Quiet hours default 23 to 8.
 - **Logs and state** (under `~/.agentoperator/fleet/` unless noted):
