@@ -35,7 +35,6 @@ def fleet_dir(monkeypatch, tmp_path):
             spawned.append(cmd)
     monkeypatch.setattr("subprocess.Popen", FakeProc)
     monkeypatch.setattr("subprocess.run", lambda cmd, *a, **k: spawned.append(cmd))
-    monkeypatch.setattr(fleet, "_discord_push", lambda *a, **k: spawned.append(["discord"]))
     return tmp_path, spawned
 
 
@@ -44,7 +43,7 @@ def _set_cfg(tmp, machine):
 
 
 def _said(spawned):
-    return [c for c in spawned if c and c[0] in ("say", "afplay", "osascript", "discord")]
+    return [c for c in spawned if c and c[0] in ("say", "afplay", "osascript")]
 
 
 def test_missing_config_means_no_nagging(fleet_dir):
@@ -52,7 +51,7 @@ def test_missing_config_means_no_nagging(fleet_dir):
     assert not fleet._is_operator_host()
     fleet._fleet_attention_pass()
     assert fleet._nag_scan() == []
-    fleet._poke("AtlasBot", "kitchenmac", 180, 5, "", "idle", sid="s1")
+    fleet._poke("AtlasBot", "kitchenmac", 180, 5, "", "idle")
     assert _said(spawned) == []
     assert not (tmp / "nag-state.json").exists()
 
@@ -63,7 +62,7 @@ def test_non_operator_host_means_no_nagging(fleet_dir):
     assert not fleet._is_operator_host()
     fleet._fleet_attention_pass()
     assert fleet._nag_scan() == []
-    fleet._poke("AtlasBot", "kitchenmac", 180, 5, "", "idle", sid="s1")
+    fleet._poke("AtlasBot", "kitchenmac", 180, 5, "", "idle")
     assert _said(spawned) == []
 
 

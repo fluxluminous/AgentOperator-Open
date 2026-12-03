@@ -76,8 +76,7 @@ def fl(tmp_path, monkeypatch):
                        "INBOX_DIR": d / "inbox", "PERSONAS": d / "personas.json",
                        "POLICY": d / "policy.json", "NAG_MUTES": d / "nag-mutes.json",
                        "LINEAGE": d / "lineage.json", "OPERATOR": d / "operator.json",
-                       "AUTH_TOKEN": tok, "MODELS_CACHE": d / "models-cache.json",
-                       "DISCORD": d / "discord.json"}.items():
+                       "AUTH_TOKEN": tok, "MODELS_CACHE": d / "models-cache.json"}.items():
         monkeypatch.setattr(fleet, name, path)
     monkeypatch.setattr(fleet, "_find_bin", lambda name: f"/opt/bin/{name}")
     monkeypatch.setattr(fleet.time, "sleep", lambda s: None)
@@ -183,14 +182,6 @@ def test_models_curl_header_on_stdin(fl):
     fl._rec.assert_clean()
     curl = next(c for c in fl._rec.calls if c["argv"][0] == "curl")
     assert "-K" in curl["argv"] and DUMMY in curl["input"]
-
-
-def test_discord_token_on_stdin(fl):
-    fl.DISCORD.write_text(json.dumps({"token": DUMMY}))
-    fl._rec.stdout = "{}"
-    fl._discord_api("POST", "/channels/1/messages", {"content": "x"})
-    fl._rec.assert_clean()
-    assert DUMMY in fl._rec.calls[0]["input"]
 
 
 def test_curl_config_quotes(fl):

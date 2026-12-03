@@ -23,7 +23,7 @@ Companion docs: [`../templates/agent/CLAUDE.md`](../templates/agent/CLAUDE.md)
   `CLAUDE.md`, running as one conversation in a detached tmux pane that is
   revived if it dies, reachable from terminal, phone (Remote Control) or voice.
 - **One operator** whose only job is attention: it notices who needs you and
-  reaches you once (desktop, phone, Discord). A cheap short-lived triage agent
+  reaches you once (Mac notification, phone pop-up in the voice app). A cheap short-lived triage agent
   does routine judgment; the operator persona gets only the hard cases.
 - **A voice front door (the Agent Operator voice app, in `voice/`)**: a local web app, iPhone app and Mac app to talk
   to any session hands-free, with local speech-to-text and text-to-speech.
@@ -43,7 +43,7 @@ adds hooks, an MCP server, a CLI (`fleet/fleet.py`), a dashboard and voice.
 | inbox vs wake | `message_session` drops a note that is folded into the target's *next* turn (nothing interrupted). `wake_session` types the message into the target's pane as a real turn now. |
 | operator | The attention persona (default name `operator`) on one chosen machine, in `~/.agentoperator/operator/`. |
 | triage heartbeat | Every 60 s the operator host diffs the fleet. Only on a real change (a session becomes blocked, needs_attention or done, appears or vanishes) it starts a fresh Sonnet agent with `fleet/triage-rules.md` that decides quiet, alert, or escalate to the operator persona. |
-| nagger | The fallback when no operator is configured: an escalating poke ladder per waiting session (notification, Discord, sound, voice). |
+| nagger | The fallback when no operator is configured: an escalating poke ladder per waiting session (notification, sound, voice). |
 | relay mode | How the voice app talks to a bot that lives in tmux: it types into the pane and tails the transcript, never taking over the process. |
 
 ## 3. Prerequisites
@@ -57,7 +57,7 @@ adds hooks, an MCP server, a CLI (`fleet/fleet.py`), a dashboard and voice.
 - For more than one Mac: Remote Login enabled on each, ssh keys from the
   operator host to every other Mac, and Tailscale (or a LAN where the hostnames
   resolve). Tailscale is also how the phone reaches the voice app.
-- Optional: SwiftBar (menu bar), a Discord bot (phone alerts).
+- Optional: SwiftBar (menu bar).
 
 ## 4. Install on the first Mac
 
@@ -95,7 +95,6 @@ Optional extras:
 ```bash
 ./install_menubar.sh   # SwiftBar plugin: "● N" = sessions waiting on you
 ./install_voice.sh     # CLI voice window (about 1 GB of local models), see section 9
-python3 fleet.py discord   # two-way Discord alerts; configure on ONE machine only
 ```
 
 Tip: put `alias fleet='python3 ~/code/AgentOperator/fleet/fleet.py'` in your
@@ -359,8 +358,8 @@ for triage. If you run the operator in `persona` mode, watch `fleet.py usage`.
 - **Dashboard** (http://127.0.0.1:8878): sort by attention, recency or machine;
   click a row to read and send; "+ new session" spawns a persona anywhere.
   **Menu bar**: `● N` waiting. **Mute**: `fleet.py mute <name> 4` (hours).
-- **Discord**: replying to an alert DM routes your text into that session;
-  `mute <tag> [hours]` works from the phone. Quiet hours default 23 to 8.
+- **Phone alerts**: the voice app shows each alert as a pop-up; a tap opens the
+  session that raised it. Quiet hours default 23 to 8.
 - **Logs and state** (under `~/.agentoperator/fleet/` unless noted):
 
 | What | Where |

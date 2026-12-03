@@ -6173,151 +6173,10 @@ def _nag_due_min(pokes: int, ladder: list, repeat) -> float:
     return ladder[-1] + (pokes - len(ladder) + 1) * repeat
 
 
-DISCORD = FLEET_DIR / "discord.json"          # config: token, user_id, dm_channel, quiet
-DISCORD_THREADS = FLEET_DIR / "discord-threads.json"  # nag message id -> {sid, machine}
-
-
-def _discord_api(method: str, path: str, body: dict = None) -> dict:
-    # curl, not urllib: bundled pythons (platformio/Xcode) often lack SSL certs.
-    import subprocess
-    cfg = _json_file(DISCORD)
-    if not cfg.get("token"):
-        return {}
-    cmd = ["curl", "-s", "-m", "10", "-X", method,
-           "-K", "-",  # the bot token header comes in on stdin, never argv
-           "-H", "Content-Type: application/json",
-           f"https://discord.com/api/v10{path}"]
-    if body is not None:
-        cmd += ["-d", json.dumps(body)]
-    try:
-        out = subprocess.run(cmd, input=_curl_config(headers=(f"Authorization: Bot {cfg['token']}",)),
-                             capture_output=True, text=True, timeout=15).stdout
-        return json.loads(out) if out.strip() else {}
-    except (subprocess.TimeoutExpired, json.JSONDecodeError):
-        return {}
-
-
 def _quiet_now(cfg: dict) -> bool:
     start, end = cfg.get("quiet", [23, 8])
     h = time.localtime().tm_hour
     return (start <= h or h < end) if start > end else (start <= h < end)
-
-
-def _discord_push(title: str, body: str, sid: str, machine: str) -> None:
-    """DM the nag to the owner; remember the message id so a Discord reply routes
-    back to the session. Quiet hours suppress the push (the ladder re-pokes)."""
-    cfg = _json_file(DISCORD)
-    if not cfg.get("dm_channel") or _quiet_now(cfg):
-        return
-    tag = sid[:8]
-    msg = _discord_api("POST", f"/channels/{cfg['dm_channel']}/messages", {
-        "content": f"**{title}**\n{body}\n-# `{tag}` · reply to this message to "
-                   f"answer the session · or: `mute {tag} [hours]`"})
-    if msg.get("id"):
-        threads = _json_file(DISCORD_THREADS)
-        threads[msg["id"]] = {"sid": sid, "machine": machine}
-        for k in list(threads)[:-200]:   # keep the map bounded
-            del threads[k]
-        _save_json(DISCORD_THREADS, threads)
-
-
-def _discord_poll() -> None:
-    """Read new DM replies and route them: a Discord reply to a nag becomes the
-    session's next message (wake/inbox via the owner-trusted dashboard path);
-    'mute <tag> [hours]' mutes. Called from the nag loop; REST only, no daemon."""
-    cfg = _json_file(DISCORD)
-    if not cfg.get("dm_channel"):
-        return
-    after = cfg.get("last_seen", "")
-    q = f"?after={after}" if after else "?limit=5"
-    msgs = _discord_api("GET", f"/channels/{cfg['dm_channel']}/messages{q}")
-    if not isinstance(msgs, list) or not msgs:
-        return
-    cfg["last_seen"] = max(m["id"] for m in msgs)
-    _save_json(DISCORD, cfg)
-    threads = _json_file(DISCORD_THREADS)
-    for m in sorted(msgs, key=lambda m: m["id"]):
-        if str(m.get("author", {}).get("id")) != str(cfg.get("user_id")):
-            continue  # only the owner steers
-        text = (m.get("content") or "").strip()
-        if not text:
-            continue
-        target = None
-        ref = (m.get("message_reference") or {}).get("message_id")
-        if ref and ref in threads:
-            target = threads[ref]
-        parts = text.split()
-        if parts and parts[0].lower() == "mute" and len(parts) > 1:
-            sid = _resolve(parts[1])
-            hours = float(parts[2]) if len(parts) > 2 else None
-            mutes = _json_file(NAG_MUTES)
-            mutes[sid if len(sid) > 8 else next(
-                (t["sid"] for t in threads.values() if t["sid"].startswith(sid)), sid)] = \
-                time.time() + hours * 3600 if hours else "forever"
-            _save_json(NAG_MUTES, mutes)
-            _discord_api("POST", f"/channels/{cfg['dm_channel']}/messages",
-                         {"content": f"muted `{parts[1]}`", "flags": 4096})
-            continue
-        if not target and re.fullmatch(r"[0-9a-f]{8}", parts[0]):
-            hit = next((t for t in threads.values() if t["sid"].startswith(parts[0])), None)
-            if hit:
-                target, text = hit, text[len(parts[0]):].strip()
-        if not target:
-            _discord_api("POST", f"/channels/{cfg['dm_channel']}/messages",
-                         {"content": "reply to a nag message (or prefix with its "
-                                     "8-char tag) so I know which session this is for",
-                          "flags": 4096})
-            continue
-        r = _dash_send(target["machine"], target["sid"], text)
-        _discord_api("POST", f"/channels/{cfg['dm_channel']}/messages",
-                     {"content": f"→ `{target['sid'][:8]}` · {r.get('mode', r.get('error', 'sent'))}",
-                      "flags": 4096})
-
-
-def cmd_discord(argv: list) -> None:
-    """fleet.py discord [off|token <bot-token> user <id>] — arm the Discord nag
-    rung + reply routing. With no args, auto-wires from ~/.claude/channels/discord.
-    Configure on ONE machine only (each nagger scans the whole fleet; two
-    configured machines would double-push)."""
-    if argv and argv[0] == "off":
-        DISCORD.unlink(missing_ok=True)
-        print(json.dumps({"discord": "off"}))
-        return
-    cfg = _json_file(DISCORD)
-    if "token" in argv:
-        cfg["token"] = argv[argv.index("token") + 1]
-    if "user" in argv:
-        cfg["user_id"] = argv[argv.index("user") + 1]
-    if not cfg.get("token"):
-        env = Path.home() / ".claude" / "channels" / "discord" / ".env"
-        if env.exists():
-            for line in env.read_text().splitlines():
-                if line.startswith("DISCORD_BOT_TOKEN="):
-                    cfg["token"] = line.split("=", 1)[1].strip()
-        acc = _json_file(Path.home() / ".claude" / "channels" / "discord" / "access.json")
-        if not cfg.get("user_id") and acc.get("allowFrom"):
-            cfg["user_id"] = acc["allowFrom"][0]
-    if not cfg.get("token") or not cfg.get("user_id"):
-        print(json.dumps({"error": "need a bot token and user id: "
-                          "fleet.py discord token <bot-token> user <discord-user-id>"}))
-        return
-    _save_json(DISCORD, cfg)
-    DISCORD.chmod(0o600)
-    me = _discord_api("GET", "/users/@me")
-    dm = _discord_api("POST", "/users/@me/channels", {"recipient_id": cfg["user_id"]})
-    if not dm.get("id"):
-        print(json.dumps({"error": "token or user id rejected by Discord"}))
-        return
-    cfg["dm_channel"] = dm["id"]
-    cfg.setdefault("quiet", [23, 8])
-    latest = _discord_api("GET", f"/channels/{dm['id']}/messages?limit=1")
-    if isinstance(latest, list) and latest:  # only route replies from now on,
-        cfg["last_seen"] = latest[0]["id"]   # never old DM history
-    _save_json(DISCORD, cfg)
-    print(json.dumps({"discord": "armed", "bot": me.get("username"),
-                      "dm_channel": dm["id"], "quiet_hours": cfg["quiet"],
-                      "note": "nags DM you from poke 2; reply in Discord to answer "
-                              "the session; quiet hours suppress pushes"}))
 
 
 def _muted(sid: str, mutes: dict = None) -> bool:
@@ -6367,10 +6226,11 @@ def _alert_row(body: str, level: int, sid: str = "") -> dict:
 def _alert_owner(message: str, urgent: bool = False, sid: str = "",
                  priority: int = None, forward: bool = True, source: str = "") -> dict:
     """The operator's one channel to the owner, scaled by priority (0-3; urgent=True
-    is the alias for 3). 0: logged only, nothing pushed. 1: quiet, a plain line
-    on desktop, phone (low) and Discord. 2: a short chime and a normal push.
-    3: chime plus one spoken sentence and a high-priority phone push. A Discord
-    reply routes back to `sid` (the operator). Every call is logged with its level.
+    is the alias for 3). 0: logged only, nothing pushed. 1: quiet, a Mac notification.
+    2: adds a short chime, and the voice app shows a silent pop-up on the phone.
+    3: chime plus one spoken sentence, and the phone pop-up shows even in quiet hours.
+    The phone pop-up is the voice app reading alerts.jsonl. Every call is logged with
+    its level.
     Speech happens only on the operator host: a level 3 alert raised on another
     Mac is handed to the operator host (fleet.py alert --no-forward); if that Mac
     is unknown or unreachable, or no operator is set, it is delivered here
@@ -6402,7 +6262,6 @@ def _alert_owner(message: str, urgent: bool = False, sid: str = "",
     subprocess.run(["osascript", "-e",
                     f'display notification "{_osa(body[:220])}" with title "{_osa(title)}"'],
                    capture_output=True)
-    _discord_push(title, body, sid, _this_machine())
     if level >= 2:
         subprocess.Popen(["afplay", "/System/Library/Sounds/" + ("Ping.aiff" if level == 3 else "Tink.aiff")],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -6412,10 +6271,8 @@ def _alert_owner(message: str, urgent: bool = False, sid: str = "",
     return {"alerted": True, "priority": level, "urgent": level >= 3, "spoken": level >= 3 and speak_here}
 
 
-def _poke(label: str, machine: str, mins: float, pokes: int, hint: str, kind: str,
-          sid: str = "") -> None:
-    """One escalation step: notification always, sound from poke 3, voice from
-    poke 4, a Discord DM from poke 2 (away-from-desk reach)."""
+def _poke(label: str, machine: str, mins: float, pokes: int, hint: str, kind: str) -> None:
+    """One escalation step: notification always, sound from poke 3, voice from poke 4."""
     import subprocess
     if not _is_operator_host():
         return  # reminders reach the owner only through the operator's Mac
@@ -6427,8 +6284,6 @@ def _poke(label: str, machine: str, mins: float, pokes: int, hint: str, kind: st
     subprocess.run(["osascript", "-e",
                     f'display notification "{_osa(body)}" with title "{_osa(title)}"'],
                    capture_output=True)
-    if pokes >= 1 and kind != "done":
-        _discord_push(title, body, sid, machine)
     if pokes >= 2:
         subprocess.Popen(["afplay", "/System/Library/Sounds/Ping.aiff"],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -8351,7 +8206,7 @@ def _triage_run(prompt: str, diff: str, hit: list, view: dict, op_sid: str,
 
 def _triage_start(diff: str, hit: list, view: dict, machines: list, op_sid: str,
                   mutes: dict, tcfg: dict) -> bool:
-    """Run triage in the background so the heartbeat keeps polling Discord.
+    """Run triage in the background so the heartbeat keeps running its other sweeps.
     False when a run is still going (the caller retries next pass)."""
     global _TRIAGE_LOCK
     import threading
@@ -8463,7 +8318,7 @@ def _nag_scan() -> list:
             ladder, repeat = NAG_LADDERS[kind]
             if mins >= _nag_due_min(rec["pokes"], ladder, repeat):
                 label = names.get(sid) or (s.get("cwd") or sid).rstrip("/").split("/")[-1]
-                _poke(label, m["machine"], mins, rec["pokes"], s.get("summary") or s.get("hint", ""), kind, sid=sid)
+                _poke(label, m["machine"], mins, rec["pokes"], s.get("summary") or s.get("hint", ""), kind)
                 rec["pokes"] += 1
                 poked.append({"session": label, "machine": m["machine"], "state": kind,
                               "waiting_min": round(mins), "poke": rec["pokes"]})
@@ -8484,10 +8339,6 @@ def cmd_nag(argv: list) -> None:
                 print(json.dumps(p))
         except Exception as e:
             print(f"nag scan failed: {e}", file=sys.stderr)
-        try:
-            _discord_poll()
-        except Exception as e:
-            print(f"discord poll failed: {e}", file=sys.stderr)
         time.sleep(60)
 
 
@@ -8797,10 +8648,6 @@ def cmd_dashboard(argv: list) -> None:
             while True:
                 try:
                     _fleet_attention_pass()
-                except Exception:
-                    pass
-                try:
-                    _discord_poll()
                 except Exception:
                     pass
                 try:
@@ -10587,11 +10434,13 @@ def build_mcp():
     @mcp.tool()
     def alert_owner(message: str, urgent: bool = False, priority: int = 1) -> str:
         """Reach the owner with ONE consolidated message. This is the operator's only
-        channel to the owner; a reply (Discord) routes back to you.
+        channel to the owner: a Mac notification, a pop-up in the voice app on the
+        owner's phone (priority 2 and 3; a tap opens the session that raised it), and
+        at 3 also one spoken line on the operator's Mac.
         priority 0-3 (urgent=True is an alias for 3): 0 log only, no push;
-        1 quiet (plain line, no sound); 2 attention (short chime, normal
-        notification); 3 break through (chime plus one spoken sentence, phone
-        push with sound). Over-claiming 3 gets corrected by triage."""
+        1 quiet (Mac notification, no sound); 2 attention (short chime, silent
+        phone pop-up); 3 break through (chime plus one spoken sentence, phone
+        pop-up even in quiet hours). Over-claiming 3 gets corrected by triage."""
         # The calling session (verified from the process tree): the phone pop-up opens it.
         src = _alert_source()
         return json.dumps(_alert_owner(message, urgent, _operator_sid(), priority, source=src))
@@ -10928,8 +10777,6 @@ if __name__ == "__main__":
         cmd_gui_dialog(sys.argv[2:])
     elif mode == "nag":
         cmd_nag(sys.argv[2:])
-    elif mode == "discord":
-        cmd_discord(sys.argv[2:])
     elif mode == "mute":
         cmd_mute(sys.argv[2:])
     elif mode == "unmute":

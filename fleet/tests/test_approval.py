@@ -74,7 +74,7 @@ def ap(tmp_path, monkeypatch):
 
     def no_run(*a, **k):
         raise AssertionError("approvals must not call subprocess.run")
-    # Never a real alert (Discord, desktop) and never a real dialog from a test.
+    # Never a real alert (phone, desktop) and never a real dialog from a test.
     monkeypatch.setattr(fleet, "_alert_owner", fake_alert)
     class FakePopen:  # a class, so `subprocess.Popen[bytes]` in imported libraries still works
         __class_getitem__ = classmethod(lambda cls, item: cls)
@@ -150,7 +150,7 @@ def test_owner_is_alerted_with_machine_before_dialog(ap):
 
 def test_failed_alert_does_not_decide_the_approval(ap, monkeypatch):
     def boom(*a, **k):
-        raise RuntimeError("discord down")
+        raise RuntimeError("alert down")
     monkeypatch.setattr(fleet, "_alert_owner", boom)
     ap["stdout"] = "button returned:Deny, gave up:false\n"
     assert fleet._ask_approval("q", 60)["outcome"] == "deny"

@@ -132,7 +132,7 @@ Grants (`policy.json`; names or session ids, `*` wildcards) matter only in
 "grants" mode: there agents can call `request_grant`, which pops a native
 Allow/Deny dialog, and only a human click grants. Persona creation via MCP needs the same one-click approval. The CLI
 is owner-trusted (your crontab is you). The dialog opens on the screen of the
-machine running that MCP server; an alert (desktop, phone, Discord) says it is
+machine running that MCP server; an alert (desktop, phone) says it is
 waiting and where. It gives up after `FLEET_GRANT_TIMEOUT` seconds (default
 300); a give-up is reported as "no answer", only a Deny click as "user
 denied". Every dialog and its outcome goes to `approvals.jsonl`
@@ -278,23 +278,17 @@ the owner's surface, so sends and creates are not permission-gated.
 Nagger: never leave a session hanging. The dashboard server (or standalone
 `fleet.py nag`) scans the whole fleet every 60s; any session waiting on you
 (needs_attention: 1/5/15/30m ladder · idle after a finished turn: 3/10/30/60m,
-then hourly) gets escalating pokes: notification, +Discord DM from the 2nd,
-+sound from the 3rd, +voice from the 4th. Cleared the moment the session gets
+then hourly) gets escalating pokes: notification, +sound from the 3rd,
++voice from the 4th. Cleared the moment the session gets
 your next message. It runs ONLY on the operator host (`operator.json` "machine");
 a Mac with no `operator.json`, or one naming another Mac, never nags or speaks.
 `operator set` writes the config on every Mac in hosts.json, `hosts add` writes it
 on the new Mac, and `operator sync [host]` re-pushes it. A priority 3 `alert`
 raised on another Mac is handed to the operator host to be spoken there.
 
-The Discord rung is two-way (`fleet.py discord` arms it; configure on ONE
-machine only or nags double): each nag DMs you with an 8-char session tag;
-**replying to that DM in Discord routes your text into that session** (wake or
-inbox, fork-safe), `mute <tag> [hours]` mutes from your phone. Replies are
-polled by the nag loop (REST, no daemon). Quiet hours (default 23-8, set
-`quiet` in `~/.agentoperator/fleet/discord.json`) suppress the DMs; local
-rungs still fire.
-End state: nagging + notifications move into our own app (watch
-included); Discord is the bridge until then.
+Phone alerts are the voice app's pop-ups: it reads `alerts.jsonl`
+(`voice/bridge/app/phonealerts.py`), and a tap opens the session that raised the
+alert, where you answer it.
 `fleet.py mute <sid|name> [hours]` / `unmute`, or the 🔕 on a dashboard row.
 Waiting sessions sort to the top with a "waiting Xm" badge. FLEET_NAG=0
 disables the dashboard's built-in loop.
