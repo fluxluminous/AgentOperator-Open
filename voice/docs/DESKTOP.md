@@ -71,7 +71,8 @@ Needs Rust (rustup) and Node; `build.sh` runs `npm install` in `desktop/` the fi
   checkmark follows the page's state), the hotkey hint, Reload, Show in Dock (saved), Open
   Settings File, Quit.
 - Offline: the window starts on a bundled loader (`desktop/www/index.html`) that goes to the
-  bridge as soon as `api/health` answers; otherwise it explains Tailscale and retries every
+  bridge as soon as `api/health` answers; otherwise it says what is not answering (this Mac's
+  Agent Operator service, or another Mac) and retries every
   10 s, with a Try again button. Once the page is up, the web client's own reconnect handles
   bridge restarts; menu bar Reload goes back through the loader.
 - `window.fvNative` (same shape as iOS): `platform` ("macos"), `shellVersion`, `hotkey`,
@@ -95,11 +96,22 @@ names. The "Verified" section below describes runs under the old name.
 defaults on first run (menu bar, Open Settings File); quit and reopen after editing:
 
 ```json
-{ "bridgeUrl": "https://studiomac.your-tailnet.ts.net:8444/", "hotkey": "Alt+Space", "showDock": true,
+{ "bridgeUrl": "http://127.0.0.1:8010/", "hotkey": "Alt+Space", "showDock": true,
   "dictation": { "enabled": false, "key": "fn", "autoPunctuate": true, "sttUrl": "" } }
 ```
 
-`FLEETVOICE_URL=<url>` overrides the bridge URL for one run.
+`FLEETVOICE_URL=<url>` overrides the bridge URL for one run. The built-in default is the
+Agent Operator service on the same Mac, `http://127.0.0.1:8010/`; a build can bake in another
+with `AO_BRIDGE_URL=<url> scripts/build.sh` (read at compile time).
+
+## Ready-made app for other Macs
+
+`.github/workflows/ao-mac-release.yml` builds the app on a tag `ao-mac-vX.Y.Z` (Apple silicon,
+signed ad hoc, not notarized) and attaches `AgentOperator.zip` and its `.sha256` to a release.
+`voice/desktop/install.sh [--open]` downloads the release pinned in `voice/desktop/RELEASE`,
+refuses it unless the sha256 matches, and installs `~/Applications/Agent Operator.app`
+(replacing an older copy; no password). Because the signature is ad hoc, macOS asks for the
+microphone again after each app update; web client updates need no new app.
 
 ## Installing on the other Macs
 

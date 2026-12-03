@@ -10,19 +10,28 @@
   #off{display:none} .spin{color:#94a3b8}
 </style></head>
 <body>
-  <p class="spin" id="wait">Connecting to the bridge...</p>
+  <p class="spin" id="wait">Connecting to Agent Operator...</p>
   <div id="off">
-    <h1>Cannot reach the bridge</h1>
-    <p>Agent Operator loads from <code id="u"></code> on studiomac over Tailscale.</p>
-    <p>Check that Tailscale is on for this Mac and that studiomac is awake. The bridge URL is in the settings file (menu bar icon, Open Settings File); quit and reopen after changing it.</p>
+    <h1>Cannot reach Agent Operator</h1>
+    <p>Agent Operator loads from <code id="u"></code><span id="where"></span>.</p>
+    <p id="hint"></p>
+    <p>The address is in the settings file (menu bar icon, Open Settings File); quit and reopen after changing it.</p>
     <p id="s"></p>
     <button id="b">Try again</button>
   </div>
 <script>
   // Loader and offline page for the macOS shell. window.FV_BRIDGE_URL comes from the shell's
-  // initialization script (desktop/src-tauri/src/fvnative.js); the default is the tailnet URL.
-  const url = window.FV_BRIDGE_URL || "https://studiomac.your-tailnet.ts.net:8444/";
+  // initialization script (desktop/src-tauri/src/fvnative.js); the default is this Mac's own
+  // Agent Operator service (DEFAULT_URL in lib.rs).
+  const url = window.FV_BRIDGE_URL || "http://127.0.0.1:8010/";
   document.getElementById("u").textContent = url;
+  let host = "";
+  try { host = new URL(url).hostname; } catch {}
+  const local = host === "127.0.0.1" || host === "localhost" || host === "[::1]";
+  document.getElementById("where").textContent = local ? ", the Agent Operator service on this Mac" : ", another Mac";
+  document.getElementById("hint").textContent = local
+    ? "The Agent Operator service on this Mac is not answering. Ask Claude to start it again (it is the bridge from the install steps), or restart the Mac; this page keeps trying."
+    : "Check that this Mac can reach that Mac (for example that Tailscale is on for both) and that the other Mac is awake.";
   const reachable = async () => {
     const ctl = new AbortController();
     const t = setTimeout(() => ctl.abort(), 6000);

@@ -1,0 +1,139 @@
+# Build the Agent Operator Mac app (voice/desktop) for Apple silicon and attach it, zipped, with
+# its sha256, to a GitHub Release. Runs on a tag ao-mac-vX.Y.Z. The installer
+# (voice/desktop/install.sh) only accepts the version and sha256 pinned in voice/desktop/RELEASE,
+# so a new app reaches a Mac only through a pull of the repo.
+# The app's default bridge is this same Mac (http://127.0.0.1:8010/, DEFAULT_URL in lib.rs); the
+# build bakes in no other address. Signed ad hoc for now (not a Developer ID, not notarized), so
+# it needs no secrets beyond the workflow's own token.
+# arm64 only: the install steps already require Apple silicon, and the dictation helper is built
+# arm64; a universal build would double the Rust build time. The installer refuses an Intel Mac.
+name: ao-mac release
+
+on:
+  push:
+    tags: ["ao-mac-v*"]
+  # By hand: Actions, "ao-mac release", Run workflow, and pick the tag (not a branch) under
+  # "Use workflow from". The release takes that tag's name.
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    # macos-14 is retired ("configuration macos-14-arm64 is not supported"); latest is arm64.
+    runs-on: macos-latest
+    env:
+      APP: voice/desktop/build/Agent Operator.app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --target aarch64-apple-darwin
+          rustup default stable
+          rustc --version
+          node --version
+          xcrun swiftc --version
+
+      - name: Version from tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          case "$TAG" in ao-mac-v*) ;; *) echo "run this on a tag ao-mac-vX.Y.Z, not $TAG" >&2; exit 1 ;; esac
+          ver="${TAG#ao-mac-v}"
+          python3 - "$ver" <<'EOF'
+          import json, sys
+          p = "voice/desktop/src-tauri/tauri.conf.json"
+          c = json.load(open(p))
+          c["version"] = sys.argv[1]
+          open(p, "w").write(json.dumps(c, indent=2) + "\n")
+          EOF
+          grep '"version"' voice/desktop/src-tauri/tauri.conf.json
+
+      - name: Node packages
+        working-directory: voice/desktop
+        run: npm ci --no-audit --no-fund
+
+      - name: Test
+        working-directory: voice/desktop/src-tauri
+        run: cargo test --locked
+
+      - name: Build
+        working-directory: voice/desktop
+        env:
+          FLEETVOICE_SIGN_ID: "-"
+        run: scripts/build.sh
+
+      - name: Check the bundle
+        run: |
+          set -euo pipefail
+          lipo -info "$APP/Contents/MacOS/AgentOperator"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dv --verbose=2 "$APP" 2>&1
+          plutil -p "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print NSMicrophoneUsageDescription' "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print NSAppTransportSecurity:NSAllowsLocalNetworking' "$APP/Contents/Info.plist"
+          strings -a "$APP/Contents/MacOS/AgentOperator" | grep -q 'http://127.0.0.1:8010/' || { echo "default bridge address missing" >&2; exit 1; }
+          # No other machine's address: no tailnet names and no tailnet (100.64.0.0/10) addresses.
+          tailnet='\.ts\.net([^a-z0-9]|$)|(^|[^0-9.])100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}'
+          if grep -rIlE -e "$tailnet" "$APP" || strings -a -n 6 "$APP/Contents/MacOS/"* | grep -E "$tailnet"; then
+            echo "the bundle names a tailnet address" >&2; exit 1
+          fi
+          cd voice/desktop/build
+          shasum -a 256 AgentOperator.zip > AgentOperator.zip.sha256
+          cat AgentOperator.zip.sha256
+          ls -l AgentOperator.zip
+
+      # A stand-in bridge on 127.0.0.1:8010, then the app in quiet self-test mode (no window, no
+      # microphone): proves it loads this Mac's bridge over plain http, and that the page may call
+      # the app's commands. Does not block the release (a runner without a GUI session fails it).
+      - name: Smoke, loads this Mac's bridge
+        id: smoke
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          stub="$RUNNER_TEMP/stub"; mkdir -p "$stub/api"
+          printf '<!doctype html><title>stub</title><p>stand-in bridge</p>\n' > "$stub/index.html"
+          printf '{"ok":true}\n' > "$stub/api/health"
+          (cd "$stub" && nohup python3 -m http.server 8010 --bind 127.0.0.1 >/dev/null 2>&1 &)
+          for _ in $(seq 1 20); do curl -fsS http://127.0.0.1:8010/api/health >/dev/null 2>&1 && break; sleep 0.5; done
+          out="$RUNNER_TEMP/selftest.log"
+          FV_SELFTEST=25 FV_SELFTEST_NOMIC=1 "$APP/Contents/MacOS/AgentOperator" > "$out" 2>&1 &
+          pid=$!
+          for _ in $(seq 1 45); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+          kill "$pid" 2>/dev/null || true
+          cat "$out"
+          grep -q 'loaded http://127.0.0.1:8010/' "$out"
+
+      - name: Smoke, page may call the app
+        continue-on-error: true
+        run: grep -q 'FVSELFTEST page http://127.0.0.1:8010/' "$RUNNER_TEMP/selftest.log"
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          api="https://api.github.com/repos/$REPO"
+          hdr=(-H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28")
+          dist=voice/desktop/build
+          sum=$(cut -d' ' -f1 "$dist/AgentOperator.zip.sha256")
+          body=$(printf 'Agent Operator Mac app for Apple silicon (arm64), signed ad hoc (not a Developer ID, not notarized). Loads the Agent Operator service on the same Mac (http://127.0.0.1:8010/).\n\nsha256 of AgentOperator.zip: %s\n\nInstall: voice/desktop/install.sh in this repo (checks the pinned sha256 in voice/desktop/RELEASE).' "$sum")
+          rel=$(curl -fsS "${hdr[@]}" "$api/releases/tags/$TAG" || true)
+          if [ -z "$rel" ]; then
+            payload=$(python3 -c 'import json,sys; print(json.dumps({"tag_name": sys.argv[1], "name": sys.argv[1], "body": sys.argv[2]}))' "$TAG" "$body")
+            rel=$(curl -fsS "${hdr[@]}" -X POST "$api/releases" -d "$payload")
+          fi
+          id=$(printf '%s' "$rel" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+          for f in AgentOperator.zip AgentOperator.zip.sha256; do
+            # A rerun replaces an asset of the same name.
+            old=$(printf '%s' "$rel" | python3 -c 'import json,sys; n=sys.argv[1]; print(next((str(a["id"]) for a in json.load(sys.stdin).get("assets", []) if a["name"]==n), ""))' "$f")
+            [ -z "$old" ] || curl -fsS "${hdr[@]}" -X DELETE "$api/releases/assets/$old"
+            curl -fsS "${hdr[@]}" -H "Content-Type: application/octet-stream" \
+              --data-binary "@$dist/$f" "https://uploads.github.com/repos/$REPO/releases/$id/assets?name=$f" >/dev/null
+            echo "uploaded $f"
+          done

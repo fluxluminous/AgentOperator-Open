@@ -6,6 +6,12 @@
   <string>Agent Operator listens while you hold the talk key or turn on hands-free, and sends what you say to your Claude Code sessions.</string>
   <key>NSCameraUsageDescription</key>
   <string>Agent Operator can attach a photo to a message.</string>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <!-- The default bridge is plain http on 127.0.0.1 (this Mac); allow local loads only. -->
+    <key>NSAllowsLocalNetworking</key>
+    <true/>
+  </dict>
   <key>LSApplicationCategoryType</key>
   <string>public.app-category.productivity</string>
 </dict>

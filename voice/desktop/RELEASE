@@ -1,0 +1,7 @@
+# The Agent Operator Mac app release that voice/desktop/install.sh accepts. A new app reaches a
+# Mac only through a pull of this file. To ship one: push a tag ao-mac-vX.Y.Z (the workflow
+# .github/workflows/ao-mac-release.yml builds it), then set version and sha256 here from the
+# release's AgentOperator.zip.sha256.
+repo=fluxluminous/AgentOperator-Open
+version=
+sha256=

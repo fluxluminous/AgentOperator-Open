@@ -21,7 +21,8 @@
 // Config: ~/Library/Application Support/com.example.agentoperator.mac/config.json
 //   { "bridgeUrl": "...", "hotkey": "Alt+Space", "showDock": true,
 //     "dictation": { "enabled": false, "key": "fn", "autoPunctuate": true, "sttUrl": "" } }
-// FLEETVOICE_URL overrides bridgeUrl for one run. FV_SELFTEST=<seconds> runs the self-test.
+// FLEETVOICE_URL overrides bridgeUrl for one run; the built-in default is DEFAULT_URL below.
+// FV_SELFTEST=<seconds> runs the self-test.
 // AO_DICTATION_SELFTEST=<wav> runs the dictation pipeline once on that file (scripts/dictation-selftest.sh).
 
 mod dictation;
@@ -49,7 +50,14 @@ use tauri::{
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
-const DEFAULT_URL: &str = "https://studiomac.your-tailnet.ts.net:8444/";
+// The bridge the window loads when the settings file names none. Default: the Agent Operator
+// service on this same Mac (voice/bridge/run.sh, 127.0.0.1:8010), so a released app carries no
+// other machine's address and needs no Tailscale. A build can bake in another one with
+// AO_BRIDGE_URL=<url> (read at compile time, like AO_STORE_BUILD on the iPhone side).
+const DEFAULT_URL: &str = match option_env!("AO_BRIDGE_URL") {
+    Some(u) => u,
+    None => "http://127.0.0.1:8010/",
+};
 const DEFAULT_HOTKEY: &str = "Alt+Space";
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -569,7 +577,16 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::external_url;
+    use super::{external_url, DEFAULT_URL};
+
+    #[test]
+    fn default_bridge_is_this_mac_unless_baked_in() {
+        let u = url::Url::parse(DEFAULT_URL).expect("DEFAULT_URL must be a URL");
+        assert!(u.scheme() == "http" || u.scheme() == "https");
+        if option_env!("AO_BRIDGE_URL").is_none() {
+            assert_eq!(DEFAULT_URL, "http://127.0.0.1:8010/");
+        }
+    }
 
     #[test]
     fn opens_only_http_https_mailto() {

@@ -19,7 +19,8 @@ xattr -dr com.apple.quarantine "$tmp/$APP_NAME.app" 2>/dev/null || true
 
 quit_app() {  # <process name> <bundle id>; prints 1 if it was running
   if pgrep -xq "$1"; then
-    osascript -e "tell application id \"$2\" to quit" >/dev/null 2>&1 || true
+    # A plain TERM, not AppleScript "quit": that can raise the Automation ("wants to control") prompt.
+    pkill -TERM -x "$1" 2>/dev/null || true
     for _ in $(seq 1 25); do pgrep -xq "$1" || break; sleep 0.2; done
     pkill -x "$1" 2>/dev/null || true
     echo 1
