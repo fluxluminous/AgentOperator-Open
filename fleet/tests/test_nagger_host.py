@@ -35,7 +35,6 @@ def fleet_dir(monkeypatch, tmp_path):
             spawned.append(cmd)
     monkeypatch.setattr("subprocess.Popen", FakeProc)
     monkeypatch.setattr("subprocess.run", lambda cmd, *a, **k: spawned.append(cmd))
-    monkeypatch.setattr(fleet, "_ntfy", lambda *a, **k: spawned.append(["ntfy"]))
     monkeypatch.setattr(fleet, "_discord_push", lambda *a, **k: spawned.append(["discord"]))
     return tmp_path, spawned
 
@@ -45,7 +44,7 @@ def _set_cfg(tmp, machine):
 
 
 def _said(spawned):
-    return [c for c in spawned if c and c[0] in ("say", "afplay", "osascript", "ntfy", "discord")]
+    return [c for c in spawned if c and c[0] in ("say", "afplay", "osascript", "discord")]
 
 
 def test_missing_config_means_no_nagging(fleet_dir):

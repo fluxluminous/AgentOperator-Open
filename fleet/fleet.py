@@ -6173,33 +6173,8 @@ def _nag_due_min(pokes: int, ladder: list, repeat) -> float:
     return ladder[-1] + (pokes - len(ladder) + 1) * repeat
 
 
-NTFY_TOPIC = FLEET_DIR / "ntfy-topic"
 DISCORD = FLEET_DIR / "discord.json"          # config: token, user_id, dm_channel, quiet
 DISCORD_THREADS = FLEET_DIR / "discord-threads.json"  # nag message id -> {sid, machine}
-
-
-def _ntfy(title: str, body: str, high: bool, priority: int = None) -> None:
-    """Phone push via ntfy.sh, if a topic is configured (fleet.py phone).
-    Fire-and-forget; a push failure must never break the nag loop."""
-    import subprocess
-    if not NTFY_TOPIC.exists():
-        return
-    topic = NTFY_TOPIC.read_text().strip()
-    if not topic:
-        return
-    # The topic is a capability secret (anyone holding it reads the pushes), so
-    # the URL goes to curl on stdin, not argv.
-    proc = subprocess.Popen(
-        ["curl", "-s", "-m", "10", "-K", "-", "-H", f"Title: {title}",
-         "-H", f"Priority: {'high' if high else ('low' if priority == 1 else 'default')}",
-         "-H", "Tags: bell", "-d", body],
-        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        text=True)
-    try:
-        proc.stdin.write(_curl_config(url=f"https://ntfy.sh/{topic}"))
-        proc.stdin.close()
-    except OSError:
-        pass
 
 
 def _discord_api(method: str, path: str, body: dict = None) -> dict:
@@ -6427,7 +6402,6 @@ def _alert_owner(message: str, urgent: bool = False, sid: str = "",
     subprocess.run(["osascript", "-e",
                     f'display notification "{_osa(body[:220])}" with title "{_osa(title)}"'],
                    capture_output=True)
-    _ntfy(title, body, high=level >= 3, priority=level)
     _discord_push(title, body, sid, _this_machine())
     if level >= 2:
         subprocess.Popen(["afplay", "/System/Library/Sounds/" + ("Ping.aiff" if level == 3 else "Tink.aiff")],
@@ -6441,7 +6415,7 @@ def _alert_owner(message: str, urgent: bool = False, sid: str = "",
 def _poke(label: str, machine: str, mins: float, pokes: int, hint: str, kind: str,
           sid: str = "") -> None:
     """One escalation step: notification always, sound from poke 3, voice from
-    poke 4, phone rungs (Discord DM / ntfy) from poke 2 — away-from-desk reach."""
+    poke 4, a Discord DM from poke 2 (away-from-desk reach)."""
     import subprocess
     if not _is_operator_host():
         return  # reminders reach the owner only through the operator's Mac
@@ -6454,7 +6428,6 @@ def _poke(label: str, machine: str, mins: float, pokes: int, hint: str, kind: st
                     f'display notification "{_osa(body)}" with title "{_osa(title)}"'],
                    capture_output=True)
     if pokes >= 1 and kind != "done":
-        _ntfy(title, body, high=pokes >= 3)
         _discord_push(title, body, sid, machine)
     if pokes >= 2:
         subprocess.Popen(["afplay", "/System/Library/Sounds/Ping.aiff"],
@@ -6602,29 +6575,6 @@ def cmd_alert(argv: list) -> None:
         source = _alert_source()
     print(json.dumps(_alert_owner(argv[0], False, _operator_sid(), priority, forward=forward,
                                   source=source)))
-
-
-def cmd_phone(argv: list) -> None:
-    """fleet.py phone [off] — set up (or remove) the nagger's phone-push rung.
-    Generates an unguessable ntfy.sh topic; subscribe to it in the ntfy app."""
-    import secrets
-    if argv and argv[0] == "off":
-        NTFY_TOPIC.unlink(missing_ok=True)
-        print(json.dumps({"phone": "off"}))
-        return
-    if NTFY_TOPIC.exists() and NTFY_TOPIC.read_text().strip():
-        topic = NTFY_TOPIC.read_text().strip()
-    else:
-        topic = f"so-fleet-{secrets.token_hex(8)}"
-        FLEET_DIR.mkdir(parents=True, exist_ok=True)
-        NTFY_TOPIC.write_text(topic + "\n")
-        NTFY_TOPIC.chmod(0o600)
-    print(json.dumps({
-        "topic": topic,
-        "subscribe": f"install the free ntfy app (iOS/Android), subscribe to '{topic}' "
-                     f"— or open https://ntfy.sh/{topic} in a browser",
-        "test": f"curl -d 'hello from fleet' https://ntfy.sh/{topic}",
-        "note": "the topic name is the only secret; treat it like a password"}))
 
 
 OPERATOR_IDENTITY = (
@@ -10978,8 +10928,6 @@ if __name__ == "__main__":
         cmd_gui_dialog(sys.argv[2:])
     elif mode == "nag":
         cmd_nag(sys.argv[2:])
-    elif mode == "phone":
-        cmd_phone(sys.argv[2:])
     elif mode == "discord":
         cmd_discord(sys.argv[2:])
     elif mode == "mute":

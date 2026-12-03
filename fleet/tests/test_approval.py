@@ -74,7 +74,7 @@ def ap(tmp_path, monkeypatch):
 
     def no_run(*a, **k):
         raise AssertionError("approvals must not call subprocess.run")
-    # Never a real alert (ntfy, Discord, desktop) and never a real dialog from a test.
+    # Never a real alert (Discord, desktop) and never a real dialog from a test.
     monkeypatch.setattr(fleet, "_alert_owner", fake_alert)
     class FakePopen:  # a class, so `subprocess.Popen[bytes]` in imported libraries still works
         __class_getitem__ = classmethod(lambda cls, item: cls)

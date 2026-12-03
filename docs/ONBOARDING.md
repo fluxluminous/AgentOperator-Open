@@ -57,7 +57,7 @@ adds hooks, an MCP server, a CLI (`fleet/fleet.py`), a dashboard and voice.
 - For more than one Mac: Remote Login enabled on each, ssh keys from the
   operator host to every other Mac, and Tailscale (or a LAN where the hostnames
   resolve). Tailscale is also how the phone reaches the voice app.
-- Optional: SwiftBar (menu bar), a Discord bot or the ntfy app (phone alerts).
+- Optional: SwiftBar (menu bar), a Discord bot (phone alerts).
 
 ## 4. Install on the first Mac
 
@@ -96,7 +96,6 @@ Optional extras:
 ./install_menubar.sh   # SwiftBar plugin: "● N" = sessions waiting on you
 ./install_voice.sh     # CLI voice window (about 1 GB of local models), see section 9
 python3 fleet.py discord   # two-way Discord alerts; configure on ONE machine only
-python3 fleet.py phone     # or one-way ntfy.sh push
 ```
 
 Tip: put `alias fleet='python3 ~/code/AgentOperator/fleet/fleet.py'` in your

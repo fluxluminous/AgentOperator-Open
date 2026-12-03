@@ -59,7 +59,8 @@ def test_cmd_msg_stores_priority(tmp_path, monkeypatch, capsys):
 def test_alert_level_zero_pushes_nothing(tmp_path, monkeypatch):
     monkeypatch.setattr(fleet, "FLEET_DIR", tmp_path)
     monkeypatch.setattr(fleet, "ALERTS_LOG", tmp_path / "alerts.jsonl")
-    monkeypatch.setattr(fleet, "_ntfy", lambda *a, **k: pytest.fail("pushed"))
+    monkeypatch.setattr("subprocess.run", lambda *a, **k: pytest.fail("pushed"))
+    monkeypatch.setattr("subprocess.Popen", lambda *a, **k: pytest.fail("pushed"))
     res = fleet._alert_owner("routine", priority=0)
     assert res["alerted"] is False
     assert json.loads((tmp_path / "alerts.jsonl").read_text())["priority"] == 0

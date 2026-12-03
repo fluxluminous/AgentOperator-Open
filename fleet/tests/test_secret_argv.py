@@ -77,7 +77,7 @@ def fl(tmp_path, monkeypatch):
                        "POLICY": d / "policy.json", "NAG_MUTES": d / "nag-mutes.json",
                        "LINEAGE": d / "lineage.json", "OPERATOR": d / "operator.json",
                        "AUTH_TOKEN": tok, "MODELS_CACHE": d / "models-cache.json",
-                       "NTFY_TOPIC": d / "ntfy-topic", "DISCORD": d / "discord.json"}.items():
+                       "DISCORD": d / "discord.json"}.items():
         monkeypatch.setattr(fleet, name, path)
     monkeypatch.setattr(fleet, "_find_bin", lambda name: f"/opt/bin/{name}")
     monkeypatch.setattr(fleet.time, "sleep", lambda s: None)
@@ -189,14 +189,6 @@ def test_discord_token_on_stdin(fl):
     fl.DISCORD.write_text(json.dumps({"token": DUMMY}))
     fl._rec.stdout = "{}"
     fl._discord_api("POST", "/channels/1/messages", {"content": "x"})
-    fl._rec.assert_clean()
-    assert DUMMY in fl._rec.calls[0]["input"]
-
-
-def test_ntfy_topic_on_stdin(fl, monkeypatch):
-    monkeypatch.setattr(subprocess, "Popen", fl._rec.popen)
-    fl.NTFY_TOPIC.write_text(DUMMY)
-    fl._ntfy("t", "b", high=False)
     fl._rec.assert_clean()
     assert DUMMY in fl._rec.calls[0]["input"]
 

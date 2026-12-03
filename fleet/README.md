@@ -292,7 +292,7 @@ machine only or nags double): each nag DMs you with an 8-char session tag;
 inbox, fork-safe), `mute <tag> [hours]` mutes from your phone. Replies are
 polled by the nag loop (REST, no daemon). Quiet hours (default 23-8, set
 `quiet` in `~/.agentoperator/fleet/discord.json`) suppress the DMs; local
-rungs still fire. `fleet.py phone` remains as a one-way ntfy.sh alternative.
+rungs still fire.
 End state: nagging + notifications move into our own app (watch
 included); Discord is the bridge until then.
 `fleet.py mute <sid|name> [hours]` / `unmute`, or the 🔕 on a dashboard row.
