@@ -3400,8 +3400,8 @@ def _self_clear_try(name: str, now: float = None) -> dict:
             return _self_clear_end(name, "cleared", rid=rid, new_sid=new, pane=f["pane"],
                                    typed=r.get("state"))
         if r.get("state") == "stuck":
-            _alert_owner(f"{name}'s approved /clear is typed in its terminal but Enter did not "
-                         "take. Press Enter there to clear it, or delete it.", sid=sid, priority=2)
+            _alert_owner(f"{name}'s approved clear is waiting in its message box. Tap Send it on "
+                         f"{name}'s card in the app, or clear it there.", sid=sid, priority=2)
         return _self_clear_end(name, "not_confirmed", f"typed /clear ({r.get('state')}), but no "
                                "new session showed up in its pane", rid=rid, pane=f["pane"],
                                tell="Fleet: /clear was typed into your terminal but did not "
@@ -3550,8 +3550,17 @@ def _owner_name() -> str:
     return " ".join(str(v or "").split())[:40]
 
 
+# The fleet standard block that keeps the person away from Terminal and tmux for anything
+# about the system itself. No owner name in it, so it is always kept current.
+SYSTEM_STEPS_RULE = """## Agent Operator itself (fleet standard)
+- For anything about Agent Operator itself (setup, restarts, permission mode, updates, connecting, waking or fixing agents, sign-in), never ask the person to use Terminal or tmux or to deal with technical details: do it yourself, or tell the operator. Your own project's technical work with a technical user is not covered.
+- When a person truly must act (a password, a sign-in, a macOS switch, a warning only they may accept), give them one plain step they can do with a tap in the app or a click on the Mac, never a command to type. The one exception is the documented one-line install on a brand new Mac.
+"""
+
+
 def _ensure_standard_rules(folder: str) -> dict:
-    """Every fleet standard block (session handoff, open loops, human files) in folder/CLAUDE.md,
+    """Every fleet standard block (session handoff, open loops, human files, Agent Operator
+    itself) in folder/CLAUDE.md,
     through the one inserter (handoff.ensure_block_detail). Only ever called with a persona's
     own folder. {block: status}, plus "backups" {block: path} when an update kept a copy of
     the old file and "needs_review" {block: why} when an old block could not be bounded (the
@@ -3571,6 +3580,10 @@ def _ensure_standard_rules(folder: str) -> dict:
                                                       update=bool(owner))
     except Exception as e:  # noqa: BLE001
         details["human_files"] = {"status": f"not added ({type(e).__name__})"}
+    try:
+        details["system_steps"] = _ensure_block_detail(folder, SYSTEM_STEPS_RULE)
+    except Exception as e:  # noqa: BLE001
+        details["system_steps"] = {"status": f"not added ({type(e).__name__})"}
     out = {k: d["status"] for k, d in details.items()}
     backups = {k: d["backup"] for k, d in details.items() if d.get("backup")}
     review = {k: d.get("why", "") for k, d in details.items() if d["status"] == "needs_review"}
@@ -3583,7 +3596,7 @@ def _ensure_standard_rules(folder: str) -> dict:
 
 def cmd_standard_rules(argv: list) -> None:
     """fleet.py standard-rules [dir] - add every fleet standard block (session handoff, open
-    loops, human files) to dir/CLAUDE.md (default: the current folder). Idempotent; only a
+    loops, human files, Agent Operator itself) to dir/CLAUDE.md (default: the current folder). Idempotent; only a
     block's own lines are ever replaced (a backup is kept), and a block it cannot bound is
     left alone and reported as needs_review. For an agent to run on its OWN folder."""
     folder = os.path.abspath(os.path.expanduser(argv[0] if argv else os.getcwd()))
@@ -4574,8 +4587,8 @@ def _wake_pane(session_id: str, entry: dict, pane: str, text: str, message: str,
         return dict(base, mode="tmux", delivered=True,
                     note="typed into the live session and submitted (or queued natively mid-turn)")
     if st == "stuck":
-        _alert_owner(f"A message from {sender} to {name} is typed in its terminal but not sent "
-                     f"(Enter did not take). Press Enter in {name}'s terminal.", sid=session_id,
+        _alert_owner(f"A message from {sender} to {name} is waiting in its message box, not sent "
+                     f"yet. Tap Send it on {name}'s card in the app.", sid=session_id,
                      priority=2)
         return dict(base, mode="tmux", delivered=False, stuck=True, why=r.get("why"),
                     note="typed but not submitted; left in the box, the owner alerted")
@@ -4744,7 +4757,7 @@ def _is_hidden(entry) -> bool:
     tools, but it is never in the Claude apps (no Remote Control, _claude_launch), never in the
     voice app's lists, wake names or live handoffs (the bridge drops rows marked "hidden"), and
     its waits go to the operator, never to the owner (_owner_wait_class, _fleet_triggers,
-    _nag_scan). `tmux attach -t so-<name>` is the way in for a person."""
+    _nag_scan). The person never needs to open it: they ask the operator what it is doing."""
     return isinstance(entry, dict) and bool(entry.get("hidden"))
 
 
@@ -5025,10 +5038,14 @@ def _same_mode(mode: str, modes: list) -> str:
 
 
 def _launcher_default_mode(modes: list = None) -> str:
-    """The mode a launch with no choice ends up in on this Mac: fleet passes no flag,
+    """The mode a launch with no choice ends up in on this Mac: this Mac's own choice
+    (fleet/config.json permission_mode, asked once at setup), else fleet passes no flag,
     so it is Claude's own default (permissions.defaultMode in ~/.claude/settings.json),
     and "ask each time" when that is not set."""
     modes = _permission_modes() if modes is None else modes
+    mac = _mac_permission_mode()
+    if mac:
+        return _same_mode(mac, modes) if modes else mac
     try:
         perms = json.loads(CLAUDE_SETTINGS.read_text()).get("permissions") or {}
         own = _same_mode(str(perms.get("defaultMode") or ""), modes)
@@ -5043,6 +5060,267 @@ def _entry_mode(entry: dict) -> str:
     return str(e.get("permission_mode") or "") or (BYPASS_MODE if e.get("skip_permissions") else "")
 
 
+# ---- this Mac's default permission mode, asked once at first setup
+# Kept in fleet/config.json "permission_mode". Every session the fleet starts or restarts on
+# this Mac follows it, unless that agent has its own mode (one chosen in the New agent sheet, or
+# an adopted session's own). Never answered (every install made before this existed): fleet
+# passes no flag, exactly as before, so the Mac keeps Claude's own default. The fleet never
+# edits ~/.claude/settings.json and never answers Claude's one-time bypass warning: the person
+# accepts it once, with a tap on its card in the app, and Claude remembers it.
+# The person is never asked to type anything for this: the installer asks in a Terminal only
+# when it already runs in one; otherwise the operator asks in conversation, sets the answer
+# and restarts the agents itself (see templates/operator/CLAUDE.md and _restart_all_to_mac_mode).
+MAC_MODE_KEY = "permission_mode"
+MAC_MODE_ASK = "ask"        # words for the two usual answers
+MAC_MODE_BYPASS = "bypass"
+MAC_MODE_QUESTION = (
+    "How should agents on this Mac work by default?\n"
+    "  1. Ask me before each action. Agents stop and wait for your OK before running a command "
+    "or changing a file. Safer, but they wait for you often.\n"
+    "  2. Let agents work without asking (bypass permissions). Agents run commands and change "
+    "files on their own and never stop to ask. Faster, but nothing checks what they do, so "
+    "choose it only if you trust them with this Mac.\n"
+    "You can change this later: just tell your operator.")
+BYPASS_ONCE_NOTE = (
+    "Claude asks once on this Mac before its first agent works without asking: a warning "
+    "screen with 'Yes, I accept'. The person taps 'Yes, I accept' once, on that agent's card "
+    "in the app (or in its window on the Mac), and Claude never asks again. Tell the person "
+    "only that one step, in plain words. No agent and no fleet code ever answers it.")
+PERMISSION_QUESTION_STATE = FLEET_DIR / "permission-question.json"   # raised to the operator once
+PERMISSION_RESTART_STATUS = FLEET_DIR / "permission-restart.json"    # the last restart-all run
+PERMISSION_QUESTION_NOTE = (
+    "[setup question] This Mac ({machine}) never chose how its agents work by default, so they "
+    "start in Claude's own default. Ask the owner once, in plain words, at a natural moment "
+    "(in your next reply to them, or alert_owner priority 1): " + MAC_MODE_QUESTION.split("\n", 1)[0]
+    + " Ask me before each action (safer, they wait for you often), or let agents work without "
+    "asking (faster, nothing checks what they do)? Then set it yourself and restart the agents "
+    "yourself: python3 {fleet} permission-default set ask --apply --restart (or set bypass ...). "
+    "Never ask the owner to type or run anything. If they chose bypass, tell them only: "
+    "\"When Claude shows its warning card, tap 'Yes, I accept' once.\"")
+
+
+def _mac_permission_mode() -> str:
+    """This Mac's chosen default ("" when the question was never answered: no flag)."""
+    v = _fleet_config().get(MAC_MODE_KEY)
+    return v.strip() if isinstance(v, str) else ""
+
+
+def _mac_mode_from_answer(answer: str, modes: list) -> str:
+    """The mode an answer names: "ask"/"1", "bypass"/"2", or any mode of this Mac's CLI
+    (in this CLI's spelling). "" for anything else."""
+    a = (answer or "").strip()
+    low = a.lower()
+    if low in (MAC_MODE_ASK, "1", "ask me", "manual", "default"):
+        return _same_mode(ASK_MODES[0], modes) if modes else ASK_MODES[0]
+    if low in (MAC_MODE_BYPASS, "2", "bypasspermissions", "without asking"):
+        return BYPASS_MODE
+    if modes:
+        return _same_mode(a, modes)
+    return a if a in ASK_MODES or a == BYPASS_MODE else ""
+
+
+def _bypass_accepted() -> bool:
+    """Has the person on this Mac already accepted Claude's bypass warning? Read only."""
+    try:
+        s = json.loads(CLAUDE_SETTINGS.read_text())
+        return bool(isinstance(s, dict) and s.get("skipDangerousModePermissionPrompt") is True)
+    except (OSError, ValueError):
+        return False
+
+
+def _bypass_warning_up(screen: str) -> bool:
+    """Claude's one-time bypass permissions warning is on this screen."""
+    return bool(screen) and "Bypass Permissions mode" in screen and "Yes, I accept" in screen
+
+
+def _bypass_disabled() -> bool:
+    """Claude's own settings forbid bypass mode on this Mac (permissions.disableBypassPermissionsMode)."""
+    try:
+        perms = json.loads(CLAUDE_SETTINGS.read_text()).get("permissions") or {}
+        return str(perms.get("disableBypassPermissionsMode") or "") == "disable"
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def _launch_mode(entry: dict) -> str:
+    """The mode a fleet launch passes: the agent's own (chosen at create, or an adopted
+    session's), else this Mac's default; "" = no flag. An adopted session with no mode on
+    record keeps Claude's own default: it keeps the mode it had."""
+    own = _entry_mode(entry)
+    if own or (entry or {}).get("adopted"):
+        return own
+    return _mac_permission_mode()
+
+
+def _mac_mode_info() -> dict:
+    """{mode, chosen, bypass_accepted, note} for this Mac: what doctor, permission-modes and
+    `permission-default` print. The note is written for the agent that reads it."""
+    mode = _mac_permission_mode()
+    out = {"mode": mode or "", "chosen": bool(mode), "bypass_accepted": _bypass_accepted()}
+    if not mode:
+        out["note"] = ("Not chosen yet: agents start in Claude's own default here. The operator "
+                       "asks the person once, in plain words: " + MAC_MODE_QUESTION.split("\n", 1)[0]
+                       + " Then it runs `permission-default set ask` or `set bypass` itself "
+                       "(with --apply --restart). The person never types anything.")
+    elif mode == BYPASS_MODE and _bypass_disabled():
+        out["note"] = ("Claude's own settings on this Mac forbid bypass mode "
+                       "(permissions.disableBypassPermissionsMode), so agents cannot start without "
+                       "asking. Tell the person in plain words and choose `set ask`, or have the "
+                       "support agent change that setting with the person's yes.")
+    elif mode == BYPASS_MODE and not out["bypass_accepted"]:
+        out["note"] = BYPASS_ONCE_NOTE
+    return out
+
+
+def _set_mac_mode(mode: str) -> None:
+    cfg = _fleet_config()
+    if mode:
+        cfg[MAC_MODE_KEY] = mode
+    else:
+        cfg.pop(MAC_MODE_KEY, None)
+    _atomic_write(FLEET_CONFIG, json.dumps(cfg, indent=2) + "\n")
+
+
+def _follow_mac_mode() -> list:
+    """Drop the per-agent modes recorded on this Mac (never an adopted session's) so each
+    fleet agent follows the Mac's default at its next start. Returns the names changed."""
+    changed = []
+
+    def apply(r):
+        for e in r.values():
+            if (not isinstance(e, dict) or e.get("adopted") or e.get("external")
+                    or e.get("harness") == "codex" or not _entry_mode(e)):
+                continue
+            e.pop("permission_mode", None)
+            e.pop("skip_permissions", None)
+            changed.append(str(e.get("name") or ""))
+    _edit_personas(apply)
+    return changed
+
+
+def _restart_order() -> list:
+    """[(sid, entry)] of this Mac's fleet agents whose next start takes the Mac's mode: not
+    adopted, external or codex, no mode of their own. Visible agents first (the person can
+    tap Claude's one-time warning on their cards), then the operator (it is usually busy
+    when this starts, so it goes once its turn ends), then hidden ones (only after the
+    warning was accepted: nobody sees their cards)."""
+    op = str(_operator_cfg().get("persona", "operator") or "operator")
+    rows = []
+    for sid, e in _personas().items():
+        if (not isinstance(e, dict) or e.get("adopted") or e.get("external")
+                or e.get("harness") == "codex" or _entry_mode(e)):
+            continue
+        rank = 2 if _is_hidden(e) else 1 if e.get("name") == op else 0
+        rows.append((rank, str(e.get("name") or ""), sid, e))
+    return [(sid, e) for _, _, sid, e in sorted(rows, key=lambda r: (r[0], r[1]))]
+
+
+def _tell_operator(text: str) -> bool:
+    """Drop a line in this Mac's operator's inbox and wake it. False when the operator does
+    not run on this Mac (the doctor row still shows the question there)."""
+    sid = _operator_sid()
+    if not sid:
+        return False
+    INBOX_DIR.mkdir(parents=True, exist_ok=True)
+    with (INBOX_DIR / f"{sid}.jsonl").open("a") as f:
+        f.write(json.dumps(_inbox_row("fleet", text, 1)) + "\n")
+    _message_wake(sid, "fleet", wake=True)
+    return True
+
+
+def _permission_question_tick() -> None:
+    """Heartbeat: an install that never chose a mode raises the question to its operator
+    once (never to the person directly; the operator asks in conversation). Never raises."""
+    try:
+        if _mac_permission_mode() or PERMISSION_QUESTION_STATE.exists():
+            return
+        text = PERMISSION_QUESTION_NOTE.format(machine=_this_machine(), fleet=Path(__file__).resolve())
+        if _operator_sid() and not (OWNER_OVERLAY / "OPERATOR.md").exists():
+            _operator_workspace()  # its CLAUDE.md gets the current template (read at its next start)
+        if _tell_operator(text):
+            _atomic_write(PERMISSION_QUESTION_STATE, json.dumps(
+                {"raised": int(time.time()), "machine": _this_machine()}) + "\n")
+    except Exception:  # noqa: BLE001  the heartbeat must keep going
+        pass
+
+
+def _restart_all_to_mac_mode(sleep=time.sleep, now=time.time, busy_wait_s: float = 1800,
+                             accept_wait_s: float = 3600, poll_s: float = 15) -> dict:
+    """Restart this Mac's agents one at a time so each takes the Mac's mode (conversations
+    kept). A busy agent is retried until its turn ends; one holding scheduled or background
+    work is left alone and named. With bypass, the first restart may stop at Claude's one-time
+    warning: the person is alerted to tap 'Yes, I accept' on its card, and the roll waits for
+    that (it reads Claude's settings, never answers). At the end the operator is told how it
+    went. Status in permission-restart.json."""
+    rs = _restart_mod()
+    mode = _mac_permission_mode()
+    status = {"mode": mode, "started": int(now()), "state": "running", "done": [], "left": []}
+
+    def save():
+        try:
+            _atomic_write(PERMISSION_RESTART_STATUS, json.dumps(status) + "\n")
+        except OSError:
+            pass
+    save()
+    for sid, e in _restart_order():
+        name = str(e.get("name") or sid[:8])
+        plan = _restart_session(sid, plan_only=True)
+        if not plan.get("running"):
+            continue  # not running: it takes the mode at its next start anyway
+        if mode == BYPASS_MODE and _is_hidden(e) and not _bypass_accepted():
+            status["left"].append({"name": name, "why": "Claude's one-time warning was not accepted yet"})
+            save()
+            continue
+        cwd = str(e.get("cwd") or "")
+        if cwd and os.path.isdir(os.path.expanduser(cwd)):
+            _ensure_standard_rules(os.path.expanduser(cwd))  # current fleet rules, read at its start
+        deadline = now() + busy_wait_s
+        while True:
+            r = _restart_session(sid)
+            if r.get("state") in ("busy", "not_ready") and now() < deadline:
+                sleep(poll_s)
+                continue
+            break
+        state = r.get("state")
+        if state == "unconfirmed" and mode == BYPASS_MODE and not _bypass_accepted() \
+                and _bypass_warning_up(_pane_tail(r.get("pane") or "")):
+            title = e.get("title") or name
+            try:
+                _alert_owner(f"{title} is waiting for you: tap 'Yes, I accept' once on its card. "
+                             "Claude asks this only once on this Mac.", priority=2)
+            except Exception:  # noqa: BLE001
+                pass
+            limit = now() + accept_wait_s
+            while not _bypass_accepted() and now() < limit \
+                    and _bypass_warning_up(_pane_tail(r.get("pane") or "")):
+                sleep(5)
+            if _bypass_accepted():
+                got = rs.wait_started(sid, r.get("pane") or "", _restart_io())
+                if got:
+                    _restart_moved(sid, got["session_id"], r.get("pane") or "")
+                    state = "restarted"
+            else:
+                status["left"].append({"name": name, "why": "the warning was not accepted; "
+                                       "this agent stopped at it"})
+                status["state"] = "stopped"
+                save()
+                break
+        if state in ("restarted", "started"):
+            status["done"].append(name)
+        else:
+            status["left"].append({"name": name, "why": str(r.get("why") or state)[:200]})
+        save()
+    if status["state"] == "running":
+        status["state"] = "finished"
+    status["ended"] = int(now())
+    save()
+    left = "; ".join(f"{x['name']}: {x['why']}" for x in status["left"])
+    _tell_operator(f"[permission mode] Restarts for mode {mode or 'Claude default'} {status['state']}: "
+                   f"{len(status['done'])} restarted" + (f"; not restarted: {left}" if left else "")
+                   + ". Tell the owner in one plain sentence; ask them only what a person must decide.")
+    return status
+
+
 def _suggested_permission_mode(modes: list = None) -> dict:
     """The mode a new agent starts in when nobody chooses: the same as the last one.
     1. the last agent created through the New agent flow (the app's sheet or the
@@ -5050,8 +5328,13 @@ def _suggested_permission_mode(modes: list = None) -> dict:
     2. else the fleet session started most recently on this Mac, when fleet recorded
        its mode (a create with a chosen mode; a revive does not count as a new start);
     3. else what a launch with no choice gives here (_launcher_default_mode).
-    Returns {"mode", "source": last_created | last_started | launcher_default, ...}."""
+    Returns {"mode", "source": last_created | last_started | launcher_default, ...}.
+    When this Mac's default was chosen at setup (fleet/config.json permission_mode), that
+    choice comes first: {"mode", "source": "mac_setting"}."""
     modes = _permission_modes() if modes is None else modes
+    mac = _same_mode(_mac_permission_mode(), modes)
+    if mac:
+        return {"mode": mac, "source": "mac_setting", "machine": _this_machine()}
     try:
         rec = json.loads(NEWAGENT_LAST.read_text())
         mode = _same_mode(str(rec.get("mode") or ""), modes)
@@ -5088,9 +5371,12 @@ def _record_created_mode(name: str, mode: str, machine: str = "", via: str = "")
 
 def _permission_modes_info() -> dict:
     modes = _permission_modes()
-    return {"machine": _this_machine(), "modes": modes,
-            "default": _launcher_default_mode(modes),
-            "suggested": _suggested_permission_mode(modes)}
+    out = {"machine": _this_machine(), "modes": modes,
+           "default": _launcher_default_mode(modes),
+           "suggested": _suggested_permission_mode(modes)}
+    if _mac_permission_mode():
+        out["mac_default"] = _mac_mode_info()
+    return out
 
 
 def cmd_permission_modes(argv: list) -> None:
@@ -5101,13 +5387,86 @@ def cmd_permission_modes(argv: list) -> None:
     print(json.dumps(_permission_modes_info()))
 
 
+def _start_restart_all() -> dict:
+    """Run the one-at-a-time restarts in the background (they wait on busy agents and on
+    the person's one tap), so the agent that asked can end its turn and be restarted too."""
+    import subprocess
+    log = FLEET_DIR / "permission-restart.log"
+    FLEET_DIR.mkdir(parents=True, exist_ok=True)
+    with log.open("a") as f:
+        p = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "permission-default",
+                              "restart-all"], stdin=subprocess.DEVNULL, stdout=f, stderr=f,
+                             start_new_session=True)
+    return {"restarting": True, "pid": p.pid,
+            "how": "one agent at a time, in the background; busy ones once their turn ends, "
+                   "the operator last but hidden ones; each keeps its conversation. You are told "
+                   "in your inbox when it is done."}
+
+
+def cmd_permission_default(argv: list) -> None:
+    """fleet.py permission-default                    - this Mac's default mode for its agents (JSON)
+       fleet.py permission-default set ask|bypass|<mode> [--apply] [--restart]
+       fleet.py permission-default ask                - ask the question in this Terminal (installer)
+       fleet.py permission-default unset              - back to Claude's own default (no flag)
+       fleet.py permission-default restart-all        - restart this Mac's agents into it, one at a time
+    The mode every agent the fleet starts or restarts on this Mac runs in, unless it has its
+    own. --apply also drops the modes recorded per agent here (adopted sessions keep theirs),
+    so every fleet agent follows the Mac. --restart then restarts the running agents one at
+    a time in the background (conversations kept), the operator included. Run by the
+    operator, never handed to the person. Never touches ~/.claude/settings.json."""
+    sub = argv[0] if argv else ""
+    if not sub:
+        print(json.dumps(dict(_mac_mode_info(), machine=_this_machine(), question=MAC_MODE_QUESTION)))
+        return
+    if sub == "unset":
+        _set_mac_mode("")
+        print(json.dumps(dict(_mac_mode_info(), machine=_this_machine(), set=True)))
+        return
+    if sub == "restart-all":
+        print(json.dumps(_restart_all_to_mac_mode()))
+        return
+    if sub == "ask":
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            sys.exit("permission-default ask needs a Terminal. Ask the person this in plain words "
+                     "instead, then run `permission-default set ask` or `set bypass` yourself:\n"
+                     + MAC_MODE_QUESTION)
+        print(MAC_MODE_QUESTION)
+        mode = ""
+        while not mode:
+            try:
+                ans = input("Type 1 or 2 and press Return: ")
+            except EOFError:
+                sys.exit("No answer; nothing changed.")
+            mode = _mac_mode_from_answer(ans, _permission_modes())
+        argv = ["set", mode]
+        sub = "set"
+    if sub != "set" or len(argv) < 2:
+        sys.exit(cmd_permission_default.__doc__)
+    modes = _permission_modes()
+    mode = _mac_mode_from_answer(argv[1], modes)
+    if not mode:
+        sys.exit(f"unknown permission mode '{argv[1][:40]}' (use ask, bypass, or one of: "
+                 f"{', '.join(modes) or 'none listed'})")
+    _set_mac_mode(mode)
+    out = dict(_mac_mode_info(), machine=_this_machine(), set=True)
+    if "--apply" in argv[2:]:
+        out["now_follow_the_mac"] = _follow_mac_mode()
+    if "--restart" in argv[2:]:
+        out["restart"] = _start_restart_all()
+    else:
+        out["running_agents"] = ("Agents already running keep their mode until their next start. "
+                                 "Run this again with --restart to restart them now, one at a time "
+                                 "(each keeps its conversation).")
+    print(json.dumps(out))
+
+
 def _mode_flag(entry: dict) -> str:
-    """The launch flag for a persona's permission mode ("" for none). Bypass keeps the
-    flag fleet has always used for it. A mode this Mac's CLI no longer has (a CLI
-    update renamed it) is passed under its new name, or left off rather than stop
-    the launch."""
+    """The launch flag for a persona's permission mode ("" for none): its own, else this
+    Mac's default (_launch_mode). Bypass keeps the flag fleet has always used for it. A
+    mode this Mac's CLI no longer has (a CLI update renamed it) is passed under its new
+    name, or left off rather than stop the launch."""
     import shlex
-    mode = _entry_mode(entry)
+    mode = _launch_mode(entry)
     if not mode:
         return ""
     if mode == BYPASS_MODE:
@@ -5209,7 +5568,7 @@ def _persona_claude_status(entry: dict, live_sid: str, live: dict) -> dict:
     if not row["remote_control"]:
         out["remote_control_note"] = launch.get("reason") or (
             "Not in the Claude app: Remote Control is not connected for this "
-            "session. In its pane: /remote-control (after /login if it asks).")
+            "session. The operator can reconnect it.")
     return out
 
 
@@ -5625,6 +5984,12 @@ def _spawn_persona(name: str, cwd: str, prompt: str, harness: str,
         if not sid:
             screen = _pane_tail(tmux_name)  # what it was showing, for the app (no terminal needed)
             subprocess.run([TMUX, "kill-session", "-t", tmux_name], capture_output=True)
+            if _bypass_warning_up(screen):  # Claude's one-time question; never answered here
+                return {"error": "The agent did not start: Claude asks once on this Mac before agents "
+                                 "work without asking. Have the person accept it once: restart one "
+                                 "running agent yourself (`fleet.py restart <name>`), tell them to tap "
+                                 "'Yes, I accept' on its card, then create this agent again. "
+                                 + BYPASS_ONCE_NOTE, "screen": screen, "needs": "bypass_accept"}
             return {"error": "The agent did not start. Its screen is below."
                              if screen else "The agent did not start and its screen was empty.",
                     "screen": screen}
@@ -5810,6 +6175,10 @@ def _persona_resume_line(sid: str, entry: dict) -> str:
     Remote Control), so a change to how personas launch lands in restart too."""
     binary = _find_bin("claude") or "claude"
     return _claude_launch(entry.get("name") or sid[:8], binary, resume=sid, entry=entry)[0]
+
+
+# restart.py reads it: an agent with no mode of its own comes back in this Mac's default.
+_persona_resume_line.mac_mode = lambda: _mac_permission_mode()
 
 
 def _conversation_live(sid: str):
@@ -6218,7 +6587,9 @@ def _adopt(ref: str, name: str = "") -> dict:
     else:
         name = _adopt_name(title, sid, reg)
     mode = meta.get("permission_mode") or ""
-    opts = {"auth": _auth_mode(name)}  # per-persona auth config is keyed by the persona name
+    # per-persona auth config is keyed by the persona name; "adopted": with no mode on record it
+    # keeps Claude's own default, never this Mac's fleet default (_launch_mode)
+    opts = {"auth": _auth_mode(name), "adopted": True}
     if mode:
         # It keeps the mode it already had (a rule), passed explicitly: a resume
         # alone would drop bypass to the Mac's default. The launcher maps a renamed mode
@@ -8935,6 +9306,7 @@ def cmd_dashboard(argv: list) -> None:
                     pass
                 _load_alarm_tick()  # never raises
                 _outputs_sync_tick()
+                _permission_question_tick()  # never raises
                 time.sleep(60)
 
         threading.Thread(target=nag_loop, daemon=True).start()
@@ -10077,8 +10449,8 @@ def _quota_refresh_note(rows: list) -> str:
         fable = f"is {f['as_of_text'] or _quota_as_of_text(_quota_ts(f.get('as_of'))) or 'of unknown age'}"
     return ("Refresh cannot read the keychain from a background process. All models needs no "
             f"refresh: it follows live Claude Code sessions automatically and {allm}. Fable comes "
-            f"only from the usage endpoint and {fable}; a person must run `fleet.py quota` in a "
-            "terminal to update it.")
+            f"only from the usage endpoint and {fable}; it updates when `fleet.py quota` runs in "
+            "this Mac's own login (an agent session here can run it; never ask the person to).")
 
 
 def _quota_ts(iso):
@@ -10295,9 +10667,11 @@ def _doctor_checks(hosts: bool = True, login: bool = False) -> list:
         where = f"as a new pane sees it ({probe.get('via')}, {age // 60} min ago)"
         add("claude login", bool(probe.get("usable")),
             where + ("" if probe.get("usable") else f": {probe.get('why')}"),
-            "The owner runs `claude` in Terminal at this Mac and signs in"
+            "An agent signs this Mac in: it runs `claude auth login --claudeai` in a tmux pane here, "
+            "opens the sign-in link in the browser for the person (they only click to allow it) and "
+            "types back any code the page shows; never ask the person to use Terminal"
             + ("; until then agents use the saved fleet token (no Remote Control)" if token else
-               "; or save a fleet token: `claude setup-token`, then `fleet.py token -`"),
+               "; or the agent saves a fleet token the same way (`claude setup-token`, then `fleet.py token -`)"),
             level="warn")
 
     if _tmux_server_up():
@@ -10306,10 +10680,20 @@ def _doctor_checks(hosts: bool = True, login: bool = False) -> list:
         add("tmux server", not over_ssh,
             "probably started over ssh (outside the GUI login: no screen capture, keychain may fail)"
             if over_ssh else "running, started at this Mac",
-            "when no agent there is busy, the owner quits it (`tmux kill-server`) and runs the "
-            "first `fleet.py create` from this Mac's own Terminal", level="warn")
+            "when no agent there is busy, an agent ends it (`tmux kill-server`, as its last step: it "
+            "ends every agent there); the fleet's revive job starts them again within 5 minutes "
+            "inside this Mac's own login. The person does nothing", level="warn")
     else:
         add("tmux server", True, "not running; the next create starts it", "", level="info")
+
+    mm = _mac_mode_info()
+    if not mm["chosen"]:
+        add("permission mode", False, "not chosen at setup: agents start in Claude's own default here",
+            "the operator asks the person once in plain words (`fleet.py permission-default` has the "
+            "question), then runs `permission-default set ask|bypass --apply --restart` itself", level="info")
+    else:
+        add("permission mode", not mm.get("note"), mm["mode"] + (f": {mm['note']}" if mm.get("note") else ""),
+            "the person taps it once on the card; the fleet never answers it", level="warn")
 
     op = str(_operator_cfg().get("machine") or "")
     add("operator.json", bool(op),
@@ -10852,7 +11236,8 @@ def build_mcp():
         percent used, with reset times, for All models and for Fable, plus the
         account they belong to. Cached 10 minutes on disk; the endpoint is never
         called more often. All models follows live Claude Code sessions on its
-        own; Fable only updates when a person runs `fleet.py quota` in a terminal.
+        own; Fable only updates when `fleet.py quota` runs in this Mac's own login
+        (an agent session can run it; never ask the person to).
         Each row carries as_of (when last confirmed), age_min, source and stale; a
         row not confirmed in 10 minutes has as_of_text ("as of 12:20 AM, may be
         out of date"; a Fable row fetched before a usage reset adds "from before
@@ -11017,6 +11402,8 @@ if __name__ == "__main__":
         cmd_launch_line(sys.argv[2:])
     elif mode == "permission-modes":
         cmd_permission_modes(sys.argv[2:])
+    elif mode == "permission-default":
+        cmd_permission_default(sys.argv[2:])
     elif mode == "auth":
         cmd_auth(sys.argv[2:])
     elif mode == "restart":

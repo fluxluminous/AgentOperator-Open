@@ -351,3 +351,7 @@ def test_suggest_order():
     assert newagent.suggest(info(NEW, "manual", mode="nope", source="last_started"), {}) == {"mode": "manual", "source": "launcher_default"}
     assert newagent.suggest({"modes": [], "default": "", "suggested": {}}, last)["mode"] == ""
     assert newagent.mode_words("futureMode") == "in permission mode futureMode"
+    # a Mac whose default was chosen at setup preselects it, ahead of the last agent made
+    mac = info(NEW, "manual", mode="bypassPermissions", source="mac_setting", machine="studiomac")
+    assert newagent.suggest(mac, last)["mode"] == "bypassPermissions"
+    assert newagent.suggest(mac, last)["source"] == "mac_setting"

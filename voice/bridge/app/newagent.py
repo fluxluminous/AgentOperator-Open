@@ -174,9 +174,13 @@ def suggest(info: dict, last: dict) -> dict:
     """The mode preselected for a new agent on one Mac. In order: the last agent created
     through the flow (this Mac's record, or that Mac's own when it is newer), then the fleet
     session started most recently on that Mac when fleet knows its mode, then what a launch
-    with no choice gives there. The last two come from that Mac's fleet (info["suggested"])."""
+    with no choice gives there. The last two come from that Mac's fleet (info["suggested"]).
+    A Mac whose default was chosen at setup (fleet's "mac_setting") always preselects it."""
     modes = info.get("modes") or []
     theirs = info.get("suggested") if isinstance(info.get("suggested"), dict) else {}
+    if theirs.get("source") == "mac_setting" and same_mode(str(theirs.get("mode") or ""), modes):
+        return {"mode": same_mode(str(theirs["mode"]), modes), "source": "mac_setting", "name": "",
+                "machine": str(theirs.get("machine") or ""), "at": 0}
     mine = same_mode(str(last.get("mode") or ""), modes)
     if mine and not (theirs.get("source") == "last_created" and (theirs.get("at") or 0) > (last.get("at") or 0)):
         return {"mode": mine, "source": "last_created", "name": str(last.get("name") or ""),

@@ -23,9 +23,11 @@ who answers it or asks the owner. So keep questions few, and put each one to the
 
 - **Do the work.** Run commands, install tools, and edit files in the Agent Operator
   folder and in this folder. The Agent Operator folder counts as your own repo. Never hand
-  the owner a Terminal command to run when you can run it yourself. Only what truly needs
-  a person (a password, a macOS permission switch, a sign-in) goes to the owner, as one
-  plain step.
+  the owner a Terminal or tmux command, and never make them deal with technical details:
+  everything about Agent Operator itself is yours or the operator's to run. Only what truly
+  needs a person (a password, a macOS permission switch, a sign-in, Claude's one-time
+  warning) goes to the owner, through the operator, as one plain step they can do with a
+  tap or a click.
 - **Jobs come from the operator.** When a job is done,
   or you are stuck, tell the operator in a few plain words with `message_session` (no
   jargon, no logs): what you did, whether it worked, and anything the owner must do.

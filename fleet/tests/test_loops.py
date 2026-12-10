@@ -239,22 +239,26 @@ def test_ensure_standard_rules_creates_both_once(tmp_path, monkeypatch):
     monkeypatch.setenv("FLEET_OWNER_NAME", "Jordan")
     assert fleet._ensure_standard_rules(str(tmp_path)) == {"handoff": "created",
                                                            "open_loops": "added",
-                                                           "human_files": "added"}
+                                                           "human_files": "added",
+                                                           "system_steps": "added"}
     assert fleet._ensure_standard_rules(str(tmp_path)) == {"handoff": "present",
                                                            "open_loops": "present",
-                                                           "human_files": "present"}
+                                                           "human_files": "present",
+                                                           "system_steps": "present"}
     text = (tmp_path / "CLAUDE.md").read_text()
-    assert text == handoff.RULE_BLOCK + "\n" + ANNOUNCED + "\n" + humanfiles.block("Jordan")
+    assert text == (handoff.RULE_BLOCK + "\n" + ANNOUNCED + "\n" + humanfiles.block("Jordan")
+                    + "\n" + fleet.SYSTEM_STEPS_RULE)
     bad = fleet._ensure_standard_rules(str(tmp_path / "gone"))
     assert bad["handoff"].startswith("not added") and bad["open_loops"].startswith("not added")
-    assert bad["human_files"].startswith("not added")
+    assert bad["human_files"].startswith("not added") and bad["system_steps"].startswith("not added")
 
 
 def test_cli_standard_rules(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("FLEET_OWNER_NAME", "Jordan")
     fleet.cmd_standard_rules([str(tmp_path)])
     out = json.loads(capsys.readouterr().out)
-    assert out["result"] == {"handoff": "created", "open_loops": "added", "human_files": "added"}
+    assert out["result"] == {"handoff": "created", "open_loops": "added", "human_files": "added",
+                             "system_steps": "added"}
 
 
 def test_owner_name_setting_order(monkeypatch):

@@ -558,6 +558,13 @@ def _persona_plan(out: dict, sid: str, entry: dict, records: dict, info, procs, 
             want = permission_mode(cmds.get(pids[0], ""))
     if want is None and rec and rec.get("permission") not in (None, "", "unknown"):
         want = rec["permission"]
+    # An agent with no mode of its own follows this Mac's default when one was chosen at setup
+    # (fleet's _mac_permission_mode, handed over as build_line.mac_mode): a restart is how a
+    # running agent takes a new choice. An adopted session keeps the mode it had.
+    mac = getattr(build_line, "mac_mode", None)
+    mac = mac() if callable(mac) else ""
+    if mac and not entry_mode(entry) and not entry.get("adopted"):
+        want = mac
     e = dict(entry)
     if want:  # the builder takes the mode from the entry (fleet's _mode_flag)
         e.pop("skip_permissions", None)

@@ -279,5 +279,5 @@ def test_standard_rules_add_the_human_files_block(tmp_path, monkeypatch):
     assert fleet._ensure_standard_rules(str(tmp_path))["human_files"] == "added"
     assert fleet._ensure_standard_rules(str(tmp_path))["human_files"] == "present"
     text = (tmp_path / "CLAUDE.md").read_text()
-    assert text.endswith("\n\n" + ANNOUNCED) and text.count(H.RULE_HEADING) == 1
+    assert ("\n\n" + ANNOUNCED) in text and text.count(H.RULE_HEADING) == 1
     assert handoff.ensure_block(tmp_path, H.block("Jordan")) == "present"

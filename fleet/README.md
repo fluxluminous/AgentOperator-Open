@@ -50,7 +50,7 @@ Mac (optional): [`docs/MULTI-MAC.md`](../docs/MULTI-MAC.md).
   `roster_targets`, `_hidden_target`), its waits sent to the operator (`_owner_wait_class`
   "operator"; never in triage's diff or the nagger), its alerts raised in the operator's name,
   and the operator may answer its terminal's permission prompts (`answer_terminal_prompt`).
-  The dashboard shows it in a "system" card; `tmux attach -t so-system-agent` is the way in.
+  The dashboard shows it in a "system" card; the owner never opens it, the operator talks to it.
   One made before it was hidden (OP TECH, OP HELPER) is converted in place
   (`_convert_system_agent`): marked hidden, renamed, restarted only if idle; `operator
   workspace` converts without a restart. Its name is `SYSTEM_AGENT_NAME` in `fleet.py`.
@@ -342,6 +342,22 @@ what a launch with no flag gives here (Claude's own `defaultMode`), and the mode
 the next new agent gets when nobody chooses: the same as the last one. The app's
 New agent sheet and the `create_persona` tool both use that default; the
 approval names the mode. A mode this Mac's Claude does not list is refused.
+
+**This Mac's default mode.** `fleet.py permission-default` shows the mode every agent the
+fleet starts or restarts on this Mac runs in, unless the agent has its own (chosen in the
+New agent sheet) or was adopted (an adopted session keeps the mode it had). It is asked once
+at first setup (`install.sh` in a Terminal; otherwise the installing agent or the operator
+asks the person in plain words) and kept in `fleet/config.json` `"permission_mode"`.
+`permission-default set ask|bypass|<mode> [--apply] [--restart]` sets it: `--apply` makes
+agents with a recorded mode follow the Mac, `--restart` restarts the running agents one at a
+time in the background (conversations kept; busy ones after their turn, the operator after
+its turn, hidden ones last) and tells the operator when done. `unset` goes back to Claude's
+own default (no flag). Never answered: no flag, exactly as before, and the dashboard's
+heartbeat puts one `[setup question]` in the operator's inbox so it asks the person. With
+bypass, Claude shows a one-time warning the first time an agent starts that way; the person
+taps "Yes, I accept" on its card, and no agent or fleet code ever answers it (the bridge
+refuses it even from the operator at its hidden support agent). The fleet never writes
+`~/.claude/settings.json`. `doctor` has a "permission mode" row.
 
 **Chat channels.** An agent that talks over a Claude Code channel plugin (Telegram,
 Discord, iMessage) is started with Claude's `--channels` flag. Create it with

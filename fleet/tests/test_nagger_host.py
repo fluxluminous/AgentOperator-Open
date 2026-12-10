@@ -242,5 +242,6 @@ def test_operator_template_lets_the_operator_act(fleet_dir):
     assert "{{" not in md
     for gone in ("never edit code", "not a developer", "not a worker", "whole job is attention"):
         assert gone not in md
-    assert "only the operator" in md and "never hand the owner a Terminal" in md
+    assert "only the operator" in md and "never ask the owner to use Terminal or tmux" in md
+    assert "permission-default set ask --apply --restart" in md and "tap 'Yes, I accept'" in md
     assert fleet.SYSTEM_AGENT_NAME in md and "fleet.py system-agent" in md

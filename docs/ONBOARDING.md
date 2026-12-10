@@ -108,18 +108,20 @@ Adding a Mac (ssh, Tailscale, `hosts.json`, the Keychain-over-ssh gotchas) is in
 
 ## 6. Create your first bot
 
+The easy way needs no typing: tell the operator "make me an agent for my home projects".
+It writes the bot's `CLAUDE.md` with you, creates it and adds it to the apps. The rest of
+this section is the same thing by hand, for a technical reader.
+
 ```bash
 mkdir -p ~/code/HomeBot
 cp ~/code/AgentOperator/templates/agent/CLAUDE.md ~/code/HomeBot/CLAUDE.md   # fill in the placeholders
 # memory dir: Claude Code's per-project path is the cwd with "/" and "." turned into "-"
 MEM=~/.claude/projects/$(printf %s "$HOME/code/HomeBot" | tr '/.' '--')/memory
 mkdir -p "$MEM" && printf '# Memory index\n' > "$MEM/MEMORY.md"
-# trust the folder once, or the headless spawn stalls on the trust dialog
-(cd ~/code/HomeBot && claude)    # accept trust, then /exit
 fleet.py models                    # live model ids
 fleet.py create homebot ~/code/HomeBot \
   "You are HomeBot. Read CLAUDE.md, then say hello in one sentence." --model <model-id>
-tmux attach -t so-homebot         # detach with Ctrl-b d
+# create trusts the folder itself; HomeBot now shows in the voice app and the Claude apps
 ```
 
 What `create` does: starts `claude` in a detached tmux session `so-<name>`,
@@ -167,8 +169,8 @@ project's agent, and stays available.
 missing and never makes a second one (`operator set` runs it too); an older visible one
 (OP TECH, OP HELPER) is converted in place. It is hidden: no Remote Control, not in the apps,
 no wake name, never a live handoff target, and its waits and terminal questions go to the
-operator, who answers them or asks the owner. The dashboard shows it in a "system" card; a
-person reaches it with `tmux attach -t so-system-agent`. Its folder is
+operator, who answers them or asks the owner. The dashboard shows it in a "system" card;
+nobody needs to open it, since the operator talks to it. Its folder is
 `~/.agentoperator/system-agent/` (persona `system-agent`, named `OPERATOR SUPPORT`), with
 `CLAUDE.md` from `templates/system-agent/CLAUDE.md` and a `.claude/settings.json` that
 adds the Agent Operator folder as a working folder. It works on the checkout but does
@@ -327,14 +329,14 @@ for triage. If you run the operator in `persona` mode, watch `fleet.py usage`.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| A bot answers "OAuth access token has expired" | This Mac's Claude login lapsed | At the Mac's own screen run `claude`, then `/login`. Headless only: `claude setup-token`, then `fleet.py token -` with the token on stdin. |
+| A bot answers "OAuth access token has expired" | This Mac's Claude login lapsed | Tell the operator. It starts the sign-in itself and opens the sign-in page; you only approve it in the browser (`fleet.py doctor` names the steps it runs). |
 | `{"error": "no transcript known for <id>"}` | That machine's status log never saw the session: wrong `machine=`, hooks not installed there, a session older than the install, or it fell out after two 5 MB log rotations | Check the machine, rerun `install.sh` there, find the id with `fleet.py dump`. |
-| `claude auth status` says logged out over ssh, personas never start | Keychain is unreadable outside the GUI session | Start personas from the Mac's own Terminal; with several Macs see [`MULTI-MAC.md`](MULTI-MAC.md). |
+| `claude auth status` says logged out over ssh, personas never start | Keychain is unreadable outside the GUI session | Personas must start inside the Mac's own login (its revive job does that); with several Macs see [`MULTI-MAC.md`](MULTI-MAC.md). |
 | `install.sh` prints `mcp: SKIPPED` | No python 3.10+ with `mcp` (some Macs ship system 3.9) | Build `fleet/.venv` from `python@3.12`, `pip install -r fleet/requirements.txt`, rerun `install.sh`. |
-| `create` fails: "session never reported starting (folder-trust prompt?)" | New folder not yet trusted | Run `claude` in the folder once and accept, then create again. |
+| `create` fails: "session never reported starting (folder-trust prompt?)" | New folder not yet trusted (`create` normally trusts it itself) | Tell the operator; it trusts the folder and creates the agent again. |
 | Several sessions for one folder; wake by name or voice "switch to" hits the wrong one | Relaunches and hand-opened sessions in the same cwd | `fleet.py release <name>` or `fleet.py register <id> --forget` for the strays; close extra terminals. The voice app collapses same folder and name to the newest. (Partly unverified.) |
 | Phone app shows an old UI or buttons do nothing | Safari cached an old JS module (happened once) | Fixed by the versioned `/v/<hash>/` path; deploy with `voice/scripts/deploy.sh`, then reload or relaunch the app. |
-| A bot's `request_grant` is denied while you are away | The Allow dialog appears on the Mac and gives up after 60 s | Grant it yourself: `fleet.py grant <from> <to>` in a terminal (Remote Control from the phone works). |
+| A bot's `request_grant` is denied while you are away | The Allow dialog appears on the Mac and gives up after 60 s | Tell the operator that the two may talk; it grants it for you. |
 | An agent refuses to look up a credential, list Keychain items, or grant itself access | Claude Code's permission classifier blocks credential searches and self-granting, even for the operator | Run those commands yourself in your own terminal; agents may use an exact, known item name once you give it. |
 | A new MCP tool (e.g. `fleet_quota`) is missing in a session | Each session runs its own `fleet.py serve` child | `/mcp` to reconnect, or restart the session; restart the dashboard LaunchAgent for HTTP endpoints. |
 

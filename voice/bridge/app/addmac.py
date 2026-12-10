@@ -487,13 +487,14 @@ class AddMac:
             return self._fail(job, "inspect", "That Mac says it is a live installation (it has "
                                               "~/.agentoperator/live-installation). Nothing was installed.")
         if sec.get("CLT", "").strip() in ("", "none"):
-            return self._fail(job, "inspect", "Apple's command line tools are not on that Mac, so it has no git. "
-                                              "They install from a window Apple shows only on that Mac's screen: "
-                                              "at that Mac, open Terminal once and type git, then click Install.")
+            return self._fail(job, "inspect", "Apple's command line tools are not on that Mac yet. They install "
+                                              "from a window Apple shows only on that Mac's screen, where only a "
+                                              "person can click Install. Ask the operator to bring that window up "
+                                              "on that Mac, click Install there, then try again.")
         if "license" in sec.get("GIT", "").lower() or "license" in sec.get("PY", "").lower():
             return self._fail(job, "inspect", "The Xcode license is not accepted on that Mac, so git and python3 do "
                                               "not run there. It needs an administrator once, at that Mac: open "
-                                              "Xcode and accept, or run sudo xcodebuild -license accept.")
+                                              "the Xcode app and click Agree, then try again.")
         origin = sec.get("REPO", "").strip()
         ours = await self._origin()
         if origin == "other" or (origin and gh_repo(origin) != gh_repo(ours)):
@@ -506,7 +507,7 @@ class AddMac:
                  "Claude Code is installed" if job.facts["claude"] else "Claude Code is not installed yet",
                  "Agent Operator is already there" if origin else "no Agent Operator yet"]
         if not job.facts["tmux"]:
-            notes.append("tmux is not installed, so agents cannot run there until it is (Homebrew: brew install tmux)")
+            notes.append("a helper program agents need is missing there; the install step adds it when it can")
         self._set(job, "inspect", "ok", "; ".join(notes) + ".")
         return True
 
@@ -755,7 +756,7 @@ class AddMac:
         if method not in ("login", "token"):
             return {"error": "Choose how to sign in."}
         if not job.facts.get("tmux", True):
-            return {"ok": False, "why": "tmux is not on that Mac, so the sign-in cannot run there yet."}
+            return {"ok": False, "why": "A helper program the sign-in needs is not on that Mac yet. Finish the install step first, then sign in."}
         cmd = "claude auth login --claudeai" if method == "login" else "claude setup-token"
         # BROWSER=true: nothing opens on that Mac's screen; the link goes to the phone instead.
         script = (f"tmux kill-session -t ={SIGNIN_TMUX} 2>/dev/null; tmux new-session -d -s {SIGNIN_TMUX} -x 250 -y 60 "

@@ -324,6 +324,23 @@ def test_the_operator_answers_its_hidden_agents_gate_and_no_one_else_does(rig, t
     assert r.status_code == 200 and r.json()["taken"] is True
 
 
+def test_no_agent_accepts_claudes_bypass_warning_even_at_the_hidden_agent(rig, tmp_path, monkeypatch):
+    """Claude's one-time bypass warning is the owner's own yes: the operator, who may stand in
+    at its hidden support agent's other prompts, is refused here too. The owner's tap works."""
+    c, m, pane, auth, _ = rig
+    pane.name, pane.moves = "prompt_bypass_mode", {("prompt_bypass_mode", "2"): "idle_empty"}
+    monkeypatch.setattr(ppm, "AGENT_KEY", tmp_path / "bridge-agent.key")
+    agent = {"Authorization": f"Agent {ppm.agent_key()}"}
+    m._last_rows = [{"session_id": SID, "hidden_agent": True}]
+    v = c.get(f"/api/sessions/{SID}/screen?by=agent:operator", headers=agent).json()
+    assert v["gate"] is True and v["about"]["kind"] == "bypass_mode"
+    r = c.post(f"/api/sessions/{SID}/answer", json={"fingerprint": v["fingerprint"], "choice": 2,
+                                                    "by": "agent:operator"}, headers=agent)
+    assert r.status_code == 403 and r.json()["code"] == "human_only" and pane.keys == []
+    r = c.post(f"/api/sessions/{SID}/answer", json={"fingerprint": fp(c, auth), "choice": 2}, headers=auth)
+    assert r.status_code == 200 and r.json()["taken"] is True
+
+
 def test_an_agent_on_this_mac_answers_with_the_key_but_never_a_gate(rig, tmp_path, monkeypatch):
     c, m, pane, auth, _ = rig
     monkeypatch.setattr(ppm, "AGENT_KEY", tmp_path / "bridge-agent.key")

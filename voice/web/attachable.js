@@ -13,8 +13,10 @@ export function notAttachableText(s, name) {
   const who = name || s.name || "This session";
   const reason = String(s.reason || "");
   const remote = /^on (\S+?), open outside tmux/.exec(reason);
-  if (remote) return `${who} is open outside tmux on ${s.machine_display || s.machine || remote[1]}.`;
-  if (s.owner === "terminal") return `${who} is open outside tmux.`;
+  // Plain words: the person never needs to know about tmux. A session open in a window the
+  // app cannot reach is one the person opened themselves; the operator can bring it in.
+  if (remote) return `${who} is open in a window on ${s.machine_display || s.machine || remote[1]} that the app can't reach. Ask the operator to bring it in.`;
+  if (s.owner === "terminal") return `${who} is open in a window the app can't reach. Ask the operator to bring it in.`;
   if (reason === "cwd missing") return `${who} isn't on this Mac.`;
   return `${who} can't be opened here.`;
 }

@@ -415,6 +415,6 @@ def test_refresh_without_a_terminal_explains_what_it_can_and_cannot_do(cache, mo
     note = out["refresh_note"]
     assert "follows live Claude Code sessions automatically and is current (confirmed 2 min ago)" in note
     assert "Fable comes only from the usage endpoint and is as of " in note
-    assert "a person must run `fleet.py quota` in a terminal" in note
+    assert "runs in this Mac's own login" in note and "never ask the person" in note
     assert chr(0x2014) not in note  # no em dash
     assert "refresh_note" not in fleet._quota(refresh=False)

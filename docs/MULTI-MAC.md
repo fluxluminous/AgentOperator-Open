@@ -54,9 +54,11 @@ for l in com.superorchestrator.fleet-dashboard com.superorchestrator.fleet-reviv
 done
 ```
 
-Start personas from NEW's own Terminal (a tmux server born over ssh is outside the GUI
-login), or use the headless token: **The owner** runs `claude setup-token` at NEW, then
-`fleet.py token -` with the token on stdin (agents work, but do not show in the Claude apps).
+Start personas inside NEW's GUI login (a tmux server born over ssh is outside it): once the
+LaunchAgents are re-homed as above, NEW's revive job starts registered personas there by
+itself. Or use the headless token: you run `claude setup-token` at NEW in a tmux pane, open
+its link for the owner to approve, then save it with `fleet.py token -` on stdin (agents
+work, but do not show in the Claude apps). Never ask the owner to type anything in a Terminal.
 
 ## 2. ssh between the Macs
 
@@ -157,9 +159,10 @@ Over-the-air updates of a self-built iPhone app install from the Tailscale addre
 1. **Tailscale sign-in** on each Mac and keeping it on the tailnet; **Remote Login** on.
 2. **Approving ssh keys**: typing the password for `ssh-copy-id` or in "Add a Mac", adding a
    key or deploy key on GitHub, confirming a changed host key is really that Mac.
-3. **Starting tmux from the Mac's own Terminal** when an agent there needs the screen: a tmux
-   server born over ssh is outside the GUI login, so screen capture and input fail. If one is
-   already running from ssh, the owner decides when to `tmux kill-server` (it ends every agent in it).
+3. **Choosing when to restart a Mac's agents** when an agent there needs the screen: a tmux
+   server born over ssh is outside the GUI login, so screen capture and input fail. The owner
+   only says when (it restarts every agent there); an agent then ends that tmux server
+   itself and the revive job starts the agents again inside the GUI login.
 
 ## Known pitfalls (several Macs)
 

@@ -224,10 +224,10 @@ async def type_rename(mgr, sid: str, title: str, label: str, tmux, pane: str, ag
                 if ps.is_ours(ps.box_text(await tmux.capture(pane)), command):
                     await tmux.send_key(pane, "Enter")
         if ps.is_ours(ps.box_text(await tmux.capture(pane)), command):
-            raise RenameError(f'"{command}" is typed in {label}\'s terminal, but Enter did not send it. '
-                              "Press Enter there, or clear the box.", "stuck", 502)
-        raise RenameError(f"/rename was typed into {label}, but Claude still shows the old name. "
-                          "Check it in its terminal.", "unconfirmed", 502)
+            raise RenameError(f'"{command}" is waiting in {label}\'s message box, not sent yet. '
+                              "Tap Send it on its card, or clear it there.", "stuck", 502)
+        raise RenameError(f"The new name was sent to {label}, but Claude still shows the old name. "
+                          "Ask the operator to check it.", "unconfirmed", 502)
     finally:
         ps.lock_release(lock)
 

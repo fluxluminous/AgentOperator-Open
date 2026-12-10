@@ -56,6 +56,11 @@ def _own_permission_mode_files(monkeypatch, tmp_path):
     monkeypatch.setattr(fleet, "PERMISSION_MODES_CACHE", tmp_path / "permission-modes.json")
     monkeypatch.setattr(fleet, "NEWAGENT_LAST", tmp_path / "newagent-last.json")
     monkeypatch.setattr(fleet, "CLAUDE_SETTINGS", tmp_path / "claude-settings.json")
+    # fleet/config.json (this Mac's chosen default among others) and the permission question
+    # records are the test's own, absent unless a test writes them: never the real files
+    monkeypatch.setattr(fleet, "FLEET_CONFIG", tmp_path / "fleet-config.json")
+    monkeypatch.setattr(fleet, "PERMISSION_QUESTION_STATE", tmp_path / "permission-question.json")
+    monkeypatch.setattr(fleet, "PERMISSION_RESTART_STATUS", tmp_path / "permission-restart.json")
 
 
 @pytest.fixture(autouse=True)

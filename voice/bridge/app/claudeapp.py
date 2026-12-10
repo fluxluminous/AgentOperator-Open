@@ -17,7 +17,7 @@ HOME = Path.home()
 SESSIONS_DIR = HOME / ".claude" / "sessions"
 # fleet.py _persona_claude_status, word for word: the note when no launch reason was saved.
 DEFAULT_NOTE = ("Not in the Claude app: Remote Control is not connected for this "
-                "session. In its pane: /remote-control (after /login if it asks).")
+                "session. The operator can reconnect it.")
 
 
 def remote_control_by_pid(sessions_dir: Path = SESSIONS_DIR, pids=None) -> dict[int, dict]:

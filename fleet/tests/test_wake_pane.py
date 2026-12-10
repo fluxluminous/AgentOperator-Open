@@ -117,7 +117,7 @@ def test_stuck_is_left_in_the_box_and_owner_is_alerted(rig):
     assert r["mode"] == "tmux" and r["delivered"] is False and r["stuck"] is True
     assert p.box == "[fleet · from cron] hello from cron"  # never cleared, never retyped
     assert len(p.pastes()) == 1
-    assert len(alerts) == 1 and "Press Enter" in alerts[0]
+    assert len(alerts) == 1 and "Tap Send it" in alerts[0]
     # the next wake does not type on top of it: it waits in the inbox, with a nudge queued
     r2 = wake("second")
     assert r2["mode"] == "inbox" and "unsent text" in r2["why"]

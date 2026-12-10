@@ -176,7 +176,8 @@ def test_every_caller_keeps_the_tail(folder, monkeypatch, capsys):
     assert ("### Mine A\nkeep a\n" in text and "### Mine B\nkeep b\n" in text
             and NEW_LOOPS in text and handoff.RULE_BLOCK in text)
     assert fleet._ensure_standard_rules(str(folder)) == {
-        "handoff": "present", "open_loops": "present", "human_files": "present"}
+        "handoff": "present", "open_loops": "present", "human_files": "present",
+        "system_steps": "present"}
 
 
 def test_standard_rules_reports_needs_review(folder, monkeypatch):

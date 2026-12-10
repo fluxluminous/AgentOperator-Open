@@ -34,13 +34,14 @@ test("no sentence looks like a URL (Name: at the start) or carries raw reason co
     assert.ok(!/^[A-Za-z][\w+.-]*:/.test(t), t);
     assert.ok(!/Not attachable|cwd missing|%20/.test(t), t);
     assert.ok(t.startsWith(s.name + " ") && t.endsWith("."), t);
+    assert.ok(!/tmux|terminal/i.test(t), t);
   }
 });
-test("a session outside tmux on another Mac names that Mac", () => {
+test("a session open in another window on another Mac names that Mac, with no tmux words", () => {
   const s = { name: "Mabel Pantry", attachable: false, owner: "terminal", machine: "workmac", machine_emoji: "x",
               machine_display: "Work Mac", reason: "on workmac, open outside tmux; close it there to talk here" };
   assert.equal(notAttachableText(s, "Mabel Pantry"),
-    "Mabel Pantry is open outside tmux on Work Mac.");
+    "Mabel Pantry is open in a window on Work Mac that the app can't reach. Ask the operator to bring it in.");
 });
 test("roster subtitle reads as a sentence with 'It'", () => {
   assert.equal(notAttachableText(ghost, "It"), "It isn't on this Mac.");

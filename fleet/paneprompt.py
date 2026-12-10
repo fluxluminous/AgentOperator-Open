@@ -83,7 +83,7 @@ _ESC = re.compile(r"\besc(?:ape)?\s+to\s+(?:cancel|exit|go back|close|dismiss)\b
 # A permission, trust or plan gate: the owner's call only. The app shows it (answered there);
 # an agent through MCP never answers it (fleet/apptools.py answer_terminal_prompt).
 _GATE_Q = re.compile(r"^(?:Do you want to (?:proceed|make this edit|create|edit|delete|overwrite|write|run|allow|"
-                     r"fetch|use|execute)\b|Would you like to proceed\b)|trust this folder|\bpermission", re.I)
+                     r"fetch|use|execute)\b|Would you like to proceed\b)|trust this folder|\bpermission|Bypass Permissions mode", re.I)
 _GATE_OPT = re.compile(r"don[’']?t ask again|trust this folder|tell Claude what to do differently|auto[- ]approve|"
                        r"switch to (?:auto mode|accept edits)|bypass permissions", re.I)
 
@@ -604,6 +604,12 @@ def describe(region: list[str], question: str, width: int, gate: bool) -> dict:
     if not hk:
         if re.search(r"trust this folder|safety check", " ".join(rows) + " " + q, re.I):
             out.update(kind="trust", what="asks if you trust this folder", say="asks if you trust this folder")
+        elif re.search(r"running in Bypass Permissions mode", " ".join(rows) + " " + q, re.I):
+            # Claude's one-time warning before the first agent on a Mac works without asking
+            # (fleet permission-default bypass). The person's own answer, once; never an agent's.
+            out.update(kind="bypass_mode",
+                       what="is waiting for you to accept bypass permissions mode (asked once on this Mac)",
+                       say="is waiting for you to accept working without asking, once on this Mac")
         elif re.search(r"make this edit to", q, re.I):
             hk = "edit"
         elif re.match(r"Do you want to create\b", q, re.I):

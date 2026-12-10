@@ -294,7 +294,7 @@ def clean_text(text) -> str:
 
 
 async def answer(m, t: Target, fingerprint: str, choice: int | None, key: str | None,
-                 text: str | None = None, agent: bool = False) -> dict:
+                 text: str | None = None, agent: bool = False, stand_in: bool = False) -> dict:
     """Send the keys that pick `choice` (or one plain key, or `text` typed into the menu's
     free-text option) if the pane still shows the prompt with this fingerprint.
     {taken, label, key, said, screen}."""
@@ -317,6 +317,9 @@ async def answer(m, t: Target, fingerprint: str, choice: int | None, key: str | 
             # A permission, trust or plan gate, or the owner's own unsent text: their call, never an agent's.
             raise Refused(403, "only the owner answers this one (a permission, trust or plan prompt, or their own text)",
                           code="human_only", screen=v)
+        if stand_in and (v.get("about") or {}).get("kind") == "bypass_mode":
+            # Claude's one-time bypass warning is the person's own yes, even at the hidden agent.
+            raise Refused(403, "only the owner accepts Claude's bypass warning", code="human_only", screen=v)
         before = v["lines"]
         out = await (_type_answer(m, t, v, choice, text) if text is not None else _answer(m, t, v, choice, key))
         if out["taken"]:
@@ -500,7 +503,7 @@ async def answer_route(sid: str, req: AnswerReq, request: Request):
         # sees it): it may answer a permission, trust or plan question there. Secrets still need the Mac.
         stand_in = bool(dev.get("agent")) and _hidden_row(m, t.sid) and _operator_caller(m, dev["id"])
         out = await answer(m, t, req.fingerprint, req.choice, req.key, req.text,
-                           agent=bool(dev.get("agent")) and not stand_in)
+                           agent=bool(dev.get("agent")) and not stand_in, stand_in=stand_in)
     except Refused as e:
         if e.status != 401:
             log_action({**row, "outcome": e.extra.get("code") or "refused", "detail": e.detail})

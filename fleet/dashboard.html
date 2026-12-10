@@ -310,7 +310,7 @@ function syntheticRow(p, machine, badge) {
 
 // The operator's hidden support agent (persona "hidden": true in the fleet registry): kept out
 // of the lists above, as it is kept out of the apps, and shown only in one small "system" card
-// at the bottom so a technical person can find it. `tmux attach -t so-<name>` is the way in.
+// at the bottom so a technical person can find it. The operator is the way to reach it.
 function splitHidden(machines) {
   const hidden = [];
   const shown = machines.map(m => {
@@ -330,9 +330,8 @@ function renderSystem(hidden, root) {
   if (!hidden.length) return;
   const card = document.createElement("div");
   card.className = "machine system";
-  const ways = [...new Set(hidden.filter(h => h.p).map(h => "tmux attach -t so-" + h.p.name))];
   card.innerHTML = `<div class="machine-head"><span class="machine-name">system</span>` +
-    `<span class="count">the operator's hidden support agent · not in the apps · open with ${esc(ways.join(", ") || "tmux attach")}</span></div>` +
+    `<span class="count">the operator's hidden support agent · not in the apps · ask the operator what it is doing</span></div>` +
     "<table>" + hidden.map(({ p, s, machine }) => s ? sessionRow(s, machine, true, p) : syntheticRow(p, machine, true)).join("") + "</table>";
   root.appendChild(card);
 }

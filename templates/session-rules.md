@@ -4,8 +4,9 @@ Paste the blocks below into each agent's `CLAUDE.md` (or into your machine-wide
 `~/.claude/CLAUDE.md` so every session gets them). Replace `the owner` with your
 name if you like. Delete what you do not want.
 
-Three blocks are inserted and kept up to date by the fleet itself, so you do not
-need to paste them: **Session handoff**, **Open loops** and **Human files**
+Four blocks are inserted and kept up to date by the fleet itself, so you do not
+need to paste them: **Session handoff**, **Open loops**, **Human files** and
+**Agent Operator itself**
 (`fleet.py` adds them to every persona's `CLAUDE.md`, naming the owner from the
 `owner_name` setting). They are shown at the end for reference.
 
@@ -106,7 +107,7 @@ own private files, not in this repo: see "Your private layer" in `README.md`.
 
 ## Do small things, offload long ones
 - Do small jobs yourself: run the command, make the edit. Never hand the owner a Terminal
-  command you could run yourself.
+  command you could run yourself, and never one about Agent Operator itself.
 - Hand long work (more than a few minutes) to a sub-agent you start yourself, one fresh agent
   per job with a tight brief, each ending with a short handoff file. It keeps your context
   small and keeps you available to talk.
@@ -131,4 +132,8 @@ own private files, not in this repo: see "Your private layer" in `README.md`.
 ## Human files (fleet standard)
 - Files for the owner go only through the fleet `publish_file(path, title, description, draft)` tool or `fleet.py publish`. They land in `~/Agent Outputs/<your fleet name>/`.
 - (The fleet inserts the full block; see `fleet/humanfiles.py`.)
+
+## Agent Operator itself (fleet standard)
+- For anything about Agent Operator itself (setup, restarts, permission mode, updates, connecting, waking or fixing agents, sign-in), never ask the person to use Terminal or tmux or to deal with technical details: do it yourself, or tell the operator. Your own project's technical work with a technical user is not covered.
+- When a person truly must act (a password, a sign-in, a macOS switch, a warning only they may accept), give them one plain step they can do with a tap in the app or a click on the Mac, never a command to type. The one exception is the documented one-line install on a brand new Mac.
 ```

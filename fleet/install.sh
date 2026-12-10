@@ -41,24 +41,24 @@ if ! command -v python3 >/dev/null 2>&1; then
 elif ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null; then
   need "python3 3.9+" "This one is $(python3 -V 2>&1). Run: brew install python@3.12"
 fi
-command -v git >/dev/null 2>&1 || need git "Run: xcode-select --install"
+command -v git >/dev/null 2>&1 || need git "Installing agent: run xcode-select --install (Apple's installer appears on this Mac's screen; the person clicks Install)"
 for b in ssh perl launchctl; do
-  command -v "$b" >/dev/null 2>&1 || need "$b" "It ships with macOS; run: xcode-select --install"
+  command -v "$b" >/dev/null 2>&1 || need "$b" "It comes with Apple's command line tools. Installing agent: run xcode-select --install (Apple's installer appears on this Mac's screen; the person clicks Install), then re-run ./install.sh"
 done
 if ! command -v tmux >/dev/null 2>&1; then
   BREW="$(command -v brew || true)"
   if [ -z "$BREW" ]; then
-    need tmux "Homebrew is not installed, so tmux could not be installed. At this Mac (it asks for the login password), run:
-  /bin/bash -c \"\$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\"
-  brew install tmux
-then re-run ./install.sh"
+    need tmux "Homebrew is not installed, so tmux could not be installed. Installing agent: download the
+  Homebrew .pkg installer from https://github.com/Homebrew/brew/releases/latest and open it (open <file>.pkg);
+  the person clicks through Apple's Installer and types their login password there, never in Terminal.
+  Then run brew install tmux yourself and re-run ./install.sh"
   elif [ "$DRY" = 1 ]; then
     echo "prereq: would install tmux (brew install tmux)"
     TMUX_NOTE="tmux (would be installed)"
   else
     echo "prereq: installing tmux (brew install tmux)"
     HOMEBREW_NO_INSTALL_CLEANUP=1 "$BREW" install tmux </dev/null || true
-    command -v tmux >/dev/null 2>&1 || need tmux "brew install tmux failed (output above). Run it yourself, then re-run ./install.sh"
+    command -v tmux >/dev/null 2>&1 || need tmux "brew install tmux failed (output above). Installing agent: fix that yourself, then re-run ./install.sh"
   fi
 fi
 CLAUDE_BIN="$(command -v claude || true)"
@@ -175,10 +175,28 @@ else
     || echo "desktop: the Desktop item was not made (see above); the rest is installed" >&2
 fi
 
+# This Mac's default permission mode for its agents: asked once, kept in fleet/config.json.
+# In a Terminal the person answers here; run by an agent (no Terminal), the agent asks the
+# person in plain words and sets it itself. Never answered: agents start in Claude's own
+# default, and the operator raises the question later (fleet.py _permission_question_tick).
+if [ "$DRY" = 1 ]; then
+  echo "permissions: would ask once which permission mode agents here default to (if not chosen yet)"
+elif python3 "$FLEET_DIR/fleet.py" permission-default 2>/dev/null | grep -q '"chosen": true'; then
+  echo "permissions: $(python3 "$FLEET_DIR/fleet.py" permission-default | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["mode"] + ("; " + d["note"] if d.get("note") else ""))' 2>/dev/null)"
+elif [ -t 0 ] && [ -t 1 ]; then
+  python3 "$FLEET_DIR/fleet.py" permission-default ask || echo "permissions: not chosen (agents start in Claude's own default)"
+else
+  echo "permissions: NOT CHOSEN YET. Installing agent: ask the person once, in plain words, then run the"
+  echo "permissions: matching line yourself (never ask the person to type it):"
+  echo "permissions:   1. Ask me before each action  ->  python3 $FLEET_DIR/fleet.py permission-default set ask"
+  echo "permissions:   2. Let agents work without asking (bypass permissions)  ->  python3 $FLEET_DIR/fleet.py permission-default set bypass"
+  echo "permissions: if they pick 2, tell them only: when Claude shows its warning, tap 'Yes, I accept' once."
+fi
+
 if [ "$DRY" = 1 ]; then
   echo "dry run done. Nothing was changed."
 else
   echo "launchd: dashboard+nagger at login, revive every 5m"
-  echo "done. New sessions will report status; attach any session and ask it to list_sessions."
+  echo "done. New sessions will report status; ask the operator (or any session) to list_sessions."
   echo "check: python3 $FLEET_DIR/fleet.py doctor"
 fi

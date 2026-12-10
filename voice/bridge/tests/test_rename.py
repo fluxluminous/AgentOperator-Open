@@ -214,7 +214,7 @@ async def test_stuck_command_is_reported_not_called_renamed(tmp_path):
     m = make(tmp_path, pane)
     with pytest.raises(rename.RenameError) as e:
         await rename.rename(m, SID, "New Name")
-    assert e.value.code == "stuck" and "Press Enter there" in e.value.message
+    assert e.value.code == "stuck" and "Tap Send it" in e.value.message
     assert actions(m)[-1]["outcome"] == "refused"
 
 

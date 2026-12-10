@@ -4,7 +4,10 @@ You are an agent asked to put Agent Operator on a Mac, or to check one. The norm
 is **one Mac, one person and an iPhone**: no Tailscale, no ssh, no Remote Login, no GitHub
 key. Run the steps in order; after each, run its check and compare with the expected
 output. Stop and report when a check fails. Steps marked **The owner** need the person at
-the Mac (see "Only the owner can do"); hand them the exact command and wait.
+the Mac (see "Only the owner can do"): tell them the one thing they do, in plain words (a
+click, their password in a macOS window, a sign-in page, scanning a code), run every
+command yourself, and wait. Never ask them to use Terminal or tmux, or to know about either,
+for anything about Agent Operator; the one exception is the one-line install that started you.
 
 Adding a second Mac, or using Tailscale, is optional: [`MULTI-MAC.md`](MULTI-MAC.md).
 
@@ -47,8 +50,8 @@ for b in brew git tmux python3.12 uv claude; do printf "%s: " $b; PATH=$HOME/.lo
 ```
 
 Expected: a path for each. Fixes:
-- brew MISSING: **The owner** runs in Terminal: `/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"`, then follows the two `echo ... >> ~/.zprofile` lines it prints.
-- git MISSING: **The owner** runs `xcode-select --install` (a GUI installer).
+- brew MISSING: download the Homebrew `.pkg` installer from https://github.com/Homebrew/brew/releases/latest and `open` it. **The owner** clicks through Apple's Installer and types their login password there. Then add `eval "$(/opt/homebrew/bin/brew shellenv)"` to `~/.zprofile` yourself. **unverified** end to end.
+- git MISSING: run `xcode-select --install` yourself. Apple's installer window appears on this Mac's screen; **the owner** clicks Install.
 - tmux or python3.12 MISSING: `brew install tmux python@3.12`
 - uv MISSING: `curl -LsSf https://astral.sh/uv/install.sh | sh` (it must land in `~/.local/bin`; the speech installer looks there)
 - claude MISSING: `curl -fsSL https://claude.ai/install.sh | bash`
@@ -57,9 +60,14 @@ Check: `tmux -V; claude --version; /opt/homebrew/bin/python3.12 -V` prints three
 
 ## 2. Claude sign-in **The owner**
 
-The owner opens Terminal on this Mac, runs `claude`, signs in with their claude.ai account
-(a browser window opens), then types `/exit`. Remote Control (agents showing in the Claude
-apps) needs this login.
+You start the sign-in; the owner only approves it in the browser. Run
+`tmux new-session -d -s ao-signin 'claude auth login --claudeai'`, read the sign-in link from
+`tmux capture-pane -p -J -t ao-signin`, and `open` it. The owner signs in with their
+claude.ai account and allows it. If the page shows a code instead of finishing by itself,
+ask the owner to tell you the code, type it into the pane yourself
+(`tmux send-keys -t ao-signin '<code>' Enter`), then `tmux kill-session -t ao-signin` once it
+says it is signed in. Remote Control (agents showing in the Claude apps) needs this login.
+**unverified** on a first Mac; the app's "Add a Mac" sheet signs a second Mac in the same way.
 
 Check, after step 4: `python3 ~/code/AgentOperator/fleet/fleet.py auth` shows `"login_usable": true`.
 
@@ -105,6 +113,16 @@ check: python3 .../fleet/fleet.py doctor
 
 `mcp: SKIPPED` means no python with `mcp<2` was found; fix the venv and run it again.
 
+**How agents on this Mac work by default.** `install.sh` asks once which permission mode
+the fleet's agents start in: ask before each action, or work without asking (bypass
+permissions). Run by you (no Terminal), it prints `permissions: NOT CHOSEN YET` and the two
+lines: ask the owner in plain words, then run the matching line yourself. The answer is kept
+in `fleet/config.json` (`permission_mode`). If they choose to work without asking, Claude
+shows a one-time warning the first time an agent starts that way: **the owner** taps
+"Yes, I accept" on its card in the app (or in its window on the Mac), once. Nobody else
+answers it. Never chosen: agents start in Claude's own default, as before, and later the
+fleet asks the operator to raise the question once.
+
 Checks:
 
 ```bash
@@ -132,14 +150,15 @@ python3 ~/code/AgentOperator/fleet/fleet.py system-agent                    # th
 is missing, so the second line is safe on every run and never restarts the operator. The
 support agent is **hidden**: no Remote Control, not in the Claude apps or the voice app, not
 reachable by "Hey ...", and its questions go to the operator, never to the owner. The
-dashboard lists it in a small "system" card; a person gets in with `tmux attach -t so-system-agent`.
+dashboard lists it in a small "system" card. The owner never needs to open it: the operator
+talks to it.
 
 On an older install where it is still a visible agent (named OP TECH or OP HELPER), the same
 `system-agent` command converts it in place, never a second agent: it marks it hidden,
 renames it, adds a short "You are hidden" part to its `CLAUDE.md`, and restarts it on the same
 conversation only if it is idle (so Remote Control goes away). If it is busy, it says the
-running session keeps Remote Control until its next restart. Run both from this Mac's own
-Terminal or an agent here, so the tmux server starts inside the owner's login.
+running session keeps Remote Control until its next restart. Run both yourself from a
+session on this Mac (not over ssh), so the tmux server starts inside the owner's login.
 
 Expected: `operator set` prints JSON with `"created"` and `"system_agent"`; `system-agent`
 prints `{"system_agent": "created", ...}` or `{"system_agent": "already there", ...}`.
@@ -235,8 +254,8 @@ Check: `grep -c "## Live handoff" ~/.claude/CLAUDE.md` prints `1`.
 ## 11. Create an agent (a persona)
 
 Where the agent needs the screen (screen capture, input control), the first tmux server
-must start inside the owner's login: run `create` from this Mac's own Terminal or an agent
-here.
+must start inside the owner's login: run `create` yourself from a session on this Mac, not
+over ssh.
 
 ```bash
 mkdir -p ~/code/MyBot                                     # put the bot's CLAUDE.md there (templates/agent/CLAUDE.md)
@@ -253,16 +272,18 @@ Expected: one JSON line, `{"created": "mybot", "session_id": "...", "pane": "%N"
 reads `tmux is not installed on this Mac; install it with `brew install tmux` ...`.
 
 Checks: `tmux ls | grep so-mybot`; `python3 ~/code/AgentOperator/fleet/fleet.py list --compact`
-shows `mybot`; the owner can watch with `tmux attach -t so-mybot` (detach: Ctrl-b d).
+shows `mybot`. The owner sees it in the voice app and the Claude apps; there is nothing for
+them to open.
 [`AGENTS.md`](AGENTS.md) explains agents in plain words.
 
 ## Only the owner can do
 
-Hand the owner the command; do not try to work around these.
+Tell the owner the one step in plain words, never a command; do not try to work around these.
 
-1. **Claude sign-in** in this Mac's own Terminal (`claude`, sign in, `/exit`), and Remote
+1. **Claude sign-in**: approving the sign-in page you open for them (step 2), and Remote
    Control sign-in in the Claude apps.
-2. **Installing Homebrew and the Xcode command line tools** (the login password and a GUI installer).
+2. **Installing Homebrew and the Xcode command line tools**: clicking through Apple's
+   installer windows you open, and typing the login password there.
 3. **Connecting the iPhone**: scanning the code with the phone.
 4. **macOS privacy grants**: Microphone (the Mac app), and only if an agent needs them,
    Accessibility, Screen & System Audio Recording, Full Disk Access (iMessage chat.db) and
@@ -270,13 +291,16 @@ Hand the owner the command; do not try to work around these.
    state, never grant.
 5. **Keychain**: unlocking the login keychain or answering a "wants to use the login keychain"
    dialog. Never kill a process that is waiting on one.
+6. **Claude's one-time bypass warning**, when they chose to let agents work without asking:
+   tapping "Yes, I accept" once on its card. No agent answers it.
 
 ## Known pitfalls
 
 - **launchd cannot read the Keychain** unless the job is in the GUI domain (`gui/<uid>`) of a
-  logged-in session. Agents started outside it see "logged out". Fix: start them from this
-  Mac's own Terminal, or the headless token (**The owner** runs `claude setup-token`, then
-  `fleet.py token -` with the token on stdin; agents work but do not show in the Claude apps).
+  logged-in session. Agents started outside it see "logged out". Fix: start them from a
+  session inside that login (the revive job runs there), or the headless token: you run
+  `claude setup-token` in a tmux pane and open its link for the owner to approve, then save it
+  with `fleet.py token -` on stdin (agents work but do not show in the Claude apps).
 - **launchd gives a bare PATH** (`/usr/bin:/bin:/usr/sbin:/sbin`). `install.sh` writes PATH into
   each plist; any new plist must too. A crash-looping KeepAlive job still shows exit 0 in
   `launchctl list`; read `/tmp/com.superorchestrator.fleet-*.log`.
@@ -287,7 +311,8 @@ Hand the owner the command; do not try to work around these.
 - **securityd keychain relock.** A tmux server that survives a logout keeps its processes in
   the old login session, whose keychain stays locked: Claude's Keychain reads then pop
   "security wants to use the login keychain" every few seconds or hang.
-  Fix is the owner's: restart that tmux server and its agents from a Terminal in the current login.
+  Fix: when no agent there is busy, an agent ends that tmux server (`tmux kill-server`, as its
+  last step); the revive job starts the agents again inside the current login within 5 minutes.
 - **System python is 3.9.** macOS's own `python3` runs the hooks and the CLI, but the MCP
   server and the bridge need the Homebrew 3.12 venvs above. `doctor` names a venv that cannot
   import `mcp`.
