@@ -1,5 +1,7 @@
-// nowplaying-native.js: the shell's system media controls for agent speech (NowPlaying.swift).
-// Pause in Control Center, from another app, silences whichever agent is speaking.
+// nowplaying-native.js: the shell's system media controls for agent speech (2026-11-11,
+// NowPlaying.swift). The owner: [the owner's words, omitted]
+//
+// 
 //
 // The page tells the shell what its reply is doing (playing, paused, none) and the agent's
 // name; the shell shows that on the lock screen and in Control Center (never the words) and
@@ -29,7 +31,7 @@ export function replyState({ active, paused, armed, linger = false }) {
 
 /** After a reply ends the card stays (paused) this long, so Play and Pause in Control Center,
  * on the lock screen and on AirPods still come here and never start another app's music
- * (before, the card went 2 s after the reply and Play opened Apple Music). Play then
+ * (2026-11-12 13:30: the card went 2 s after the reply and Play opened Apple Music). Play then
  * does what the bar's Play does (the unheard reply, else the last one). */
 export const NP_LINGER_MS = 30000;
 
@@ -45,6 +47,19 @@ export function lingerOn({ until, now, awake }) {
  *  step, on the reply the page is saying. */
 export function remoteAction(act) {
   return ["pause", "resume", "stop", "next", "previous", "sentencePrev", "sentenceNext", "messagePrev", "messageNext", "faster", "slower"].includes(act) ? act : null;
+}
+
+/** A resume from the pause for navigation directions (by "nav", NavPause.swift) is held while he
+ *  records: his own talking always wins (pure). Every other command acts as before. */
+export function navResumeHeld({ by, act, recording }) {
+  return by === "nav" && act === "resume" && Boolean(recording);
+}
+
+/** A nav resume starts the interrupted sentence again (the owner, 2026-12-01: [the owner's words, omitted]
+ ): each queue item is one sentence, so the paused
+ * clip goes back to its start. Every other resume goes on from the spot. */
+export function navRewinds({ by, act }) {
+  return by === "nav" && act === "resume";
 }
 
 export class NativeNowPlaying {
@@ -66,8 +81,8 @@ export class NativeNowPlaying {
   }
 
   /** Sent only when something changed (called often). next / previous: the bar's Next and
-   * Previous can act now; the shell greys the lock screen's buttons out otherwise (a Next with
-   * nothing next must not look live). */
+   * Previous can act now; the shell greys the lock screen's buttons out otherwise (2026-11-12,
+   * The owner: Next with nothing next did nothing). */
   update({ state, title, player, backend, next = true, previous = true }) {
     const sig = JSON.stringify([state, title, player, backend, Boolean(next), Boolean(previous)]);
     if (sig === this.last) return;

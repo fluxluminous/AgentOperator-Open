@@ -107,7 +107,7 @@ def actions(m):
 
 # ---------------------------------------------------------------------------
 def test_clean_title():
-    assert rename.clean_title("  Trail   Report ") == "Trail Report"
+    assert rename.clean_title("  Hire   Nora ") == "Hire Nora"
     for bad in ["", "   ", "a\nb", "tab\there", "x\x1b[31m", "/exit", "!rm", "n" * 61, "zero​width"]:
         with pytest.raises(rename.RenameError) as e:
             rename.clean_title(bad)
@@ -117,13 +117,13 @@ def test_clean_title():
 
 async def test_never_started_session_takes_the_name_in_the_bridge(tmp_path):
     m = make(tmp_path, live=False)
-    sid = m.create(None, "Trail Re Port")["session_id"]
-    out = await rename.rename(m, sid, "Trail Report", by="agent:operator")
-    assert out["renamed"] and out["route"] == "pending" and out["old"] == "Trail Re Port"
-    assert m.meta[sid]["name"] == "Trail Report" and m.sdk_calls == [] and m.pane.log == []
-    assert next(r for r in await m.roster() if r["session_id"] == sid)["name"] == "Trail Report"
+    sid = m.create(None, "Higher NORA")["session_id"]
+    out = await rename.rename(m, sid, "Hire Nora", by="agent:operator")
+    assert out["renamed"] and out["route"] == "pending" and out["old"] == "Higher NORA"
+    assert m.meta[sid]["name"] == "Hire Nora" and m.sdk_calls == [] and m.pane.log == []
+    assert next(r for r in await m.roster() if r["session_id"] == sid)["name"] == "Hire Nora"
     a = actions(m)[-1]
-    assert (a["by"], a["old"], a["new"], a["outcome"]) == ("agent:operator", "Trail Re Port", "Trail Report", "renamed")
+    assert (a["by"], a["old"], a["new"], a["outcome"]) == ("agent:operator", "Higher NORA", "Hire Nora", "renamed")
 
 
 async def test_closed_session_is_renamed_through_the_sdk(tmp_path):
@@ -209,12 +209,15 @@ async def test_enter_eaten_once_is_pressed_again_only_on_our_own_text(tmp_path):
     assert [x[2] for x in pane.log if x[0] == "key"] == ["Enter", "Enter"]
 
 
-async def test_stuck_command_is_reported_not_called_renamed(tmp_path):
+@pytest.mark.parametrize("stock,words", [(False, "Press Enter there"), (True, "Tap Send it")])
+async def test_stuck_command_is_reported_not_called_renamed(tmp_path, monkeypatch, stock, words):
+    from app import site
+    monkeypatch.setattr(site, "stock_operator", lambda: stock)  # an owner's fleet keeps its words
     pane = Pane(eat_enter=99)
     m = make(tmp_path, pane)
     with pytest.raises(rename.RenameError) as e:
         await rename.rename(m, SID, "New Name")
-    assert e.value.code == "stuck" and "Tap Send it" in e.value.message
+    assert e.value.code == "stuck" and words in e.value.message
     assert actions(m)[-1]["outcome"] == "refused"
 
 
@@ -250,20 +253,20 @@ async def test_rename_when_idle_is_queued_visible_bounded_and_applied(tmp_path, 
 
 async def test_warns_about_another_sessions_name_but_still_renames(tmp_path):
     m = make(tmp_path)
-    other = m.create(None, "Trail Report")["session_id"]
-    m.sessions[other] = type("S", (), {"attached": True, "turn": None, "cwd": m.meta[other]["cwd"], "name": "Trail Report",
+    other = m.create(None, "Hire Nora")["session_id"]
+    m.sessions[other] = type("S", (), {"attached": True, "turn": None, "cwd": m.meta[other]["cwd"], "name": "Hire Nora",
                                        "child_pid": None, "machine": None})()
-    out = await rename.rename(m, SID, "Trail Report")
+    out = await rename.rename(m, SID, "Hire Nora")
     assert out["renamed"]
-    assert any(w["why"] == "same" and w["session"] == "Trail Report" for w in out["warnings"])
+    assert any(w["why"] == "same" and w["session"] == "Hire Nora" for w in out["warnings"])
 
 
 # ---------------------------------------------------------------------------
 async def test_remove_empty_scratch_session(tmp_path):
     m = make(tmp_path, live=False)
-    made = m.create(None, "Trail Re Port")
+    made = m.create(None, "Higher NORA")
     sid, cwd = made["session_id"], made["cwd"]
-    keep = m.create(None, "Trail Report")["session_id"]
+    keep = m.create(None, "Hire Nora")["session_id"]
     assert os.path.isdir(cwd)
     out = await rename.remove(m, sid, by="agent:operator")
     assert out["removed"] and out["turns"] == 0 and out["folder_removed"]
@@ -271,7 +274,7 @@ async def test_remove_empty_scratch_session(tmp_path):
     assert sid not in json.loads((m.config_dir / "bridge_sessions.json").read_text())
     assert [r["session_id"] for r in await m.roster() if r["session_id"] in (sid, keep)] == [keep]
     a = actions(m)[-1]
-    assert (a["action"], a["by"], a["outcome"], a["name"]) == ("remove", "agent:operator", "removed", "Trail Re Port")
+    assert (a["action"], a["by"], a["outcome"], a["name"]) == ("remove", "agent:operator", "removed", "Higher NORA")
 
 
 async def test_remove_keeps_a_folder_that_has_files(tmp_path):
@@ -346,24 +349,24 @@ def test_http_rename_and_remove(tmp_path):
 
 def _probe(name):
     from app import remote as remote_mod
-    return remote_mod.parse_probe("kitchenmac", "\n".join([
+    return remote_mod.parse_probe("graymac", "\n".join([
         "@@AGENTS",
-        json.dumps([{"pid": 1830, "cwd": "/Users/sam/code/HomeBot", "kind": "interactive", "startedAt": 5,
+        json.dumps([{"pid": 1830, "cwd": "/Users/kim/code/HouseKit", "kind": "interactive", "startedAt": 5,
                      "sessionId": "r-home", "name": name, "status": "idle", "nameSource": "user"}]),
-        "@@PANES", "900\t%3\t0\tHomeBot",
+        "@@PANES", "900\t%3\t0\tHouseKit",
         "@@PS", "1830 900", "900 1",
         "@@PERSONAS", "{}",
-        "@@HOME", "/Users/sam",
+        "@@HOME", "/Users/kim",
     ]))
 
 
 async def test_remote_rename_sticks_in_the_list_at_once_even_when_a_stale_probe_lands(tmp_path, monkeypatch):
-    """The list reads another Mac's sessions from a probe up to 10 s old; right after
-    "Renamed to ..." the next list must not say the old name again."""
+    """2026-11-19: the list read another Mac's sessions from a probe up to 10 s old, so right
+    after "Renamed to ..." the next list said the old name again."""
     from app import remote as remote_mod
     pane = Pane()
     m = make(tmp_path, pane, live=False)
-    m.hosts_loader = lambda: {"kitchenmac": "kitchenmac"}
+    m.hosts_loader = lambda: {"graymac": "graymac"}
     probes = {"name": "Old Name"}
 
     async def prober(machine, target):
@@ -380,19 +383,19 @@ async def test_remote_rename_sticks_in_the_list_at_once_even_when_a_stale_probe_
     assert out["renamed"] and out["route"] == "typed" and pane.typed() == ["/rename New Name"]
     r = row(await m.roster())  # the cached probe is from before the rename
     assert r["name"] == "New Name" and r["name_source"] == "claude"
-    m.remote_cache["kitchenmac"] = dict(_probe("Old Name"), target="kitchenmac")  # a probe that left before /rename
+    m.remote_cache["graymac"] = dict(_probe("Old Name"), target="graymac")  # a probe that left before /rename
     assert row(await m.roster())["name"] == "New Name"
     probes["name"] = "New Name"  # Claude's records have it (and after a bridge restart)
-    m.remote_cache["kitchenmac"] = dict(_probe("New Name"), target="kitchenmac")
+    m.remote_cache["graymac"] = dict(_probe("New Name"), target="graymac")
     m.recent_renames.clear()
     assert row(await m.roster())["name"] == "New Name"
     # renamed again in Claude itself: shown as Claude has it, never held back
     rename.remember(m, "r-home", "Old Name", "New Name")
-    m.remote_cache["kitchenmac"] = dict(_probe("Third"), target="kitchenmac")
+    m.remote_cache["graymac"] = dict(_probe("Third"), target="graymac")
     assert row(await m.roster())["name"] == "Third"
     # the hold is short: a stale read long after shows what Claude's records say
     m.recent_renames["r-home"]["until"] = 0
-    m.remote_cache["kitchenmac"] = dict(_probe("Old Name"), target="kitchenmac")
+    m.remote_cache["graymac"] = dict(_probe("Old Name"), target="graymac")
     assert row(await m.roster())["name"] == "Old Name"
 
 
@@ -421,13 +424,13 @@ async def test_scratch_session_the_bridge_hosts_is_let_go_while_idle_then_rename
     tx = tmp_path / "t.jsonl"
     tx.write_text('{"type":"user"}\n')
     m = make(tmp_path, live=False, transcript=tx)
-    sid = m.create(None, "Trail Re Port")["session_id"]
+    sid = m.create(None, "Higher NORA")["session_id"]
     m.meta[sid]["pending"] = False
 
     class Hosted:  # a BridgeSession's shape: the bridge's own SDK process holds the session
         def __init__(self):
             self.task = asyncio.create_task(asyncio.sleep(60))
-            self.turn, self.queue, self.attached, self.name = None, asyncio.Queue(), True, "Trail Re Port"
+            self.turn, self.queue, self.attached, self.name = None, asyncio.Queue(), True, "Higher NORA"
             self.cwd, self.child_pid, self.machine = m.meta[sid]["cwd"], None, None
     s = m.sessions[sid] = Hosted()
     detached = []
@@ -439,10 +442,44 @@ async def test_scratch_session_the_bridge_hosts_is_let_go_while_idle_then_rename
     m.detach = detach
     s.turn = object()  # mid-turn: wait, never detach
     with pytest.raises(rename.RenameError) as e:
-        await rename.rename(m, sid, "Trail Report")
+        await rename.rename(m, sid, "Hire Nora")
     assert e.value.code == "busy" and e.value.wait and detached == [] and m.sdk_calls == []
     s.turn = None
-    out = await rename.rename(m, sid, "Trail Report", by="agent:operator")
+    out = await rename.rename(m, sid, "Hire Nora", by="agent:operator")
     assert out["route"] == "closed" and detached == [sid]
-    assert m.sdk_calls == [(sid, "Trail Report", m.meta[sid]["cwd"])] and m.meta[sid]["name"] == "Trail Report"
+    assert m.sdk_calls == [(sid, "Hire Nora", m.meta[sid]["cwd"])] and m.meta[sid]["name"] == "Hire Nora"
     s.task.cancel()
+
+
+# ---------------------------------------------------------------------------
+# The Claude app title after an account change (LESSONS 2026-12-01)
+def _bridge(tmp_path, *flags):
+    tx = tmp_path / "t.jsonl"
+    tx.write_text('{"type":"user"}\n' + "".join(
+        json.dumps({"type": "bridge-session", "sessionId": SID, "bridgeSessionId": "cse_x",
+                    "noHistoryBackfill": f}) + "\n" for f in flags))
+    return tx
+
+
+async def test_rename_of_a_suppressed_session_says_the_app_title_does_not_follow(tmp_path):
+    m = make(tmp_path, transcript=_bridge(tmp_path, False, True))
+    out = await rename.rename(m, SID, "New Name")
+    assert out["renamed"] and out["route"] == "typed"
+    note = out["remote_title_note"]
+    assert "Disconnect this session" in note and note.endswith("/remote-control New Name")
+    assert m.pane.typed() == ["/rename New Name"]  # never drives Remote Control itself
+
+
+async def test_unchanged_local_name_is_not_reported_as_a_fixed_app_title(tmp_path):
+    m = make(tmp_path, transcript=_bridge(tmp_path, True))
+    out = await rename.rename(m, SID, "Old Name")
+    assert out["route"] == "unchanged" and not out["renamed"]
+    assert out["remote_title_note"].endswith("/remote-control Old Name") and m.pane.log == []
+
+
+async def test_no_note_when_the_app_title_follows_a_rename(tmp_path):
+    for tx in (_bridge(tmp_path, True, False), _bridge(tmp_path), None):
+        m = make(tmp_path, transcript=tx)
+        out = await rename.rename(m, SID, "New Name")
+        assert out["renamed"] and "remote_title_note" not in out
+    assert not rename.remote_title_stuck(tmp_path / "missing.jsonl")

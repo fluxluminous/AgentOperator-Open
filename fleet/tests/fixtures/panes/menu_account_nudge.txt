@@ -1,0 +1,22 @@
+
+
+∷ Remote Control disconnected — signed-in claude.ai account or
+  organization changed on this machine — run /remote-control to start a
+  session for the current account, or /login to switch back, then
+  /remote-control
+
+❯ [fleet] You have 1 unread fleet inbox message; they arrive with this
+  prompt. Please read and act on them.
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+ This session belongs to another account
+
+ Started as    owner@example.com
+ Logged in as  fleet@example.com
+
+  ❯ Exit Claude Code
+    Change login
+    Copy to fleet@example.com and continue
+    Continue, and don't ask again for owner@example.com →
+    fleet@example.com
+
+ Enter to confirm · Esc to exit

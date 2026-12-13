@@ -1,5 +1,5 @@
 // Run: node web/tests/recentagents.test.mjs
-// The agents the owner has been talking to, for "Swap to the previous agent" (recentagents.js).
+// The agents he has been talking to, for "Swap to the previous agent" (recentagents.js).
 import assert from "node:assert/strict";
 import { cleanRecent, touchRecent, sameRecent, swapTarget, swapRefusal, switchCue, switchEchoWake, SWITCH_ECHO_MS, RECENT_MAX } from "../recentagents.js";
 import { nameLine } from "../blindname.js";
@@ -16,10 +16,10 @@ async function test(name, fn) {
 }
 
 await test("toggle: two agents, each swap goes to the other", () => {
-  // The owner talked to Dev Bot, then TrailBot (on screen now).
-  let list = touchRecent([], "od", "Dev Bot");
-  list = touchRecent(list, "trail", "TrailBot");
-  let cur = "trail";
+  // He talked to Operator Lab, then TideOS (on screen now).
+  let list = touchRecent([], "od", "Operator Lab");
+  list = touchRecent(list, "flow", "TideOS");
+  let cur = "flow";
   const seen = [];
   for (let i = 0; i < 4; i++) {
     const t = swapTarget(list, cur);
@@ -27,7 +27,7 @@ await test("toggle: two agents, each swap goes to the other", () => {
     list = touchRecent(list, t.sid, t.name); // the swap is a choice: it goes first
     cur = t.sid;
   }
-  assert.deepEqual(seen, ["od", "trail", "od", "trail"]);
+  assert.deepEqual(seen, ["od", "flow", "od", "flow"]);
 });
 
 await test("three agents: the swap goes to the one before the current, not the oldest", () => {
@@ -36,15 +36,15 @@ await test("three agents: the swap goes to the one before the current, not the o
   assert.equal(swapTarget(list, "c").sid, "b");
   list = touchRecent(list, "b");
   assert.equal(swapTarget(list, "b").sid, "c", "and back");
-  // On screen something the owner never talked to (the app reopened onto it): the newest one the owner did.
+  // On screen something he never talked to (the app reopened onto it): the newest he did.
   assert.equal(swapTarget(list, "z").sid, "b");
 });
 
 await test("removed agent: said to be gone, nothing chosen; none at all: no previous agent", () => {
-  const list = touchRecent(touchRecent([], "gone1", "AtlasBot"), "here");
+  const list = touchRecent(touchRecent([], "gone1", "FitBot"), "here");
   const t = swapTarget(list, "here", (sid) => sid !== "gone1");
-  assert.deepEqual(t, { sid: "gone1", name: "AtlasBot", gone: true });
-  assert.equal(swapRefusal(t), "AtlasBot is not here now.");
+  assert.deepEqual(t, { sid: "gone1", name: "FitBot", gone: true });
+  assert.equal(swapRefusal(t), "FitBot is not here now.");
   assert.equal(swapRefusal({ sid: "x", name: "", gone: true }), "The previous agent is not here now.");
   assert.equal(swapTarget(touchRecent([], "here"), "here"), null);
   assert.equal(swapTarget([], null), null);
@@ -66,20 +66,20 @@ await test("persistence: the stored list round trips, is cleaned, capped and nev
 });
 
 await test("mute respected: muted, nothing spoken and a haptic; otherwise the name in its own voice", () => {
-  assert.deepEqual(switchCue({ muted: true, name: "TrailBot" }), { speak: null, haptic: true });
-  assert.deepEqual(switchCue({ muted: false, name: "TrailBot" }), { speak: nameLine("TrailBot"), haptic: false });
+  assert.deepEqual(switchCue({ muted: true, name: "TideOS" }), { speak: null, haptic: true });
+  assert.deepEqual(switchCue({ muted: false, name: "TideOS" }), { speak: nameLine("TideOS"), haptic: false });
 });
 
 await test("announcement text: short, the display name", () => {
-  assert.equal(switchCue({ name: "TrailBot" }).speak, "TrailBot.");
-  assert.equal(switchCue({ name: " Dev Bot " }).speak, "Dev Bot.");
+  assert.equal(switchCue({ name: "TideOS" }).speak, "TideOS.");
+  assert.equal(switchCue({ name: " Operator Lab " }).speak, "Operator Lab.");
 });
 
-await test("a button switch's own name heard back is not a wake", () => {
-  // The app said "DevBot" at 26.2 s; the Waiting for Hey mic matched it at 29.0 s.
+await test("a button switch's own name heard back is not a wake (2026-11-19 12:11 PM)", () => {
+  // The app said "OperatorLab" at 26.2 s; the Waiting for Hey mic matched it at 29.0 s.
   const last = { sid: "od", at: 26_209 };
   assert.equal(switchEchoWake(last, "od", 29_024), true, "the switched-to agent, just after: its name line");
-  assert.equal(switchEchoWake(last, "trail", 29_024), false, "another agent: a real Hey X");
+  assert.equal(switchEchoWake(last, "flow", 29_024), false, "another agent: a real Hey X");
   assert.equal(switchEchoWake(last, "od", 26_209 + SWITCH_ECHO_MS), false, "later: his own Hey X");
   assert.equal(switchEchoWake(last, "od", 26_000), false, "before the switch");
   assert.equal(switchEchoWake(null, "od", 29_024), false, "no switch, no echo");

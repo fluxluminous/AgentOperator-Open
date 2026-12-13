@@ -75,7 +75,7 @@
 
     // A. Use as my button
     mark("A use");
-    const sc = await LAB.run({ op: "scan", args: { seconds: 1.5 }, agent: "The owner", source: "owner" });
+    const sc = await LAB.run({ op: "scan", args: { seconds: 1.5 }, agent: "the owner", source: "owner" });
     check(sc.ok, "lab scan");
     // The lab's scan can finish before the link hears it: Find my button as well, until suggested.
     const sug = await until(async () => { await BL.find?.().catch(() => {}); return (await BL.status()).suggested.find((x) => x.id === OMI); }, 15000, 1000);

@@ -1,15 +1,14 @@
 // Headless check: driving mode (driving.js) at phone size (393 x 852), muted.
-//   - no switch in Settings or the session menu (it follows the phone's motion)
+//   - no switch in Settings or the session menu (2026-11-29: it follows the phone's motion)
 //   - the setting on (the bridge): the header pill shows; off: it goes
-//   - a dictation that starts with a navigation prompt is sent without it, and the user's bubble
+//   - a dictation that starts with a navigation prompt is sent without it, and his bubble
 //     says what was left out; typed text is never touched
 //   - a dictation that is all navigation is not sent, and shows a Send button
 //   - spoken "driving mode on" / "off": the setting only, nothing is sent to the session
 // Needs Chrome and node 22; starts the mock server itself.
 //   node web/tests/driving.check.mjs
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -26,7 +25,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const profile = mkdtempSync(join(tmpdir(), "driving-"));
+const profile = checkTemp("driving");
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${profile}`,
   "--autoplay-policy=no-user-gesture-required", "--mute-audio", "--window-size=393,852", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); try { rmSync(profile, { recursive: true, force: true }); } catch {} };
@@ -69,13 +68,13 @@ await cdp("Page.enable");
 await cdp("Emulation.setDeviceMetricsOverride", { width: 393, height: 852, deviceScaleFactor: 2, mobile: true });
 await cdp("Page.navigate", { url: `${BASE}/?mock=1` });
 await sleep(2500);
-const SID = "55555555-aaaa-4bbb-8ccc-000000000005"; // AtlasBot
+const SID = "55555555-aaaa-4bbb-8ccc-000000000005"; // FitBot
 await ev(`__fv.selectSession(${JSON.stringify(SID)}).then(() => true)`);
 await sleep(800);
 
 check("off at first: no pill", !(await pillShown()));
 
-// 1. No switch in the app (it follows the phone's motion); the setting turns it on.
+// 1. No switch in the app (2026-11-29: it follows the phone's motion); the setting turns it on.
 check("no Settings switch", await ev(`!document.getElementById('drivingToggle') && !document.getElementById('drivingSection')`));
 const setDriving = (on) => fetch(`${BASE}/api/settings`, { method: "PUT", headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ scope: "global", values: { drivingMode: on }, by: "motion:dev-test" }) });
@@ -86,12 +85,12 @@ check("the setting on: the pill shows", await pillShown());
 
 // 2. A dictation with a navigation prompt at its start.
 const before = (await sends()).length;
-await ev(`__fv.handleText("In 500 feet, turn right onto Mill Street. How is the deploy going?", { uid: "drv-1" }).then(() => true)`);
+await ev(`__fv.handleText("In 500 feet, turn right onto Main Street. How is the deploy going?", { uid: "drv-1" }).then(() => true)`);
 await sleep(900);
 let s = await sends();
 check("sent without the prompt", s.length === before + 1 && s[s.length - 1].text === "How is the deploy going?", JSON.stringify(s.slice(before)));
 const bubble = await ev(`(()=>{const u=[...document.querySelectorAll('#transcript .msg.user')].pop();return {note:u?.querySelector('.navcut')?.textContent||'', all:u?.textContent||''}})()`);
-check("his bubble notes what was left out", bubble.note.includes("In 500 feet, turn right onto Mill Street."), JSON.stringify(bubble));
+check("his bubble notes what was left out", bubble.note.includes("In 500 feet, turn right onto Main Street."), JSON.stringify(bubble));
 
 // 3. Typed text is never touched.
 await ev(`__fv.handleText("In 500 feet, turn right. Typed by hand.").then(() => true)`);

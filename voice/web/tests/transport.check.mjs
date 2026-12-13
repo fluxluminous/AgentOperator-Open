@@ -1,6 +1,7 @@
 // Headless check: the transport bar beside the status pill (Previous, Play/Pause, Stop, Next,
-// Speed): beside where holding or speaking shows, with Next only when there is a next, plus
-// the speeds. Mock mode, muted, phone 393x852 and
+// Speed). Casey 2026-11-11: [the owner's words, omitted]
+//
+// Mock mode, muted, phone 393x852 and
 // 320x640, desktop 1280x800: the bar shows with something to play and collapses without; Play
 // plays the newest unheard reply; Pause holds the position and Resume goes on from it; Previous
 // restarts past 3 s, then goes back one; Next advances and is disabled at the end; Stop clears;
@@ -9,9 +10,8 @@
 // hold the bar takes no touches.
 //   node web/tests/transport.check.mjs          (SHOTS=/some/dir saves three screenshots)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -26,7 +26,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const profile = mkdtempSync(join(tmpdir(), "transport-"));
+const profile = checkTemp("transport");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${profile}`,
   "--autoplay-policy=no-user-gesture-required", "--mute-audio", "--window-size=393,852", "--no-first-run", "about:blank"], { stdio: "ignore" });
@@ -119,10 +119,13 @@ const st = `(() => { const b = document.getElementById('transport'); const q = (
     active: __fv.queue.isActive, paused: __fv.queue.paused, pill: document.getElementById('status').dataset.state,
     idx: all.findIndex((x) => x.classList.contains('playing')), hl: hl ? hl.textContent.slice(0, 30) : null,
     mic: [m.x, m.y, m.width, m.height].map(Math.round).join(','), bar: [r.x, r.y, r.width, r.height].map(Math.round),
-    pillRight: Math.round(s.right), vw: innerWidth, sw: document.scrollingElement.scrollWidth,
+    pillRight: Math.round(s.right), pillBottom: Math.round(s.bottom), vw: innerWidth, sw: document.scrollingElement.scrollWidth,
     t: __fv.queue.audio ? __fv.queue.audio.currentTime : 0, item: __fv.queue.playing ? __fv.queue.playing.text.slice(0, 30) : null };
 })()`;
 const S = () => ev(st);
+// The bar beside the pill on its right, on the same line (Dec 6, 11:20 AM: "they should be on the same
+// line"; the pill shortens instead).
+const besidePill = (s) => s.bar[0] >= s.pillRight - 1 && s.bar[1] < s.pillBottom;
 const click = (cls) => ev(`(document.querySelector('#transport ${cls}').click(), true)`);
 /** A real tap (CDP touch) at the centre of an element; returns what was under the finger. */
 const tapEl = async (sel) => {
@@ -181,6 +184,9 @@ async function open(width, height, mobile, { session = true } = {}) {
   await until(`!!window.__fv && !!document.querySelector('#sessionList')`, 20000);
   await sleep(500);
   await ev(`(__fv.state.quiet = false, __fv.state.talkMuted = false, true)`);
+  // The right-handed order (pill left, bar right), as this check was written; the left-handed
+  // default (Dec 6) is checked in handedness.check.mjs.
+  await ev(`(() => { const s = document.getElementById("handednessSel"); s.value = "right"; s.dispatchEvent(new Event("change")); return true; })()`);
   if (!session) return;
   await ev(`(__fv.selectSession(${JSON.stringify(VOICE)}), true)`);
   await until(`document.querySelectorAll('#transcript .msg.assistant').length === 20`, 10000);
@@ -204,8 +210,8 @@ await sleep(800);
 let s = await S();
 check("replies in the session: the bar shows", s.shown);
 check("mic button unchanged by the bar (phone)", s.mic === micBare, `${micBare} vs ${s.mic}`);
-check("bar right of the pill, inside the screen, no sideways scroll", s.bar[0] >= s.pillRight && s.bar[0] + s.bar[2] <= s.vw && s.sw <= s.vw, JSON.stringify(s));
-check("touch targets at least 40 px", (await ev(`[...document.querySelectorAll('#transport button, #transport select')].every((b) => { const r = b.getBoundingClientRect(); return r.width >= 40 && r.height >= 40; })`)) === true);
+check("bar right of the pill, inside the screen, no sideways scroll", besidePill(s) && s.bar[0] + s.bar[2] <= s.vw && s.sw <= s.vw, JSON.stringify(s));
+check("touch targets at least 40 px", (await ev(`[...document.querySelectorAll('#transport button:not([hidden]), #transport select')].every((b) => { const r = b.getBoundingClientRect(); return r.width >= 40 && r.height >= 40; })`)) === true);
 check("icons are drawn (svg), labelled", (await ev(`[...document.querySelectorAll('#transport .tp-btn')].every((b) => b.querySelector('svg') && b.getAttribute('aria-label'))`)) === true);
 check("nothing loaded: Stop off, Play on", !s.stop && s.playing === "false", JSON.stringify(s));
 check("every bubble keeps its play button", (await ev(`[...document.querySelectorAll('#transcript .msg.assistant')].every((b) => b.querySelector(':scope > .replay-rail > .replay-btn'))`)) === true);
@@ -350,7 +356,8 @@ check("Speed persists across a reload", s.speed === "1.5", s.speed);
 await pickSpeed("1");
 await sleep(700);
 
-// Up to 4x (the agent voice's speed goes up to 4x). 4x is a clip made at 1.25 (voicespeed.js) played at 3.2, pitch kept; a replay of a long
+// Up to 4x (Casey, 2026-11-12: [the owner's words, omitted]
+// ). 4x is a clip made at 1.25 (voicespeed.js) played at 3.2, pitch kept; a replay of a long
 // reply keeps the highlight on the sentence sounding, and a sentence takes about a quarter of
 // its 1x time. Muted (--mute-audio): nothing is heard on the Mac.
 const opts = await ev(`[...document.querySelectorAll('#voiceSpeed option')].map((o) => o.value).join()`);
@@ -420,7 +427,7 @@ const micNarrow = await micWithout();
 await tapEl("#transport .tp-play");
 await sounding();
 s = await S();
-check("320 px: bar fits, right of the pill, no sideways scroll", s.shown && s.bar[0] >= s.pillRight && s.bar[0] + s.bar[2] <= s.vw && s.sw <= s.vw, JSON.stringify(s));
+check("320 px: bar fits, right of the pill, no sideways scroll", s.shown && besidePill(s) && s.bar[0] + s.bar[2] <= s.vw && s.sw <= s.vw, JSON.stringify(s));
 check("320 px: mic button unchanged", s.mic === micNarrow, `${micNarrow} vs ${s.mic}`);
 await ev(`(__fv.queue.flush(), true)`);
 await waitIdle(3000);

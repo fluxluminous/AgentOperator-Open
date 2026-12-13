@@ -1,7 +1,8 @@
-// recentagents.js: the agents the user has been talking to, newest first, for "Swap to the previous
-// agent" (a button's double press by default: it swaps between the two most recent agents).
+// recentagents.js: the agents the owner has been talking to, newest first, for "Swap to the previous
+// agent" (a button's double press by default; the owner, 2026-11-19: [the owner's words, omitted]
+// ).
 //
-// "Talking to" means the owner sent that agent a message (voice or text) or deliberately selected it
+// "Talking to" means he sent that agent a message (voice or text) or deliberately selected it
 // (a tap on its row, a swipe, a spoken switch, a button pick). Receiving a reply, the app
 // reopening onto its last session, or a provisional button pick does not count. The list is kept
 // in this page's storage (fleetvoice.recentAgents), so it survives a reload, a bridge restart and
@@ -28,7 +29,7 @@ export function cleanRecent(v, max = RECENT_MAX) {
   return out;
 }
 
-/** The owner talked to this agent now: it goes first. Returns a new list (the same one when nothing
+/** He talked to this agent now: it goes first. Returns a new list (the same one when nothing
  *  changed, so a caller can skip saving). */
 export function touchRecent(list, sid, name = "", max = RECENT_MAX) {
   const cur = cleanRecent(list, max);
@@ -43,7 +44,7 @@ export function touchRecent(list, sid, name = "", max = RECENT_MAX) {
 export const sameRecent = (a, b) => JSON.stringify(cleanRecent(a)) === JSON.stringify(cleanRecent(b));
 
 /** Where "Swap to the previous agent" goes from `current` (the agent a talk goes to now): the
- *  newest one the owner talked to that is not the current one. null: there is none. gone: it is not in
+ *  newest one he talked to that is not the current one. null: there is none. gone: it is not in
  *  the roster now (ended, or its Mac is away); the caller says so and does nothing.
  *  isHere(sid): the session is listed and can be talked to. */
 export function swapTarget(list, current, isHere = () => true) {
@@ -69,9 +70,10 @@ export function switchCue({ muted = false, name = "" } = {}) {
  *  own name line heard back by the mic (said by the page or by the app), not as "Hey X". */
 export const SWITCH_ECHO_MS = 6000;
 
-/** A button switch selects the agent and says its name, nothing else (it does not start
- *  listening). Once the app said an agent's name on the speaker, the Waiting for Hey mic heard
- *  it, and it opened a message to that agent with the wake tone. last: {sid, at} of the last
+/** A button switch selects the agent and says its name, nothing else (the owner, 2026-11-19: [the owner's words, omitted]
+ ). At
+ *  12:11 PM that day the app said "OperatorLab" on the speaker, the Waiting for Hey mic heard
+ *  it, and it opened a message to OperatorLab with the wake tone. last: {sid, at} of the last
  *  button switch; wakeId: the agent a wake matched. True: drop that wake. */
 export function switchEchoWake(last, wakeId, now, ms = SWITCH_ECHO_MS) {
   if (!last?.sid || !wakeId || last.sid !== wakeId) return false;

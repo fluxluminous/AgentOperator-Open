@@ -1,6 +1,8 @@
 // blockedvoice.js: a short line in the system voice when a session becomes blocked on a
-// permission prompt (a trial). It never interrupts a session that is already talking: it is
-// placed after one is done talking, or in gaps where no one is talking.
+// permission prompt (the owner, 2026-11-28, a trial): [the owner's words, omitted]
+//
+//
+// 
 //
 // - Blocked: the roster row says "needs_attention" (the fleet's Notification hook: a permission
 //   ask; the CLI's generic idle notice is already "idle" on the bridge). need_at (the hook's time,
@@ -37,10 +39,10 @@ function listOf(names) {
 
 export const SAY_MAX = 60; // a plain "wants to ..." longer than this is not spoken
 
-/** The spoken line: "DesignBot is blocked and needs you." or "Two sessions are blocked:
- *  DesignBot and WriterBot." With one session and what its prompt wants in plain words
+/** The spoken line: "Sketch2CNC is blocked and needs you." or "Two sessions are blocked:
+ *  Sketch2CNC and SproutBot." With one session and what its prompt wants in plain words
  *  (paneprompt.py describe "say", e.g. "wants to query a database"), short enough to hear in
- *  one breath: "MabelPantry needs you: it wants to query a database." */
+ *  one breath: "CoinProjects needs you: it wants to query a database." */
 export function blockedLine(names = [], say = "") {
   const list = names.map((n) => String(n || "").trim()).filter(Boolean);
   if (!list.length) return "";
@@ -51,6 +53,28 @@ export function blockedLine(names = [], say = "") {
   if (list.length === 1) return `${list[0]} is blocked and needs you.`;
   const n = COUNT[list.length] || String(list.length);
   return `${n} sessions are blocked: ${listOf(list)}.`;
+}
+
+export const SPEAK_MAX = 480; // characters of a description that are spoken (the bridge sends at most ~60 words)
+
+/** One session's prompt line (the owner, 2026-12-10: in a Lightning round the stop's spoken part is the
+ *  description, not "it is asking for permission"): with the helper's description ready (needsyou.js
+ *  describedSpeech: "It wants to ... It is in the middle of ..."), "AntiChat needs you. It wants
+ *  to ..."; without it, the blocked line as before. */
+export function promptStopLine(name, speak = "", say = "") {
+  const n = String(name || "").trim();
+  const d = String(speak || "").replace(/\s+/g, " ").trim();
+  if (n && d && d.length <= SPEAK_MAX) return `${n} needs you. ${/[.!?]$/.test(d) ? d : `${d}.`}`;
+  return blockedLine([n], say);
+}
+
+/** The description said on its own when it came after the stop's plain line was spoken: "AntiChat:
+ *  It wants to ...". "" when there is nothing to say. */
+export function describedFollowLine(name, speak = "") {
+  const n = String(name || "").trim();
+  const d = String(speak || "").replace(/\s+/g, " ").trim();
+  if (!n || !d || d.length > SPEAK_MAX) return "";
+  return `${n}: ${/[.!?]$/.test(d) ? d : `${d}.`}`;
 }
 
 /** Is now a gap where the line may start? f: { speaking (the queue has something), talking
@@ -111,16 +135,19 @@ export class BlockedWatch {
 
   /** The line to say now, for every session waiting (they leave the list), or null.
    *  sayOf(sid): what that session's prompt wants in plain words, if the page has read it. */
-  take(sayOf = () => "") {
+  take(sayOf = () => "", descOf = () => "") {
     if (!this.pending.size) return null;
     const sids = [...this.pending.keys()];
     let say = "";
+    let desc = "";
     if (sids.length === 1) {
       try {
         say = sayOf(sids[0]) || "";
+        desc = descOf(sids[0]) || "";
       } catch {}
     }
-    const line = blockedLine(sids.map((s) => this.pending.get(s).name), say);
+    const names = sids.map((s) => this.pending.get(s).name);
+    const line = sids.length === 1 ? promptStopLine(names[0], desc, say) : blockedLine(names, say);
     this.pending.clear();
     return line ? { line, sids } : null;
   }

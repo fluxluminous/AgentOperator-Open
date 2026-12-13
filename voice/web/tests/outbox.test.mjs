@@ -1,6 +1,6 @@
 // Run: node web/tests/outbox.test.mjs
 // The outbox never gives back what was deleted, even when IndexedDB drops the delete
-// (the case: a message sent behind the lock screen was shown and sent again after a reload).
+// (2026-11-11: a message sent behind the lock screen was shown and sent again after a reload).
 import assert from "node:assert/strict";
 
 let passed = 0;

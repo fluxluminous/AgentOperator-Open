@@ -1,12 +1,12 @@
 // reconnect.js: pure decisions for the bridge WebSocket (BridgeStream in api.js).
 //
-// back from another app, the phone's socket closed 1006, the scheduled
+// 2026-11-09 14:27: back from another app, the phone's socket closed 1006, the scheduled
 // reconnect made a new WebSocket that sat in CONNECTING forever (no open, no close, no
 // error), and every later "reconnect now" was skipped because a socket was "connecting".
 // So: a connect attempt has a timeout, a return to the foreground replaces any socket that
 // is not open, probes an open one with a ping, and a watchdog looks again later.
 //
-// Through a Tailscale relay the path stalls for
+// 2026-11-19 (reconnect-causes-2026-11-19.md): through a Tailscale relay the path stalls for
 // seconds at a time. A socket with no pong in 3 s was dropped and a new one connected through
 // the same stall, timing out at 5 to 10 s (30 connect timeouts in 3 hours) and turning blips
 // into long outages. Now: an open socket is dead only when a ping stays unanswered for
@@ -23,9 +23,21 @@ export const FG_RETRY_MS = 5000; // foreground watchdog: still not open, reconne
 export const FG_RELOAD_MS = 30000; // foreground watchdog: still not open, reload the page
 export const FG_DEBOUNCE_MS = 1000; // visible, pageshow and the shell's appActive arrive together
 
+// 2026-12-06 (A10; the owner, Dec 6: [the owner's words, omitted]
+// ): the first retry after a close goes in 100 ms
+// (was 400), doubling, and our own wait never passes 1 s (was 3 s). Tries after a close, in s
+// from the drop: before 0.4, 1.0, 2.1, 3.7, 6.3, 9.3, 12.3 ...; now 0.1, 0.3, 0.7, 1.5, 2.5,
+// 3.5 ... So a drop of under a second is back by about 1 s (was up to 2.1 s), and once the
+// Mac answers again we wait at most 1 s for our next try (was up to 3 s). A closed socket
+// costs the bridge nothing, so the faster tries are cheap; a hung attempt is still bounded by
+// its connect timeout (12 to 15 s, unchanged: shorter ones failed on relayed paths, 2026-11-19).
+export const RETRY_FIRST_MS = 100;
+export const RETRY_CAP_MS = 1000;
+export const LINK_DOWN_POLL_MS = 1000; // while requests to the Mac fail, a health look this often (was 3 s)
+
 /** Delay before the next automatic reconnect after a close (quick after a bridge restart). */
 export function backoffMs(retry) {
-  return Math.min(3000, 400 * 1.6 ** retry);
+  return Math.min(RETRY_CAP_MS, RETRY_FIRST_MS * 2 ** retry);
 }
 
 /** How long one connect attempt may stay in CONNECTING (longer after repeated failures,
@@ -77,9 +89,9 @@ export function linkState(readyState, isOpen) {
   return "closed";
 }
 
-// ---- the link banner ----
+// ---- the link banner (2026-11-18) ----
 // On a lossy phone network (about 100 ms, 10 to 30% packet loss on the tailnet path to
-// studiomac) one health poll often misses its 2 s timeout and the next one, 3 s later,
+// redmac) one health poll often misses its 2 s timeout and the next one, 3 s later,
 // works: 50 of 74 "Can't reach the Mac" banners in two days lasted about 3 s, only 1 was
 // a deploy. So: say nothing for a few seconds while the app retries by itself, then say it
 // is reconnecting, and only a long drop says the Mac cannot be reached. A restart the

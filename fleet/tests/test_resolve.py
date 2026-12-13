@@ -11,15 +11,15 @@ def _with(reg, monkeypatch):
 
 
 def test_exact_name(monkeypatch):
-    _with({"a": {"name": "DevBot"}, "b": {"name": "operator"}}, monkeypatch)
-    assert fleet._resolve("DevBot") == "a"
+    _with({"a": {"name": "OperatorLab"}, "b": {"name": "operator"}}, monkeypatch)
+    assert fleet._resolve("OperatorLab") == "a"
     assert fleet._resolve("operator") == "b"
 
 
 def test_case_insensitive_name(monkeypatch):
-    _with({"a": {"name": "DevBot"}, "b": {"name": "operator"}}, monkeypatch)
-    assert fleet._resolve("devbot") == "a"
-    assert fleet._resolve("DEVBOT") == "a"
+    _with({"a": {"name": "OperatorLab"}, "b": {"name": "operator"}}, monkeypatch)
+    assert fleet._resolve("operatorlab") == "a"
+    assert fleet._resolve("OPERATORLAB") == "a"
 
 
 def test_ambiguous_case_is_left_alone(monkeypatch):
@@ -29,5 +29,5 @@ def test_ambiguous_case_is_left_alone(monkeypatch):
 
 
 def test_session_id_passes_through(monkeypatch):
-    _with({"a": {"name": "DevBot"}}, monkeypatch)
-    assert fleet._resolve("abcd1234-5678") == "abcd1234-5678"
+    _with({"a": {"name": "OperatorLab"}}, monkeypatch)
+    assert fleet._resolve("b7a4f8f6-3775") == "b7a4f8f6-3775"

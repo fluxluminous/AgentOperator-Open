@@ -115,8 +115,8 @@
     fv.stopThinking("test");
     fv.state.awaitingReply = false;
 
-    // ---- D: report 4: hidden idle, then the owner's message goes from the lock screen ----
-    // The page goes away with nothing in flight (nothing handed over). While away a message of the owner's
+    // ---- D: report 4 (2026-11-12 10:42): hidden idle, then his message goes from the lock screen ----
+    // The page goes away with nothing in flight (nothing handed over). While away a message of his
     // goes (the Action button: the page hears of the native send and starts thinking) and the reply
     // arrives on the page's own stream too (it runs, the mic keeps it awake). The shell's background
     // voice must take the turn and say the reply; the page must not say it itself.

@@ -5,7 +5,7 @@ import { parseModelId, prettyModel, sameModel, modelMenu, controlErrorText, FALL
 let passed = 0;
 const test = (n, f) => { f(); passed++; console.log(`ok - ${n}`); };
 
-// Shape of the bridge's GET /api/models (studiomac, trimmed).
+// Shape of the bridge's GET /api/models (redmac, 2026-11-10, trimmed).
 const DATA = {
   top: [
     { id: "claude-fable-5-2", label: "Fable 5.2", family: "fable" },
@@ -85,14 +85,14 @@ test("per-session unavailable models carry the reason", () => {
 
 test("control errors read as one plain sentence", () => {
   const e = (status, detail) => Object.assign(new Error(`POST api/sessions/x/control failed (${status}): ${detail}`), { status, detail });
-  assert.equal(controlErrorText(e(400, "This session can't switch to Fable 5.2 until it restarts."), "AtlasBot", "model"),
-    "AtlasBot can't switch to Fable 5.2 until it restarts.");
-  assert.equal(controlErrorText(e(400, "This session's Claude Code does not offer Opus 4.5."), "AtlasBot", "model"),
-    "AtlasBot's Claude Code does not offer Opus 4.5.");
-  assert.equal(controlErrorText(e(400, "the session is working; try again when it is idle"), "TrailBot", "model"),
-    "TrailBot: The session is working; try again when it is idle.");
-  assert.equal(controlErrorText(new TypeError("Load failed"), "TrailBot", "model"), "Couldn't reach the Mac to change TrailBot.");
-  assert.equal(controlErrorText(e(500, ""), "TrailBot", "effort"), "TrailBot: the effort did not go through.");
+  assert.equal(controlErrorText(e(400, "This session can't switch to Fable 5.2 until it restarts."), "FitBot", "model"),
+    "FitBot can't switch to Fable 5.2 until it restarts.");
+  assert.equal(controlErrorText(e(400, "This session's Claude Code does not offer Opus 4.5."), "FitBot", "model"),
+    "FitBot's Claude Code does not offer Opus 4.5.");
+  assert.equal(controlErrorText(e(400, "the session is working; try again when it is idle"), "DeskBot", "model"),
+    "DeskBot: The session is working; try again when it is idle.");
+  assert.equal(controlErrorText(new TypeError("Load failed"), "DeskBot", "model"), "Couldn't reach the Mac to change DeskBot.");
+  assert.equal(controlErrorText(e(500, ""), "DeskBot", "effort"), "DeskBot: the effort did not go through.");
   assert.ok(!/POST|failed \(/.test(controlErrorText(e(400, "x"), "A", "model")));
 });
 

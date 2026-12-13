@@ -40,7 +40,7 @@
     if (fv.state.activeId !== s1.session_id) await fv.selectSession(s1.session_id);
     await A.setSettings({ sid: s1.session_id, name: s1.name || "one", windowMs: 1500,
       agents: fv.state.sessions.map((s) => ({ sid: s.session_id, name: s.name || s.session_id, aliases: s.aliases || [] })) });
-    // The slots and "Send when I stop talking" are the page's settings: it sends them to the app
+    // The slots and [the owner's words, omitted] are the page's settings: it sends them to the app
     // again whenever its roster, pins or last speaker change (and when it is hidden), so they are
     // set in the page (fv.actionButton.set, as Settings does). Set only in the app, the page's
     // next sync put its own three default slots back in the middle of the run (first run, 2026-11-11).
@@ -178,7 +178,7 @@
     // I. Every recording ends (the stuck 5 min recording): "Start talking" by itself.
     await sleep(2000);
     await mock("mock/stt", { text: "Start talking test." });
-    // 1. The owner speaks for 2 s after the name, then stops: sent at the end of speech (1.6 s of quiet).
+    // 1. He speaks for 2 s after the name, then stops: sent at the end of speech (1.6 s of quiet).
     await A.simulate({ levels: [[1000, QUIET], [3000, SPEECH], [999999, QUIET]] });
     let mark = Date.now();
     r = await start();
@@ -224,7 +224,7 @@
     end = await waitFor("action-end", mark, 11000);
     check(end?.why === "no-speech" && end?.sent === false && end.ms > 7500 && end.ms < 10200, "I: nothing said: cancelled by itself (" + JSON.stringify({ why: end?.why, ms: end?.ms }) + ")");
     check((await cueCount(mark, "action_cancelled")) === 1, "I: no speech: the cancelled cue played");
-    // 5. The owner never stops talking: the cap ends it and sends (cap set to its 10 s minimum here; default 60 s).
+    // 5. He never stops talking: the cap ends it and sends (cap set to its 10 s minimum here; default 60 s).
     await sleep(2000);
     await A.setSettings({ autoCapSeconds: 10 });
     await A.simulate({ levels: [[300, QUIET], [999999, SPEECH]] });
@@ -245,7 +245,7 @@
     const sendsL = async () => (await mock("mock/sends")).filter((x) => !x.duplicate).length;
     const guardCase = async (name, pcm, holdMs) => {
       await sleep(2200);
-      // The end of speech detector is told the owner spoke (from 1 s on), so the second press sends and the
+      // The end of speech detector is told he spoke (from 1 s on), so the second press sends and the
       // voice test judges the samples; without speech heard, a second press only cancels.
       await A.simulate({ pcm, levels: [[1000, QUIET], [999999, SPEECH]] });
       const before = await sendsL();
@@ -300,7 +300,7 @@
     await A.simulate({ levels: [], pcm: TALKING });
     await sleep(2000);
 
-    // M. The press cycle (ActionSlots.swift): presses before the owner speaks choose, a press after sends.
+    // M. The press cycle (ActionSlots.swift): presses before he speaks choose, a press after sends.
     const s2 = fv.state.sessions.filter((s) => s.attachable !== false && s.session_id !== s1.session_id)[0];
     if (!s2) check(false, "M: needs a second session");
     else {
@@ -332,7 +332,7 @@
       const toM = (await sidsSent()).slice(nM);
       check(toM.length === 1 && toM[0] === s2.session_id && fv.state.activeId === s1.session_id, "M: it went to slot 2's session, once; the screen did not move (" + toM.join() + ")");
       await until(async () => (await pending()).length === 0, 10000);
-      // 1b. With "Send when I stop talking" on (on by default): two presses, the user speaks
+      // 1b. With [the owner's words, omitted] on (the default on his phone): two presses, he speaks
       // for 2 s, then quiet: slot 2's recording ends by itself after the 2.5 s of quiet and goes to
       // slot 2's session. The cycle is idle again without a third press.
       await sleep(2000);
@@ -445,8 +445,8 @@
       fv.state.awaitingReply = true;
       const OLD = "act-old-" + Date.now();
       const LONG = [1, 2, 3, 4].map((i) => "Sentence " + i + " of the old reply, long enough that the shell is still speaking it when the button is pressed, and after.");
-      // A reply of an earlier section still coming (G's, said after the owner's talk) would be playing at
-      // the hide: since voice-survives-background the page keeps a playing reply and hands the owner's
+      // A reply of an earlier section still coming (G's, said after his talk) would be playing at
+      // the hide: since voice-survives-background the page keeps a playing reply and hands his
       // turn over only when it ends. Wait for quiet first, then for the hand-over itself.
       const quietFor = async (ms, max) => { let since = 0; await until(() => { if (fv.queue.isActive) since = 0; else since ||= Date.now(); return since && Date.now() - since >= ms; }, max); };
       fv.stopThinking?.("test");

@@ -3,9 +3,8 @@
 // screen), the pill then says "Stopped" or the bridge's plain reason, and the session menu of a
 // working session offers "Stop its task". Needs Chrome and node 22; starts the mock server.
 //   node web/tests/stoptask.check.mjs            (SHOTS=/dir saves PNGs)
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -21,7 +20,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const profile = mkdtempSync(join(tmpdir(), "stop-"));
+const profile = checkTemp("stop");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${profile}`, "--mute-audio",
   "--autoplay-policy=no-user-gesture-required", "--window-size=1280,900", "--no-first-run", "about:blank"], { stdio: "ignore" });
@@ -73,7 +72,7 @@ const stops = async () => (await fetch(`http://127.0.0.1:${PORT}/mock/stops`)).j
 const visible = () => ev(`(() => { const b = document.getElementById('stopTaskBtn'); return !b.hidden && b.getBoundingClientRect().width > 0; })()`);
 const pill = () => ev(`(() => { const f = document.getElementById('statusFlash'); return f.hidden ? document.getElementById('statusText').textContent : f.textContent; })()`);
 
-const SID = "55555555-aaaa-4bbb-8ccc-000000000005"; // AtlasBot, a relay session in the mock roster
+const SID = "55555555-aaaa-4bbb-8ccc-000000000005"; // FitBot, a relay session in the mock roster
 
 await cdp("Page.enable");
 for (const [w, h, mobile] of [[393, 852, true], [1280, 800, false]]) {
@@ -113,9 +112,9 @@ for (const [w, h, mobile] of [[393, 852, true], [1280, 800, false]]) {
   await sleep(300);
   check(`${tag} after the stop: the button goes`, !(await visible()));
 
-  // The user's message, then Stop before any reply: an interrupt that early sends no turn end at all.
-  // "Stopped", then the true idle state, never "Thinking" again (it once showed Thinking again
-  // with the stop button next to it).
+  // His message, then Stop before any reply: an interrupt that early sends no turn end at all.
+  // "Stopped", then the true idle state, never "Thinking" again (Casey, 2026-11-12: [the owner's words, omitted]
+  // ).
   await sleep(2200);
   await mockSet({ sid: SID, working: true, answer: "stopped" });
   await ev(`(__fv.sendText("meanwhile do the long thing"), true)`); // the mock answers nothing to it
@@ -137,12 +136,13 @@ for (const [w, h, mobile] of [[393, 852, true], [1280, 800, false]]) {
   await mockSet({ sid: SID, working: true, answer: "question" });
   await ev(`__fv.loadSessions().then(() => (__fv.renderStatus(), true))`);
   await sleep(300);
+  const rowH0 = await ev(`document.querySelector(".status-row").getBoundingClientRect().height`); // one line, or two with the pill above the controls (Dec 6)
   await tap("#stopTaskBtn");
   await sleep(600);
   const why = await pill();
   check(`${tag} a question: the plain reason`, why === "It's asking you a question", why);
   check(`${tag} the full sentence is its tooltip`, (await ev(`document.getElementById("statusFlash").title`)) === "The agent is waiting on a question, not working. Nothing was pressed.");
-  check(`${tag} the row did not grow (the mic button stays put)`, await ev(`document.querySelector(".status-row").getBoundingClientRect().height < 60`));
+  check(`${tag} the row did not grow (the mic button stays put)`, await ev(`document.querySelector(".status-row").getBoundingClientRect().height <= ${rowH0} + 1 && document.querySelector(".status-row").getBoundingClientRect().height < 100`));
   check(`${tag} the reason is not cut off`, await ev(`(() => { const f = document.getElementById('statusFlash'); return f.scrollWidth <= f.clientWidth + 1; })()`));
   await shot(`${tag}-4-question`);
 

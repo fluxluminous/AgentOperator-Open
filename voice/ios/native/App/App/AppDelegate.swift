@@ -13,7 +13,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         PhoneWatchLink.shared.activate() // Apple Watch messages and the lock probe (PhoneWatchLink.swift)
         PushToTalkLink.shared.launch() // Push to Talk channel, if the switch is on (PushToTalkLink.swift)
         BLELab.launch(launchOptions) // Bluetooth lab: only when iOS relaunched us for Bluetooth (BLELab.swift)
-        ButtonLink.launch() // the owner's Bluetooth talk button: reconnect if the owner has one (ButtonLink.swift)
+        ButtonLink.launch() // his Bluetooth talk button: reconnect if he has one (ButtonLink.swift)
         OwnMicLink.shared.launch() // the own mic outside the app (setting outside_capture, default off; OwnMic.swift)
         PlacesLink.shared.launch() // Places: ready for a region crossing (iOS may relaunch us for one); never prompts (Places.swift)
         PhoneAlertsLink.shared.launch() // silent alert notifications; the delegate first, so a tap that launched us is kept (PhoneAlerts.swift)

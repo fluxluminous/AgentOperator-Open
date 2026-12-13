@@ -57,6 +57,7 @@ def fl(tmp_path, monkeypatch):
     monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
     w = World()
     monkeypatch.setattr(subprocess, "run", w.run)
+    monkeypatch.setattr(subprocess, "Popen", w.popen)  # the login check's tmux job
     fleet._w = w
     fleet._home = home
     fleet._owners = {}
@@ -90,7 +91,7 @@ def launches(fl):
                                          ("terminal", "open in a terminal"),
                                          ("program", "Another program")])
 def test_adopt_refuses_a_session_that_is_open_anywhere(fl, tmp_path, where, words):
-    transcript(fl, SID_A, tmp_path, title("Spring Issue"))
+    transcript(fl, SID_A, tmp_path, title("Tide OS"))
     fl._owners = {SID_A: [{"pid": 4242, "where": where}]}
     out = fl._adopt(SID_A)
     assert out.get("open") == where and words in out["error"]
@@ -101,43 +102,43 @@ def test_adopt_refuses_a_session_that_is_open_anywhere(fl, tmp_path, where, word
 def test_adopt_refuses_when_it_cannot_check(fl, tmp_path):
     """The old guard trusted the last hook event; a desktop quit or a crash may never send
     SessionEnd. Now: no process list, no adopt."""
-    transcript(fl, SID_A, tmp_path, title("Spring Issue"))
+    transcript(fl, SID_A, tmp_path, title("Tide OS"))
     fl._owners = None
     out = fl._adopt(SID_A)
     assert "Could not check" in out["error"] and launches(fl) == []
 
 
 def test_adopt_ignores_a_stale_session_end_and_trusts_the_process_list(fl, tmp_path, monkeypatch):
-    transcript(fl, SID_A, tmp_path, title("Spring Issue"))
+    transcript(fl, SID_A, tmp_path, title("Tide OS"))
     monkeypatch.setattr(fl, "_load_sessions", lambda: {SID_A: {"last_event": "Stop"}})
     out = fl._adopt(SID_A)
     assert out.get("adopted") and len(launches(fl)) == 1
 
 
 def test_adopt_refuses_a_session_already_in_the_fleet(fl, tmp_path):
-    transcript(fl, SID_A, tmp_path, title("Spring Issue"))
-    fl.PERSONAS.write_text(json.dumps({SID_A: {"name": "SpringIssue", "pane": "%1"}}))
+    transcript(fl, SID_A, tmp_path, title("Tide OS"))
+    fl.PERSONAS.write_text(json.dumps({SID_A: {"name": "TideOS", "pane": "%1"}}))
     out = fl._adopt(SID_A)
-    assert "already in Agent Operator as SpringIssue" in out["error"] and launches(fl) == []
+    assert "already in Agent Operator as TideOS" in out["error"] and launches(fl) == []
 
 
 # ------------------------------------------------- fix 2: name, Remote Control, record
 
 def test_adopt_resumes_by_id_with_remote_control_and_keeps_the_claude_name(fl, tmp_path):
-    transcript(fl, SID_A, tmp_path, title("Spring Issue"), entry="claude-desktop")
+    transcript(fl, SID_A, tmp_path, title("Tide OS"), entry="claude-desktop")
     out = fl._adopt(SID_A[:8])  # the prefix the dashboard shows
     (argv,) = launches(fl)
     line = argv[-1]
-    assert argv[argv.index("-s") + 1] == "so-Spring-Issue" and argv[argv.index("-c") + 1] == str(tmp_path)
+    assert argv[argv.index("-s") + 1] == "so-Tide-OS" and argv[argv.index("-c") + 1] == str(tmp_path)
     assert f"--resume {SID_A}" in line
-    assert "rc-on.json" in line and "remoteControlAtStartup" in (fl.FLEET_DIR / "rc-on.json").read_text()
+    assert line.endswith(" --remote-control 'Tide OS'")  # Remote Control on under its Claude name
     assert "--name" not in line  # a chosen name survives a resume by itself
     assert "--dangerously-skip-permissions" not in line and "--permission-mode" not in line
-    assert out["adopted"] == "Spring-Issue" and out["claude_name"] == "Spring Issue"
+    assert out["adopted"] == "Tide-OS" and out["claude_name"] == "Tide OS"
     assert out["was"] == SID_A and out["session_id"] == SID_A
     entry = json.loads(fl.PERSONAS.read_text())[SID_A]
     assert entry["adopted"] is True and entry["origin_session_id"] == SID_A
-    assert entry["claude_name"] == "Spring Issue" and entry["cwd"] == str(tmp_path)
+    assert entry["claude_name"] == "Tide OS" and entry["cwd"] == str(tmp_path)
 
 
 def test_adopt_gives_a_generated_title_as_the_claude_name(fl, tmp_path):
@@ -148,35 +149,35 @@ def test_adopt_gives_a_generated_title_as_the_claude_name(fl, tmp_path):
 
 
 def test_adopt_name_is_optional_unique_and_can_be_given(fl, tmp_path, monkeypatch):
-    transcript(fl, SID_A, tmp_path, title("Spring Issue"))
-    fl.PERSONAS.write_text(json.dumps({SID_D: {"name": "spring-issue", "pane": "%1"}}))
-    assert fl._adopt(SID_A)["adopted"] == "Spring-Issue-2"
+    transcript(fl, SID_A, tmp_path, title("Tide OS"))
+    fl.PERSONAS.write_text(json.dumps({SID_D: {"name": "tide-os", "pane": "%1"}}))
+    assert fl._adopt(SID_A)["adopted"] == "Tide-OS-2"
     transcript(fl, SID_B, tmp_path, title("Other"))
     monkeypatch.setattr(fl, "_wait_session_start", lambda *a, **k: SID_B)
-    assert fl._adopt(SID_B, "Shelves")["adopted"] == "Shelves"
+    assert fl._adopt(SID_B, "Garden")["adopted"] == "Garden"
     transcript(fl, SID_C, tmp_path, title("Third"))
-    assert "already exists" in fl._adopt(SID_C, "shelves")["error"]
+    assert "already exists" in fl._adopt(SID_C, "garden")["error"]
     assert "name must be" in fl._adopt(SID_C, "has space")["error"]
 
 
 def test_adopt_pre_trusts_the_folder(fl, tmp_path):
-    transcript(fl, SID_A, tmp_path, title("Spring Issue"))
+    transcript(fl, SID_A, tmp_path, title("Tide OS"))
     fl._adopt(SID_A)
     proj = json.loads(fl.CLAUDE_JSON.read_text())["projects"][str(tmp_path)]
     assert proj["hasTrustDialogAccepted"] and proj["hasCompletedProjectOnboarding"]
 
 
 def test_adopt_adds_the_handoff_rule_to_its_own_folder_once(fl, tmp_path):
-    transcript(fl, SID_A, tmp_path, title("Spring Issue"))
-    (tmp_path / "CLAUDE.md").write_text("# Spring Issue\n")
+    transcript(fl, SID_A, tmp_path, title("Tide OS"))
+    (tmp_path / "CLAUDE.md").write_text("# Tide OS\n")
     fl._adopt(SID_A)
     text = (tmp_path / "CLAUDE.md").read_text()
-    assert text.startswith("# Spring Issue\n") and text.count("## Session handoff (fleet standard)") == 1
+    assert text.startswith("# Tide OS\n") and text.count("## Session handoff (fleet standard)") == 1
     assert text.count("## Open loops (fleet standard)") == 1
 
 
 def test_adopt_refuses_when_the_folder_is_gone(fl, tmp_path):
-    transcript(fl, SID_A, tmp_path / "gone", title("Spring Issue"))
+    transcript(fl, SID_A, tmp_path / "gone", title("Tide OS"))
     assert "no longer on this Mac" in fl._adopt(SID_A)["error"] and launches(fl) == []
 
 
@@ -201,7 +202,7 @@ def test_adopt_keeps_bypass_and_a_revive_keeps_it_too(fl, tmp_path, monkeypatch)
                                            ("default", " --permission-mode manual"),
                                            ("auto", " --permission-mode auto")])
 def test_adopt_keeps_the_mode_it_had_and_a_revive_keeps_it_too(fl, tmp_path, monkeypatch, recorded, flag):
-    """Rule: an added session keeps its own permission mode. Passed explicitly,
+    """The owner's rule: an added session keeps its own permission mode. Passed explicitly,
     under the name this Mac's Claude uses for it ("default" is "manual" now)."""
     monkeypatch.setattr(fl, "_permission_modes", lambda binary="": ["manual", "acceptEdits", "plan", "auto",
                                                                     "dontAsk", "bypassPermissions"])
@@ -227,7 +228,7 @@ def test_adopt_with_no_recorded_mode_passes_none(fl, tmp_path):
 
 
 def test_a_failed_start_closes_the_pane_and_shows_the_screen(fl, tmp_path, monkeypatch):
-    transcript(fl, SID_A, tmp_path, title("Spring Issue"))
+    transcript(fl, SID_A, tmp_path, title("Tide OS"))
     monkeypatch.setattr(fl, "_wait_session_start", lambda *a, **k: "")
     out = fl._adopt(SID_A)
     assert out["error"].startswith("It did not start") and "screen" in out
@@ -237,9 +238,9 @@ def test_a_failed_start_closes_the_pane_and_shows_the_screen(fl, tmp_path, monke
 
 
 def test_cmd_adopt_prints_one_json_line(fl, tmp_path, capsys):
-    transcript(fl, SID_A, tmp_path, title("Spring Issue"))
+    transcript(fl, SID_A, tmp_path, title("Tide OS"))
     fl.cmd_adopt([SID_A])
-    assert json.loads(capsys.readouterr().out)["adopted"] == "Spring-Issue"
+    assert json.loads(capsys.readouterr().out)["adopted"] == "Tide-OS"
 
 
 # ------------------------------------------------------------ the list (read only)
@@ -343,7 +344,7 @@ def popen(monkeypatch):
 
 @pytest.mark.parametrize("live", [[4242], None])
 def test_wake_never_starts_a_headless_resume_beside_a_live_process(fl, monkeypatch, popen, live):
-    fl.PERSONAS.write_text(json.dumps({SID_A: {"name": "SpringIssue", "pane": "%9"}}))
+    fl.PERSONAS.write_text(json.dumps({SID_A: {"name": "TideOS", "pane": "%9"}}))
     monkeypatch.setattr(fl, "_pane_alive", lambda pane: False)
     monkeypatch.setattr(fl, "_conversation_live", lambda sid: live)
     out = fl._wake(SID_A, "hello", "operator")
@@ -352,7 +353,7 @@ def test_wake_never_starts_a_headless_resume_beside_a_live_process(fl, monkeypat
 
 
 def test_wake_still_resumes_a_closed_persona(fl, monkeypatch, popen):
-    fl.PERSONAS.write_text(json.dumps({SID_A: {"name": "SpringIssue", "pane": "%9", "cwd": "/tmp"}}))
+    fl.PERSONAS.write_text(json.dumps({SID_A: {"name": "TideOS", "pane": "%9", "cwd": "/tmp"}}))
     monkeypatch.setattr(fl, "_pane_alive", lambda pane: False)
     monkeypatch.setattr(fl, "_conversation_live", lambda sid: [])
     out = fl._wake(SID_A, "hello", "operator")
@@ -360,7 +361,7 @@ def test_wake_still_resumes_a_closed_persona(fl, monkeypatch, popen):
 
 
 def test_revive_starts_nothing_when_it_cannot_check(fl, monkeypatch, capsys):
-    fl.PERSONAS.write_text(json.dumps({SID_A: {"name": "SpringIssue", "pane": "%9", "cwd": "/tmp"}}))
+    fl.PERSONAS.write_text(json.dumps({SID_A: {"name": "TideOS", "pane": "%9", "cwd": "/tmp"}}))
     monkeypatch.setattr(fl, "_pane_alive", lambda pane: False)
     monkeypatch.setattr(fl, "_conversation_live", lambda sid: None)
     fl.cmd_revive([])

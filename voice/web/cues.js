@@ -1,20 +1,27 @@
 // cues.js: audio feedback: the short cues and the two loops.
-//  - the short cues (one sound per event, each sounding like what it does):
+//  - the short cues (2026-11-12: one sound per event, each sounding like what it does):
 //    palette.js describes and makes every one (listen_start, listen_stop, sending, received,
 //    shh, cancel, send_retry, send_failed, link_up, link_down, link_failed, btn_press,
 //    btn_release, btn_nothing, wake, handsfree_on, handsfree_off, typed, needs, alert, pause,
 //    resume); chime(name) plays one. Made in code, no files. "retry" and "back" (the old link
 //    pulse and note) play link_down and link_up.
 //    "sending" is scheduled by sendcues.js (once for a normal send, slowly repeated for a slow
-//    one), link_down and link_up by linkcues.js, "needs" once per send that waits on the user.
-//    "wake" plays the moment a wake phrase matches (in Off while the user is still talking, see
+//    one), link_down and link_up by linkcues.js, "needs" once per send that waits on him.
+//    "wake" plays the moment a wake phrase matches (in Off while he is still talking, see
 //    wakeprobe.js); the agent says its name only after a pause (app.js armNamePause).
 //  - thinking loop (startAmbient): the chosen thinking sound, by default the listening pad
-//    pulsing at 0.5 Hz, a little softer (a lower, softer pulsing tone);
+//    pulsing at 0.5 Hz, a little softer (the owner, 2026-11-11: [the owner's words, omitted]);
 //    fades in over 1 s and stops when speech starts or the turn ends.
 //  - listening loop (startListen): the low steady pad (sounds/ambient.wav) at the listening
-//    level, while the app is taking the user's voice (a hold, a hands-free utterance, a "Hey X"
-//    message). Which loop plays (listening, sending, thinking) is statesound.js's.
+//    level, while the app is taking his voice (a hold, a hands-free utterance, a "Hey X"
+//    message). The owner, 2026-11-11: [the owner's words, omitted].
+//    Which loop plays (listening, sending, thinking) is statesound.js's.
+//  - 2026-11-30: on a loudspeaker route (the phone's speaker, CarPlay, AirPlay) the listening
+//    loop does not play, and on it or in driving mode the loops are louder (cueplan.js decides;
+//    app.js passes it here with setLouder: a plain factor, peak capped).
+//  - 2026-12-08: both loops have their own volume (setLoopVolume, Settings "Thinking and listening
+//    sounds", 0 dB = the level above) and a rise in noisy places (setAmbientDb, loopvolume.js),
+//    applied when a loop starts, never while it plays. Same samples, only the factor changes.
 // Everything plays through <audio> elements, the same media path as the speech: iOS
 // suspends Web Audio when the screen locks, but keeps media elements playing. iOS
 // also ignores element.volume, so the level and the fade-in are baked into the
@@ -23,17 +30,19 @@
 // web/dev/make_sounds.py; the short cues by palette.js.
 // A cue is never speech: it never asks the speech owner for the floor, never cuts a reply, and
 // is shorter than the speech detector's shortest utterance (palette.js MAX_MS); the noise floor
-// skips the frames it sounds in (fxEndsAt), and the voice processing keeps it out of the user's words.
+// skips the frames it sounds in (fxEndsAt), and the voice processing keeps it out of his words.
 
 import { encodeWav, wavBlob } from "./audio.js";
 import { PALETTE, ALIASES, renderCue } from "./palette.js";
+import { louderFactor } from "./cueplan.js";
+import { clampLoopDb, loopVolumeFactor } from "./loopvolume.js";
 
 const BASE = new URL("./sounds/", import.meta.url).href;
 export const CHIME_BOOST_DB = 10; // chimes sit a little above the pad
 /** No cue leaves here louder than this, whatever the cue volume (a click is never clipped). */
 export const CUE_PEAK_MAX_DB = -3;
 // Each cue's level against the others is its palette trimDb (palette.js: every cue is made at
-// one loudness, the trim is the intended difference: the wake over the user's voice, the repeating
+// one loudness, the trim is the intended difference: the wake over his voice, the repeating
 // sending and link sounds under). The listening pad is the loop's.
 export const EXTRA_BOOST_DB = { listening: -10, ...Object.fromEntries(Object.entries(PALETTE).map(([n, c]) => [n, c.trimDb])) };
 for (const [old, now] of Object.entries(ALIASES)) EXTRA_BOOST_DB[old] = EXTRA_BOOST_DB[now];
@@ -102,7 +111,8 @@ export const retryPulse = (rate) => renderCue("retry", rate);
 export const linkBack = (rate) => renderCue("back", rate);
 /** The three remote button sounds, by the name the page and the app play them under. */
 export const BUTTON_SOUNDS = { press: "btn_press", release: "btn_release", nothing: "btn_nothing" };
-/** The thinking sound (the press to hold sound, pulsing as a lower, softer tone): the listening pad itself (same
+/** The thinking sound (the owner, 2026-11-11: [the owner's words, omitted]
+ ): the listening pad itself (same
  *  pitches and timbre, D2 to E4, 74 to 330 Hz), swelling at `hz` (0.5 Hz, the old thinking tone's
  *  rate) from `floor` (0.1, -20 dB) to full. The pad is 24 s, a whole number of pulses, so the
  *  loop stays seamless; it starts at a trough. Peak `peakDb` dBFS before the cue level. */
@@ -140,7 +150,7 @@ export const THINKING_SOUNDS = {
 };
 
 export class Cues {
-  constructor({ enabled = true, levelDb = -24, sound = "tone", createAudio = () => new Audio() } = {}) {
+  constructor({ enabled = true, levelDb = -24, sound = "tone", loopDb = 0, createAudio = () => new Audio() } = {}) {
     this.createAudio = createAudio; // the iPhone app passes native-engine.js makeAudio (native playback)
     this.enabled = enabled;
     this.levelDb = levelDb;
@@ -156,6 +166,9 @@ export class Cues {
     this.lastFxAt = 0; // when a chime last started (the noise floor skips its frames)
     this.fxEndsAt = 0; // and when it ends
     this.wantAmbient = false;
+    this.louder = { thinking: 0, listening: 0 }; // dB on the loops (cueplan.js: route and driving)
+    this.loopDb = clampLoopDb(loopDb); // the two loops' own volume (loopvolume.js; 0: as before)
+    this.ambientDb = 0; // the rise in noisy places for the next loop start (loopvolume.js)
     this.timer = null;
     this.onState = null; // (playing) => void, for the lock-screen card
     this.onFail = null; // (error) => void: the pad was asked for but the browser refused it
@@ -173,7 +186,7 @@ export class Cues {
 
   /** Call from a user gesture (mic press, send) so iOS lets these elements play later. */
   unlock() {
-    for (const which of ["pad", "fx", "listen"]) {
+    for (const which of ["pad", "fx", "listen", "sfxEl"]) {
       const a = this._el(which);
       if (a._fvUnlocked) continue;
       const url = URL.createObjectURL(wavBlob(new Float32Array(160), 16000));
@@ -240,40 +253,96 @@ export class Cues {
     return Math.min(this.gain("chime", name), Math.pow(10, CUE_PEAK_MAX_DB / 20) / (peak || 1));
   }
 
+  /** A loop's gain: its level, times the loops' own volume (loopVolumeFactor: 1 at 0 dB, 0 at
+   *  the lowest step), with the route's louder dB and the noisy-place rise on top (cueplan.js
+   *  louderFactor: never below that, the peak stays capped). */
+  loopGain(name) {
+    const think = Boolean(THINKING_SOUNDS[name]);
+    const g = (think ? this.gain("ambient") : this.gain("chime", name)) * loopVolumeFactor(this.loopDb);
+    const r = this.raw[name];
+    if (!r || !g) return g;
+    r.peak ??= r.samples.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
+    return g * louderFactor(this.louder[think ? "thinking" : "listening"] + this.ambientDb, r.peak * g);
+  }
+
+  /** The loops' own volume in dB (Settings; loopvolume.js LOOP_VOLUME): from the next loop start,
+   *  like setLevel. */
+  setLoopVolume(db) {
+    this.loopDb = clampLoopDb(db);
+  }
+
+  /** The noisy-place rise in dB (0 or more, whole dB) for the next loop start: a loop sounding
+   *  now keeps its level (no jump mid-loop). Returns true on a change. */
+  setAmbientDb(db) {
+    const v = Math.max(0, Math.round(Number(db) || 0));
+    if (v === this.ambientDb) return false;
+    this.ambientDb = v;
+    return true;
+  }
+
+  /** The route or driving mode changed a loop's loudness (cueplan.js): a loop sounding now starts
+   *  again at the new level; otherwise the next start takes it. Returns true on a change. */
+  setLouder(loop, db) {
+    const v = Math.max(0, Number(db) || 0);
+    if (!(loop in this.louder) || this.louder[loop] === v) return false;
+    this.louder[loop] = v;
+    if (loop === "thinking" && this.playing) {
+      this.stopAmbient(0);
+      this.startAmbient();
+    } else if (loop === "listening" && this.listenOn) {
+      this.stopListen(0);
+      this.startListen();
+    }
+    return true;
+  }
+
   _blob(name) {
-    const key = `${name}@${this.levelDb}`;
+    const loop = THINKING_SOUNDS[name] ? "thinking" : name === "listening" ? "listening" : null;
+    const up = loop ? this.louder[loop] + this.ambientDb : 0;
+    const key = `${name}@${this.levelDb}${loop && this.loopDb ? `~${this.loopDb}` : ""}${up ? `+${up}` : ""}`;
     if (!this.blobs[key]) {
       const r = this.raw[name];
       if (!r) return null;
-      const pcm = THINKING_SOUNDS[name]
-        ? bake(r.samples, r.rate, this.gain("ambient"), { seconds: AMBIENT_SECONDS, fadeIn: FADE_IN_S })
-        : name === "listening"
-          ? bake(r.samples, r.rate, this.gain("chime", name), { seconds: AMBIENT_SECONDS, fadeIn: FADE_IN_S })
-          : bake(r.samples, r.rate, this.cueGain(name, r.samples));
+      if (loop) this._dropLoopBlobs(name); // one 192 s copy per loop at a time (levels change now)
+      const pcm = loop
+        ? bake(r.samples, r.rate, this.loopGain(name), { seconds: AMBIENT_SECONDS, fadeIn: FADE_IN_S })
+        : bake(r.samples, r.rate, this.cueGain(name, r.samples));
       this.blobs[key] = URL.createObjectURL(wavBlob(pcm, r.rate));
     }
     return this.blobs[key];
   }
 
+  /** Let go of a loop's earlier baked copies, except one an element is playing. */
+  _dropLoopBlobs(name) {
+    const inUse = new Set([this.pad?.src, this.listen?.src].filter(Boolean));
+    for (const k of Object.keys(this.blobs)) {
+      if (!k.startsWith(`${name}@`) || inUse.has(this.blobs[k])) continue;
+      try {
+        URL.revokeObjectURL(this.blobs[k]);
+      } catch {}
+      delete this.blobs[k];
+    }
+  }
+
   /** The thinking loop for the shell while the page is away (bgvoice.js, BgVoice.swift): one
    * seamless period of the in-app loop's own samples at the current level as WAV base64, cached
-   * (the in-app sound is the one sound for thinking, in or out of the app; no
+   * (2026-11-18, the owner: the in-app sound is the one sound for thinking, in or out of the app; no
    * other version is handed over: tests/soundmeaning.test.mjs); null when wait sounds are off
    * or the sound is not loaded yet. Synchronous: it is read on the way to the background.
-   * gainDb (lockThinkingGainDb): plain gain on top, nothing else (same samples, same
+   * gainDb (lockThinkingGainDb, 2026-11-18): plain gain on top, nothing else (same samples, same
    * pitch), 0 to LOCK_THINK_GAIN_MAX_DB, and never past a peak of LOCK_THINK_PEAK_MAX_DB.
    * lastThinkWav says what went: {gainDb applied, peakDb}. */
   thinkingWavB64(gainDb = 0) {
     if (!this.enabled) return null;
     const r = this.raw[this.sound];
     if (!r) return null;
-    const g = this.gain("ambient");
+    const g = this.gain("ambient") * loopVolumeFactor(this.loopDb); // the loops' own volume too
     let peak = 0;
     for (const x of r.samples) peak = Math.max(peak, Math.abs(x));
     const unityDb = 20 * Math.log10(peak * g || 1e-9);
     const want = Math.max(0, Math.min(LOCK_THINK_GAIN_MAX_DB, Number(gainDb) || 0));
     const applied = Math.max(0, Math.min(want, LOCK_THINK_PEAK_MAX_DB - unityDb));
-    const key = `${this.sound}@${this.levelDb}+${applied}`;
+    const key = `${this.sound}@${this.levelDb}~${this.loopDb}+${applied}`;
     if (this._b64?.key !== key) {
       const wav = encodeWav(bake(r.samples, r.rate, g * Math.pow(10, applied / 20)), r.rate);
       const bytes = new Uint8Array(wav instanceof ArrayBuffer ? wav : wav.buffer || wav);
@@ -342,6 +411,32 @@ export class Cues {
     a.play?.()?.catch?.(() => {});
     const r = this.raw[name];
     return Math.round((r.samples.length / r.rate) * 1000);
+  }
+
+  /** A short sound effect already in raw (the Lightning round switch, roundsound.js): started at
+   * once on its own element, the way the press sounds start (tap): no file to load, never waits on
+   * anything, mixes over a reply (in the iPhone app every element is its own native player), and
+   * never cuts a chime or a press sound, nor is cut by one. Not gated by the wait sounds switch:
+   * the caller has its own rules. Returns its length in ms (0: not played). */
+  sfx(name) {
+    if (!this.raw[name]) return 0;
+    const url = this._blob(name);
+    if (!url) return 0;
+    const a = this._el("sfxEl"); // not "sfx": that is this method
+    a.src = url;
+    a.volume = 1;
+    this.lastFxAt = Date.now();
+    const r = this.raw[name];
+    const ms = Math.round((r.samples.length / r.rate) * 1000);
+    this.fxEndsAt = Math.max(this.fxEndsAt || 0, this.lastFxAt + ms); // the noise floor skips until then
+    a.play?.()?.catch?.(() => {});
+    return ms;
+  }
+
+  /** Bake a sound in raw ahead (its playable copy at the current level), so its first play does
+   * no work. True when ready. */
+  prime(name) {
+    return Boolean(this.raw[name] && this._blob(name));
   }
 
   async startAmbient() {

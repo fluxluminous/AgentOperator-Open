@@ -1,4 +1,4 @@
-// Headless check: the Holding panel never draws a narrow strip (seen in a
+// Headless check: the Holding panel never draws a narrow strip (Casey, 2026-11-26 1:30 PM,
 // screenshot: while a Bluetooth button held, a tall narrow column with the panel's fill and red
 // border stuck up from the panel's left edge over the play bar and the status labels, and the
 // panel's top border was missing). Cause: the dictation card (dictcard.js) took its width from the
@@ -13,9 +13,8 @@
 //  - the hold ends: card gone, the button's own top border back
 // Saves before/after screenshots when HOLDPANEL_SHOTS names a folder.
 //   node web/tests/holdpanel.check.mjs            (needs Chrome and node 22)
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -33,7 +32,7 @@ const W = 440, H = 956;
 const PORT = await freePort();
 const DBG = await freePort();
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "hp-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("hp")}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required",
   `--window-size=${W},${H}`, "--no-first-run", "about:blank"], { stdio: "ignore" });
 process.on("exit", () => { try { mock.kill(); } catch {} try { chrome.kill(); } catch {} });
@@ -136,8 +135,8 @@ check("no keyboard, no words: the Listening card spans the button", spans(g) && 
 const normalTop = g.card.top;
 
 // ---- words arrive, are cleared, very short ----
-const LONG = "Okay so here is the plan for today. First check the bake list and tell me which trays came up short. " +
-  "Then look at the oven schedule for the second batch, the one that kept running late last week.";
+const LONG = "Okay so here is the plan for today. First check the board status and tell me which tests failed. " +
+  "Then look at the power rail on the second revision, the one that kept browning out last week.";
 if (await ev("Boolean(__fv.state.partial)")) {
   await words(LONG);
   await sleep(200);

@@ -58,7 +58,7 @@ def register(c, auth, **kw):
     return c.post("/api/ptt/token", json=body, headers=auth)
 
 
-def await_(c, auth, turn="turn000001", sid="sess-a", name="AtlasBot"):
+def await_(c, auth, turn="turn000001", sid="sess-a", name="Pip"):
     return c.post("/api/ptt/await", json={"session_id": sid, "turn_id": turn, "name": name}, headers=auth)
 
 
@@ -130,7 +130,7 @@ def test_reply_ready_and_phone_away_one_push_without_words(client):  # noqa: F81
     settle(c)
     (p,) = hub.sender.sent
     assert p["token"] == TOKEN and p["env"] == "production" and p["bundle"] == BUNDLE
-    assert p["payload"] == {"aps": {}, "activeSpeaker": "AtlasBot", "sid": "sess-a", "turn": "turn000001"}
+    assert p["payload"] == {"aps": {}, "activeSpeaker": "Pip", "sid": "sess-a", "turn": "turn000001"}
     # a second turn_end for the same turn (follower and relay both end it): nothing more
     c.portal.call(m.broadcast, "sess-a", {"type": "turn_end", "turn_id": "turn000001", "text": "x"})
     settle(c)
@@ -140,11 +140,11 @@ def test_reply_ready_and_phone_away_one_push_without_words(client):  # noqa: F81
     assert r.status_code == 200
     j = r.json()
     assert [s["text"] for s in j["sentences"]] == ["Done.", "It works."] and j["session_id"] == "sess-a"
-    assert "voice" in j and j["name"] == "AtlasBot"
+    assert "voice" in j and j["name"] == "Pip"
 
 
 def test_talkback_muted_no_push_no_words_and_no_watcher(client):  # noqa: F811
-    """Replies were once spoken with talk-back muted. A muted phone gets no push; the
+    """Casey, 2026-11-17: replies spoken with talk-back muted. A muted phone gets no push; the
     await still says push (its own watcher would speak); unmuted, pushes come again."""
     c, m = client
     hub = setup(c)
@@ -227,12 +227,12 @@ def test_no_push_for_turns_not_awaited_or_not_his(client):  # noqa: F811
     reply(c, m, turn="turn000004", sentences=())    # nothing to say
     settle(c)
     assert hub.sender.sent == []
-    assert {r["why"] for r in hub.recent} == {"not their turn", "nothing to say"}
+    assert {r["why"] for r in hub.recent} == {"not his turn", "nothing to say"}
 
 
 def test_quiet_reply_is_never_pushed_and_attention_is(client):  # noqa: F811
-    """quietmode.py: a quiet reply (even one the owner awaited, marked [quiet]) is never spoken on the
-    locked phone; an [attention] reply in a turn the owner did not start is treated as theirs."""
+    """quietmode.py: a quiet reply (even one he awaited, marked [quiet]) is never spoken on the
+    locked phone; an [attention] reply in a turn he did not start is treated as his."""
     c, m = client
     hub = setup(c)
     _, auth = paired(c)
@@ -240,8 +240,8 @@ def test_quiet_reply_is_never_pushed_and_attention_is(client):  # noqa: F811
     await_(c, auth, turn="turn000005")
     c.portal.call(m.broadcast, "sess-a", {"type": "turn_start", "turn_id": "turn000005"})
     c.portal.call(m.broadcast, "sess-a", {"type": "quiet_sentence", "turn_id": "turn000005", "index": 0,
-                                          "text": "Shelf list saved.", "quiet": True})
-    c.portal.call(m.broadcast, "sess-a", {"type": "turn_end", "turn_id": "turn000005", "text": "Shelf list saved.",
+                                          "text": "Logged.", "quiet": True})
+    c.portal.call(m.broadcast, "sess-a", {"type": "turn_end", "turn_id": "turn000005", "text": "Logged.",
                                           "session_id": "sess-a", "quiet": True})
     settle(c)
     assert hub.sender.sent == [] and [r["why"] for r in hub.recent] == ["quiet reply"]
@@ -250,7 +250,31 @@ def test_quiet_reply_is_never_pushed_and_attention_is(client):  # noqa: F811
                                           "attention": True})
     reply(c, m, turn="turn000006", origin="agent")
     settle(c, 0.4)
-    assert "not their turn" not in {r.get("why") for r in hub.recent}
+    assert "not his turn" not in {r.get("why") for r in hub.recent}
+
+
+def test_declared_ack_is_never_pushed(client):  # noqa: F811
+    """web/acksilent.js (Dec 6, 2026; Casey: [the owner's words, omitted]): a declared [ack] is shown, never
+    spoken, also on the locked phone; behind a headline the turn_end carries it. A guessed
+    (unlabeled) short reply to his own Lock Screen message is his answer and still pushed."""
+    c, m = client
+    hub = setup(c)
+    _, auth = paired(c)
+    register(c, auth)
+    await_(c, auth, turn="turn000007")
+    c.portal.call(m.broadcast, "sess-a", {"type": "turn_start", "turn_id": "turn000007"})
+    c.portal.call(m.broadcast, "sess-a", {"type": "sentence", "turn_id": "turn000007", "index": 0, "text": "On it."})
+    c.portal.call(m.broadcast, "sess-a", {"type": "sentence", "turn_id": "turn000007", "index": 1, "text": "Got it.",
+                                          "declared": "ack"})
+    c.portal.call(m.broadcast, "sess-a", {"type": "turn_end", "turn_id": "turn000007", "text": "On it.\n\nGot it.",
+                                          "session_id": "sess-a", "declared": "ack"})
+    settle(c)
+    assert hub.sender.sent == [] and [r["why"] for r in hub.recent] == ["ack reply"]
+    await_(c, auth, turn="turn000008")
+    reply(c, m, turn="turn000008", sentences=("Yes, it is deployed.",))
+    settle(c, 0.4)
+    assert "ack reply" not in {r.get("why") for r in hub.recent if r.get("turn") == "turn000008"}
+    assert len(hub.sender.sent) == 1
 
 
 def test_phone_back_in_front_gets_no_push(client):  # noqa: F811
@@ -448,12 +472,12 @@ def test_cli_test_does_not_send_without_yes(tmp_path, capsys, monkeypatch):
 
 # -- the always-on mic: the phone polls for the reply (no push, no Push to Talk session) -------
 
-def await_poll(c, auth, turn="turn000001", sid="sess-a", name="AtlasBot"):
+def await_poll(c, auth, turn="turn000001", sid="sess-a", name="Pip"):
     return c.post("/api/ptt/await", json={"session_id": sid, "turn_id": turn, "name": name, "deliver": "poll"}, headers=auth)
 
 
 def test_poll_await_never_pushes_and_serves_the_reply_when_ready(client):  # noqa: F811
-    """With the always-on mic the app keeps running; a push would make iOS activate a
+    """2026-11-19: with the always-on mic the app keeps running; a push would make iOS activate a
     Push to Talk session whose end stops that mic. The phone polls: 404 until the turn ended and
     the checks ran, then the sentences. Works with no APNs key and no token."""
     c, m = client
@@ -501,7 +525,7 @@ def test_push_await_unchanged_by_the_poll_field(client):  # noqa: F811
     hub = setup(c)
     _, auth = paired(c)
     register(c, auth)
-    r = c.post("/api/ptt/await", json={"session_id": "sess-a", "turn_id": "turn000001", "name": "AtlasBot", "deliver": "push"},
+    r = c.post("/api/ptt/await", json={"session_id": "sess-a", "turn_id": "turn000001", "name": "Pip", "deliver": "push"},
                headers=auth)
     assert r.json() == {"push": True}
     reply(c, m)
@@ -510,8 +534,8 @@ def test_push_await_unchanged_by_the_poll_field(client):  # noqa: F811
 
 
 def test_poll_reply_for_another_session_is_served_with_the_page_alive_elsewhere(client, tmp_path):  # noqa: F811
-    """From another app (Safari, full screen) the user picked Operator with the
-    button and talked; the page, alive in the background, stayed on Dev Bot. The reply was
+    """2026-11-22, 11:03 PM: from another app (Safari, full screen) he picked Operator with the
+    button and talked; the page, alive in the background, stayed on Operator Lab. The reply was
     skipped as "phone connected" and nobody spoke it. A stream on another session no longer
     counts; one on the reply's own session still does."""
     from app.clients import ClientRegistry

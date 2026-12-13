@@ -2,7 +2,7 @@
 // A remote button's press and release, heard (web/presssound.js), and the three sounds
 // themselves (web/cues.js buttonPress, buttonRelease, buttonNothing).
 import assert from "node:assert/strict";
-import { PressSounds, resultKind, anyTaken, SOUNDS, RESULT_WAIT_MS, AFTER_PRESS_MS } from "../presssound.js";
+import { PressSounds, resultKind, anyTaken, ROUND_END, SOUNDS, RESULT_WAIT_MS, AFTER_PRESS_MS, DeadHoldRepeat, DEAD_REPEAT_EVERY_MS, DEAD_REPEAT_CAP_MS } from "../presssound.js";
 import { buttonPress, buttonRelease, buttonNothing, shush, EXTRA_BOOST_DB, Cues, sendingChime, retryPulse, linkBack } from "../cues.js";
 
 let failed = 0;
@@ -38,6 +38,24 @@ await test("resultKind: nothing for false, empty and the remote button's empty a
   for (const r of [undefined, true, "done", "hold", "message", "picked", "started", "app"]) assert.equal(resultKind(r), "release", String(r));
   assert.equal(anyTaken(["nothing", "release"]), "release");
   assert.equal(anyTaken(["nothing"]), "nothing");
+});
+// H-046 (Dec 8): Lightning round's next with nobody to go to answers with the round's end sound
+// itself (roundend.js); the release then adds no sound of its own (never the thud or the tap too).
+await test("round-end: its own kind, never a thud or a release tap at the up", async () => {
+  assert.equal(ROUND_END, "round-end");
+  assert.equal(resultKind(ROUND_END), "end");
+  assert.equal(anyTaken(["nothing", "end"]), "end");
+  assert.equal(anyTaken(["end", "release"]), "release");
+  const c = rig();
+  c.s.down("k");
+  c.t = 300;
+  assert.equal(await c.s.up("k", "end"), "end");
+  const p = c.s.up("j", Promise.resolve("end"));
+  await null; // the answer comes before the wait runs out
+  c.until(400);
+  assert.equal(await p, "end");
+  c.until(1000);
+  assert.deepEqual(c.played, [[0, "btn_press"]]);
 });
 await test("a held press: the press at the down, the release at the up, each at once", async () => {
   const c = rig();
@@ -138,6 +156,36 @@ await test("Cues.tap: plays at once on its own two players, alternating, whateve
   assert.ok(made.every((a) => a.played === 1));
   assert.equal(cues.tap("nope"), 0);
   assert.ok(cues.lastFxAt > 0, "the noise floor skips its frames");
+});
+
+await test("DeadHoldRepeat: the lock screen's cadence and cap (ButtonLinkPure.swift DeadPressRepeat)", () => {
+  assert.equal(DEAD_REPEAT_EVERY_MS, 1200);
+  assert.equal(DEAD_REPEAT_CAP_MS, 60_000);
+});
+await test("DeadHoldRepeat: plays again while held, stops at the release", () => {
+  const r = new DeadHoldRepeat();
+  assert.deepEqual(r.tick(0, { held: true }), { stop: "off" }, "never on its own");
+  assert.equal(r.start(1000), true);
+  assert.equal(r.start(1100), false, "already repeating");
+  assert.ok(r.on);
+  assert.deepEqual(r.tick(2200, { held: true }), { play: true });
+  assert.deepEqual(r.tick(3400, { held: true }), { play: true });
+  assert.deepEqual(r.tick(4600, { held: false }), { stop: "released" });
+  assert.deepEqual(r.stop(4600), { count: 2, ms: 3600 });
+  assert.equal(r.on, false);
+  assert.equal(r.stop(5000), null, "stopped once");
+});
+await test("DeadHoldRepeat: stops when the press recovers, and at the cap", () => {
+  const r = new DeadHoldRepeat();
+  r.start(0);
+  assert.deepEqual(r.tick(1200, { held: true, recording: true }), { stop: "recording" });
+  r.stop(1200);
+  r.start(10_000);
+  assert.deepEqual(r.tick(10_000 + DEAD_REPEAT_CAP_MS - 1, { held: true }), { play: true });
+  assert.deepEqual(r.tick(10_000 + DEAD_REPEAT_CAP_MS, { held: true }), { stop: "cap" });
+  assert.equal(r.start(80_000), false, "still on until stopped");
+  r.stop(80_000);
+  assert.equal(r.start(90_000), true, "a new failure starts again");
 });
 
 if (failed) {

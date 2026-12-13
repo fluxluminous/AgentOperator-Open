@@ -41,9 +41,13 @@ export function neighborSession(list, activeId, dir, ok = () => true) {
 
 // ---- interactive page carousel (the drag follows the finger) ----
 export const START_PX = 10; // travel before the page starts to follow the finger
-export const COMMIT_FRAC = 0.35; // release past this share of the width: complete the switch
-export const FLICK_V = 0.5; // px per ms inward: a quick flick completes it
-export const FLICK_MIN_PX = 24; // a flick needs at least this much travel
+// The owner, 2026-12-12: [the owner's words, omitted]
+// . A switch needs a quarter of the width however fast
+// the finger was, driving or not, both ways (until then a 24 px flick at 0.5 px/ms completed it, and a
+// 51 px brush in 35 ms moved him to another agent while driving). Below that it snaps back.
+export const COMMIT_FRAC = 0.25; // release past this share of the width: complete the switch
+export const FLICK_V = 0.5; // px per ms: a release flicked back outward this fast cancels (speed never commits)
+export const FLICK_MIN_PX = 24; // a flick's least travel (the notice swipe's, notices.js; no longer an agent switch)
 export const RESIST = 0.3; // at the ends of the roster the page moves this much of the finger
 export const RESIST_MAX = 60;
 
@@ -60,9 +64,12 @@ export function dragOffset(dx, dir, hasTarget, width) {
   return dir === "prev" ? o : -o;
 }
 
-/** Release decision: true = finish the switch. `inward` px travelled, `v` inward px/ms at release. */
+/** The travel a switch needs on a page this wide (px). */
+export const commitPx = (width) => width * COMMIT_FRAC;
+
+/** Release decision: true = finish the switch. `inward` px travelled, `v` inward px/ms at release.
+ *  Only the distance commits; a finger thrown back outward at release cancels. */
 export function snapDecision({ inward, v = 0, width }) {
   if (!(width > 0)) return false;
-  if (inward >= width * COMMIT_FRAC) return true;
-  return v >= FLICK_V && inward >= FLICK_MIN_PX;
+  return inward >= commitPx(width) && v > -FLICK_V;
 }

@@ -1,20 +1,20 @@
-// Headless check: the offline round trip (a phone that loses service for a while).
+// Headless check: the offline round trip (2026-11-13, driving through areas with no service).
 // The real app.js in mock mode, the network faked in the page (every /api request fails while
 // "down"), receipts faked per session, the clock moved forward for the long outage. Muted.
 //  1. 30 s, app open, mid-reply: the next sentences fetched while online play through the drop,
 //     the ones whose audio never came are kept; two messages typed offline are kept. Back: the
 //     two messages go once each, in order; one line "Back online, 2 messages sent, 1 reply.";
-//     "From earlier:" and the rest of the cut reply from the cut sentence; then the reply that
-//     came meanwhile; nothing twice (a later check finds nothing more to say)
-//  2. 15 minutes (fake clock), phone locked (hidden), the owner was waiting for a reply: not quiet,
-//     the reply that came meanwhile is spoken, the line says so; another session the owner was talking
-//     to (AtlasBot) replied too: its notice, its name in the line, its words never spoken
-//  3. 15 minutes, locked, nothing of the owner's going on: nothing spoken, the reply outlined unheard
+//     the cut reply is NOT gone on with (he had heard three sentences of it and sent messages
+//     after the cut: it is over, 2026-12-03, catchUpPlan sentDuring); the reply that came
+//     meanwhile, never heard, is said (the exception, as before 2026-12-03); nothing twice (a
+//     later check finds nothing more to say)
+//  2. 15 minutes (fake clock), phone locked (hidden), he was waiting for a reply: not quiet,
+//     the reply that came meanwhile is spoken, the line says so; another session he was talking
+//     to (FitBot) replied too: its notice, its name in the line, its words never spoken
+//  3. 15 minutes, locked, nothing of his going on: nothing spoken, the reply outlined unheard
 //  4. a short blip with nothing missed: nothing said; a deploy restart: no line
 //   node web/tests/outage.check.mjs        (needs Chrome and node 22)
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -33,7 +33,7 @@ const only = (process.env.ONLY || "").split(",").filter(Boolean);
 const run = (n) => !only.length || only.includes(String(n));
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "og-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("og")}`,
   "--mute-audio", "--autoplay-policy=no-user-gesture-required", "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
 process.on("exit", () => { mock.kill(); chrome.kill(); });
 
@@ -134,7 +134,9 @@ await sleep(1500);
 await ev(`(() => { window.__played = []; const q = __fv.queue, p = q.onPlay;
   q.onPlay = (it) => { if (it) window.__played.push(it.opts?.lead ? it.opts.lead + " " + it.text : it.text); return p(it); }; return true; })()`);
 const playedLog = () => ev("window.__played || []");
-const here = () => ev(`(localStorage.setItem("fleetvoice.lastTouchAt", String(Date.now())), __fv.state.talkMuted = false, __fv.state.voiceOff = false, __fv.state.quiet = false, true)`);
+// The spoken line is off by default since 2026-12-05/06 (catchup.js); these checks turn it on to
+// test the opt-in line (logged reconnect-quiet when off).
+const here = () => ev(`(localStorage.setItem("fleetvoice.backOnlineSayOff1", "true"), localStorage.setItem("fleetvoice.backOnlineSay", "true"), localStorage.setItem("fleetvoice.lastTouchAt", String(Date.now())), __fv.state.talkMuted = false, __fv.state.voiceOff = false, __fv.state.quiet = false, true)`);
 await here();
 
 // 1. 30 s, app open, mid-reply.
@@ -173,10 +175,10 @@ if (run(1)) {
   const sent = (await sends()).filter((s) => /typed while out of service/.test(s.text || "") && !s.duplicate);
   check("1: both offline messages sent once, in order", sent.length === 2 && /First/.test(sent[0].text) && /Second/.test(sent[1].text), JSON.stringify(sent.map((s) => s.text)));
   check("1: one line first", said[0] === "Back online, 2 messages sent, 1 reply.", JSON.stringify(said));
-  check("1: then the cut reply from the cut sentence, led by From earlier", said[1] === `From earlier: ${S[3]}` && said[2] === S[4], JSON.stringify(said.map((x) => x.slice(0, 40))));
-  check("1: then the reply that came meanwhile", said[3] === "Meanwhile one." && said[4] === "Meanwhile two.", JSON.stringify(said));
-  // (After these the mock answers the owner's two messages, live, as the bridge would.)
-  check("1: nothing twice", [S[3], S[4], "Meanwhile one.", "Meanwhile two."].every((s) => count(said, s) === 1) && count(said, S[0]) + count(said, S[1]) + count(said, S[2]) === 0 && said.filter((x) => /^Back online/.test(x)).length === 1,
+  check("1: the cut reply he had started hearing is over (his messages came after the cut): not gone on with", count(said, S[3]) + count(said, S[4]) === 0 && !said.some((x) => /^From earlier/.test(x)), JSON.stringify(said.map((x) => x.slice(0, 40))));
+  check("1: then the reply that came meanwhile, never heard", said[1] === "Meanwhile one." && said[2] === "Meanwhile two.", JSON.stringify(said));
+  // (After these the mock answers his two messages, live, as the bridge would.)
+  check("1: nothing twice", ["Meanwhile one.", "Meanwhile two."].every((s) => count(said, s) === 1) && count(said, S[0]) + count(said, S[1]) + count(said, S[2]) === 0 && said.filter((x) => /^Back online/.test(x)).length === 1,
     JSON.stringify(said.map((x) => x.slice(0, 30))));
   const n2 = (await ttsLog()).length;
   await ev(`(__fv.checkUnheard("reconnect"), true)`);
@@ -185,17 +187,17 @@ if (run(1)) {
   check("1: the cuts are done with", (await ev(`__fv.linkCuts.forSid(${JSON.stringify(A)}).length`)) === 0);
 }
 
-// 2. 15 minutes, locked, waiting for a reply; AtlasBot replied too.
+// 2. 15 minutes, locked, waiting for a reply; FitBot replied too.
 if (run(2)) {
   await here();
-  await ev(`(__fv.noteSent(${JSON.stringify(H)}, Date.now() - 120000), __fv.state.awaitingReply = true, true)`); // the owner talked to AtlasBot a moment ago, and waits for a reply here
+  await ev(`(__fv.noteSent(${JSON.stringify(H)}, Date.now() - 120000), __fv.state.awaitingReply = true, true)`); // he talked to FitBot a moment ago, and waits for a reply here
   await ev(`(__setVis("hidden"), true)`);
   await drop();
   const outAt = await ev("Date.now()");
   await sleep(3000);
   await ev("(__skew += 15 * 60 * 1000, true)"); // 15 minutes out of service
-  await ev(`(__net.rec[${JSON.stringify(A)}] = [{ turn_id: "r3", texts: ["Your answer about the trail map."], unheard_index: [0], heard: 0, t0: ${outAt} / 1000 + 300, ts: ${outAt} / 1000 + 301, ended: true }],
-    __net.rec[${JSON.stringify(H)}] = [{ turn_id: "h1", texts: ["Catalogue words that stay on screen."], unheard_index: [0], heard: 0, t0: ${outAt} / 1000 + 400, ts: ${outAt} / 1000 + 401, ended: true }], true)`);
+  await ev(`(__net.rec[${JSON.stringify(A)}] = [{ turn_id: "r3", texts: ["Your answer from the drive."], unheard_index: [0], heard: 0, t0: ${outAt} / 1000 + 300, ts: ${outAt} / 1000 + 301, ended: true }],
+    __net.rec[${JSON.stringify(H)}] = [{ turn_id: "h1", texts: ["Health words that stay on screen.", "The scale synced this morning.", "Nothing else changed."], unheard_index: [0, 1, 2], heard: 0, t0: ${outAt} / 1000 + 400, ts: ${outAt} / 1000 + 401, ended: true }], true)`);
   const n1 = (await playedLog()).length;
   const c1 = await clogN();
   await back();
@@ -204,17 +206,17 @@ if (run(2)) {
   const said = (await playedLog()).slice(n1);
   const log = await clogSince(c1);
   check("2: locked but his business: not quiet", !log.some((e) => e.ev === "quiet-until-touch"), JSON.stringify(log.filter((e) => e.ev === "quiet-until-touch")));
-  check("2: the line names the reply and AtlasBot", said[0] === "Back online, 1 reply, AtlasBot replied.", JSON.stringify(said));
-  check("2: the reply that came while away is spoken", said.includes("Your answer about the trail map."), JSON.stringify(said));
-  check("2: AtlasBot's words are never spoken here", !said.some((x) => /Catalogue words/.test(x)), JSON.stringify(said));
-  check("2: AtlasBot's notice is up", await waitFor(`[...document.querySelectorAll(".held-chip")].some((b) => b.dataset.sid === ${JSON.stringify(H)})`, 5000));
+  check("2: the line names the reply and FitBot", said[0] === "Back online, 1 reply, FitBot replied.", JSON.stringify(said));
+  check("2: the reply that came while away is spoken", said.includes("Your answer from the drive."), JSON.stringify(said));
+  check("2: FitBot's words are never spoken here", !said.some((x) => /Health words/.test(x)), JSON.stringify(said));
+  check("2: FitBot's notice is up", await waitFor(`[...document.querySelectorAll(".held-chip")].some((b) => b.dataset.sid === ${JSON.stringify(H)})`, 5000));
   const cu = log.find((e) => e.ev === "catch-up");
   check("2: the outage measured 15 minutes", cu && cu.ms >= 15 * 60 * 1000, JSON.stringify(cu));
   await ev(`(__setVis("visible"), true)`);
   await sleep(500);
 }
 
-// 3. 15 minutes, locked, nothing of the owner's going on: quiet, outlined.
+// 3. 15 minutes, locked, nothing of his going on: quiet, outlined.
 if (run(3)) {
   await ev(`(localStorage.setItem("fleetvoice.lastTouchAt", "0"), __fv.state.awaitingReply = false, __fv.linkSound.lastActive = -Infinity, __fv.state.lastVoiceSendAt = 0, __fv.state.quiet = false, true)`);
   await ev(`(__setVis("hidden"), true)`);

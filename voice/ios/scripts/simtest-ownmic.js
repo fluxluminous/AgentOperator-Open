@@ -48,7 +48,7 @@
     await until(() => fv.state.sessions?.length, 10000);
     const s1 = fv.state.sessions.filter((s) => s.attachable !== false)[0];
     if (fv.state.activeId !== s1.session_id) await fv.selectSession(s1.session_id);
-    const sc = await LAB.run({ op: "scan", args: { seconds: 1.5 }, agent: "The owner", source: "owner" });
+    const sc = await LAB.run({ op: "scan", args: { seconds: 1.5 }, agent: "the owner", source: "owner" });
     check(sc.ok, "lab scan");
     await until(async () => (await BL.status()).suggested.some((x) => x.id === PRYME), 4000);
     check((await BL.use({ id: PRYME, name: "" })).ok === true, "Use as my button");

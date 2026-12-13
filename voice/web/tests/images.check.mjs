@@ -3,13 +3,12 @@
 // placeholder for one on an unreachable Mac; a tap opens the full-screen viewer, which zooms
 // (wheel and pinch), swipes between the reply's images and closes on a swipe down. Reduce
 // Motion turns the zoom animation off. Phone (393x852) and desktop. Mock mode, muted.
-// Images in replies must always be visible.
+// Casey (2026-11-11): [the owner's words, omitted]
 // Needs Chrome and node 22 (global WebSocket); starts the mock server itself.
 //   node web/tests/images.check.mjs   (SHOT_DIR=/dir saves images-phone.png and images-desktop.png)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,7 +23,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const profile = mkdtempSync(join(tmpdir(), "imgcheck-"));
+const profile = checkTemp("imgcheck");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", "--mute-audio", `--remote-debugging-port=${DBG}`, `--user-data-dir=${profile}`,
   "--autoplay-policy=no-user-gesture-required", "--window-size=393,852", "--no-first-run", "about:blank"], { stdio: "ignore" });
@@ -115,7 +114,7 @@ for (const [label, w, h, mobile] of [["phone", 393, 852, true], ["desktop", 1280
   check(`${label}: fixed 96 px boxes, lazy, alt is the file name`, after.sizes.every((s) => s === "96x96") && after.lazy === "lazy"
     && JSON.stringify(after.alts.slice(0, 3)) === JSON.stringify(["plot.png", "screenshot.png", "banner.jpg"]), JSON.stringify(after));
   check(`${label}: the bubble does not jump when they load`, before.bubbleH === after.bubbleH, `${before.bubbleH} -> ${after.bubbleH}`);
-  check(`${label}: an image on an unreachable Mac says so, with Retry`, after.failed[0] === "Image on kitchenmac could not be loadedRetry" && after.failSel !== "none", JSON.stringify(after.failed));
+  check(`${label}: an image on an unreachable Mac says so, with Retry`, after.failed[0] === "Image on graymac could not be loadedRetry" && after.failSel !== "none", JSON.stringify(after.failed));
   check(`${label}: an image that fails is not an app error`, !/went wrong/.test(await ev(`document.getElementById('toasts').textContent`)));
   if (process.env.SHOT_DIR && label === "phone") {
     const shot = await cdp("Page.captureScreenshot", { format: "png" });

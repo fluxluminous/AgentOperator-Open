@@ -1,4 +1,4 @@
-"""Silent pop-up alerts on the phone.
+"""Silent pop-up alerts on the phone (2026-11-26).
 
 The fleet's alerts (fleet.py _alert_owner: the alert_owner tool, `fleet.py alert`, the fleet's
 own escalations) are logged to ~/.agentoperator/fleet/alerts.jsonl, one row each:
@@ -8,8 +8,8 @@ two levels on to the app as a pop-up: who it is from and the short text, a tap o
 session. Never a sound, a voice or a buzz.
 
   - The feed: rows of priority 2 or 3, at most MAX_AGE_S old, once each (by id).
-  - Quiet hours (critical alerts may come at any time; the phone's own Do Not Disturb
-    handles the rest): priority 3 pops up at any
+  - Quiet hours (the owner, 2026-11-26: [the owner's words, omitted]
+    ): priority 3 pops up at any
     hour. Priority 2 raised in quiet hours is held, not dropped: its "ts" becomes the end of
     that quiet window (8 AM) and it pops up from then, under the same MAX_AGE_S as any other
     alert, so only the night just ended is ever shown ("held": true, "raised": the real
@@ -22,6 +22,13 @@ session. Never a sound, a voice or a buzz.
   - Catch up and background: GET /api/alerts?since=<ts> lists the feed after `since`. The page
     asks it when it comes back to the front; the iPhone shell asks it every few seconds while
     the app runs in the background and posts each one as a silent local notification.
+  - A permission prompt (row "kind": "prompt", 2026-12-01): the alert says so ("kind"), and
+    the shell reads the prompt from the paired-device screen route and offers Allow and Deny
+    on its notification (paneprompts.notice). The feed itself stays words-free.
+  - An approval request (row "approval": the app card's id, 2026-12-03): the alert carries the
+    id, and the page opens that card (Allow and Deny) instead of a text banner covering it.
+  - One agent's open question (row "kind": "ask", with its words in "ask", 2026-12-10): the
+    page lands a tap on the reply that holds the question, and drops a stale one.
 The app's "phoneAlerts" setting (per device, default on) turns it off on a device; the bridge
 always serves the feed.
 """
@@ -32,6 +39,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import re
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -44,13 +52,14 @@ from .priority import norm_priority
 log = logging.getLogger("fleetvoice.phonealerts")
 
 ALERTS_LOG = Path.home() / ".agentoperator" / "fleet" / "alerts.jsonl"
-MIN_PRIORITY = 2          # 2 attention, 3 break through (templates/operator/CLAUDE.md)
+MIN_PRIORITY = 2          # 2 attention, 3 break through (docs/OPERATOR.md)
 MAX_AGE_S = 30 * 60       # an older alert never pops up (the app was away; it is in the log)
 QUIET = (23, 8)           # the fleet's default quiet hours (fleet.py _quiet_now, owner_wait.quiet)
 TAIL_BYTES = 64 * 1024    # the catch-up reads only the end of the log
 POLL_S = 2.0
 SEEN_MAX = 500
 TEXT_MAX = 300
+APPROVAL_ID = re.compile(r"[0-9a-f]{8,64}")  # fleet's approval ids are uuid4 hex
 
 
 def in_quiet_hours(hour: int, window=QUIET) -> bool:
@@ -90,12 +99,29 @@ def judge(row) -> dict | None:
     priority = norm_priority(row.get("priority"))
     if priority < MIN_PRIORITY:
         return None
-    text = " ".join(str(row.get("message") or "").split())[:TEXT_MAX]
+    from . import shownnames  # whoever wrote the row, he reads current names (Dec 12)
+    text = shownnames.shown(" ".join(str(row.get("message") or "").split()), "alert")[:TEXT_MAX]
     if not text:
         return None
     sid = row.get("sid") if isinstance(row.get("sid"), str) else ""
     who = row.get("from") if isinstance(row.get("from"), str) else ""
     a = {"id": alert_id(row), "ts": ts, "priority": priority, "text": text, "sid": sid, "from": who}
+    if row.get("kind") == "prompt" and sid:
+        # A session stopped at a terminal prompt (fleet.py _prompt_alert_pass): the iPhone
+        # shell reads that prompt itself (GET api/sessions/{sid}/screen, paired device only)
+        # and puts Allow and Deny on its own notification. The words never ride this feed.
+        a["kind"] = "prompt"
+    elif row.get("kind") == "ask" and sid and isinstance(row.get("ask"), str) and row["ask"].strip():
+        # One agent's open question (fleet.py _owner_wait_escalate, Dec 10): its words, whole. The
+        # page lands his tap on the reply that holds it, and drops the alert once he has written
+        # to that session after it was raised.
+        a["kind"] = "ask"
+        a["ask"] = shownnames.shown(" ".join(row["ask"].split()), "alert")[:TEXT_MAX]
+    ref = row.get("approval")
+    if isinstance(ref, str) and APPROVAL_ID.fullmatch(ref):
+        # An approval request (fleet.py _ask_approval): the page raises that approval card,
+        # with its Allow and Deny, instead of a text banner over it (2026-12-03).
+        a["approval"] = ref
     if priority < 3:
         quiet = row.get("quiet")
         if not isinstance(quiet, bool):
@@ -138,17 +164,45 @@ class AlertFeed:
     """The phone alerts, from one alerts.jsonl. `broadcast(event)` reaches every page."""
 
     def __init__(self, path: Path = ALERTS_LOG, broadcast: Callable[[dict], object] | None = None,
-                 clock: Callable[[], float] = time.time):
+                 clock: Callable[[], float] = time.time, on_prompt: Callable[[str], object] | None = None):
         self.path = Path(path)
         self.broadcast = broadcast
+        # A session stopped at a prompt (an alert of kind "prompt"): the bridge looks for its row
+        # and pane at once (sessions.py prompt_seen), so the card is up when he taps (Dec 8).
+        self.on_prompt = on_prompt
         self.clock = clock
         self.offset: int | None = None  # None: not started; the first look starts at the end
         self.seen: list[str] = []
         self.held: dict[str, dict] = {}  # priority 2 from quiet hours, by id, until their time
+        self.live: list[dict] = []  # raised in the bridge itself (add): a Mac dialog card
         self._task: asyncio.Task | None = None
+
+    def add(self, row: dict) -> dict | None:
+        """An alert raised in the bridge itself, not by the fleet's log (a Mac dialog waiting:
+        macdialogs.py, 2026-12-07). Same rules as a log row (judge: priority, quiet hours, the
+        "approval" card reference); kept in memory for the catch-up list, broadcast at once
+        unless held for the end of quiet hours."""
+        a = judge(row)
+        if a is None or a["id"] in self.seen or a["id"] in self.held:
+            return None
+        self.live.append(a)  # the catch-up list shows it from its time on
+        del self.live[:-50]
+        if a["ts"] > self.clock():
+            self.held[a["id"]] = a  # poll() pops it up at the end of quiet hours
+            return a
+        self.seen.append(a["id"])
+        del self.seen[:-SEEN_MAX]
+        log.info("phone alert %s priority %s (bridge)", a["id"], a["priority"])
+        if self.broadcast:
+            try:
+                self.broadcast({"type": "phone_alert", **a})
+            except Exception:
+                log.exception("phone alert broadcast failed")
+        return a
 
     def recent(self, since: float = 0.0) -> list[dict]:
         """Alerts after `since` (seconds), oldest first, each id once."""
+        size, data = 0, ""
         try:
             with self.path.open("rb") as f:
                 f.seek(0, 2)
@@ -156,7 +210,7 @@ class AlertFeed:
                 f.seek(max(0, size - TAIL_BYTES))
                 data = f.read().decode(errors="replace")
         except OSError:
-            return []
+            pass
         if size > TAIL_BYTES:
             data = data.split("\n", 1)[-1]  # the first line may be cut
         now = self.clock()
@@ -164,6 +218,10 @@ class AlertFeed:
         for row in parse_lines(data):
             a = to_alert(row, now)
             if a and a["ts"] > since and a["id"] not in ids:
+                ids.add(a["id"])
+                out.append(a)
+        for a in self.live:
+            if since < a["ts"] <= now and now - a["ts"] <= MAX_AGE_S and a["id"] not in ids:
                 ids.add(a["id"])
                 out.append(a)
         out.sort(key=lambda a: a["ts"])
@@ -211,7 +269,15 @@ class AlertFeed:
                     self.broadcast({"type": "phone_alert", **a})
                 except Exception:
                     log.exception("phone alert broadcast failed")
+            self._prompt(a)
         return fresh
+
+    def _prompt(self, a: dict) -> None:
+        if a.get("kind") == "prompt" and a.get("sid") and self.on_prompt:
+            try:
+                self.on_prompt(a["sid"])
+            except Exception:
+                log.exception("phone alert prompt look failed")
 
     def _read_new(self, now: float) -> list[dict]:
         """Alerts in the rows added since the last look; quiet-hours ones are held."""

@@ -1,4 +1,4 @@
-// Headless check: the screen says what is true (the state-truth batch).
+// Headless check: the screen says what is true (2026-11-11 state-truth batch).
 //  W2  back in a session whose turn is still running: not "idle"; the reply so far and its
 //      tool line are there; when the turn ends there is one reply bubble, not two
 //  W3  a "Hey <agent>" message open and waiting: the bar names it, it is not red and does not
@@ -15,9 +15,8 @@
 // Muted, fake media devices only (no real microphone), closes what it starts.
 //   node web/tests/truth.check.mjs [phone|desktop]      (SHOTS=/dir saves screenshots)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -36,7 +35,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "tr-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("tr")}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required",
   "--window-size=1280,800", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
@@ -91,6 +90,9 @@ await cdp("Emulation.setTouchEmulationEnabled", { enabled: SIZE.mobile, maxTouch
 // Network control from the test: __net.down fails every api/ call as a dropped link does;
 // __net.patch rewrites the roster; __gum counts microphone requests (I4).
 await cdp("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+  // The page only: injected scripts run in every frame, and the usage sheet's sandboxed frame
+  // (index.html tokenPageFrame since Dec 9, no allow-same-origin) throws on sessionStorage.
+  if (window !== window.top) return;
   const N = (window.__net = { down: false, patch: null });
   const real = window.fetch.bind(window);
   window.fetch = async (url, opts) => {
@@ -111,7 +113,7 @@ await cdp("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
 const URL_ = `http://127.0.0.1:${PORT}/?mock=1`;
 await cdp("Page.navigate", { url: URL_ });
 await sleep(2500);
-const ATLAS = "55555555-aaaa-4bbb-8ccc-000000000005";
+const HEALTH = "55555555-aaaa-4bbb-8ccc-000000000005";
 const OPER = "44444444-aaaa-4bbb-8ccc-000000000004";
 const statusOf = () => ev(`({ s: document.getElementById("status").dataset.state, t: document.getElementById("statusText").textContent })`);
 // Every place a message can be on screen: transcript lines and toasts.
@@ -136,7 +138,7 @@ await ev(`(__net.down = true, document.getElementById("refreshRoster").click(), 
 await sleep(3000);
 const quiet = await ev(`(() => { const b = document.getElementById("linkBanner"); return !b || b.hidden; })()`);
 check("W7 a short drop shows nothing yet", quiet);
-// Down only on sustained evidence (linkjudge.js): failed checks spanning 10 s.
+// Down only on sustained evidence (linkjudge.js, 2026-11-19): failed checks spanning 10 s.
 await sleep(5500);
 check("W7 a drop under 10 s still shows nothing (ridden out quietly)", await ev(`(() => { const b = document.getElementById("linkBanner"); return !b || b.hidden; })()`));
 await until(`(() => { const b = document.getElementById("linkBanner"); return !!b && !b.hidden; })()`, 8000);
@@ -180,11 +182,11 @@ const relay = await ev(`(() => { const st = __fv.state, out = {};
 check("W28 relay states in plain words", relay.waiting === "Waiting for the terminal" && relay.queued === "Queued for next turn", JSON.stringify(relay));
 
 // ---- W39: a need that is "none ..." is not blocked ----
-await ev(`(__net.patch = (rows) => rows.map((r) => r.session_id === ${JSON.stringify(ATLAS)} ? { ...r, state: "blocked", need: "none, the catalogue import only lists new arrivals" } : r), true)`);
+await ev(`(__net.patch = (rows) => rows.map((r) => r.session_id === ${JSON.stringify(HEALTH)} ? { ...r, state: "blocked", need: "none, the assistant only reports logged items" } : r), true)`);
 await ev(`__fv.loadSessions().then(() => true)`);
-const w39 = await ev(`(() => { const s = __fv.state.sessions; const h = s.find((x) => x.session_id === ${JSON.stringify(ATLAS)}); const v = s.find((x) => x.name === "DesignBot");
-  return { atlas: h.state, design: v.state, dots: [...document.querySelectorAll('.state-dot[data-state="blocked"]')].length }; })()`);
-check("W39 'none' need is not blocked; a real need still is", w39.atlas !== "blocked" && w39.design === "blocked" && w39.dots === 1, JSON.stringify(w39));
+const w39 = await ev(`(() => { const s = __fv.state.sessions; const h = s.find((x) => x.session_id === ${JSON.stringify(HEALTH)}); const v = s.find((x) => x.name === "Sketch2CNC");
+  return { health: h.state, vector: v.state, dots: [...document.querySelectorAll('.state-dot[data-state="blocked"]')].length }; })()`);
+check("W39 'none' need is not blocked; a real need still is", w39.health !== "blocked" && w39.vector === "blocked" && w39.dots === 1, JSON.stringify(w39));
 if (SIZE.mobile) await ev(`(document.getElementById("rosterToggle").click(), true)`);
 await sleep(400);
 await shot("W39");
@@ -193,7 +195,7 @@ await ev(`(__net.patch = null, true)`);
 await ev(`__fv.loadSessions().then(() => true)`);
 
 // ---- W2: back in a session whose turn is still running ----
-await ev(`(__fv.selectSession(${JSON.stringify(ATLAS)}), true)`);
+await ev(`(__fv.selectSession(${JSON.stringify(HEALTH)}), true)`);
 await sleep(1500);
 await ev(`(__fv.state.talkMuted = true, __fv.sendText("slow reply please"), true)`); // shown, not spoken
 await until(`[...document.querySelectorAll("#transcript .line")].some((e) => /Read|reading/i.test(e.textContent + (e.title || "")))`, 8000);
@@ -203,7 +205,7 @@ await ev(`(__fv.selectSession(${JSON.stringify(OPER)}), true)`);
 await sleep(1500);
 const other = await statusOf();
 check("W2 (W1) the other session is not thinking", other.s !== "thinking", JSON.stringify(other));
-await ev(`(__fv.selectSession(${JSON.stringify(ATLAS)}), true)`);
+await ev(`(__fv.selectSession(${JSON.stringify(HEALTH)}), true)`);
 await sleep(300); // before the next word of the reply (one every 400 ms)
 const back = await statusOf();
 const bubble = await ev(`document.querySelector("#transcript .msg.assistant.live")?.textContent || ""`);
@@ -221,11 +223,11 @@ const busy = await ev(`(async () => { const s = __fv.state.sessions.find((x) => 
   await __fv.selectSession(${JSON.stringify(OPER)}); await new Promise((r) => setTimeout(r, 300));
   const out = document.getElementById("status").dataset.state; s.state = "done"; return out; })()`);
 check("W2 roster says working: the pill says so", busy === "thinking", busy);
-await ev(`(__fv.state.talkMuted = false, __fv.selectSession(${JSON.stringify(ATLAS)}), true)`);
+await ev(`(__fv.state.talkMuted = false, __fv.selectSession(${JSON.stringify(HEALTH)}), true)`);
 await sleep(1200);
 
 // ---- I19: controls mark the current effort and mode ----
-await ev(`(() => { const s = __fv.state.sessions.find((x) => x.session_id === ${JSON.stringify(ATLAS)}); s.effort = "medium"; s.permission_mode = "acceptEdits"; document.getElementById("activeCtl").click(); return true; })()`);
+await ev(`(() => { const s = __fv.state.sessions.find((x) => x.session_id === ${JSON.stringify(HEALTH)}); s.effort = "medium"; s.permission_mode = "acceptEdits"; document.getElementById("activeCtl").click(); return true; })()`);
 await sleep(800);
 const i19 = await ev(`(() => { const cur = [...document.querySelectorAll('#ctlSheet [aria-current="true"], #ctlSheet [aria-checked="true"]')].map((e) => e.textContent.trim());
   const eff = [...document.querySelectorAll("#ctlSheet .ctl-group")].find((g) => /Effort/.test(g.textContent));
@@ -240,7 +242,7 @@ await ev(`(document.getElementById("ctlScrim")?.click(), true)`);
 // ---- W3: a "Hey" message open, waiting for more words ----
 await ev(`(async () => { if (!__fv.state.micOn) await __fv.startHandsFree(); await new Promise((r) => setTimeout(r, 800)); if (!__fv.state.standby) await __fv.enterStandby("test"); return true; })()`);
 await sleep(1500);
-await hear("Hey atlas bot, check the export");
+await hear("Hey fit bot, check the export");
 await ev(`(__fv.inject(1.5, { endedAt: Date.now() + 5000 }), true)`);
 // Sample the bar while the message is open and nothing is being heard or transcribed.
 let w3 = null;
@@ -257,7 +259,7 @@ while (Date.now() - t3 < 8000) {
 if (process.env.VERBOSE) console.log(tl.join("\n"));
 check("W3 the message is open and waiting (the case ran)", !!w3, tl.slice(-3).join(" | "));
 w3 ||= {};
-check("W3 the bar names the message, not transcribing", w3.shown && /^Message to AtlasBot/.test(w3.text) && !/Transcrib/.test(w3.text), JSON.stringify(w3));
+check("W3 the bar names the message, not transcribing", w3.shown && /^Message to FitBot/.test(w3.text) && !/Transcrib/.test(w3.text), JSON.stringify(w3));
 check("W3 the bar is not an error colour", w3.border && w3.border !== "rgb(255, 107, 107)", w3.border);
 await shot("W3");
 await ev(`(document.getElementById("cancelBtn").click(), true)`);
@@ -267,7 +269,7 @@ await sleep(500);
 await ev(`(sessionStorage.setItem("tr.blockMic", "1"), true)`);
 await cdp("Page.navigate", { url: URL_ });
 await sleep(2500);
-// A first launch is Mic off: the mic is asked for when the user turns it on.
+// A first launch is Mic off (2026-11-11): the mic is asked for when he turns it on.
 await ev(`(__fv.state.voiceOff ? __fv.voiceOn("test") : __fv.startHandsFree().catch(() => {}), true)`);
 await sleep(3000);
 const i4 = await ev(`({ label: document.getElementById("micLabel").textContent, sub: document.getElementById("micSub").textContent, gum: __gum })`);

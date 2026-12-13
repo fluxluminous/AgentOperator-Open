@@ -4,7 +4,7 @@
 // Only real activity holds a deploy: talking or holding, transcribing, sending, a reply audibly
 // playing right now, and waiting for a reply for a bounded time after the send. A reply that is
 // paused, parked (switched away from) or muted holds nothing, however long it waits
-// (a paused reply's queue kept one page "recording" for half an hour, so no deploy
+// (2026-11-19: a paused reply's queue kept one page "recording" for half an hour, so no deploy
 // could land). A wake-phrase check in standby is not talking either.
 
 /** Waiting for a reply holds a deploy this long after the send, then no longer. */
@@ -29,4 +29,15 @@ export function deployHold() {
     if (lastAudibleAt && now - lastAudibleAt < AUDIBLE_GRACE_MS) return true;
     return Boolean(awaitingSince && now - awaitingSince < AWAIT_REPLY_HOLD_MS);
   };
+}
+
+/**
+ * The narrower hold a Lightning round's deploy waits for (the owner, Dec 7, 2026: a fix reaches him at
+ * the next 3 s gap): speaking, recording or sending only. Waiting for a reply is not part of it
+ * (the bridge's own turn in flight stands for that). Reported beside the full hold as `voice`;
+ * outside a round the bridge reads only the full hold. Same snapshot, same return as deployHold.
+ */
+export function voiceHold() {
+  const hold = deployHold();
+  return (s, now = Date.now()) => hold({ ...s, awaitingReply: false }, now);
 }

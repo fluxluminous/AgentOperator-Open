@@ -1,15 +1,13 @@
-// Headless check: new messages of a session not in view are already on the phone when the
-// user switches to it (histwarm.js: new messages from every session are kept on the device,
-// not only those of the session in view). The real
+// Headless check: new messages of a session not in view are already on the phone when he
+// switches to it (histwarm.js; Casey, 2026-11-26: [the owner's words, omitted]
+// ). The real
 // app.js against the mock bridge:
 //  1. a reply written to A while B is on screen is brought into A's kept history in the
 //     background (after a roster load), asking only for what is new
 //  2. the switch to A shows that reply at once, while the bridge is slow to answer (4 s)
 //  3. once the bridge answers: the reply once, in time order, nothing spoken
 //   node web/tests/preload.check.mjs        (needs Chrome and node 22)
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -26,7 +24,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "preload-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("preload")}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
   "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
@@ -86,7 +84,7 @@ await select(A);
 check("setup: A opens", await waitFor(has("kept answer"), 10000));
 await select(B);
 await waitFor(`__fv.state.activeId === ${JSON.stringify(B)}`, 5000);
-await waitFor(has("status of AtlasBot?"), 10000);
+await waitFor(has("status of FitBot?"), 10000);
 await ev(`(Object.assign(__fv.histWarm, { minTickMs: 0, gapMs: 0 }), true)`); // a round on every roster load here
 
 // 1. A reply to A while B is on screen.

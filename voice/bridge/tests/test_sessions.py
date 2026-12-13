@@ -33,8 +33,8 @@ def test_roster_merge(tmp_path):
 
     term = by["sess-term"]
     assert term["live"] and term["owner"] == "terminal" and term["status"] == "idle"
-    assert term["name"] == "DesignBot" and term["cwd"] == "/Users/x/code/Design-Bot"
-    assert term["summary"] == "Build the CSV exporter"  # from SDK metadata
+    assert term["name"] == "Sketch2CNC" and term["cwd"] == "/Users/x/code/Sketch-to-CNC"
+    assert term["summary"] == "Draft the toolpath exporter"  # from SDK metadata
     assert term["attachable"] is False and "pid 1836" in term["reason"]
 
     own = by["sess-bridge"]  # our SDK child shows up in claude agents
@@ -121,17 +121,17 @@ def test_voice_roundtrip_and_clamp(client):
     c, _ = client
     assert c.get("/api/sessions/abc/voice").json() == {"voice": "af_heart", "speed": 1.0}
     r = c.put("/api/sessions/abc/voice", json={"voice": "bm_george", "speed": 9})
-    assert r.json() == {"voice": "bm_george", "speed": 4.0}  # clamped to 0.5 to 4
+    assert r.json() == {"voice": "bm_george", "speed": 4.0}  # 0.5 to 4 (2026-11-12)
     assert c.get("/api/sessions/abc/voice").json()["voice"] == "bm_george"
 
 
 def test_voice_change_reaches_every_open_page(client):
     """An agent's set_session_voice (a PUT from outside the page) must reach pages that already
-    read the voice, on any session's stream (otherwise an open page keeps the old voice)."""
+    read the voice, on any session's stream (2026-11-28: Sketch2CNC kept speaking am_liam)."""
     c, m = client
     q = m.subscribe("sess-scratch")  # a page on another session
-    c.put("/api/sessions/abc/voice", json={"voice": "my:warm-narrator", "speed": 1.25})
-    assert q.get_nowait() == {"type": "voice_changed", "session_id": "abc", "voice": "my:warm-narrator", "speed": 1.25}
+    c.put("/api/sessions/abc/voice", json={"voice": "my:sketch-maker", "speed": 1.25})
+    assert q.get_nowait() == {"type": "voice_changed", "session_id": "abc", "voice": "my:sketch-maker", "speed": 1.25}
 
 
 def test_health_reports_voice_service_down(client, monkeypatch):
@@ -143,6 +143,7 @@ def test_health_reports_voice_service_down(client, monkeypatch):
     h = c.get("/api/health").json()
     assert h["bridge"] == "ok" and h["voice_service"] is False
     assert len(h["web_version"]) == 10 and h["draining"] is False
+    assert h["starting"] in (True, False)  # a page waits on True before it reloads (main.bridge_starting)
 
 
 def test_transcript_parsing(tmp_path):
@@ -168,13 +169,13 @@ def test_transcript_parsing(tmp_path):
 
 def test_voice_follows_project_dir_when_session_id_changes(tmp_path):
     vs = VoiceStore(tmp_path / "voices.json")
-    vs.set("old-id", "bm_george", 1.2, cwd="/h/code/Design-Bot/")
-    assert vs.get("new-id", "/h/code/Design-Bot") == {"voice": "bm_george", "speed": 1.2}
+    vs.set("old-id", "bm_george", 1.2, cwd="/h/code/Sketch-to-CNC/")
+    assert vs.get("new-id", "/h/code/Sketch-to-CNC") == {"voice": "bm_george", "speed": 1.2}
     assert vs.get("new-id") == {"voice": "af_heart", "speed": 1.0}  # no dir, no fallback
-    vs.set("new-id", None, 0.9, cwd="/h/code/Design-Bot")
-    assert vs.get("new-id", "/h/code/Design-Bot") == {"voice": "bm_george", "speed": 0.9}
+    vs.set("new-id", None, 0.9, cwd="/h/code/Sketch-to-CNC")
+    assert vs.get("new-id", "/h/code/Sketch-to-CNC") == {"voice": "bm_george", "speed": 0.9}
     again = VoiceStore(tmp_path / "voices.json")  # persisted
-    assert again.get("other", "/h/code/Design-Bot")["speed"] == 0.9
+    assert again.get("other", "/h/code/Sketch-to-CNC")["speed"] == 0.9
 
 
 def test_voice_endpoint_uses_session_cwd(client):
@@ -182,7 +183,7 @@ def test_voice_endpoint_uses_session_cwd(client):
     rows = c.get("/api/sessions").json()  # learns sess-term's cwd from the roster
     assert any(r["session_id"] == "sess-term" for r in rows)
     c.put("/api/sessions/sess-term/voice", json={"voice": "af_nova", "speed": 1.1})
-    assert m.voices.get("brand-new", "/Users/x/code/Design-Bot")["voice"] == "af_nova"
+    assert m.voices.get("brand-new", "/Users/x/code/Sketch-to-CNC")["voice"] == "af_nova"
 
 
 def test_versioned_client_paths(client):
@@ -272,9 +273,24 @@ def test_attention_states(tmp_path):
     r = {"session_id": "y", "live": True, "status": "busy", "last_active": 5}
     attention_state(r, {"state": "idle", "ts": 200})
     assert r["state"] == "working" and r["last_active"] == 200000
+    assert "verdict_at" not in r
 
 
-def test_drain_waits_for_owner_to_finish_talking(client):
+def test_a_blocked_verdict_stays_blocked_under_background_work_and_is_dated_by_its_stop(tmp_path):
+    """A7 (Dec 6): the CLI says busy while sub-agents run after the turn; the fleet's verdict on that
+    turn still stands, dated by the Stop hook (verdict_at), not by the busy flag's time."""
+    from app.sessions import attention_state, fleet_states
+    log = tmp_path / "status.jsonl"
+    log.write_text(json.dumps({"ts": 300, "event": "Stop", "session_id": "a"}) + "\n")
+    cache = tmp_path / "attn.json"
+    cache.write_text(json.dumps({"a": {"since": 301, "verdict": "blocked", "summary": "Pick the board revision."}}))
+    hooks = fleet_states(log, cache)
+    r = {"session_id": "a", "live": True, "status": "busy", "status_at": 400000, "last_active": 0}
+    attention_state(r, hooks.get("a"))
+    assert r["state"] == "blocked" and r["verdict_at"] == 300 and r["need"] == "Pick the board revision."
+
+
+def test_drain_waits_for_the_owner_to_finish_talking(client):
     import threading
     import time as _t
     c, m = client
@@ -291,7 +307,7 @@ def test_drain_waits_for_owner_to_finish_talking(client):
     c.post("/api/admin/undrain")
 
 
-def test_admin_activity_says_whether_owner_is_talking(client):
+def test_admin_activity_says_whether_the_owner_is_talking(client):
     """fleet.py holds the operator's automatic wakes while this says recording."""
     c, m = client
     assert c.get("/api/admin/activity").json()["recording"] is False
@@ -316,7 +332,7 @@ def test_deploy_waits_for_a_quiet_spell(client):
     t0 = _t.monotonic()
     m.note_activity("phone", True)
     r = c.post("/api/admin/drain?timeout=1&quiet=5&quiet_timeout=1").json()  # cap reached
-    # The owner is still talking at the cap: never cut them off, defer (and do not drain).
+    # Casey is still talking at the cap: never cut him off, defer (and do not drain).
     assert _t.monotonic() - t0 < 4 and r["quiet_wait_s"] <= 3 and r["deferred"] is True
     assert c.get("/api/health").json()["draining"] is False
 
@@ -336,8 +352,8 @@ def test_at_cap_gap_waits_for_the_next_gap(client):
 
 
 def test_at_cap_gap_is_20s_of_quiet(client):
-    # The final quiet before a restart at the cap is 20 s: a restart a few seconds after a
-    # reply ended could land in the pause before the owner's next press and cut that message off.
+    # The final quiet before a restart at the cap (cut-off-message 2026-11-11: a restart came
+    # 3.1 s after a reply ended; his gaps between a reply and his next press were 0.9 to 6.7 s).
     import asyncio
     _, m = client
     assert m.gap_settle_s == 20.0
@@ -368,6 +384,49 @@ def test_at_cap_gap_counts_every_page_and_short_bursts(client):
     c.post("/api/admin/undrain")
 
 
+def test_no_restart_in_the_conversation_window(client):
+    """Casey, Dec 12, 2026, 2:32 AM (driving, mid-talk with The Surveyor): an update must not come
+    in the short window after a reply he heard while he is in a back-and-forth. He sent a message
+    lately and a reply just ended: no gap and no quiet spell until convo_heard_s have passed."""
+    import asyncio
+    import time as _t
+    _, m = client
+    m.gap_settle_s = 0.2
+    m.convo_heard_s = 1.5
+    m.owner_sent_at = _t.monotonic()          # he just sent a message
+    m.note_activity("phone", True, voice=True)  # its reply playing
+    m.note_activity("phone", False, voice=False)  # ...and over
+    assert m.conversation_left() > 1.0
+    t0 = _t.monotonic()
+    assert asyncio.run(m.wait_gap(timeout=5.0)) is True
+    assert _t.monotonic() - t0 >= 1.3  # the window, not the 0.2 s settle
+    t0 = _t.monotonic()
+    m.note_activity("phone", True, voice=True)
+    m.note_activity("phone", False, voice=False)
+    asyncio.run(m.wait_quiet(0.1, 5.0))
+    assert _t.monotonic() - t0 >= 1.3
+    # No message of his lately: the window is closed, the usual settle applies.
+    m.owner_sent_at = _t.monotonic() - m.convo_sent_s - 1
+    m.note_activity("phone", True, voice=True)
+    m.note_activity("phone", False, voice=False)
+    assert m.conversation_left() == 0.0
+    t0 = _t.monotonic()
+    assert asyncio.run(m.wait_gap(timeout=5.0)) is True and _t.monotonic() - t0 < 1.0
+
+
+def test_a_send_opens_the_conversation_window(client):
+    c, m = client
+    assert m.owner_sent_at == 0.0 and m.convo_heard_s == 45.0 and m.convo_sent_s == 180.0
+    import asyncio
+    try:  # the fixture has no live agent to type into: the send stops after it is registered
+        asyncio.run(m.send("sess-scratch", "hi"))
+    except Exception:  # noqa: BLE001
+        pass
+    assert m.owner_sent_at > 0 and m.conversation_left() == 0.0  # no voice moment yet: nothing to answer
+    m.note_activity("phone", True, voice=True)
+    assert m.conversation_left() == 45.0  # a reply playing: the whole window ahead
+
+
 def test_at_cap_never_restarts_during_an_open_utterance(client):
     # At the cap an utterance (or a send) in progress is waited for, bounded; if it never ends
     # within the bound nothing restarts (deferred, not draining).
@@ -388,10 +447,153 @@ def test_at_cap_never_restarts_during_an_open_utterance(client):
     m.undrain()
 
 
+def _round(m, on: bool) -> None:
+    """The Lightning round on or off (the synced setting rapidFire, the bolt)."""
+    p = m.config_dir / "settings.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"global": {"rapidFire": {"value": on, "updated": 1, "by": "test"}}}))
+
+
+def test_round_deploy_takes_the_next_3s_gap(client):
+    """Casey, Dec 7, 2026 ([the owner's words, omitted]): in a Lightning round a ready fix goes at the next 3 s
+    gap, not after 2 quiet minutes he never gives there. Waiting for a reply (the page's full
+    hold for 2 min after each send) is no hold in a round; the turn in flight is."""
+    import time as _t
+    c, m = client
+    assert m.round_gap_s == 3.0
+    _round(m, True)
+    c.post("/api/activity", json={"client": "phone", "recording": True, "voice": False})  # awaiting a reply
+    t0 = _t.monotonic()
+    r = c.post("/api/admin/drain?timeout=1&quiet=120&quiet_timeout=20").json()
+    took = _t.monotonic() - t0
+    assert "deferred" not in r and r.get("round_gap") is True and r["still_recording"] == [], r
+    assert 2.9 < took < 6, took
+    assert c.get("/api/health").json()["draining"] is True
+    c.post("/api/admin/undrain")
+
+
+def test_round_deploy_never_goes_mid_speech(client):
+    """In a round, speaking, recording, sending or a reply sounding holds the gap: it starts only
+    when he stops, and if he never stops within the cap nothing drains."""
+    import threading
+    import time as _t
+    c, m = client
+    _round(m, True)
+    m.note_activity("phone", True, True)  # talking
+    threading.Thread(target=lambda: (_t.sleep(1.5), m.note_activity("phone", True, False))).start()
+    t0 = _t.monotonic()
+    r = c.post("/api/admin/drain?timeout=1&quiet=120&quiet_timeout=20").json()
+    took = _t.monotonic() - t0
+    assert r.get("round_gap") is True and took >= 1.5 + 3.0 - 0.1 and took < 8, (took, r)
+    c.post("/api/admin/undrain")
+    # Talking through the whole wait: deferred, nothing held.
+    m.note_activity("phone", True, True)
+    r = c.post("/api/admin/drain?timeout=1&quiet=120&quiet_timeout=1.5").json()
+    assert r["deferred"] is True and r["still_recording"] == ["phone"] and "round_gap" not in r, r
+    assert c.get("/api/health").json()["draining"] is False
+    m.note_activity("phone", False, False)
+
+
+def test_round_deploy_waits_for_a_turn_in_flight(client):
+    import threading
+    import time as _t
+    c, m = client
+    _round(m, True)
+    busy = {"on": True}
+    m.busy_sessions = lambda: ["s1"] if busy["on"] else []
+    threading.Thread(target=lambda: (_t.sleep(1.0), busy.update(on=False))).start()
+    t0 = _t.monotonic()
+    r = c.post("/api/admin/drain?timeout=1&quiet=120&quiet_timeout=20").json()
+    took = _t.monotonic() - t0
+    assert r.get("round_gap") is True and took >= 1.0 + 3.0 - 0.1, (took, r)
+    c.post("/api/admin/undrain")
+
+
+def test_round_deploy_waits_out_a_live_stop(client):
+    """Dec 9, 6:55 PM: a deploy restarted the bridge in the middle of his first live round. A live
+    stop in progress (an agent's own opening presented, or answered, just now: live_round.json) is no
+    gap: the restart waits for it to pass, then takes the next 3 s gap as before."""
+    import time as _t
+    c, m = client
+    _round(m, True)
+    now = _t.time()
+    book = {"round": {"id": "r1", "on": True}, "agents": {"s1": {"to": {"session_id": "s1"}, "status": "used",
+                                                                  "landed_at": now - 5, "answered_at": now - 2}}}
+    (m.config_dir / "live_round.json").write_text(json.dumps(book))
+    assert m.live_stop_open() is True
+    m.note_activity("phone", True, True)  # he just spoke there, and stopped: a 3 s gap would follow
+    m.note_activity("phone", False, False)
+    r = c.post("/api/admin/drain?timeout=1&quiet=120&quiet_timeout=4.5").json()
+    assert r["deferred"] is True and "round_gap" not in r, r
+    assert c.get("/api/health").json()["draining"] is False
+    # Long enough after (or the round off): the gap comes as before.
+    book["agents"]["s1"].update(landed_at=now - 600, answered_at=now - 600)
+    (m.config_dir / "live_round.json").write_text(json.dumps(book))
+    assert m.live_stop_open() is False
+    r = c.post("/api/admin/drain?timeout=1&quiet=120&quiet_timeout=20").json()
+    assert r.get("round_gap") is True, r
+    c.post("/api/admin/undrain")
+
+
+def test_round_deploy_a_page_without_voice_counts_its_whole_hold(client):
+    """A page from before this change says only `recording`: all of it holds, as before."""
+    c, m = client
+    _round(m, True)
+    c.post("/api/activity", json={"client": "phone", "recording": True})
+    assert m.voice_clients() == ["phone"]
+    r = c.post("/api/admin/drain?timeout=0.5&quiet=120&quiet_timeout=1").json()
+    assert r["deferred"] is True and c.get("/api/health").json()["draining"] is False
+    m.note_activity("phone", False)
+
+
+def test_outside_a_round_waiting_for_a_reply_still_holds_the_quiet_spell(client):
+    """Unchanged outside a round: the full hold (waiting for a reply too) and the quiet spell."""
+    c, m = client
+    _round(m, False)
+    c.post("/api/activity", json={"client": "phone", "recording": True, "voice": False})
+    r = c.post("/api/admin/drain?timeout=0.5&quiet=120&quiet_timeout=1").json()
+    assert r["deferred"] is True and "round_gap" not in r and r["still_recording"] == ["phone"], r
+    assert c.get("/api/health").json()["draining"] is False
+    m.note_activity("phone", False, False)
+
+
+def test_drain_never_holds_his_sends_while_a_page_records(client):
+    """2026-12-06: a --now deploy drained while his hands-free mic was open (it counts as
+    recording), held his sends ("Not sent yet: the Mac is updating") for a minute, then
+    deferred anyway. While a page records the hold is lifted; it returns when he stops."""
+    import threading
+    import time as _t
+    c, m = client
+    m.note_activity("phone", True)
+    seen = []
+
+    def watch():
+        _t.sleep(0.4)  # the drain's first check has run
+        for _ in range(6):
+            seen.append(m.draining)
+            _t.sleep(0.05)
+        m.note_activity("phone", False)
+    threading.Thread(target=watch).start()
+    r = c.post("/api/admin/drain?timeout=4").json()
+    assert seen and not any(seen), seen  # sends were never refused while he talked
+    assert "deferred" not in r and r["released_while_recording"] == 1
+    assert c.get("/api/health").json()["draining"] is True  # the hold is back for the restart
+    c.post("/api/admin/undrain")
+
+
+def test_drain_deferred_on_an_open_mic_holds_nothing(client):
+    c, m = client
+    m.note_activity("phone", True)
+    r = c.post("/api/admin/drain?timeout=0.6").json()
+    assert r["deferred"] is True and r["still_recording"] == ["phone"]
+    assert c.get("/api/health").json()["draining"] is False
+    m.note_activity("phone", False)
+
+
 def test_drain_never_restarts_under_a_recording(client):
     c, m = client
     m.note_activity("phone", True)
-    r = c.post("/api/admin/drain?timeout=0.5").json()  # no quiet wait asked, but the owner is talking
+    r = c.post("/api/admin/drain?timeout=0.5").json()  # no quiet wait asked, but he is talking
     assert r["deferred"] is True and c.get("/api/health").json()["draining"] is False
     m.note_activity("phone", False)
 
@@ -410,7 +612,7 @@ def test_dedupe_by_text_and_across_restart(tmp_path):
         return m
 
     m = fresh()
-    text = "I would like to start also scheduling weekly oven checks with MabelBot"
+    text = "I would like to start also scheduling weekly finance sessions with CoinBot"
     assert m.duplicate_of("s", "u1", text) is None
     m._utterances.setdefault("s", {})["u1"] = "turn-1"
     m._recent_text.setdefault("s", []).append([m._norm_text(text), _t.time(), "turn-1"])
@@ -428,8 +630,8 @@ def test_active_device_endpoints(client):
     assert r.status_code == 200 and r.json()["id"] == "phone-1"
     g = c.get("/api/device/active").json()
     assert g["id"] == "phone-1" and g["name"] == "iPhone"
-    c.post("/api/device/active", json={"device_id": "mac-1", "name": "studiomac"})
-    assert c.get("/api/device/active").json()["name"] == "studiomac"
+    c.post("/api/device/active", json={"device_id": "mac-1", "name": "redmac"})
+    assert c.get("/api/device/active").json()["name"] == "redmac"
 
 
 def test_reload_now_reaches_every_subscriber(client):
@@ -466,9 +668,9 @@ def test_internal_cwd_is_the_fleet_home_folder(tmp_path):
     home = tmp_path / "me"
     assert internal_cwd(str(home / ".agentoperator" / "fleet"), home)
     assert internal_cwd(str(home / ".agentoperator" / "fleet" / "runs"), home)
-    assert internal_cwd("/Users/sam/.agentoperator/fleet", home)  # another Mac's home
-    assert not internal_cwd("/Users/sam/.agentoperator/operator", home)  # the operator belongs to the owner
-    assert not internal_cwd("/Users/sam/.agentoperator/fleetwork", home)
+    assert internal_cwd("/Users/alex/.agentoperator/fleet", home)  # another Mac's home
+    assert not internal_cwd("/Users/alex/.agentoperator/operator", home)  # the operator is his
+    assert not internal_cwd("/Users/alex/.agentoperator/fleetwork", home)
     assert not internal_cwd("/Users/x/code/fleet", home)
     assert not internal_cwd(None, home) and not internal_cwd("", home)
 
@@ -497,8 +699,8 @@ def test_roster_marks_fleet_runs_internal(tmp_path, monkeypatch):
 
 
 def test_a_stuck_recording_flag_cannot_hold_deploys_forever(client):
-    # A page can report "recording" without a break for a long time (a paused reply's
-    # queue), so no deploy could land. Past stuck_after_s (20 min) with no change the
+    # 2026-11-19: one page reported "recording" without a break for half an hour (a paused
+    # reply's queue), so no deploy could land. Past stuck_after_s (20 min) with no change the
     # bridge logs it and treats that page as not recording; the drain result names it.
     import asyncio
     import time as _t
@@ -536,7 +738,8 @@ def test_recording_under_the_ceiling_still_holds(client):
 
 def test_hidden_fleet_agents_are_kept_out_of_the_public_list():
     """A persona whose fleet registry entry says hidden (the operator's support agent) is marked
-    hidden_agent and internal, and public_rows (the app's list, wake names, live handoff) drops it."""
+    hidden_agent and internal, and public_rows (the app's list, wake names, live handoff) drops it
+    (ported from the public repo, 4dd7f64)."""
     from app import sessions as sm
     reg = {"sys1": {"name": "system-agent", "hidden": True, "pane": "%9"},
            "a1": {"name": "atlasbot", "pane": "%3"}}
@@ -548,3 +751,31 @@ def test_hidden_fleet_agents_are_kept_out_of_the_public_list():
     assert not sm.is_hidden_row(plain, reg) and not sm.is_hidden_row(other, reg) and not sm.is_hidden_row(hidden, {})
     rows = [dict(hidden, hidden_agent=True), plain, other]
     assert [r["session_id"] for r in sm.public_rows(rows)] == ["a1", "x9"]
+
+
+def test_a_fleet_with_no_hidden_agent_gets_no_hidden_marks(tmp_path):
+    """The owner's fleet (no persona marked hidden): _annotate_hidden leaves every row as it was."""
+    from types import SimpleNamespace
+
+    from app import sessions as sm
+    reg = tmp_path / "personas.json"
+    reg.write_text(json.dumps({"a1": {"name": "atlasbot", "pane": "%3"}}))
+    me = SimpleNamespace(personas_path=reg, remote_cache={}, machine="redmac")
+    rows = [{"session_id": "a1", "persona": "atlasbot", "machine": "redmac"}]
+    before = json.loads(json.dumps(rows))
+    sm.SessionManager._annotate_hidden(me, rows)
+    assert rows == before
+    reg.write_text(json.dumps({"a1": {"name": "atlasbot", "pane": "%3", "hidden": True}}))
+    sm.SessionManager._annotate_hidden(me, rows)
+    assert rows[0]["hidden_agent"] is True and rows[0]["internal"] is True
+
+
+def test_the_session_list_leaves_hidden_agents_out_unless_asked(client, monkeypatch):
+    c, m = client
+    rows = [{"session_id": "a1", "name": "atlasbot"}, {"session_id": "sys1", "hidden_agent": True}]
+
+    async def roster(archived=False):
+        return [dict(r) for r in rows]
+    monkeypatch.setattr(m, "roster", roster)
+    assert [r["session_id"] for r in c.get("/api/sessions").json()] == ["a1"]
+    assert [r["session_id"] for r in c.get("/api/sessions?hidden=1").json()] == ["a1", "sys1"]

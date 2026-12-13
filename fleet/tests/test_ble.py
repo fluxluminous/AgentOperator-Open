@@ -91,7 +91,7 @@ def native(c):
     op, a = c["op"], c["args"]
     if op == "scan":
         return {"ok": True, "data": {"devices": [{"id": RING, "name": "Test Ring", "rssi": -50, "services": ["FFE0"]},
-                                                 {"id": "m", "name": "Lock 7", "rssi": -60, "blocked": "door lock"}]}}
+                                                 {"id": "m", "name": "Meter 7", "rssi": -60, "blocked": "glucose meter"}]}}
     if op == "connect":
         return {"ok": True, "data": {"id": a["id"], "connected": True, "services": ["180F", "FFE0"]}}
     if op == "read":

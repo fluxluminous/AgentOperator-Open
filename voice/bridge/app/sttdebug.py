@@ -2,8 +2,8 @@
 phone's words, so they can be run through the Mac's Parakeet and compared
 (voice/scripts/stt-compare.sh).
 
-Why: after switching to Parakeet on the phone, some messages arrived with
-words the owner never said ("We don't want to go ahead." for "go ahead"). Phone-transcribed clips
+Why (2026-11-12): after switching to Parakeet on the phone, some messages arrived with
+words he never said ([the owner's words, omitted] for "go ahead"). Phone-transcribed clips
 were never kept anywhere (only text leaves the phone), so a bad one could not be replayed.
 The page now uploads each such clip in the background (Settings > Transcription > "Keep the
 last 20 clips on the Mac for checking", on by default for now).

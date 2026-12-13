@@ -36,7 +36,7 @@ def test_accelerating_over():
 
 
 def test_short_history_falls_back_to_average():
-    # example: 4.5 days left, 50 used, only two minutes of history
+    # caseys example: 4.5 days left, 50 used, only two minutes of history
     now = RESET.timestamp() - 4.5 * 86400
     h = [{"ts": now - 120, "scope": "Fable", "five_hour": None, "seven_day": 50.0, "resets_at": RS}]
     p = pace.pace_for("Fable", 50.0, RS, h, now=now)

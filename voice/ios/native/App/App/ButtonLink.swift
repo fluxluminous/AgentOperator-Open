@@ -12,8 +12,8 @@
 //    page switches to it when awake ("select" event) or on its next wake (status().selection).
 //    Confirmed by ear (ButtonSay): the agent's name in its own voice from a cached clip, else
 //    n - 1 beeps; "no such agent" is a low falling pair. Talk-back muted: a vibration, no voice.
-//  - press counts: each count is what the page's map says (ButtonSlots.counts);
-//    by default a double press swaps to the agent talked to before the current one (the
+//  - press counts (2026-11-19): each count is what the page's map says (ButtonSlots.counts);
+//    by default a double press swaps to the agent he talked to before the current one (the
 //    page's recent list, setPins recent; a button selection goes first too), n >= 3 presses
 //    pick pinned agent n - 1. "agent:<sid>" picks that agent (setPins agents).
 //
@@ -30,6 +30,7 @@
 
 import AVFoundation
 import AudioToolbox
+import CallKit
 import Capacitor
 import Foundation
 import UIKit
@@ -49,9 +50,17 @@ final class ButtonLink: ButtonHost {
     private var talkTarget = TalkTargetKeeper() // a press count's pin, for the capture beginning at that same down only
     /// The page's last word on whether it is taking words (setMap listening), and when; older than 60 s: forgotten.
     var pageListening: (on: Bool, at: Date)?
-    /// A talk that failed under the user's thumb: its fail cue again while the key stays down (DeadPressRepeat).
+    /// A talk that failed under his thumb: its fail cue again while the key stays down (DeadPressRepeat).
     private var deadRepeat = DeadPressRepeat()
     private var deadTimer: DispatchWorkItem?
+    /// A long talk's end cue, held for its slip window (SlipCue, HoldSlip; the page's endCueOnSettle).
+    private var slipCue = SlipCue()
+    private var slipCueWork: DispatchWorkItem?
+    /// The newest reply this app got away from the page (BgVoice said it, a reply pushed to the
+    /// locked phone), for a single press's latest message (ReplyRecord.latest). Memory only.
+    private var heardAway: ReplyRecord?
+    /// The page's latest message a press said last (its sameKey): a press after says only its newest reply.
+    private var saidTopKey: String?
 
     private init() {
         let lab = BLELab.shared.engine
@@ -65,9 +74,7 @@ final class ButtonLink: ButtonHost {
         PushToTalkLink.shared.buttonObserver = { [weak self] kind, d in self?.fromPTT(kind, d) }
         // The open-mic watchdog (PushToTalkLink.watchOpen): a button's transmission is held only
         // while its talk is (down to release, cancel or failure).
-        // A talk toggled by an AirPods press (StemLink) counts as held until its cap, then the
-        // left-open rule closes it kept and unsent (Put back, Delete).
-        PushToTalkLink.shared.pressHeld = { [weak self] source in source == "ble" ? ((self?.talking ?? false) && StemLink.shared.held) : nil }
+        PushToTalkLink.shared.pressHeld = { [weak self] source in source == "ble" ? (self?.talking ?? false) : nil }
         // App teardown: a repeating fail cue never outlives the app.
         NotificationCenter.default.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
             self?.deadRepeatStop("teardown")
@@ -82,10 +89,15 @@ final class ButtonLink: ButtonHost {
     // MARK: host
 
     var context: ButtonContext {
+        noteSwitch(why: "press")
+        // A paused reply from before a message he sent since is over (2026-12-03): it ends here,
+        // so the press sees nothing paused (never resumes it) and goes on to what is newer.
+        NowPlayingLink.shared.endIfOld(why: "press")
+        readOtherAudio()
         let ptt = PushToTalkLink.shared
         let pins = engine.store.pins
         let cur = LockTalkSettings.targetSid ?? (engine.store.mapState["talkTo"] as? [String: Any])?["sid"] as? String
-        // pageDeaf: the selftest's frozen page (simtest-buttonlink.js), never set on a real phone.
+        // pageDeaf: the selftest's frozen page (simtest-buttonlink.js), never set on his phone.
         return ButtonContext(pageAlive: UIApplication.shared.applicationState == .active && (plugin?.listening ?? false) && !ptt.pageDeaf,
                              lockTalkOn: LockTalkSettings.enabled && ptt.supported, lockTalkJoined: ptt.joined,
                              pinCount: pins.count, recording: NativeDictation.open,
@@ -94,9 +106,85 @@ final class ButtonLink: ButtonHost {
                              speech: speechNow,
                              swapReady: engine.store.swapTarget(current: currentSid) != nil,
                              knownAgents: Set(engine.store.agents.map(\.sid)),
-                             topReady: engine.store.top != nil,
+                             topReady: latestToSay(peek: true) != nil,
                              pageListening: pageListening.map { $0.on && Date().timeIntervalSince($0.at) < 60 } ?? false,
-                             doublePressNext: engine.store.mapState["doublePressNext"] as? Bool != false)
+                             doublePressNext: engine.store.mapState["doublePressNext"] as? Bool != false,
+                             otherMedia: otherMediaNow,
+                             pauseOthers: engine.store.mapState["pauseOtherMedia"] as? Bool != false,
+                             othersPausedAtDown: othersAtDown != false)
+    }
+
+    // MARK: another app's media (a single tap pauses it, loop L-114)
+
+    private let otherAudioQueue = DispatchQueue(label: "button.otheraudio", qos: .userInitiated)
+    /// isOtherAudioPlaying as last read off the main thread (an audio server call, QA1715), and when.
+    private var otherAudio: (on: Bool, at: Date)?
+    private var otherAudioReading = false
+
+    /// Read again (each press's context asks; the run's end, a gap later, sees the new value).
+    private func readOtherAudio() {
+        guard !otherAudioReading else { return }
+        otherAudioReading = true
+        otherAudioQueue.async { [weak self] in
+            let on = AVAudioSession.sharedInstance().isOtherAudioPlaying && !PhoneCallWatch.active
+            DispatchQueue.main.async {
+                self?.otherAudio = (on, Date())
+                self?.otherAudioReading = false
+            }
+        }
+    }
+
+    /// Another app's media plays now, as last read (older than 10 s: not known, so no).
+    private var otherMediaNow: Bool {
+        guard let o = otherAudio, Date().timeIntervalSince(o.at) < 10 else { return false }
+        return o.on
+    }
+
+    /// This run's first-down pause of another app's media (2026-12-12): nil on the way, true it
+    /// paused, false nothing played or iOS refused (then a single press does what it did before).
+    private var othersAtDown: Bool? = false
+    /// A single press's end that came while its down's pause was on the way: runs on its result.
+    private var afterDownPause: (() -> Void)?
+    private var downPauseSeq = 0
+
+    /// Every run's first down (ButtonEffect.pauseOthersAtDown): another app's media, if any plays,
+    /// pauses. Queued on the audio queue after the press's own work, never on the main thread.
+    private func pauseOthersAtDown() {
+        othersAtDown = nil
+        afterDownPause = nil
+        downPauseSeq += 1
+        let seq = downPauseSeq
+        AudioSessionGuard.shared.pauseOtherMedia(why: "button press", atDown: true) { [weak self] ok in
+            guard let self, seq == self.downPauseSeq else { return } // a newer run's down took over
+            if ok { self.otherAudio = (false, Date()) }
+            if self.othersAtDown == nil {
+                self.othersAtDown = ok
+                if let f = self.afterDownPause { self.afterDownPause = nil; f() }
+            }
+        }
+    }
+
+    /// A single tap's pause of another app's media (SingleTap). When iOS refuses it (or nothing
+    /// was playing by then), the tap does what it did before: the latest message, else the thud.
+    private func pauseOtherMedia() {
+        // The run's first down paused it already (2026-12-12): that was this press. Still on the way:
+        // wait for it. It found nothing or iOS refused: as before (try now, else the latest message).
+        if othersAtDown == true { PushToTalkLink.tele("button-pause-others", ["ok": true, "atDown": true, "appState": PushToTalkLink.appState()]); return }
+        if othersAtDown == nil { afterDownPause = { [weak self] in self?.pauseOtherMedia() }; return }
+        holdTime()
+        AudioSessionGuard.shared.pauseOtherMedia(why: "button tap") { [weak self] ok in
+            guard let self else { return }
+            self.otherAudio = (false, Date())
+            if !ok {
+                if let r = self.latestToSay(peek: false) {
+                    self.sayReply(r, why: r.turn.hasPrefix("latest-") ? "latest-page" : "latest-heard")
+                } else if self.pressSoundsOn {
+                    MainActor.assumeIsolated { _ = ActionTalk.shared.cues.button(.nothing) }
+                }
+            }
+            PushToTalkLink.tele("button-pause-others", ["ok": ok, "appState": PushToTalkLink.appState()])
+            self.releaseTimeSoon()
+        }
     }
 
     /// Says a kept reply away from the page (rule A's top reply, rule F's parked one) through
@@ -110,31 +198,30 @@ final class ButtonLink: ButtonHost {
         releaseTimeSoon()
     }
 
-    /// The reply as a press sees it: the lock screen's (NowPlaying); with nothing there, a reply of
-    /// the current agent set aside by a switch counts as paused (rule F: a single press resumes it).
+    /// The reply as a press sees it: the lock screen's (NowPlaying). A reply set aside by a switch
+    /// no longer counts as paused (rule F, 2026-11-19, replaced 2026-12-01: a switch clears it).
     private var speechNow: ButtonSpeech {
-        let s = ButtonSpeech(rawValue: NowPlayingLink.shared.replyState.rawValue) ?? .none
-        return s == .none && engine.store.parked(for: currentSid) != nil ? .paused : s
+        ButtonSpeech(rawValue: NowPlayingLink.shared.replyState.rawValue) ?? .none
     }
 
-    /// A switch of agents with a reply speaking or paused (rule F): it is set aside with its place
-    /// (the sentence it was on), never stopped for good, and the page is told ("parked"). BgVoice's
-    /// and Push to Talk's replies can be; the page's own (frozen) parks itself when it applies the
-    /// selection (it stays paused meanwhile); the Action button's reply stops, as before.
+    private var switchWatch = SwitchWatch()
+
+    /// The owner, 2026-12-01: [the owner's words, omitted]
+    /// When the current session (the talk target, by any route) differs from the one
+    /// seen last, a paused reply stops for good and replies parked by older builds are forgotten,
+    /// so a later single press says the latest reply of the session he switched to.
+    func noteSwitch(why: String) {
+        guard switchWatch.moved(to: currentSid) else { return }
+        let paused = NowPlayingLink.shared.replyState == .paused
+        if paused { NowPlayingLink.shared.handle(.stop, by: "switch") }
+        if !engine.store.parked.isEmpty { engine.store.parked = [] }
+        PushToTalkLink.tele("button-switch-clears", ["why": why, "paused": paused, "appState": PushToTalkLink.appState()])
+    }
+
+    /// A switch of agents with a reply speaking or paused: until 2026-12-01 it was set aside with its
+    /// place (rule F); now a switch clears the pause place (the owner), so the reply stops for good.
     private func parkReply(device: String, key: String, t: Double) {
-        let keep: (ReplyRecord?, String) -> Void = { [weak self] r, by in
-            guard let self, var r else { return }
-            r.at = Date().timeIntervalSince1970 * 1000
-            self.engine.store.park(r)
-            self.plugin?.send("parked", ["sid": r.sid, "turn_id": r.turn, "index": r.from, "at": r.at, "by": by])
-            PushToTalkLink.tele("button-park", ["by": by, "from": r.from, "lines": r.toSay.count, "appState": PushToTalkLink.appState()])
-        }
-        switch NowPlayingLink.shared.replyOwner {
-        case "bgvoice": BgVoice.shared.park { keep($0, "bgvoice") }
-        case "ptt": keep(PTTReplyPush.shared.park(), "ptt")
-        case "page": PushToTalkLink.tele("button-park", ["by": "page", "appState": PushToTalkLink.appState()])
-        default: perform(.stopSpeaking, device: device, key: key, t: t)
-        }
+        perform(.stopSpeaking, device: device, key: key, t: t)
     }
 
     /// The agent a talk goes to now (the lock screen talk target, else the page's copy).
@@ -168,6 +255,7 @@ final class ButtonLink: ButtonHost {
             plugin?.send("action", ["action": a, "device": device, "button": key, "t": t])
         case .begin(let quiet):
             deadRepeatStop("new talk")
+            slipCueFlush("new talk") // a held end cue of the talk before plays first (none after a join)
             holdTime()
             let ptt = PushToTalkLink.shared
             if let p = talkTarget.begin(at: t) {
@@ -184,7 +272,7 @@ final class ButtonLink: ButtonHost {
             // The reply this press paused at its down (just before, same t) or one already paused:
             // the press keeps it where it is (OwnMicPress.replyHeld).
             let held = pausedAtT == t || NowPlayingLink.shared.replyState == .paused
-            // The user had paused it before this press (talkpause.js talkKeepsPause): a hold that
+            // He had paused it himself before this press (talkpause.js talkKeepsPause): a hold that
             // says nothing keeps it paused there; one this press paused resumes (rule G).
             let resumes = pausedAtT == t
             heldReply = held ? resumes : nil
@@ -208,7 +296,8 @@ final class ButtonLink: ButtonHost {
             // The hold-back (the page's buttonHoldBackSec): the recording this release ends waits a
             // moment for a tap (silent), taps (cancel) or a new hold (it goes now). Opened before
             // the release: the always-on mic's recording finishes at once.
-            if !drop { PushToTalkLink.shared.holdBackOpen(ms: engine.runner.holdBackMs) }
+            // A long talk's window is at least the slip window (HoldSlip), so a press held again continues it.
+            if !drop { PushToTalkLink.shared.holdBackOpen(ms: engine.runner.releaseWindow("\(device)|\(key)").ms) }
             lastEndAt = Date().timeIntervalSince1970 * 1000
             if !OwnMicLink.shared.release(drop: drop) {
                 // Push to Talk recorded it: a reply this hold kept paused follows its fate (only a
@@ -227,6 +316,7 @@ final class ButtonLink: ButtonHost {
             plugin?.send("action", ["action": "stop", "device": device, "button": key, "t": t])
         case .cancel:
             deadRepeatStop("cancelled")
+            slipCueDrop()
             listenDrop("cancelled")
             // Whoever started it: this button, another one, the Action button, Siri, the lock screen.
             let what = NativeDictation.act("cancel", why: "button")
@@ -281,11 +371,9 @@ final class ButtonLink: ButtonHost {
         case .resumeSpeaking:
             // The paused reply goes on in place; with none, the current agent's parked one goes on
             // from the sentence where it stopped (rule F), and the page is told it is not parked now.
+            // (Rule F's parked reply no longer resumes: a switch clears it, 2026-12-01.)
             if NowPlayingLink.shared.replyState == .paused {
                 NowPlayingLink.shared.handle(.play)
-            } else if let sid = currentSid, engine.store.parked(for: sid) != nil, let r = engine.store.unpark(sid) {
-                sayReply(r, why: "parked")
-                plugin?.send("unparked", ["sid": r.sid, "turn_id": r.turn, "index": r.from])
             }
         case .parkSpeaking:
             parkReply(device: device, key: key, t: t)
@@ -308,14 +396,23 @@ final class ButtonLink: ButtonHost {
                 if r == "stepped" { ButtonCue.speedTick() } else if r == "limit" { ButtonCue.speedLimit() }
             }
         case .playTop:
-            // A single press with nothing speaking or paused (rule A): the reply the page last had
-            // on top of its screen, from its start. None recorded: the runner gave the thud.
-            guard let r = engine.store.top else { return }
-            sayReply(r, why: "top")
+            // A single press with nothing speaking or paused (rule A, 2026-11-30): the latest
+            // message (ReplyRecord.latest), from its start. None: the runner gave the thud.
+            guard let r = latestToSay(peek: false) else { return }
+            sayReply(r, why: r.turn.hasPrefix("latest-") ? "latest-page" : "latest-heard")
+        case .pauseOtherMedia:
+            // A single tap, nothing of ours speaking or paused, another app's media playing
+            // (SingleTap, loop L-114): it pauses. Never started again by us, never a call.
+            pauseOtherMedia()
+        case .pauseOthersAtDown:
+            pauseOthersAtDown()
         case .afterTap:
             // A tap began inside the hold-back window: the held message waits for its taps.
             PushToTalkLink.shared.holdBackExtend()
+            slipCue.press(at: Self.nowMs()) // a long talk's end cue waits for what this press is
+            slipCueArmTimer()
         case .afterJoin:
+            slipCueJoin()
             // The first press inside the window, held: a slipped finger (2026-11-22). The held
             // message goes on in the talk beginning now (.begin follows): one message at its release.
             let joined = PushToTalkLink.shared.holdBackJoin()
@@ -326,6 +423,7 @@ final class ButtonLink: ButtonHost {
             // message silently (its "shh" at the send), two or more cancel it (deleted, the falling
             // cancel cue), a new hold (0) lets it go now. Nothing held any more: the soft thud.
             let v: HoldBackGate.Verdict = n == 0 ? .send : n == 1 ? .quiet : .cancel
+            if v == .cancel { slipCueDrop() } else { slipCueFlush("decided") }
             let held = PushToTalkLink.shared.holdBackDecide(v)
             if held && v == .cancel { NativeDictation.cancelCue() }
             if !held && n > 0 && pressSoundsOn { MainActor.assumeIsolated { _ = ActionTalk.shared.cues.button(.nothing) } }
@@ -410,7 +508,7 @@ final class ButtonLink: ButtonHost {
         }
     }
 
-    /// The page's ordered pins (setPins), the agents recently talked to (newest first) and
+    /// The page's ordered pins (setPins), the agents he has been talking to (newest first) and
     /// the ones a press count names: kept, and their name clips fetched for offline use.
     /// recent / agents nil: an older page that sends pins only (kept as they were).
     func setPins(_ pins: [ButtonPin], recent: [ButtonPin]? = nil, agents: [ButtonPin]? = nil) {
@@ -450,13 +548,64 @@ final class ButtonLink: ButtonHost {
         // listen_stop (app.js: the page plays both when a button's hold is released).
         // listen_stop answers the mic-open bloop: a press released before its bloop (the cue's gate
         // still waiting: a quick tap, or iOS still holding the mic) opened no mic, so no falling
-        // bloop; the nothing-recorded thud follows (a simulator test).
+        // bloop; the nothing-recorded thud follows (sixteenth build simulator test, 2026-11-19).
         // The own mic (OwnMic.swift) ends a talk the same way.
         let endsTalk = s == .release && (PushToTalkLink.shared.transmitting || OwnMicLink.shared.micOpen) && listen == nil
+        // A long talk on the always-on mic (HoldSlip, 2026-11-30): listen_stop waits for its slip
+        // window, so a press held again in it continues the message without "it went" in between.
+        // Push to Talk ends its transmission at the release (the session may go with it): as before.
+        let w = engine.runner.releaseWindow("\(device)|\(key)")
+        let slip = endsTalk && OwnMicLink.shared.micOpen && !PushToTalkLink.shared.transmitting && w.long && w.ms > 0
         MainActor.assumeIsolated {
             ActionTalk.shared.cues.button(s)
-            if endsTalk { ActionTalk.shared.cues.page("listen_stop") }
+            if endsTalk && !slip { ActionTalk.shared.cues.page("listen_stop") }
         }
+        if slip { slipCueArm(ms: w.ms) }
+    }
+
+    // MARK: a long talk's end cue (SlipCue)
+
+    private func slipCuePlay(_ why: String) {
+        PushToTalkLink.tele("slip-cue", ["act": "play", "why": why])
+        guard pressSoundsOn else { return }
+        MainActor.assumeIsolated { ActionTalk.shared.cues.page("listen_stop") }
+    }
+
+    private func slipCueArm(ms: Double) {
+        if slipCue.arm(at: Self.nowMs(), ms: ms) { slipCuePlay("older") }
+        PushToTalkLink.tele("slip-cue", ["act": "wait", "ms": Int(ms)])
+        slipCueArmTimer()
+    }
+
+    private func slipCueArmTimer() {
+        slipCueWork?.cancel()
+        slipCueWork = nil
+        guard let d = slipCue.deadline else { return }
+        let w = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.slipCueWork = nil
+            if self.slipCue.tick(at: Self.nowMs()) { self.slipCuePlay("window") }
+            self.slipCueArmTimer()
+        }
+        slipCueWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0.01, (d - Self.nowMs()) / 1000), execute: w)
+    }
+
+    private func slipCueFlush(_ why: String) {
+        if slipCue.flush() { slipCuePlay(why) }
+        slipCueArmTimer()
+    }
+
+    private func slipCueJoin() {
+        if slipCue.pending { PushToTalkLink.tele("slip-cue", ["act": "join"]) }
+        slipCue.join()
+        slipCueArmTimer()
+    }
+
+    private func slipCueDrop() {
+        if slipCue.pending { PushToTalkLink.tele("slip-cue", ["act": "drop"]) }
+        slipCue.drop()
+        slipCueArmTimer()
     }
 
     // MARK: the listening cue (PTTCueGate, 2026-11-16)
@@ -606,7 +755,7 @@ final class ButtonLink: ButtonHost {
             if talking { talking = false; downAt = nil; releaseTimeSoon() }
             let reason = d["reason"] as? String ?? "nothing was recorded; press again"
             fail(reason, device: "")
-            if held { deadRepeatStart(reason) } // still under the thumb: the same cue again until the release
+            if held { deadRepeatStart(reason) } // still under his thumb: the same cue again until he lets go
             return
         }
         if kind == "live" { deadRepeatStop("recovered") } // a recording really started: never a fail cue over it
@@ -626,11 +775,11 @@ final class ButtonLink: ButtonHost {
         }
     }
 
-    // MARK: a dead press under the thumb: the fail cue again until the release (DeadPressRepeat)
+    // MARK: a dead press under his thumb: the fail cue again until the release (DeadPressRepeat)
 
     private func deadRepeatStart(_ why: String) {
         let held = engine.runner.talking
-        guard DeadPressRepeat.wanted(held: held, stem: StemLink.shared.open, reason: why), deadRepeat.start(at: Self.nowMs()) else { return }
+        guard DeadPressRepeat.wanted(held: held, reason: why), deadRepeat.start(at: Self.nowMs()) else { return }
         holdTime() // the app keeps running while it sounds, locked too
         PushToTalkLink.tele("button-dead-repeat", ["phase": "start", "why": why, "everyMs": Int(DeadPressRepeat.everyMs),
                                                    "appState": PushToTalkLink.appState()])
@@ -691,6 +840,48 @@ final class ButtonLink: ButtonHost {
         engine.setWatch(WatchStatus(name: watchName, state: state, cue: cue, preview: preview))
     }
 
+    /// The latest message for a single press away (rule A): the app's own newer reply, else the
+    /// page's (its newest reply alone once said). peek: only asking (topReady), nothing noted.
+    private func latestToSay(peek: Bool) -> ReplyRecord? {
+        let page = engine.store.top
+        // Since 2026-12-03: never a reply from before his newest message to its session (sent by
+        // this app while the page was frozen), and the page's word without a top ("nothing new
+        // since his message") beats an older reply this app heard away (OldReplies).
+        let r = ReplyRecord.latest(page: page, heard: heardAway, current: currentSid, saidBefore: page.map { $0.sameKey == saidTopKey } ?? false,
+                                   judged: engine.store.judged, sent: engine.store.sentMarks)
+        if !peek, let r, let page, r.turn == page.turn { saidTopKey = page.sameKey }
+        return r
+    }
+
+    /// His message went out through this app (Push to Talk's outbox: a button, the Action button,
+    /// Siri, the lock screen, hands-free away; any thread): the replies of that session so far are
+    /// old for every general control (the owner, 2026-12-03), and a reply paused now never goes on.
+    static func noteSent(sid: String) {
+        let at = Date().timeIntervalSince1970 * 1000
+        DispatchQueue.main.async {
+            shared.engine.store.noteSent(sid, at: at)
+            if let h = shared.heardAway, h.sid == sid, h.at <= at { shared.heardAway = nil }
+            NowPlayingLink.shared.noteSent()
+        }
+    }
+
+    /// A reply this app got away from the page (any thread): BgVoice began saying it, or a reply
+    /// was pushed to the locked phone. A single press with nothing speaking says it again (rule A).
+    static func noteHeardAway(sid: String?, turn: String?, lines: [(Int, String)], voice: String?, speed: Double?, name: String?) {
+        guard let sid, !sid.isEmpty, let turn, !turn.isEmpty else { return }
+        var seen = Set<Int>()
+        let ls = lines.compactMap { i, t -> ReplyRecord.Line? in
+            let x = t.trimmingCharacters(in: .whitespacesAndNewlines)
+            return !x.isEmpty && seen.insert(i).inserted ? ReplyRecord.Line(index: i, text: x) : nil
+        }
+        guard !ls.isEmpty else { return }
+        let at = Date().timeIntervalSince1970 * 1000
+        DispatchQueue.main.async {
+            if let h = shared.heardAway, h.sid == sid, h.turn == turn, h.lines.count >= ls.count { return } // the same reply, nothing new
+            shared.heardAway = ReplyRecord(sid: sid, turn: turn, lines: ls, voice: voice, speed: speed, name: name, at: at)
+        }
+    }
+
     /// A reply arrived natively (any thread): the watch shows it and buzzes.
     static func watchReply(_ text: String?) {
         DispatchQueue.main.async { shared.watchNative(.replied, cue: .replied, preview: text ?? "") }
@@ -717,6 +908,15 @@ final class ButtonLink: ButtonHost {
             MainActor.assumeIsolated { _ = ActionTalk.shared.cues.button(.nothing) }
         }
         plugin?.send("failed", ["reason": why, "device": device])
+    }
+
+    /// The headset mic is lost (NativeAudio's silent-input ladder, V-068): fail()'s existing
+    /// cue, once per outage, nothing new: the two vibrations (the error haptic in front) and the
+    /// btn_nothing thud. The page does not know of it, so the thud plays in front too. Main.
+    func micLostCue() {
+        ButtonCue.fail()
+        guard pressSoundsOn else { return }
+        MainActor.assumeIsolated { _ = ActionTalk.shared.cues.button(.nothing) }
     }
 
     // MARK: background time (a press wakes the app for a few seconds; Push to Talk needs them)
@@ -770,8 +970,8 @@ enum ButtonCue {
     }
 
     /// Whether a vibration most likely ran, from how long iOS took to finish it: a played system
-    /// vibration lasts about 400 ms; one iOS dropped finishes at once (seen at 24
-    /// and 2 ms, with nothing felt). A reading, not a proof.
+    /// vibration lasts about 400 ms; one iOS dropped finishes at once (the 11:50 PM presses: 24
+    /// and 2 ms, and he felt nothing). A reading, not a proof.
     static func vibrated(ms: Int) -> Bool { ms >= 200 }
 
     private static var listenSound: SystemSoundID = 0
@@ -784,6 +984,7 @@ enum ButtonCue {
             guard let url = ActionOut.bundled("ptt_listen"),
                   AudioServicesCreateSystemSoundID(url as CFURL, &listenSound) == noErr else { return false }
         }
+        guard SpeakerGuard.shared.allows("button-listen") else { return true } // held: a sound, not on the speaker
         AudioServicesPlaySystemSound(listenSound)
         return true
     }
@@ -845,7 +1046,7 @@ final class ButtonSay: NSObject, AVAudioPlayerDelegate {
         guard !p.name.isEmpty, !FileManager.default.fileExists(atPath: url.path), !fetching.contains(p.clipKey),
               let base = NativeEventLog.shared.baseURL else { return }
         fetching.insert(p.clipKey)
-        PTTHTTP.tts(base: base, text: "\(p.name).", voice: p.voice, speed: p.speed) { data in
+        PTTHTTP.tts(base: base, text: "\(p.name).", voice: p.voice, speed: p.speed, path: "native-name-clip") { data in
             DispatchQueue.main.async {
                 self.fetching.remove(p.clipKey)
                 if let data, (try? NativeAudio.decode(data)) != nil { try? data.write(to: url, options: .atomic) }
@@ -903,6 +1104,8 @@ final class ButtonSay: NSObject, AVAudioPlayerDelegate {
     }
 
     private func play(_ data: Data) -> Bool {
+        // The speaker gate (SpeakerGate.swift): his headset went away, not his choice.
+        guard SpeakerGuard.shared.allows("button-say") else { return false }
         if NativeAudio.shared.engineHint {
             // One audio owner (build 18): the name and the beeps on VoiceCore's engine, with no
             // category change and no activation here (the session is the lock's, already active).
@@ -1033,6 +1236,13 @@ enum NativeDictation {
     }
 }
 
+/// A phone or FaceTime call is going on (CallKit's observer, read only): a button's tap never
+/// touches it (loop L-114: never answers or hangs up), and other media is not paused then.
+enum PhoneCallWatch {
+    private static let observer = CXCallObserver()
+    static var active: Bool { observer.calls.contains { !$0.hasEnded } }
+}
+
 // MARK: - plugin (Capacitor.Plugins.ButtonLink)
 
 @objc(ButtonLinkPlugin)
@@ -1095,8 +1305,16 @@ public class ButtonLinkPlugin: CAPPlugin, CAPBridgedPlugin {
         if let on = call.getBool("pressSounds") { m["pressSounds"] = on } // the press and release sounds switch (pressSound)
         if let on = call.getBool("doublePressNext") { m["doublePressNext"] = on } // a playing reply: a double press is the next message
         if let s = call.getDouble("holdBackSec") { m["holdBackSec"] = s } // the hold-back window after a talk's release
-        // {sid, turn_id, texts, voice, speed, name?}: the reply on top of the page's screen (rule A).
-        if let top = call.getObject("top") { m["top"] = plain(top) }
+        // {sid, turn_id, texts, latest_from, voice, speed, name?}: the page's latest message (rule A),
+        // and when it came (an app's own reply away after it wins, ReplyRecord.latest).
+        let now = Date().timeIntervalSince1970 * 1000
+        if let top = call.getObject("top") { m["top"] = plain(top); m["topAt"] = now }
+        // topSid (2026-12-03): the session the page judged, with a top or without one (nothing newer
+        // than his last message there): stamped now, so a reply the app heard away before this word
+        // is not "newer" than it (ReplyRecord.latest judged). An older page sends none.
+        if let s = call.getString("topSid"), !s.isEmpty { m["judgedSid"] = s; m["judgedAt"] = now }
+        // A single tap pauses another app's media (SingleTap; on unless the page sent it off).
+        if let on = call.getBool("pauseOtherMedia") { m["pauseOtherMedia"] = on }
         // The page is taking words now (a "Hey" message): kept in memory, renewed every 20 s while on.
         let listening = call.getBool("listening")
         // The page took over replies the app parked (rule F): clearParked true (all) or [sid].
@@ -1107,12 +1325,13 @@ public class ButtonLinkPlugin: CAPPlugin, CAPBridgedPlugin {
             for s in clear { self.link.engine.store.unpark(s) }
             if let listening { self.link.pageListening = (listening, Date()) }
             self.link.engine.setMap(m)
+            self.link.noteSwitch(why: "page") // the page switched sessions: the pause place goes
             call.resolve()
         }
     }
 
     /// {pins: [{sid, name, voice, speed}], recent?: [...], agents?: [...]}: the pinned agents in
-    /// the user's order (3 presses: the second), the agents recently talked to, newest first (a
+    /// his order (3 presses: the second), the agents he has been talking to, newest first (a
     /// double press swaps), and the agents a press count names.
     @objc func setPins(_ call: CAPPluginCall) {
         let list = { (k: String) -> [ButtonPin]? in (call.getArray(k) as? [JSObject]).map { ButtonPin.list($0.map { self.plain($0) }) } }
@@ -1132,13 +1351,13 @@ public class ButtonLinkPlugin: CAPPlugin, CAPBridgedPlugin {
         DispatchQueue.main.async { call.resolve(["acted": NativeDictation.act(kind, why: "page")]) }
     }
 
-    /// {id, name}: "Use as my button". iOS asks Allow / Deny on the phone first.
+    /// {id, name}: [the owner's words, omitted]. iOS asks Allow / Deny on the phone first.
     @objc func use(_ call: CAPPluginCall) {
         let id = call.getString("id") ?? ""
         let name = call.getString("name")
         DispatchQueue.main.async {
             self.link.engine.use(id: id, name: name) { r in
-                // The user's button: lock screen talk joins now (no switch; iOS asks its permission the first time).
+                // His button: lock screen talk joins now (no switch; iOS asks its permission the first time).
                 if case .success(let d) = r, d["already"] == nil { PushToTalkLink.shared.buttonPaired() }
                 self.answer(call, r)
             }
@@ -1217,58 +1436,5 @@ public class ButtonLinkPlugin: CAPPlugin, CAPBridgedPlugin {
             default: call.resolve(["ok": false])
             }
         }
-    }
-}
-
-/// AirPods stem presses: one press starts a talk, another finishes and sends it, and the double and
-/// triple taps do what they do elsewhere in the app. iOS gives them as remote commands
-/// (NowPlaying.swift): one press as play, pause or togglePlayPause, two as nextTrack, three as
-/// previousTrack. Here they become the Bluetooth button's own events (StemPress in OwnMicPure.swift):
-/// one press its down, the next its up; two and three that many quick presses. So the press bloop,
-/// the listening tone, the release bloop and whatever buttonmap.js gives the double and triple press
-/// are the button's. iOS does not say which device sent a command: the lock screen's and Control
-/// Center's play and pause do the same. Main thread.
-final class StemLink {
-    static let shared = StemLink()
-    private(set) var open = false
-    private var since: Double?
-    private var cap: DispatchWorkItem?
-
-    private static func nowMs() -> Double { Date().timeIntervalSince1970 * 1000 }
-
-    /// Held for the left-open rule (talking and under the cap); true when no toggle is open.
-    var held: Bool { StemPress.held(open: open, sinceMs: since, nowMs: Self.nowMs()) }
-
-    /// A remote command. false: not a stem gesture (the caller acts as before).
-    func command(_ cmd: String) -> Bool {
-        let g = StemPress.gesture(cmd)
-        guard g != .other else { return false }
-        if open && !ButtonLink.shared.engine.virtualDown { open = false; since = nil } // ended another way (a button, mute, the cap)
-        let evs = StemPress.events(g, open: open)
-        let wasOpen = open
-        open = g == .single ? !open : false
-        since = open ? Self.nowMs() : nil
-        cap?.cancel()
-        cap = nil
-        if open {
-            let w = DispatchWorkItem { [weak self] in
-                guard let self, self.open else { return }
-                self.open = false
-                self.since = nil
-                PushToTalkLink.tele("stem-cap", ["capMs": Int(StemPress.capMs), "lock": AudioSessionGuard.shared.lock.rawValue])
-                ButtonLink.shared.engine.virtualEvent(down: false) // the button's state; the recording was closed kept
-            }
-            cap = w
-            DispatchQueue.main.asyncAfter(deadline: .now() + StemPress.capMs / 1000 + OwnMicPress.unheldGraceMs / 1000 + 1.5, execute: w)
-        }
-        var key = ""
-        for e in evs {
-            if e.atMs <= 0 { key = ButtonLink.shared.engine.virtualEvent(down: e.down) } else {
-                DispatchQueue.main.asyncAfter(deadline: .now() + e.atMs / 1000) { ButtonLink.shared.engine.virtualEvent(down: e.down) }
-            }
-        }
-        PushToTalkLink.tele("stem-press", ["cmd": cmd, "gesture": g.rawValue, "wasOpen": wasOpen, "open": open, "events": evs.count,
-                                           "key": key, "lock": AudioSessionGuard.shared.lock.rawValue, "appState": PushToTalkLink.appState()])
-        return true
     }
 }

@@ -17,9 +17,9 @@
 // is in the background the page hands playback back to <audio> elements. The page drives
 // this with setOwner({native}).
 //
-// Background capture: handing the audio to WebKit on
-// every hide stopped a recording in progress (hands-free, mid-sentence,
-// the user switched apps; WebKit's <audio> took the session as Playback, the route lost its input
+// Background capture (2026-11-11, build after 2611091604): handing the audio to WebKit on
+// every hide stopped a recording in progress (2026-11-10 21:40: hands-free, mid-sentence,
+// he switched apps; WebKit's <audio> took the session as Playback, the route lost its input
 // and the shell tore the engine down; 8 s of words never recorded). Before native audio the
 // shell's getUserMedia capture kept running in the background and when locked. Now a page
 // that knows about it (fvNative.capture.background) calls background({keep: true}) as it is
@@ -42,8 +42,8 @@
 //    the category. Interruptions, media resets and configuration changes rebuild the
 //    engine and continue from where playback was.
 //
-// Threads and app state (a freeze): the user switched apps while an agent was
-// thinking, came back, and the app froze until it was force-quit. The page became visible
+// Threads and app state (2026-11-09 15:14 freeze): the owner switched apps while an agent was
+// thinking, came back, and the app froze until he force-quit it. The page became visible
 // while UIKit still reported the app in the background with our session interrupted by the
 // other app, asked for native audio, and the engine build (session activation, voice
 // processing, engine start) ran on the main thread and never returned: no touches, no
@@ -59,8 +59,8 @@
 //    (resumeNow: session active, engine rebuilt if it stopped, was interrupted or waited,
 //    players rescheduled), reported to the page as audioResumed / audioResumeFailed.
 //
-// VoiceCore ("core" = voicecore, the default): one owner, engines that live as
-// long as the app, the way calling apps do it. Measured on a phone: a cold press took 4.2 s
+// VoiceCore (2026-11-11, "core" = voicecore, the default): one owner, engines that live as
+// long as the app, the way calling apps do it. Measured on his phone: a cold press took 4.2 s
 // typical (17.8 s slow), a warm one 65 to 102 ms; return from background and interruptions
 // were the top failure causes. The legacy code below rebuilt the engine (and re-enabled
 // voice processing) on every capture start or stop while a reply played, after 20 s idle,
@@ -168,8 +168,8 @@ public class AgentAudioPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     /// Engine and session work runs on NativeAudio's own queue, never on the main thread
-    /// (an engine start on the main thread right after a return from another app never
-    /// returned; the whole app froze until it was force-quit). While a
+    /// (2026-11-09 15:14: an engine start on the main thread right after a return from
+    /// another app never returned; the whole app froze until the owner force-quit it). While a
     /// call on that queue is stuck, every call is refused at once (EHUNG) instead of waiting
     /// behind it, so the page can fall back to WebKit audio.
     private func onAudio(_ call: CAPPluginCall, _ op: String, _ body: @escaping (CAPPluginCall) -> Void) {
@@ -377,7 +377,7 @@ final class NativeAudio {
     // App phase (queue). The audio hardware is only started while the app is active: back
     // from another app, UIKit says "will enter foreground" and the page becomes visible while
     // the app is still in the background state, with our session interrupted by the other
-    // app. Starting the engine then (on the main thread) never returned.
+    // app. Starting the engine then (2026-11-09 15:14:31, on the main thread) never returned.
     private var appActive = false
     private var appBackground = false
     /// Hardware work that waits for the app to be active (why it was asked for).
@@ -487,8 +487,8 @@ final class NativeAudio {
     private var stallTimer: DispatchSourceTimer?
     private var interruptedAt: Date?
     private var configChanges = 0
-    // The always-on mic (OwnMic.swift): the mic simply stays on.
-    // The duplex engine keeps its input running for presses away from the app, also with the mic
+    // The always-on mic (OwnMic.swift, 2026-11-19, the owner: [the owner's words, omitted]):
+    // the duplex engine keeps its input running for presses away from the app, also with the mic
     // off in the page. Its frames go nowhere: not to the page, not to the backlog. Only the
     // pre-roll ring holds the last 2.0 s, and a press's frame sink (PTTCapture) the press itself.
     // The input is started only with the app in front (Apple forbids a start in the background);
@@ -514,7 +514,7 @@ final class NativeAudio {
     /// One start attempt in the background: an interruption ended with shouldResume (OwnMicLink).
     private var standbyBgTry = false
     private var standbyStarts = 0
-    /// The always-on mic wants the input now (not while the user types: the keyboard's dictation has it).
+    /// The always-on mic wants the input now (not while he types: the keyboard's dictation has it).
     private var standbyInput: Bool { isCore && standbyWanted && !typingNow }
     /// The duplex engine is the active one and runs (queue).
     private var duplexRunningNow: Bool { if let d = duplex, engine === d, d.isRunning { return true }; return false }
@@ -547,7 +547,25 @@ final class NativeAudio {
     private var silentGuard = true
     #endif
     private var inputPreferenceSet = false // setPreferredInput by the ladder: cleared when idle
-    private var phoneMicFallback = false
+    // Never the phone's mic with a headset in use (V-068; HeadsetRoute in MicRecoveryPure.swift).
+    // Queue: the route rule, its last answer, when the headset mic was last selected.
+    private var headsetRoute = HeadsetRoute()
+    private var routeChoice: HeadsetRoute.Choice = .phone
+    private var lastHeadsetSelect = Date.distantPast
+    /// Queue: capture starts held until the headset mic sounds (HeadsetWait), and their timer.
+    private var soundWaiters: [(Result<[String: Any], NativeAudioError>) -> Void] = []
+    private var soundWaitWork: DispatchWorkItem?
+    private var soundWaitSince: Date?
+    /// Queue: the duplex engine gone while the mic is wanted, in the background (MicRetry).
+    private var micRetryWork: DispatchWorkItem?
+    private var micRetryN = 0
+    /// procQueue: frames held back from the page and every recording. holdDeaf: the headset
+    /// mic is lost (its first buffer with sound releases it: zeros carry no words, so none are
+    /// lost); holdPhoneMic: a headset is in use but the input is the phone's mic; soundSignal:
+    /// a held start waits for the first buffer with sound.
+    private var holdDeaf = false
+    private var holdPhoneMic = false
+    private var soundSignal = false
     // Interruption with no end (queue): checked every 2 s while the app is open.
     private var interruptPoll: DispatchSourceTimer?
     private var interruptRefusals = 0
@@ -555,7 +573,7 @@ final class NativeAudio {
     /// What a waiting capture start waits for (StartLimit.failure); under opLock.
     private var startBlocker = ""
 
-    // Headset rules (an AirPods handoff: the user's Macs took the AirPods seconds after the
+    // Headset rules (2026-11-11 AirPods handoff: his Macs took the AirPods seconds after the
     // app let the link go idle, and replies then played on the phone speaker for 17 minutes).
     // Queue only. Switches: routeGuard (fleetvoice.routeGuard), holdMinutes (fleetvoice.headsetHold).
     static let guardKey = "voicecore_route_guard"
@@ -569,7 +587,7 @@ final class NativeAudio {
     /// -1 also on the speaker (simulator test).
     private(set) var holdMinutes = UserDefaults.standard.object(forKey: NativeAudio.holdKey) as? Int ?? 0
 
-    // Conversation live (treated like a phone call): from a
+    // Conversation live (2026-11-11, the owner: [the owner's words, omitted]): from a
     // turn the page reports (conversation {live: true}: a press, Hey, hands-free, an utterance)
     // until Mic off is chosen (conversation {live: false}) or liveMinutes pass with no turn (capture start or stop, a reply starting
     // or ending). While live the duplex engine runs continuously, gate closed between turns,
@@ -580,14 +598,14 @@ final class NativeAudio {
     private var lastTurn: Date?
     private var liveSaid = false
 
-    // Typing (while text is typed the app releases the microphone, so Apple's built-in
-    // dictation still works). While the page's
+    // Typing (2026-11-11, the owner: [the owner's words, omitted]
+    // ). While the page's
     // text field has focus the duplex (voice-processing) engine stops: no input runs in this
     // process, so the keyboard's dictation can take the mic. The session stays active with the
     // same category (a category change costs a mute blip and re-picks the route); a reply plays
     // on the output engine (the "switch" path, position kept); in a live conversation with a
     // headset the output engine renders silence so the link stays with the phone (mode "on";
-    // "nohold": no silence). The live clock waits while the user types; a press, Push to Talk or the
+    // "nohold": no silence). The live clock waits while he types; a press, Push to Talk or the
     // field losing focus brings the mic back through coreEnsure (the same engine, no rebuild).
     // Mode: fleetvoice.typingMic ("on" default, "nohold", "off").
     static let typingKey = "voicecore_typing"
@@ -599,9 +617,7 @@ final class NativeAudio {
     private var liveTimer: DispatchSourceTimer?
     private var lastRouteHadHeadset = false
     private var lastHeadsetDesc = ""
-    private var headsetLostAt: Date?
-    private var routeHeld = false
-    private var speakerAccepted = false // a tap released the hold: the speaker is the user's choice
+    // The headset rule's state is the one speaker gate's (SpeakerGate.swift, 2026-11-30).
     private var lastActivity = Date()
     private var backgroundSince: Date?
     private var holdTimer: DispatchSourceTimer?
@@ -1442,6 +1458,17 @@ final class NativeAudio {
                 if loud { self.lastNonZeroUp = ProcessInfo.processInfo.systemUptime }
                 self.bufsSeen += 1
                 if !loud { self.zeroBufsSeen += 1 }
+                // Never record silence from a lost headset mic, never the phone's mic while a
+                // headset is in use (V-068): held back until the headset mic sounds.
+                if self.holdDeaf && loud && !self.holdPhoneMic { self.holdDeaf = false }
+                if self.holdDeaf || self.holdPhoneMic {
+                    self.pending.removeAll(keepingCapacity: true)
+                    return
+                }
+                if loud && self.soundSignal {
+                    self.soundSignal = false
+                    self.queue.async { self.headsetMicSounds() } // before this buffer's frames
+                }
                 self.pending.append(contentsOf: UnsafeBufferPointer(start: ch, count: n))
             }
             let whole = (self.pending.count / 512) * 512
@@ -1531,7 +1558,7 @@ final class NativeAudio {
                 // listens: the always-on mic's press. No sink, no press: nothing is taken.
                 for f in self.frameSinks.values { f(data, seq, t) }
                 // The page and the backlog only while the page's own capture is on (a listening
-                // mode the user chose, a hold): the always-on mic alone sends nothing anywhere.
+                // mode he chose, a hold): the always-on mic alone sends nothing anywhere.
                 guard self.captureWanted else { return }
                 self.statEvents += 1
                 self.statFrames += whole / 512
@@ -1639,13 +1666,12 @@ final class NativeAudio {
             lastActivity = Date()
             if lastTurn != nil { lastTurn = Date() } // a reply extends a live conversation; it never starts one
         }
-        if isCore, routeGuard, !speakerAccepted, let lost = headsetLostAt, Date().timeIntervalSince(lost) < 600,
-           Self.speakerOnly(AVAudioSession.sharedInstance().currentRoute) {
-            // The headset went away (not by the user's choice) in the last 10 minutes: never start a
-            // reply on the speaker. The page holds (audioRouteLost) and keeps it unheard; a tap
-            // (speakerChosen) or the headset coming back lets it play.
+        if isCore, !SpeakerGuard.shared.allows("voicecore:\(id)") {
+            // The headset went away (not by his choice): never start a sound on the speaker
+            // (SpeakerGate.swift; no expiry since 2026-11-30). The page holds (audioRouteLost) and
+            // keeps it unheard; his choice (routeOK) or the headset coming back lets it play.
             s.playing = false
-            log("play held: the headset went away \(Int(Date().timeIntervalSince(lost))) s ago, output is the speaker")
+            log("play held: the headset went away \(Int(Date().timeIntervalSince1970 - SpeakerGuard.shared.heldAt)) s ago, output is the speaker")
             emitRouteLost(reason: "play on the speaker after the headset left", prev: lastHeadsetDesc, now: Self.routeName(AVAudioSession.sharedInstance().currentRoute))
             send("player", ["id": id, "type": "held", "reason": "headset"])
             return .success(["duration": s.duration, "held": true])
@@ -1732,7 +1758,7 @@ final class NativeAudio {
             n.scheduleBuffer(part, at: nil, options: [], completionCallbackType: .dataPlayedBack, completionHandler: ended)
         }
         s.startFrame = from
-        n.play()
+        n.play() // speaker-gate: exempt (schedule: only slots NativeAudio.play let start, gated there)
         if isCore { startRenderBeat() }
     }
 
@@ -1776,7 +1802,7 @@ final class NativeAudio {
     /// A Bluetooth button's Stop speaking (ButtonLink.swift), also with the page frozen: every
     /// clip playing here pauses where it is; the page, once it runs, stops its own queue.
     /// done (on the queue, after the pause): how many were playing. Also a recording starting
-    /// (VoiceBarge, ActionTalk.swift): the user's turn, every voice stops at once.
+    /// (VoiceBarge, ActionTalk.swift): his turn, every voice stops at once.
     func pauseAllPlayers(why: String, done: ((Int) -> Void)? = nil) {
         queue.async {
             let ids = self.slots.values.filter { $0.playing }.map { $0.id }
@@ -1860,9 +1886,10 @@ final class NativeAudio {
                 "engine": engine == nil ? "none" : engine === duplex ? "duplex" : engine === outEngine ? "output" : "legacy",
                 "duplexStarts": duplexStarts, "lastPress": lastPress, "formatDrops": procQueue.sync { formatDrops },
                 "configChanges": configChanges, "stallStep": stallStep, "externalCapture": externalCapture, "systemSession": systemOwnsSession,
-                "hold": holdMinutes, "holding": holding, "guard": routeGuard, "routeHeld": routeHeld, "sessionActive": sessionActive, "activations": activations, "live": conversationLive, "liveMinutes": liveMinutes,
+                "hold": holdMinutes, "holding": holding, "guard": routeGuard, "routeHeld": SpeakerGuard.shared.holding, "speakerAccepted": SpeakerGuard.shared.accepted, "sessionActive": sessionActive, "activations": activations, "live": conversationLive, "liveMinutes": liveMinutes,
                 "typing": typingNow, "typingMode": typingMode.rawValue, "typingCycles": typingCycles, "builtEngines": builds,
-                "silentGuard": silentGuard, "silentStep": silent.step.rawValue, "phoneMic": phoneMicFallback,
+                "silentGuard": silentGuard, "silentStep": silent.step.rawValue, "phoneMic": false,
+                "micOutage": silent.outage, "micRoute": routeChoice.name, "micRetries": silent.retries, "heldStarts": soundWaiters.count,
                 "interrupted": interruptedAt != nil,
                 "standby": standbyWanted, "standbyInput": standbyInput, "standbySession": "\(AudioSessionGuard.shared.standby)",
                 "duplexStandby": duplexStandby, "standbyStarts": standbyStarts, "preRollMs": preRoll.maxSamples / 16,
@@ -2203,8 +2230,8 @@ final class NativeAudio {
     private func coreCaptureStart(_ done: @escaping (Result<[String: Any], NativeAudioError>) -> Void) {
         if sessionMuted { return done(.failure(NativeAudioError(message: "muted: the microphone is off", code: "EMUTED"))) }
         if typingNow { typingEnds("capture start") } // a press takes the mic back (the page says so first)
-        if !captureWanted {
-            silent.reset(ProcessInfo.processInfo.systemUptime) // a new capture: a fresh try
+        let wasWanted = captureWanted
+        if !wasWanted {
             // The page listens now: with the pendant as the talk mic, it buzzes once (OmiPendant).
             DispatchQueue.main.async { OmiPendant.shared.listening(why: "page") }
         }
@@ -2213,6 +2240,15 @@ final class NativeAudio {
         if lastTurn != nil { lastTurn = Date() } // extends a live conversation; only the page starts one
         updateLive("capture start")
         stallStep = 0 // a press tries again even after the watchdog gave up
+        // Which mic may record (V-068): the headset's, selected again if the input is on the
+        // phone's mic while a headset is in use. A headset that left the route ends an outage.
+        let choice = routeCheck(select: true, restart: true)
+        if !choice.headsetPresent, silent.headsetLeft() { silentAct(.headsetGone) }
+        if !wasWanted {
+            // A new capture: a fresh try. A lost headset mic is tried again now (warm engine).
+            let a = silent.press(ProcessInfo.processInfo.systemUptime)
+            if a != .none, let d = duplex, engine === d, d.isRunning { silentAct(a) }
+        }
         let path: String
         if let d = duplex, engine === d, d.isRunning {
             path = "warm"
@@ -2225,9 +2261,169 @@ final class NativeAudio {
         }
         let at = Date()
         procQueue.sync { self.press = (at, path) }
-        if path == "warm" { return done(.success(captureInfo())) }
-        startWaiters.append(done)
+        // The headset mic not known to work: answered when it sounds, or failed (HeadsetWait).
+        let hold = HeadsetWait.hold(outage: silent.outage, choice: routeChoice)
+        if path == "warm" { return hold ? holdForHeadset(done) : done(.success(captureInfo())) }
+        if hold {
+            startWaiters.append { [weak self] r in
+                guard let self, case .success = r else { return done(r) }
+                self.holdForHeadset(done)
+            }
+        } else {
+            startWaiters.append(done)
+        }
         coreEnsure("capture start")
+    }
+
+    // MARK: never the phone's mic with a headset in use (V-068, 2026-12-05)
+
+    /// The route rule (HeadsetRoute) applied now. select: the input is on the phone's mic while
+    /// the headset is in use and offers its mic: select it (at most every 5 s); restart: and
+    /// restart a running duplex engine on it. Frames from the phone's mic are held back while
+    /// a headset is in use. Every change of answer is logged (voicecore-mic-route). Queue.
+    @discardableResult
+    private func routeCheck(select: Bool, restart: Bool) -> HeadsetRoute.Choice {
+        let s = AVAudioSession.sharedInstance()
+        let route = s.currentRoute
+        func port(_ p: AVAudioSessionPortDescription) -> HeadsetRoute.Port { .init(type: p.portType.rawValue, uid: p.uid, name: p.portName) }
+        let hfpAllowed = s.categoryOptions.contains(.allowBluetooth) || s.mode == .voiceChat
+        let c = headsetRoute.choose(outputs: route.outputs.map(port), current: route.inputs.map(port),
+                                    available: (s.availableInputs ?? []).map(port), hfpAllowed: hfpAllowed)
+        let held: Bool
+        switch c { case .select, .wait: held = true; default: held = false }
+        procQueue.sync {
+            self.holdPhoneMic = held
+            if c == .phone { self.holdDeaf = false } // no headset in use: nothing to hold for
+        }
+        if c != routeChoice {
+            let d: [String: Any] = ["choice": c.name, "was": routeChoice.name, "input": Self.routeNames(route.inputs),
+                                    "output": Self.routeNames(route.outputs),
+                                    "available": Self.routeNames(s.availableInputs ?? []), "hfpAllowed": hfpAllowed,
+                                    "outage": silent.outage, "capture": captureWanted, "appState": appStateName]
+            routeChoice = c
+            log("mic route: \(d)")
+            DispatchQueue.main.async { NativeEventLog.shared.send("voicecore-mic-route", d) }
+        }
+        if select, case .select(let uid) = c, Date().timeIntervalSince(lastHeadsetSelect) >= 5 {
+            lastHeadsetSelect = Date()
+            selectHeadset(uid, why: "route: input on the phone's mic with the headset in use", restart: restart)
+        }
+        return c
+    }
+
+    static func routeNames(_ ports: [AVAudioSessionPortDescription]) -> String {
+        ports.map { "\($0.portType.rawValue):\($0.portName)" }.joined(separator: ",")
+    }
+
+    /// Select the headset's mic (setPreferredInput); restart: a running duplex engine starts
+    /// again on it. Never while the system (Push to Talk) owns the session.
+    @discardableResult
+    private func selectHeadset(_ uid: String, why: String, restart: Bool) -> Bool {
+        let s = AVAudioSession.sharedInstance()
+        guard !systemOwnsSession, let p = s.availableInputs?.first(where: { $0.uid == uid }) else { return false }
+        do {
+            try SessionTrace.run("setPreferredInput(headset)", who: "voicecore.headset", ["why": why]) { try s.setPreferredInput(p) }
+        } catch {
+            log("select the headset mic failed: \(error.localizedDescription)")
+            return false
+        }
+        inputPreferenceSet = true
+        log("headset mic selected: \(p.portType.rawValue):\(p.portName) (\(why))")
+        let d: [String: Any] = ["step": "selectHeadset", "why": why, "port": "\(p.portType.rawValue):\(p.portName)",
+                                "input": Self.routeNames(s.currentRoute.inputs), "output": Self.routeNames(s.currentRoute.outputs),
+                                "appState": appStateName]
+        DispatchQueue.main.async { NativeEventLog.shared.send("voicecore-mic-route", d) }
+        if restart, let e = duplex, engine === e, e.isRunning {
+            e.stop()
+            coreRestart("headset mic selected")
+        }
+        return true
+    }
+
+    /// A capture start while the headset mic is not known to work: answered when it sounds
+    /// (onInput's first buffer with sound), or failed after HeadsetWait.seconds with the
+    /// existing start failure. Never answered on silence or on the phone's mic. Queue.
+    private func holdForHeadset(_ done: @escaping (Result<[String: Any], NativeAudioError>) -> Void) {
+        guard HeadsetWait.hold(outage: silent.outage, choice: routeChoice) else { return done(.success(captureInfo())) }
+        soundWaiters.append(done)
+        procQueue.sync { self.soundSignal = true }
+        noteBlocker("input")
+        guard soundWaitWork == nil else { return }
+        soundWaitSince = Date()
+        let r = AVAudioSession.sharedInstance().currentRoute
+        let d: [String: Any] = ["phase": "wait", "choice": routeChoice.name, "outage": silent.outage, "retries": silent.retries,
+                                "input": Self.routeNames(r.inputs), "output": Self.routeNames(r.outputs), "appState": appStateName]
+        log("capture start held for the headset mic: \(d)")
+        DispatchQueue.main.async { NativeEventLog.shared.send("voicecore-mic-hold", d) }
+        let w = DispatchWorkItem { [weak self] in self?.run("headset wait") { self?.headsetWaitOver() } }
+        soundWaitWork = w
+        queue.asyncAfter(deadline: .now() + HeadsetWait.seconds, execute: w)
+    }
+
+    /// The headset mic sounded (procQueue saw a buffer with sound, not held back): held starts
+    /// are answered, before that buffer's frames reach the page. Queue.
+    private func headsetMicSounds() {
+        soundWaitWork?.cancel()
+        soundWaitWork = nil
+        guard !soundWaiters.isEmpty else { return }
+        let w = soundWaiters
+        soundWaiters.removeAll()
+        noteBlocker("")
+        let ms = soundWaitSince.map { Int(Date().timeIntervalSince($0) * 1000) } ?? 0
+        soundWaitSince = nil
+        let d: [String: Any] = ["phase": "sound", "ms": ms, "starts": w.count, "choice": routeChoice.name,
+                                "input": Self.routeNames(AVAudioSession.sharedInstance().currentRoute.inputs), "appState": appStateName]
+        log("headset mic sounds after \(ms) ms: \(w.count) held start(s) answered")
+        DispatchQueue.main.async { NativeEventLog.shared.send("voicecore-mic-hold", d) }
+        let info = captureInfo()
+        for f in w { f(.success(info)) }
+    }
+
+    /// No sound from the headset mic in time: this recording fails (the page's existing
+    /// "no microphone input available"); the outage and its retries go on. Queue.
+    private func headsetWaitOver() {
+        soundWaitWork = nil
+        soundWaitSince = nil
+        guard !soundWaiters.isEmpty else { return }
+        let w = soundWaiters
+        soundWaiters.removeAll()
+        procQueue.sync { self.soundSignal = false }
+        let f = HeadsetWait.failure
+        let r = AVAudioSession.sharedInstance().currentRoute
+        let d: [String: Any] = ["step": "gaveUpRecording", "ms": Int(HeadsetWait.seconds * 1000), "starts": w.count,
+                                "choice": routeChoice.name, "outage": silent.outage, "retries": silent.retries,
+                                "input": Self.routeNames(r.inputs), "output": Self.routeNames(r.outputs), "appState": appStateName]
+        log("gave up for this recording: \(d)")
+        DispatchQueue.main.async { NativeEventLog.shared.send("voicecore-silent", d) }
+        for x in w { x(.failure(NativeAudioError(message: f.message, code: f.code))) }
+    }
+
+    /// The duplex engine is gone (a start that failed) while the mic is still wanted and the
+    /// app is in the background: build it again on MicRetry's backoff instead of waiting for
+    /// the app to open (2026-12-05 1:17 PM: 163 s). In front the page's own retries run. Queue.
+    private func scheduleMicRetry(_ reason: String) {
+        guard isCore, !appActive, (owned && captureWanted) || standbyInput, micRetryWork == nil,
+              micRetryN < MicRetry.maxTries else { return }
+        let n = micRetryN
+        micRetryN += 1
+        let delay = MicRetry.delay(n)
+        let w = DispatchWorkItem { [weak self] in
+            self?.run("mic retry") {
+                guard let self else { return }
+                self.micRetryWork = nil
+                let wanted = (self.owned && self.captureWanted) || self.standbyInput
+                guard wanted, !self.duplexRunningNow else { self.micRetryN = 0; return }
+                let r = AVAudioSession.sharedInstance().currentRoute
+                let d: [String: Any] = ["n": n + 1, "reason": reason, "delayS": delay, "appState": self.appStateName,
+                                        "input": Self.routeNames(r.inputs), "output": Self.routeNames(r.outputs)]
+                self.log("mic retry: \(d)")
+                DispatchQueue.main.async { NativeEventLog.shared.send("voicecore-mic-retry", d) }
+                self.coreEnsure("mic retry \(n + 1): \(reason)")
+                if self.duplexRunningNow { self.micRetryN = 0 } else { self.scheduleMicRetry(reason) }
+            }
+        }
+        micRetryWork = w
+        queue.asyncAfter(deadline: .now() + delay, execute: w)
     }
 
     /// Queue: the first input buffer after a capture start (press to first buffer).
@@ -2244,14 +2440,14 @@ final class NativeAudio {
     /// the mic is wanted, the output engine for playback with the mic off. Builds only an
     /// engine that does not exist; nothing wanted: the idle policy. Queue only.
     func coreEnsure(_ why: String, allowRebuild: Bool = true) {
-        let pageInput = owned && (captureWanted || (conversationLive && !typingNow)) // live: the call's I/O keeps running (not while the user types)
+        let pageInput = owned && (captureWanted || (conversationLive && !typingNow)) // live: the call's I/O keeps running (not while he types)
         let standbyIn = standbyInput // the always-on mic (OwnMic.swift)
         let input = pageInput || standbyIn
         let output = owned && slots.values.contains { $0.playing }
         if !input { inputWaitSince = nil }
         // The always-on mic alone has its own session (mixable, the iPhone's mic); the page's
         // listening has the one it always had. Only in front, and only when the input is wanted
-        // (nothing wanted: the session is left as it is, so muting never stops the user's music).
+        // (nothing wanted: the session is left as it is, so muting never stops his music).
         if (input || output) && appActive && !systemOwnsSession && !sessionMuted { coreShape(why) }
         guard input || output else { return coreIdle(why) }
         let systemActive = systemOwnsSession && systemSessionActive
@@ -2318,6 +2514,7 @@ final class NativeAudio {
                 return coreRebuild("start failed (\(why)): \(err)")
             } else {
                 coreDestroyDuplex("start failed")
+                scheduleMicRetry("start failed") // background: build again by itself (MicRetry)
             }
             lastStartError = "engine start: \(err)"
             return finishWaiters(error: NativeAudioError(message: "audio engine did not start: \(err)", code: "ESTART"))
@@ -2404,6 +2601,7 @@ final class NativeAudio {
         _ = activateSession()
         let isDuplex = e === duplex
         if isDuplex {
+            routeCheck(select: true, restart: false) // the headset's mic, never the phone's with a headset in use
             if !Self.inputRouteReady() && waitForInput(why) { return .waiting }
             let fmt = e.inputNode.outputFormat(forBus: 0)
             guard fmt.sampleRate > 0, fmt.channelCount > 0 else {
@@ -2427,6 +2625,7 @@ final class NativeAudio {
         }
         if isDuplex {
             duplexStarts += 1
+            micRetryN = 0
             inputSince = Date()
             silent.inputStarted(ProcessInfo.processInfo.systemUptime)
             lastBuild = Date() // the voice-processing stop right after a start is restarted at once
@@ -2476,6 +2675,7 @@ final class NativeAudio {
             if waitForInput(why) { return false }
             lastStartError = "no microphone input available"
             finishWaiters(error: NativeAudioError(message: "no microphone input available", code: "ENOINPUT"))
+            scheduleMicRetry("no input")
             return false
         }
         tapFormat = nil
@@ -2830,7 +3030,7 @@ final class NativeAudio {
         guard stallTimer == nil else { return }
         let t = DispatchSource.makeTimerSource(queue: queue)
         t.schedule(deadline: .now() + 1, repeating: 1)
-        t.setEventHandler { [weak self] in self?.run("stall check") { self?.checkStall(); self?.checkSilent(); self?.meterReplyLink() } }
+        t.setEventHandler { [weak self] in self?.run("stall check") { self?.checkRoute(); self?.checkStall(); self?.checkSilent(); self?.meterReplyLink() } }
         t.resume()
         stallTimer = t
     }
@@ -2884,7 +3084,7 @@ final class NativeAudio {
     /// A conversation is live: the duplex engine holds its voice-chat I/O like a call.
     var conversationLive: Bool {
         guard isCore, liveMinutes > 0, let t = lastTurn else { return false }
-        if typingNow { return true } // the clock waits while the user types (it restarts when typing ends)
+        if typingNow { return true } // the clock waits while he types (it restarts when typing ends)
         if slots.values.contains(where: { $0.playing }) { return true } // a reply playing always counts
         return Date().timeIntervalSince(t) < Double(liveMinutes) * 60
     }
@@ -2948,7 +3148,7 @@ final class NativeAudio {
         DispatchQueue.main.async { NativeEventLog.shared.send("voicecore-typing", d) }
     }
 
-    /// Push to Talk began a transmission (any thread): typing is over, the mic is for the user's voice.
+    /// Push to Talk began a transmission (any thread): typing is over, the mic is his voice's.
     func endTypingForTransmission() {
         async("typing over: push to talk") { [self] in
             guard typingNow else { return }
@@ -3038,28 +3238,24 @@ final class NativeAudio {
         if isCore, interruptedAt != nil { checkInterruption(.route) } // the other app let go of the route
     }
 
-    /// The headset rule: headset to speaker without the user asking pauses and holds; the headset
+    /// The headset rule: headset to speaker without his asking pauses and holds; the headset
     /// back within 30 s releases the hold.
     private func noteRoute(_ now: AVAudioSessionRouteDescription, prevHadHeadset: Bool, reason: String, prev: AVAudioSessionRouteDescription?) {
         let headsetNow = Self.hasHeadset(now)
         defer { lastRouteHadHeadset = headsetNow }
+        let heldAt = SpeakerGuard.shared.heldAt
+        let change = SpeakerGuard.shared.route(now, headsetBefore: prevHadHeadset, guardOn: isCore && routeGuard, reason: reason)
         if headsetNow {
             lastHeadsetDesc = Self.routeName(now)
-            speakerAccepted = false
-            if routeHeld {
-                routeHeld = false
-                let back = headsetLostAt.map { Date().timeIntervalSince($0) < 30 } ?? false
+            if case .release = change {
+                let back = Date().timeIntervalSince1970 - heldAt < 30
                 log("headset back (\(lastHeadsetDesc)) \(back ? "within 30 s: hold released" : "")")
                 if back { DispatchQueue.main.async { AudioSessionGuard.shared.emit?("audioRouteBack", ["now": Self.routeName(now)]) } }
             }
-            headsetLostAt = nil
             if holdWanted, !captureWanted, !slots.values.contains(where: { $0.playing }) { _ = coreHold("headset connected") }
             return
         }
-        guard prevHadHeadset, Self.speakerOnly(now), isCore, routeGuard else { return }
-        headsetLostAt = Date()
-        speakerAccepted = false
-        routeHeld = true
+        guard change == .hold else { return }
         var paused = 0
         for s in slots.values where s.playing {
             s.startFrame = currentFrame(s)
@@ -3082,12 +3278,11 @@ final class NativeAudio {
     }
 
     /// The page's hold was released by a tap (fvNative._release): playing on the speaker is
-    /// now the user's choice. Main thread.
+    /// now his choice. Main thread.
     func speakerChosen() {
         async("speaker chosen") { [self] in
-            if headsetLostAt != nil, !speakerAccepted { log("speaker chosen (a tap released the hold)") }
-            speakerAccepted = true
-            routeHeld = false
+            if SpeakerGuard.shared.holding { log("speaker chosen (his choice released the hold)") }
+            SpeakerGuard.shared.choose("phone")
         }
     }
 
@@ -3243,8 +3438,8 @@ final class NativeAudio {
     /// PTTCapture started (true) or stopped (false) a transmission's own engine. While it records,
     /// the frame watchdog and the silent-input guard leave this core's engine alone: a restart of
     /// the voice-processing engine inside a transmission took about 4.3 s and cost the recording
-    /// about 2.8 s of the user's words, every time it ran (four presses in the client log on two
-    /// builds; presses without the restart lost about 0.1 s).
+    /// about 2.8 s of his words, every time it ran (client.log 2026-11-18: 5:05, 7:24, 10:25 PM on
+    /// build 2611170012 and 11:06 PM on 2611181450; presses without the restart lost about 0.1 s).
     /// At the end the watchdog starts counting afresh (2 s grace before a restart).
     func setExternalCapture(_ on: Bool) {
         async("external capture") { [self] in
@@ -3294,8 +3489,8 @@ final class NativeAudio {
     }
 
     // MARK: interruption with no end (2026-11-12; decisions in MicRecoveryPure.swift)
-    // Another app took the audio and "ended" never came; a capture start then hung
-    // until the page gave up (12 s), and once the mic came back only after a tap. Now the
+    // Nov 11: another app took the audio and "ended" never came; a capture start then hung
+    // until the page gave up (12 s), and once the mic came back only after his tap. Now the
     // session is checked again, truthfully, on a talk request, on return to the foreground, on
     // a route change, when other apps' audio stops and every 2 s while the app is open; a
     // capture start that cannot have the audio is answered at once, and every start within
@@ -3414,16 +3609,27 @@ final class NativeAudio {
     }
 
     // MARK: silent input (2026-11-12; decisions in MicRecoveryPure.swift)
-    // Buffers that keep coming but hold nothing but zeros while the page has the mic: a
-    // Bluetooth hands-free mic did that for 10 to 15 s, five times in one day. Climb once per
+    // Buffers that keep coming but hold nothing but zeros while the page has the mic: his
+    // Bluetooth hands-free mic did that for 10 to 15 s, five times on Nov 11. Climb once per
     // episode: restart the input node of the same engine (input route selected again), rebuild
-    // (at most once a minute), the phone's own mic (a headset only), then say it gave up. The
-    // backlog and seq survive every step, so nothing already captured is lost. The page hears
-    // it as engineRestarted / captureStarted / audioRoute (its existing events) plus a
-    // silentInput state; the bridge as voicecore-silent.
+    // (at most once a minute; a headset only in front). On the phone's own mic it then says it
+    // gave up. A headset is never swapped for the phone's mic (V-068, 2026-12-05): the headset
+    // mic is lost (the failure cue once per outage, frames held back so nothing records
+    // silence, the page told "stalled") and tried again on a backoff until it sounds or the
+    // headset leaves the route. The backlog and seq survive every step, so nothing already
+    // captured is lost. The page hears it as engineRestarted / captureStarted / audioRoute /
+    // stalled (its existing events) plus a silentInput state; the bridge as voicecore-silent.
 
     /// Float sample size that is not zero in 16 bits (the page's frames).
     static let oneStep: Float = 1.0 / 32767
+
+    /// Once a second with the frame watchdog (queue), while the duplex engine runs: the route
+    /// rule (V-068), so frames from the phone's mic are held back while a headset is in use and
+    /// the headset's mic is selected again while the page captures.
+    private func checkRoute() {
+        guard isCore, let d = duplex, engine === d, d.isRunning else { return }
+        routeCheck(select: owned && captureWanted, restart: true)
+    }
 
     /// Once a second with the frame watchdog (queue).
     private func checkSilent() {
@@ -3432,13 +3638,16 @@ final class NativeAudio {
               restartWork == nil, pendingRebuild == nil, rebuildWork == nil, inputWaitSince == nil, interruptedAt == nil else { return }
         let now = ProcessInfo.processInfo.systemUptime
         let (nz, lastTap) = procQueue.sync { (lastNonZeroUp, lastTapAt) }
-        if nz > 0 { silent.sound(nz) }
+        // The phone's mic sounding while a headset is in use is no proof of the headset's mic.
+        let onHeadsetOrPhone = routeChoice == .headset || routeChoice == .phone
+        if nz > 0 && onHeadsetOrPhone { silent.sound(nz) }
         // Voice processing cancels our own playback to silence: not a deaf mic.
-        if bgVoiceBusy || slots.values.contains(where: { $0.playing }) { silent.sound(now) }
+        if bgVoiceBusy || slots.values.contains(where: { $0.playing }) { silent.sound(now, mic: false) }
         // No buffers at all is the frame watchdog's case (checkStall), not this one.
         guard Date().timeIntervalSince(lastTap) < 1 else { return }
         let m = inputMuted()
-        silentAct(silent.tick(now, capturing: captureWanted, headsetInput: !Self.builtInInput(), muted: m.app || m.vp, hfp: Self.hfpInput()))
+        silentAct(silent.tick(now, capturing: captureWanted, headsetInput: routeChoice.headsetPresent, muted: m.app || m.vp,
+                              hfp: Self.hfpInput(), canRebuild: appActive))
     }
 
     // Reply link (2026-11-23; telemetry only, ReplyLinkMeter in MicRecoveryPure.swift): how
@@ -3487,11 +3696,11 @@ final class NativeAudio {
     private func silentPageAsked() -> String {
         let now = ProcessInfo.processInfo.systemUptime
         let nz = procQueue.sync { lastNonZeroUp }
-        if nz > 0 { silent.sound(nz) }
+        if nz > 0 && (routeChoice == .headset || routeChoice == .phone) { silent.sound(nz) }
         let m = inputMuted()
         let hfp = Self.hfpInput()
         if m.app || m.vp, silent.silentFor(now) >= silent.zeroLimit(hfp: hfp) { return "muted" }
-        let a = silent.pageAsked(now, headsetInput: !Self.builtInInput(), muted: false, hfp: hfp)
+        let a = silent.pageAsked(now, headsetInput: routeChoice.headsetPresent, muted: false, hfp: hfp)
         if a != .none {
             silentAct(a)
             return "silent"
@@ -3514,16 +3723,27 @@ final class NativeAudio {
         case .rebuild(let ms):
             d = ["step": "rebuild", "ms": ms]
             coreRebuild("silent input \(ms) ms")
-        case .phoneMic(let ms):
-            d = ["step": "phoneMic", "ms": ms]
-            if usePhoneMic() {
-                if let e = duplex, e.isRunning { e.stop() }
-                coreRestart("silent headset mic: the phone's mic")
+        case .lost(let ms, let cue):
+            // Never the phone's mic: frames held back (no silence recorded), the page told
+            // (its existing "stalled"), the existing failure cue once per outage.
+            d = ["step": "lost", "ms": ms, "cue": cue]
+            procQueue.sync { self.holdDeaf = true }
+            state("stalled", ["ms": ms, "silent": true])
+            if cue { DispatchQueue.main.async { ButtonLink.shared.micLostCue() } }
+        case .retry(let n, let rebuild, let ms):
+            d = ["step": "retry", "n": n, "rebuild": rebuild, "ms": ms]
+            procQueue.sync { self.holdDeaf = true }
+            if rebuild {
+                coreRebuild("headset mic retry \(n)")
             } else {
-                d["step"] = "gaveUp"
-                d["why"] = "no phone mic"
-                state("stalled", ["ms": ms, "silent": true])
+                if let r = reselectInput() { d["reselected"] = r }
+                if let e = duplex, e.isRunning { e.stop() }
+                coreRestart("headset mic retry \(n)")
             }
+        case .headsetGone:
+            // The route has no headset now (case closed, another device): the phone's mic is right.
+            d = ["step": "headsetGone"]
+            procQueue.sync { self.holdDeaf = false }
         case .giveUp(let ms):
             d = ["step": "gaveUp", "ms": ms]
             state("stalled", ["ms": ms, "silent": true])
@@ -3532,12 +3752,16 @@ final class NativeAudio {
         }
         let s = AVAudioSession.sharedInstance()
         let m = inputMuted()
-        d["input"] = s.currentRoute.inputs.map { "\($0.portType.rawValue):\($0.portName)" }.joined(separator: ",")
+        d["input"] = Self.routeNames(s.currentRoute.inputs)
+        d["output"] = Self.routeNames(s.currentRoute.outputs)
         d["dataSource"] = s.inputDataSource?.dataSourceName ?? ""
         d["appMuted"] = m.app
         d["vpMuted"] = m.vp
         d["otherAudio"] = s.isOtherAudioPlaying
-        d["phoneMic"] = phoneMicFallback
+        d["phoneMic"] = false // never since 2026-12-05 (V-068)
+        d["route"] = routeChoice.name
+        d["outage"] = silent.outage
+        d["retries"] = silent.retries
         d["appState"] = appStateName
         log("silent input: \(d)")
         state("silentInput", d)
@@ -3586,11 +3810,19 @@ final class NativeAudio {
         return (app, vp)
     }
 
-    /// Select the current headset input again (the first step). Returns its type, or nil.
+    /// Select the headset input again (the first step, and every retry): the current one, or,
+    /// when the input sits on the phone's mic while the headset is in use, the headset's mic.
+    /// Never the phone's mic. Returns its type, or nil.
     private func reselectInput() -> String? {
         let s = AVAudioSession.sharedInstance()
-        guard !systemOwnsSession, let cur = s.currentRoute.inputs.first, cur.portType != .builtInMic,
-              let port = s.availableInputs?.first(where: { $0.uid == cur.uid }) else { return nil }
+        guard !systemOwnsSession else { return nil }
+        var port: AVAudioSessionPortDescription?
+        if let cur = s.currentRoute.inputs.first, cur.portType != .builtInMic {
+            port = s.availableInputs?.first(where: { $0.uid == cur.uid })
+        } else if case .select(let uid) = routeChoice {
+            port = s.availableInputs?.first(where: { $0.uid == uid })
+        }
+        guard let port else { return nil }
         do {
             try SessionTrace.run("setPreferredInput(headset)", who: "voicecore.reselect") { try s.setPreferredInput(port) }
             inputPreferenceSet = true
@@ -3601,31 +3833,13 @@ final class NativeAudio {
         }
     }
 
-    /// The headset mic stays dead: the phone's own mic for the rest of this conversation
-    /// (output stays where it is; with A2DP allowed a headset keeps playing).
-    private func usePhoneMic() -> Bool {
-        let s = AVAudioSession.sharedInstance()
-        guard !systemOwnsSession, let mic = s.availableInputs?.first(where: { $0.portType == .builtInMic }) else { return false }
-        do {
-            try SessionTrace.run("setPreferredInput(phone)", who: "voicecore.phonemic") { try s.setPreferredInput(mic) }
-        } catch {
-            log("phone mic refused: \(error.localizedDescription)")
-            return false
-        }
-        inputPreferenceSet = true
-        phoneMicFallback = true
-        return true
-    }
-
     /// Nothing wanted any more: iOS picks the input again (the headset, if it is there).
     private func clearInputPreference(_ why: String) {
         inputPreferenceSet = false
-        let was = phoneMicFallback
-        phoneMicFallback = false
         do { try SessionTrace.run("setPreferredInput(nil)", who: "voicecore.clear", ["why": why]) { try AVAudioSession.sharedInstance().setPreferredInput(nil) } } catch {
             log("clear input preference failed: \(error.localizedDescription)")
         }
-        log("input preference cleared (\(why))\(was ? ": the phone's mic fallback ends" : "")")
+        log("input preference cleared (\(why))")
     }
 
     // MARK: self-test hooks (simulator only: SelfTestLog under FV_SELFTEST_JS)
@@ -3668,9 +3882,7 @@ final class NativeAudio {
                 lastHeadsetDesc = "BluetoothA2DPOutput:Simulated AirPods"
                 noteRoute(AVAudioSession.sharedInstance().currentRoute, prevHadHeadset: true, reason: "simulated", prev: nil)
             } else if what == "headsetBack" {
-                headsetLostAt = nil // as noteRoute does when the headset is the output again
-                routeHeld = false
-                speakerAccepted = false
+                SpeakerGuard.shared.simulateHeadsetBack() // as noteRoute does when the headset is the output again
                 DispatchQueue.main.async { AudioSessionGuard.shared.emit?("audioRouteBack", ["now": "simulated"]) }
             } else if what == "interruptionBegan" {
                 // iOS stops the engine before it says so.

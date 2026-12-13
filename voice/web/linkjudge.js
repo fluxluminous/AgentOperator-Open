@@ -1,6 +1,6 @@
 // linkjudge.js: when is the link to the Mac down? Pure; the clock is injected.
 //
-// Measured: the phone reached a Mac through a Tailscale
+// 2026-11-19 (reconnect-causes-2026-11-19.md): the phone reached redmac through a Tailscale
 // relay that stalls for seconds at a time. ONE missed health poll (2 s timeout) marked the link
 // down: 32 link-downs in 3 hours, 17 of them while the stream stayed open and working, median
 // outage 6 s, 24 of 37 under 8 s. So the link is down only on sustained evidence: failed checks

@@ -6,7 +6,7 @@ install_updater.sh). One cycle:
 
 1. `git ls-remote origin refs/heads/main` (cheap). Same as HEAD: record "checked", done.
 2. Refuse, and say so in the status, when the checkout is not on main, has changed
-   tracked files, or has local commits main lacks. Never reset, stash or clean local work.
+   tracked files, or has local commits main lacks. Never reset, stash or clean his work.
 3. Fetch and fast-forward only.
 4. Restart this Mac's own fleet services (the dashboard; nothing else, never a session),
    only when the update changed a file under fleet/ (updater.json "restart_paths").
@@ -16,11 +16,13 @@ install_updater.sh). One cycle:
    only undoes our own fast-forward), restart again, and hold that commit as failed so it
    is not retried every 2 minutes; a newer commit on main is tried normally.
 
-studiomac (mode "voice") also serves the voice app. The bridge serves the web page from a
+redmac (mode "voice") also serves the voice app. The bridge serves the web page from a
 release folder that only voice/scripts/deploy.sh fills, so a fast-forward is safe there,
 but the updater refuses to pull until the running bridge says it serves from that folder.
-When voice/ changed, it starts `voice/scripts/deploy.sh --at-cap-gap` in the background
-(tests, then a gap with no recording) and records the result. Never --skip-tests.
+When voice/ changed, or a fleet/ module the bridge holds in its process (paneprompt.py,
+panesend.py, menuscreens.py ..., see bridge_fleet_paths), it starts
+`voice/scripts/deploy.sh --at-cap-gap` in the background (tests, then a gap with no
+recording) and records the result, naming the failed test when one fails. Never --skip-tests.
 
 Status: ~/.agentoperator/fleet/update-status.json (one small JSON object; the voice
 bridge reads it from every Mac for the app's one-line-per-machine view); history in
@@ -41,6 +43,7 @@ import fcntl
 import json
 import os
 import platform
+import re
 import subprocess
 import sys
 import time
@@ -262,7 +265,7 @@ def cycle(cfg: dict, fail_health: bool = False, retry: bool = False) -> dict:
     subject = g.out("log", "-1", "--format=%s", new)
     if not fail_health and not touches(g, head, new, cfg.get("restart_paths") or ["fleet/"]):
         # nothing the dashboard runs changed (voice/, docs/, ios/ ...): no restart, no health
-        # check. Its out-of-tree reads (templates/operator/CLAUDE.md, voice config) are read fresh per call.
+        # check. Its out-of-tree reads (docs/OPERATOR.md, voice config) are read fresh per call.
         log_event(event="updated", frm=short(head), to=short(new), subject=subject, restarted=False)
         out = update_status(checked_at=checked, updated_at=now_iso(), commit=short(new), subject=subject,
                             ok=True, state="updated", note="", failed_commit="",
@@ -298,22 +301,74 @@ def cycle(cfg: dict, fail_health: bool = False, retry: bool = False) -> dict:
                          failed_commit="" if fail_health else new, failed_at=now_iso())
 
 
-# ------------------------------------------------------------------ studiomac's voice deploy
+# ------------------------------------------------------------------ redmac's voice deploy
+
+_PY_LIT = re.compile(r"""["']([A-Za-z_]\w*)\.py["']""")
+_LOAD_CALL = re.compile(r"""\b_load\(\s*["']([A-Za-z_]\w*)["']""")
+_IMPORT = re.compile(r"^\s*(?:from\s+([A-Za-z_]\w*)\s+import\b|import\s+([A-Za-z_][\w ,]*))", re.M)
+
+
+def bridge_fleet_paths(repo) -> list:
+    """The fleet/ modules the voice bridge holds in its own process: loaded by path at first
+    use (fleet/paneprompt.py, panesend.py, ...) and then kept until the bridge restarts, plus
+    what those load in turn (paneprompt loads menuscreens.py, asks imports whenparse). Read from
+    the bridge's source, so a new load is covered without a list to keep. fleet/fleet.py is left
+    out: the bridge only runs it as a fresh subprocess, so it never holds old fleet.py code.
+    Dec 9, 2026: a fix in fleet/paneprompt.py alone was recorded as deployed while the running
+    bridge kept the old code, because only voice/ was compared."""
+    root = Path(repo)
+    fleet = root / "fleet"
+    bridge = root / "voice" / "bridge"
+
+    def known(name: str) -> bool:
+        return name != "fleet" and (fleet / f"{name}.py").is_file()
+
+    found, todo = set(), []
+    for f in sorted(bridge.rglob("*.py")) if bridge.is_dir() else []:
+        rel = f.relative_to(bridge).parts
+        if rel and rel[0] in ("tests", ".venv", "release", "logs"):
+            continue
+        try:
+            src = f.read_text(errors="replace")
+        except OSError:
+            continue
+        if "fleet" not in src.lower():
+            continue
+        for name in _PY_LIT.findall(src) + _LOAD_CALL.findall(src):
+            if known(name) and name not in found:
+                found.add(name)
+                todo.append(name)
+    while todo:
+        try:
+            src = (fleet / f"{todo.pop()}.py").read_text(errors="replace")
+        except OSError:
+            continue
+        names = _PY_LIT.findall(src) + _LOAD_CALL.findall(src)
+        for frm, imp in _IMPORT.findall(src):
+            names += [frm] if frm else [n.strip().split(" ")[0] for n in imp.split(",")]
+        for name in names:
+            if known(name) and name not in found:
+                found.add(name)
+                todo.append(name)
+    return [f"fleet/{n}.py" for n in sorted(found)]
+
 
 def maybe_voice_deploy(cfg: dict, g: Git, head: str):
-    """Start voice/scripts/deploy.sh in the background when voice/ changed since the last
-    deploy we started. One at a time; a failed one is not retried until main moves."""
+    """Start voice/scripts/deploy.sh in the background when voice/, or a fleet module the
+    bridge holds in its process (bridge_fleet_paths), changed since the last deploy we
+    started. One at a time; a failed one is not retried until main moves."""
     st = read_status()
     v = st.get("voice") or {}
     if v.get("state") == "deploying" and _alive(v.get("pid")):
-        return None
+        return flag_stuck_deploy(v)
     last = v.get("commit_full") or ""
     if last == head and v.get("state") in ("deployed", "failed"):
         return None
-    if last and v.get("state") == "deployed" and g.run("diff", "--quiet", last, head, "--", "voice/").returncode == 0:
+    watched = ["voice/", *bridge_fleet_paths(cfg.get("repo") or g.repo)]
+    if last and v.get("state") == "deployed" and g.run("diff", "--quiet", last, head, "--", *watched).returncode == 0:
         return update_status(voice=dict(v, commit_full=head, commit=short(head)))  # nothing voice-side changed
     if not last:
-        # first run: adopt the current commit as deployed (DevBot deployed it by hand)
+        # first run: adopt the current commit as deployed (OperatorLab deployed it by hand)
         return update_status(voice={"state": "deployed", "commit": short(head), "commit_full": head,
                                     "at": now_iso(), "message": "baseline"})
     p = _spawn([sys.executable, str(Path(__file__).resolve()), "voice-deploy", head],
@@ -324,6 +379,33 @@ def maybe_voice_deploy(cfg: dict, g: Git, head: str):
 
 _spawn = subprocess.Popen  # tests replace it
 
+# The longest a voice deploy can run: deploy.sh's test limit (20 min) and web tests, then at most
+# QUIET_CAP + the --at-cap-gap wait + margins (its drain curl gives up after 46.5 min), then the
+# restart. Past this the run is stuck, not slow (Dec 9, 2026: a pytest run sat idle for 49 min
+# while the status kept saying "tests, then the next gap with no recording").
+DEPLOY_STUCK_S = 75 * 60
+
+
+def flag_stuck_deploy(v: dict, now: float = None):
+    """Keep a running deploy's status truthful: past DEPLOY_STUCK_S it is marked stuck, with
+    how long it has run and its pid (state stays "deploying": it still holds the deploy slot
+    until it exits or is stopped). None while it is within the normal time."""
+    from datetime import datetime
+    try:
+        started = datetime.fromisoformat(v.get("at") or "").timestamp()
+    except ValueError:
+        return None
+    mins = int(((now if now is not None else time.time()) - started) // 60)
+    if mins * 60 < DEPLOY_STUCK_S:
+        return None
+    msg = (f"stuck: deploying for {mins} min, longer than any deploy takes "
+           f"(at most {DEPLOY_STUCK_S // 60} min); pid {v.get('pid')} may need stopping")
+    if v.get("stuck") and v.get("message") == msg:
+        return None
+    if not v.get("stuck"):
+        log_event(event="voice_deploy", commit=v.get("commit"), state="stuck", message=msg)
+    return update_status(voice=dict(v, stuck=True, message=msg))
+
 
 def _alive(pid) -> bool:
     try:
@@ -333,13 +415,36 @@ def _alive(pid) -> bool:
         return False
 
 
+def failure_line(stdout: str, stderr: str) -> str:
+    """What to show for a failed deploy: the first line naming what failed (deploy.sh's
+    "FAILED: web/tests/x.test.mjs (exit 1)", pytest's "FAILED tests/test_x.py::test_y - ..."),
+    else the last stderr line, else the last stdout line. The last stderr line alone was often a
+    stray warning or the test's tail, so the status never said which test broke."""
+    lines = [ln.strip() for ln in f"{stderr or ''}\n{stdout or ''}".splitlines() if ln.strip()]
+    for ln in lines:
+        if ln.startswith("FAILED"):
+            return ln[:200]
+    tail = ((stderr or "").strip().splitlines() or (stdout or "").strip().splitlines() or [""])[-1]
+    return tail[:200]
+
+
+def _owner() -> str:
+    """The owner's name from settings (ownername.py, next to this file), "the owner" when none
+    is set."""
+    try:
+        import ownername
+        return ownername.called("the owner")
+    except ImportError:  # pragma: no cover
+        return "the owner"
+
+
 def voice_deploy(cfg: dict, sha: str) -> int:
     repo = Path(cfg["repo"])
     p = subprocess.run(["bash", str(repo / "voice" / "scripts" / "deploy.sh"), "--at-cap-gap",
                         f"auto-update {short(sha)}"], capture_output=True, text=True, cwd=str(repo))
-    tail = ((p.stderr or "").strip().splitlines() or (p.stdout or "").strip().splitlines() or [""])[-1][:200]
+    tail = failure_line(p.stdout, p.stderr)
     state, msg = {0: ("deployed", "deployed"),
-                  3: ("deferred", "deferred: the owner was talking the whole time; will try again")}.get(
+                  3: ("deferred", f"deferred: {_owner()} was talking the whole time; will try again")}.get(
         p.returncode, ("failed", f"voice deploy failed (exit {p.returncode}): {tail}"))
     if p.returncode == 2:
         state, msg = "deployed", "deployed, but the voice service is not answering"

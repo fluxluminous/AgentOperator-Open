@@ -14,7 +14,7 @@ and serves `../web` at `/`.
 - Tests: `.venv/bin/python -m pytest -q` (no network).
 - Live smoke (bridge must be running): `.venv/bin/python smoke.py`.
 - Later, for the phone over HTTPS (not done in this slice): `tailscale serve --bg --https=8444 http://127.0.0.1:8010`
-  (do not use Tailscale Funnel; pick a free port).
+  (pick a free port; 443 and 8443 are taken by Funnel).
 
 ## Ownership rules
 
@@ -22,13 +22,13 @@ and serves `../web` at `/`.
   `permission_mode="bypassPermissions"`, `setting_sources=["user","project","local"]`, cwd = the session's cwd).
   New sessions use `session_id=<uuid>` (id known up front); existing ones use `resume=<id>`.
 - If `claude agents --json` shows a live pid on that sessionId that is not the bridge's own child and that pid
-  runs inside a tmux pane, attach starts relay mode (`app/relay.py`): the bridge types into
+  runs inside a tmux pane, attach starts relay mode (`app/relay.py`, see docs/STATUS.md): the bridge types into
   the pane and tails the JSONL, and never owns the process. Outside tmux, attach is refused with 409.
   If `claude agents --json` cannot be read, attach fails with 503 (fail safe).
 - New sessions must have a cwd under `~/code/AgentOperator/voice/scratch/` unless `allow_any_cwd=true`, which needs a paired device (`Authorization: Device <token>`).
 - Protected paths (`app/policy.py`): a session is not attachable (roster `attachable:false`, `reason:"protected path"`)
-  when its cwd is under `~/.agentoperator`, `~/.superorchestrator` or `~/code/AgentOperator`,
-  or any bot repo whose `cwd` is listed in an external launcher's yaml set as `orchestrator_yaml` (re-read when it changes).
+  when its cwd is under `~/.agentoperator`, `~/.superorchestrator`, `~/code/AgentOperator`, `~/code/The Orchestrator`,
+  or any bot repo whose `cwd` is listed in `~/code/The Orchestrator/launch-orchestrator.yaml` (re-read when it changes).
   A cwd that no longer exists gives `reason:"cwd missing"`. Attach and send return 409 `{detail, reason, cwd}`, and
   create refuses a protected cwd with 409. Overrides go in optional `config/policy.json` (see `policy.example.json`):
   `protected_paths` (replaces the list), `extra_protected_paths`, `orchestrator_yaml`, `idle_detach_minutes`.

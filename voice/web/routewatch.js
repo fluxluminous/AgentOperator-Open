@@ -1,13 +1,13 @@
-// routewatch.js: a reply never goes out of the phone's speaker because the user's headset was taken
+// routewatch.js: a reply never goes out of the phone's speaker because his headset was taken
 // away, and "speaking" means sound is coming out (iPhone app only).
 //
-// Observed: a Mac took the user's AirPods
+// 2026-11-11 (handoff airpods-speaker-switching-2026-11-11.md): a Mac took his AirPods
 // (automatic switching) while the phone app idled; iOS moved the route to the built-in
 // speaker without an "oldDeviceUnavailable" (a hijack is not an unplug), so the shell's
 // "headphones lost" hold never fired and 11 replies played on the speaker at low volume
 // while the pill said "speaking".
 //
-// What the shells at the time (builds 2611091604 = 63441de and 2611110051 = d628df9)
+// What the shells on his phone today (builds 2611091604 = 63441de and 2611110051 = d628df9)
 // let the page see, and all this module uses:
 //  - fvnative "audioRoute" {reason, outputs: [portType], inputs, headphones, category, mode,
 //    mixable, outputVolume}: on every route change (one per 300 ms burst, last reason only),
@@ -21,20 +21,21 @@
 //    lastRenderTime, so it only moves while the engine really renders. Polled here every
 //    500 ms while a native clip plays.
 // Not visible without a new native build: which headset (no UID), whether the route that
-// renders is one the owner hears (a speaker in a pocket renders fine), anything while the page is
+// renders is one he hears (a speaker in a pocket renders fine), anything while the page is
 // frozen in the background. A native render heartbeat (player {type: "rendering", id,
 // frames|rendered, port, uid}) is used as soon as a shell sends one: it replaces the polling.
 //
 // Rules:
-//  1. Route headset -> built-in speaker (or receiver) with no choice of the owner's: hold. The clip
+//  1. Route headset -> built-in speaker (or receiver) with no choice of his: hold. The clip
 //     playing pauses where it is, a clip about to start waits, cues are dropped (no noise on
 //     the speaker, no voice). After HOLD_BANNER_MS with something waiting, one line says
 //     "Your headphones switched away. Speech is paused so it does not play out loud." with "Play on this phone".
 //  2. The headset route comes back: the hold ends and what waited plays in order.
 //  3. "Play on this phone": the hold ends and the speaker is fine until a headset returns.
-//  3b. A successfully dictated message (not a bare press, not typed text) said
+//  3b. (2026-11-25, the owner: [the owner's words, omitted]
+//     ) A dictated message said
 //     after the hold began and accepted for sending ends it as "Play on this phone" does, on
-//     whatever route is current (no headset: the speaker; the user spoke, so is ready to listen).
+//     whatever route is current (no headset: the speaker; he spoke, so he is ready to listen).
 //     A press, a cancelled, empty or failed dictation, one moved to the text field, typed text,
 //     a session switch or a reply never do (clearsRouteHold).
 //  4. Speaker from the start (no headset seen this page): nothing changes.
@@ -43,10 +44,10 @@
 //     this page has seen position() move at all (a shell or fake that stubs it never trips it).
 // Browsers and the Mac app (no window.fvNative): nothing here runs.
 //
-// Observed: with the AirPods taken out,
+// 2026-11-30 (handoff speaker-after-headset-2026-11-30.md): he took the AirPods out at 8:34 AM,
 // the page held (route-lost) and "Play on this phone" was never pressed, yet the shell's
-// background voice said a held reply and then the operator's [attention] message out loud
-// a minute later. Two leaks: (a) a touch on the page (a swipe home) released the
+// background voice said a held reply and then the operator's [attention] message out loud at
+// 8:35 and 8:36. Two leaks: (a) a touch on the page (his swipe home, 8:35:08) released the
 // shell's own unplug hold, and the shell's _release told VoiceCore "routeOK" (speaker chosen),
 // so the native guard let BgVoice play on the speaker; (b) the hidden page handed the held reply
 // to the shell as "kept but not heard" (it was held, not lost). Rules since:
@@ -54,7 +55,7 @@
 //     makeAudio; tests/speakergate.test.mjs fails on a sound path that does not). The shell's
 //     background voice is not armed while it holds (app.js shellMaySpeak), and is disarmed when
 //     a hold begins while it is armed.
-//  7. Only the user's choices tell the shell the speaker is fine: "Play on this phone" and a dictated
+//  7. Only his choices tell the shell the speaker is fine: "Play on this phone" and a dictated
 //     send (rule 3b) post routeOK themselves (route-native-ok). A touch, a key, a send of typed
 //     text, a listen or a stalled clip may end the shell's own hold of WebKit audio, but never
 //     says routeOK (the shell's _release is wrapped: route-shell-release {why, routeOK: false}).
@@ -65,7 +66,7 @@ export const HOLD_BANNER_MS = 1200; // the 0.5 to 1.5 s speaker blip at a foregr
 export const SILENT_MS = 1500;
 const POLL_MS = 500;
 
-/** A port as the shell names it: "Speaker", or "BluetoothHFP:Alex's AirPods" (type, then name). */
+/** A port as the shell names it: "Speaker", or "BluetoothHFP:Casey's AirPods" (type, then name). */
 export const portType = (p) => String(p ?? "").split(":")[0];
 
 /** "headset" | "builtin" | "other" | "none" for a shell audioRoute (or {outputs}). */
@@ -87,13 +88,13 @@ export function clearsRouteHold({ uid = null, typed = false, text = "", outcome 
 
 /**
  * The route decision, pure. Each call returns {action: "hold" | "release" | null, ...}.
- * route(cls): an audioRoute; lost(prevPort): an audioRouteLost; playOnPhone(): the owner's choice.
+ * route(cls): an audioRoute; lost(prevPort): an audioRouteLost; playOnPhone(): his choice.
  */
 export class RouteDecider {
   constructor() {
     this.last = null; // last known class ("headset" | "builtin" | "other")
     this.holding = false;
-    this.phoneOk = false; // the owner chose the speaker; until a headset is back
+    this.phoneOk = false; // he chose the speaker; until a headset is back
   }
 
   route(cls) {
@@ -128,7 +129,7 @@ export class RouteDecider {
     return { action: "release", why: "phone" };
   }
 
-  /** A dictated message of the owner's went out (rule 3b): as playOnPhone, logged apart. */
+  /** A dictated message of his went out (rule 3b): as playOnPhone, logged apart. */
   voiceSent() {
     if (!this.holding) return { action: null };
     this.holding = false;
@@ -230,7 +231,7 @@ export class RouteWatch {
     this.holdFns.push(fn);
   }
 
-  /** Tell the shell the speaker is the owner's choice (rule 7): only "phone" and "voice" do. */
+  /** Tell the shell the speaker is his choice (rule 7): only "phone" and "voice" do. */
   confirmNative(why) {
     if (why !== "phone" && why !== "voice") return false;
     let ok = false;
@@ -354,7 +355,7 @@ export class RouteWatch {
     const ms = Date.now() - this.heldAt;
     const held = this.held();
     this.releasedAt = Date.now();
-    this.confirmNative(why); // the owner's choice only (rule 7): the native guard lets the speaker play
+    this.confirmNative(why); // his choice only (rule 7): the native guard lets the speaker play
     if (why === "phone") this.log("route-play-on-phone", { held, ms });
     else if (why === "voice") this.log("route-voice-sent", { held, ms });
     else this.log("route-back", { held, ms, to: (this.route?.outputs || []).join("+") });
@@ -382,7 +383,7 @@ export class RouteWatch {
     this.apply(this.decider.playOnPhone());
   }
 
-  /** A dictated message was sent (app.js, clearsRouteHold). saidAt: when it was said; words
+  /** A dictated message was sent (app.js, clearsRouteHold). saidAt: when he said it; words
    * said before the headset left (a kept recording sent later) do not end the hold. */
   voiceSent(saidAt = Date.now()) {
     if (!this.holding) return;

@@ -1,4 +1,4 @@
-"""A hook killed mid-delivery loses no fleet message.
+"""A hook killed mid-delivery loses no fleet message (2026-11-25).
 
 Under load the UserPromptSubmit hook hit its timeout after it had renamed the inbox to
 <sid>.jsonl.claim.<pid> and before it printed: the session got the "you have N unread"
@@ -29,7 +29,7 @@ def box(tmp_path, monkeypatch):
 
 
 def _row(text, ts, **more):
-    return json.dumps(dict({"from": "TrailBot", "text": text, "ts": ts}, **more)) + "\n"
+    return json.dumps(dict({"from": "TideOS", "text": text, "ts": ts}, **more)) + "\n"
 
 
 def _dead_pid() -> int:

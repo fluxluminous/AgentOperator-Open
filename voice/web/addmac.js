@@ -1,8 +1,8 @@
 // addmac.js: the "Add a Mac" sheet. Joins another Mac to the fleet from the app, with no
-// terminal: the owner names it and says how this Mac reaches it (account@name); the bridge does the
+// terminal: he names it and says how this Mac reaches it (account@name); the bridge does the
 // steps and this sheet shows each one in plain words. Bridge side: bridge/app/addmac.py.
 //
-// Only a paired device can add a Mac (approvals.js holds the pairing). When a step needs the owner
+// Only a paired device can add a Mac (approvals.js holds the pairing). When a step needs him
 // (that Mac's password once, a GitHub key, installing Claude Code, signing in to Claude) the
 // sheet shows just that. A password or a sign-in code goes to the bridge once and is cleared
 // from the page at once; nothing here stores it.
@@ -13,7 +13,7 @@ export const NAME_RE = /^[a-z0-9][a-z0-9-]{0,30}$/;
 export const TARGET_RE = /^(?:[A-Za-z0-9._-]{1,64}@)?[A-Za-z0-9][A-Za-z0-9.-]{0,252}$/;
 const POLL_MS = 1200;
 
-/** What the owner typed, made into a valid Mac name: lower case, spaces become dashes. */
+/** What he typed, made into a valid Mac name: lower case, spaces become dashes. */
 export function tidyMacName(raw) {
   return String(raw || "").toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "").replace(/^-+/, "").slice(0, 31);
 }

@@ -17,7 +17,8 @@ import Capacitor
 //   catch-up replays CoreMotion's history (queryActivityStarting) through the machine, so the
 //   verdict catches up then. A post that cannot reach the bridge is tried again at the next
 //   catch-up, tick or wake.
-// - Logs carry the verdict and the class only, never a place.
+// - Logs carry the verdict and the class only, never a place: driving-class at each class
+//   change (with CoreMotion's flags), driving-motion at each on or off with its reason.
 
 final class DrivingMotion {
     static let shared = DrivingMotion()
@@ -96,6 +97,10 @@ final class DrivingMotion {
         }
     }
 
+    /// The motion verdict while the detector owns driving mode (drivingAuto on), any thread: the
+    /// cue plan (CueLoudNow) takes it with the page's flag, which may be older while locked.
+    var drivingNow: Bool { auto && detector.driving }
+
     func status() -> [String: Any] {
         let d = detector
         return ["available": CMMotionActivityManager.isActivityAvailable(), "auto": auto, "auth": authWord,
@@ -158,20 +163,19 @@ final class DrivingMotion {
         manager.queryActivityStarting(from: Date(timeIntervalSince1970: from), to: Date(), to: .main) { [weak self] list, _ in
             guard let self else { return }
             var d = self.detector
-            let before = d.driving
-            for a in list ?? [] {
-                d.feed(at: a.startDate.timeIntervalSince1970, DrivingPure.classify(automotive: a.automotive, confidence: a.confidence.rawValue))
+            let step = { (at: Double, a: CMMotionActivity, src: String) in
+                let prev = d.cls
+                let c = DrivingPure.classify(automotive: a.automotive, stationary: a.stationary, confidence: a.confidence.rawValue)
+                if d.feed(at: at, c) { self.logVerdict(d, why: why, reason: DrivingPure.reason(driving: d.driving, from: prev)) }
+                if d.cls != prev {
+                    NativeEventLog.shared.send("driving-class", ["class": d.cls.rawValue, "from": prev.rawValue, "automotive": a.automotive,
+                                                                 "stationary": a.stationary, "confidence": a.confidence.rawValue, "src": src])
+                }
             }
-            if let a = live {
-                d.feed(at: max(a.startDate.timeIntervalSince1970, d.lastAt),
-                       DrivingPure.classify(automotive: a.automotive, confidence: a.confidence.rawValue))
-            }
-            d.settle(now: Date().timeIntervalSince1970)
+            for a in list ?? [] { step(a.startDate.timeIntervalSince1970, a, "replay") }
+            if let a = live { step(max(a.startDate.timeIntervalSince1970, d.lastAt), a, "live") }
+            if d.settle(now: Date().timeIntervalSince1970) { self.logVerdict(d, why: why, reason: DrivingPure.reason(driving: d.driving, from: d.cls)) }
             self.detector = d
-            if d.driving != before {
-                NativeEventLog.shared.send("driving-motion", ["driving": d.driving, "class": d.cls.rawValue, "why": why,
-                                                              "background": UIApplication.shared.applicationState != .active])
-            }
             self.post(why: why)
             self.schedule()
         }
@@ -188,10 +192,29 @@ final class DrivingMotion {
             var d = self.detector
             if d.settle(now: Date().timeIntervalSince1970) {
                 self.detector = d
-                NativeEventLog.shared.send("driving-motion", ["driving": d.driving, "class": d.cls.rawValue, "why": "tick",
-                                                              "background": UIApplication.shared.applicationState != .active])
+                self.logVerdict(d, why: "tick", reason: DrivingPure.reason(driving: d.driving, from: d.cls))
             }
             self.post(why: "tick")
+            self.schedule()
+        }
+    }
+
+    /// One line per on or off decision, with its reason.
+    private func logVerdict(_ d: DrivingDetector, why: String, reason: String) {
+        NativeEventLog.shared.send("driving-motion", ["driving": d.driving, "class": d.cls.rawValue, "why": why, "reason": reason,
+                                                      "background": UIApplication.shared.applicationState != .active])
+    }
+
+    /// Places.swift, entering a saved place: off at once if motion had turned it on (a value set
+    /// by hand while the detector says not driving is left alone), then tell the bridge.
+    func arrived() {
+        onMain {
+            guard self.auto else { return }
+            var d = self.detector
+            guard d.arrived(now: Date().timeIntervalSince1970) else { return }
+            self.detector = d
+            self.logVerdict(d, why: "place", reason: "arrived at a saved place")
+            self.post(why: "place")
             self.schedule()
         }
     }

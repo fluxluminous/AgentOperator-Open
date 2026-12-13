@@ -1,0 +1,24 @@
+
+
+∷ Remote Control disconnected — signed-in claude.ai account or
+  organization changed on this machine — run /remote-control to start a
+  session for the current account, or /login to switch back, then
+  /remote-control
+
+❯ /remote-control FitBot
+
+❯ [fleet] You have 1 unread fleet inbox message; they arrive with this prompt.
+  Please read and act on them.
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Continue this session as fleet@example.com?
+
+  Continuing this conversation in a new account shares its history, including
+  the files that Claude read, with that account. You won't be asked again
+  about sessions started as owner@example.com while you're logged in as
+  fleet@example.com.
+
+    Continue
+  ❯ Go Back
+
+
+  Enter to confirm · Esc to cancel

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { AlertGate, alertWords, catchUp, mountPhoneAlerts, MAX_AGE_MS } from "../phonealerts.js";
+import { AlertGate, alertWords, catchUp, mountPhoneAlerts, MAX_AGE_MS, promptBannerWords } from "../phonealerts.js";
 
 let n = 0;
 const pending = [];
@@ -16,9 +16,14 @@ const NOW = 1_800_000_000_000;
 const al = (id, over = {}) => ({ id, ts: NOW / 1000 - 60, priority: 2, text: "needs a look", sid: "s1", from: "Bot", ...over });
 
 test("words: the app's name for the session, else the alert's label, else a plain one", () => {
-  assert.equal(alertWords(al("a"), (sid) => (sid === "s1" ? "Quill" : "")), "Quill: needs a look");
+  assert.equal(alertWords(al("a"), (sid) => (sid === "s1" ? "Nick" : "")), "Nick: needs a look");
   assert.equal(alertWords(al("a")), "Bot: needs a look");
   assert.equal(alertWords(al("a", { sid: "", from: "" })), "An agent: needs a look");
+  // Dec 12: the name is said once ([the owner's words, omitted])
+  assert.equal(alertWords(al("a", { text: "bluemac is stopped at a prompt (x). Tap to answer." }), () => "bluemac"),
+    "bluemac is stopped at a prompt (x). Tap to answer.");
+  assert.equal(alertWords(al("a", { text: "2DBot needs your permission. Tap to answer." }), () => "2dbot"),
+    "2DBot needs your permission. Tap to answer.");
 });
 test("gate: priority 2 and 3 only", () => {
   const g = new AlertGate(mem());
@@ -57,19 +62,21 @@ test("catch-up: only the newest shows, the rest are marked handled", () => {
   assert.equal(catchUp(g, list, { nowMs: NOW }), null);
 });
 
-function rig({ visible = true, enabled = true, plugin = null, alerts = [] } = {}) {
-  const shown = [], opened = [], urls = [];
+function rig({ visible = true, enabled = true, plugin = null, alerts = [], token, raise } = {}) {
+  const shown = [], opened = [], urls = [], banners = [];
   const env = { visible, enabled };
   const pa = mountPhoneAlerts({
     gate: new AlertGate(mem()),
     enabled: () => env.enabled,
     visible: () => env.visible,
-    show: (text, sid) => shown.push([text, sid]),
+    show: (text, sid, approval) => (shown.push([text, sid]), banners.push(approval)),
     open: (sid) => opened.push(sid),
     plugin,
     fetchFn: async (u) => (urls.push(u), { ok: true, json: async () => ({ alerts }) }),
+    ...(token ? { token } : {}),
+    ...(raise ? { raise } : {}),
   });
-  return { pa, shown, opened, urls, env };
+  return { pa, shown, opened, urls, env, banners };
 }
 const live = (id, over = {}) => al(id, { ts: Date.now() / 1000, ...over });
 
@@ -103,6 +110,56 @@ test("front: off asks nothing; hand-over gives the shell the setting and the cur
   assert.equal(r.urls.length, 0);
   r.pa.handOver();
   assert.deepEqual(sent, [{ enabled: false, cursor: 0 }]);
+});
+test("hand-over gives the shell the pairing token when paired, for Allow and Deny on its notification", () => {
+  const sent = [];
+  const plugin = { state: async () => ({}), configure: (o) => sent.push(o) };
+  const r = rig({ plugin, token: () => "tok" });
+  r.pa.handOver();
+  assert.equal(sent[0].token, "tok");
+});
+test("an approval alert opens its card (Allow and Deny) and no text banner covers it", async () => {
+  const raised = [];
+  const r = rig({ raise: async (id) => (raised.push(id), true) });
+  r.pa.onEvent(live("a", { approval: "ab12" }));
+  await new Promise((res) => setTimeout(res, 0));
+  assert.deepEqual(raised, ["ab12"]);
+  assert.deepEqual(r.shown, []);
+  // caught up on coming back to the front: the same
+  const t = Date.now() / 1000;
+  const r2 = rig({ raise: async () => true, alerts: [al("b", { ts: t - 5, approval: "cd34" })] });
+  await r2.pa.front();
+  assert.deepEqual(r2.shown, []);
+});
+test("an approval this page does not know (or no raise) still shows the banner, naming the approval", async () => {
+  const r = rig({ raise: async () => false });
+  r.pa.onEvent(live("a", { approval: "ab12" }));
+  await new Promise((res) => setTimeout(res, 0));
+  assert.deepEqual(r.shown, [["Bot: needs a look", "s1"]]);
+  assert.deepEqual(r.banners, ["ab12"]);
+  const r2 = rig({ raise: async () => { throw new Error("x"); } });
+  r2.pa.onEvent(live("b", { approval: "ab12" }));
+  await new Promise((res) => setTimeout(res, 0));
+  assert.equal(r2.shown.length, 1);
+  const r3 = rig();
+  r3.pa.onEvent(live("c", { approval: "ab12" }));
+  assert.equal(r3.shown.length, 1);
+});
+
+test("a prompt banner: none for a session outside Agent Operator, Tap to answer only where a tap can", () => {
+  const w = "bluemac is stopped at a prompt (Claude Code login successful). Tap to answer.";
+  // his own Terminal session on bluemac: no persona, the app cannot open it
+  assert.equal(promptBannerWords(w, { session_id: "x", attachable: false, persona: null, machine: "bluemac" }), null);
+  // a fleet agent the app can open: unchanged
+  assert.equal(promptBannerWords("2DBot needs your permission. Tap to answer.", { attachable: true, persona: "2DBot" }),
+    "2DBot needs your permission. Tap to answer.");
+  // a fleet agent the app cannot open: where to answer it, no tap promise, no terminal words
+  const far = promptBannerWords("TideOS is stopped at a prompt (Pick a plan). Tap to answer.",
+    { attachable: false, persona: "TideOS", machine: "bluemac", machine_display: "Blue Mac" });
+  assert.equal(far, "TideOS is stopped at a prompt (Pick a plan). Answer it on Blue Mac.");
+  assert.ok(!/tmux|terminal/i.test(far));
+  // not in the roster yet: as it is (the card is looked for on the tap)
+  assert.equal(promptBannerWords(w, null), w);
 });
 
 await Promise.all(pending);

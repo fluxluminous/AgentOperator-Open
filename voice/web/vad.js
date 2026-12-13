@@ -74,12 +74,12 @@ const FRAME_MS = 32; // Silero v5: 512 samples at 16 kHz
 /** Audio kept from before the detector decides speech began, and prepended to every
  * utterance (wake check and normal send). The detector needs a few frames above the
  * threshold before it fires, so without this the first syllable ("Hey") is lost; the
- * transcriber then wrote "operator" or "he operator". vad-web keeps this as a
+ * transcriber then wrote "operator" or "he operator" (2026-11-09). vad-web keeps this as a
  * ring buffer of recent frames (preSpeechPadMs); the web mic and the native mic feed the
  * same detector (native: processFrame in _enqueue), so one setting covers both.
- * 800 ms: with 450 ms, "tell <agent>, ..." (phone on the table,
+ * 800 ms since 2026-11-10: with 450 ms, [the owner's words, omitted] (phone on the table,
  * speaker route) began inside "tell" (the stored clip opens at full speech level; with silence
- * prepended the transcriber hears "L <agent>"): a soft first word never reaches the 0.6
+ * prepended the transcriber hears "L fitbot"): a soft first word never reaches the 0.6
  * threshold, so the pad has to reach back past it. */
 export const PRE_ROLL_MS = 800;
 
@@ -203,13 +203,13 @@ export class HandsFreeVAD {
    * (native-engine.js), which declines while a start runs or frames still arrive; resolves
    * its verdict. A failed native rebuild is not followed by a stop and a second start (that
    * was two more engine builds); the caller's retry goes through the funnel again. */
-  async restart() {
+  async restart({ force = false } = {}) {
     if (this.native && !this._nativeOn) {
       await this.start(); // not capturing: a start (joins one in flight), nothing to rebuild
       return "start";
     }
     if (this.native && this._nativeOn && this.vad) {
-      const verdict = await nativeMic.restart("detector restart");
+      const verdict = await nativeMic.restart("detector restart", { force }); // force: a stuck "Starting..." (micwait.js)
       this.vad.frameProcessor.resume();
       this.running = true;
       return verdict;
@@ -242,7 +242,7 @@ export class HandsFreeVAD {
   }
 
   /** Library, wasm and model: built once and shared. A start going stale never discards
-   * it (that destroyed the newer start's detector, and the mic never came on). */
+   * it (2026-11-09: that destroyed the newer start's detector, and the mic never came on). */
   _build() {
     this._builder ||= new SharedBuild(() => this._makeDetector());
     return this._builder.get();

@@ -25,14 +25,15 @@ export const READY_MINUTES = [10, 30, 60, 120, 240];
 const LIVE_KEY = "fleetvoice.liveMinutes"; // native-engine.js reads it at load too
 
 // endTalk: how a talk started by a physical press (the Action button, the Lock Screen control, a
-// Bluetooth button's "Tap to start, tap to send") ends. "press" (the default: a talk started
-// by a physical press is ended by a physical press): it stays open and listening until the next press.
+// Bluetooth button's "Tap to start, tap to send") ends. "press" (the default since 2026-11-12,
+// The owner: [the owner's words, omitted]
+// ): it stays open and listening until the next press.
 // "pause": it also sends by itself after about 2.5 s of quiet. Sent to the app as endTalk, and
 // as autoSendPress (true for "pause") for a shell that reads only that. Siri and "Start talking"
 // always end by themselves (nothing to press). autoSend (older pages) is kept in step.
 // ignoreAccidental: a recording with no voice in it is thrown away (cancel sound), and a very
-// short one waits 3 s before it is sent so a press can take it back (default on: an
-// accidental press could otherwise send noise as a message).
+// short one waits 3 s before it is sent so a press can take it back (default on, 2026-11-11: an
+// accidental press in the workshop sent noise as a message).
 export const END_TALK = { press: "Stays open until I press again", pause: "Sends by itself after a pause" };
 export const DEFAULTS = { windowMs: 1500, endTalk: "press", autoSend: false, target: "screen", ignoreAccidental: true, slots: DEFAULT_SLOTS };
 
@@ -60,7 +61,16 @@ export function payload(settings, { activeId, sessions = [], lastSentTo = null, 
     .map((x) => ({ sid: x.session_id, name: String(nameOf(x.session_id) || x.name || ""), aliases: (x.aliases || []).filter(Boolean).map(String) }))
     .filter((a) => a.name);
   // The page's sound switches and level, so the app plays the same state sounds while it is away.
-  const snd = sounds ? { listenSound: sounds.listenSound !== false, waitSounds: sounds.waitSounds !== false, talkBack: sounds.talkBack !== false, cueLevelDb: Number(sounds.cueLevelDb) || -24 } : {};
+  // Driving mode and the louder tunables (cueplan.js) go too; an unset tunable goes as null (the app's default).
+  const snd = sounds ? { listenSound: sounds.listenSound !== false, waitSounds: sounds.waitSounds !== false, talkBack: sounds.talkBack !== false, cueLevelDb: Number(sounds.cueLevelDb) || -24, driving: sounds.driving === true } : {};
+  if (sounds) {
+    for (const k of ["cueLouderThinkingDb", "cueLouderListeningDb"]) {
+      const v = sounds[k];
+      snd[k] = v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v)) ? Number(v) : null;
+    }
+    // The pause for navigation directions (NavPause.swift): "driving", "always" or "off"; else null (the app's default, driving).
+    snd.pauseForNav = ["driving", "always", "off"].includes(sounds.pauseForNav) ? sounds.pauseForNav : null;
+  }
   const op = sessions.find((x) => x?.session_id && isOperator(x))?.session_id || "";
   const slots = resolveSlots(s.slots, { current: sid, pinned, lastSpoke: lastSpoke || "", operator: op, rows: rows || sessions, nameOf, voiceFor });
   return { ...s, autoSendPress: s.autoSend, sid, name: sid ? String(nameOf(sid) || "") : "", agents, slots, settleMs: s.windowMs, ...snd };
@@ -150,7 +160,7 @@ export function mountActionButton(ctx) {
     sec.innerHTML =
       "<h3>Action button</h3>" +
       '<button type="button" id="abInstall" class="row-button">Add the Action button shortcut</button>' +
-      '<p class="hint">Once: tap the row, then Add Shortcut. Then iPhone Settings &gt; Action Button &gt; Shortcut &gt; "AgentOperatorTalk". (Build it once on the Mac: python3 voice/ios/shortcuts/make_shortcut.py.) ' +
+      '<p class="hint">Once: tap the row, then Add Shortcut. Then iPhone Settings &gt; Action Button &gt; Shortcut &gt; "AgentOperatorTalk". ' +
       (status.slots
         ? "</p>" +
           '<p class="ab-help">Press until you hear what you want, then talk. Press again to send.</p>' +
@@ -161,7 +171,7 @@ export function mountActionButton(ctx) {
       `<label>A talk I start with a press <select id="abEnd">${Object.entries(END_TALK).map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></label>` +
       '<p class="hint" id="abEndHint">Stays open: it listens until you press the button again, then sends. After a pause: it also sends by itself after about 2.5 seconds of quiet. Siri and "Start talking" always send by themselves.</p>' +
       '<label>Talk goes to <select id="abTarget"><option value="screen">The session on screen</option><option value="operator">The operator</option><option value="last">The session I last spoke to</option></select></label>';
-    // Its timing and guards: in Settings' Developer box (devbox.js moves this section there).
+    // Its timing and guards: in Settings > Advanced (settingsfold.js moves this section there).
     const dev = document.createElement("section");
     dev.id = "actionButtonDevSection";
     dev.innerHTML =
@@ -306,7 +316,7 @@ export function mountActionButton(ctx) {
     // at once, as a hold on the mic (the app has already paused its players). why: VoiceBarge's
     // ("action-stop" is the Stop slot; a talk start pauses the reply until it ends, talkpause.js).
     if (e?.type === "barge") ctx.barge?.(e.why);
-    // The app came to the front with a recording open: it keeps going and sends when the owner stops.
+    // The app came to the front with a recording open: it keeps going and sends when he stops.
     if (e?.type === "handoff") ctx.flash?.("Still recording: it sends when you stop talking");
   });
   document.addEventListener("visibilitychange", () => {

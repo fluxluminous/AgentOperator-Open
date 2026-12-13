@@ -10,6 +10,17 @@ export PATH="$HOME/.cargo/bin:$HOME/.local/bin:/opt/homebrew/bin:$PATH"
 APP_NAME="Agent Operator"
 
 [ -d node_modules/@tauri-apps/cli ] || npm install --silent
+# The bridge the app loads when its settings file names none (DEFAULT_URL in lib.rs): this Mac's own
+# service, unless AO_BRIDGE_URL is set, or voice/config/site.json names one (mac.bridge_url, else
+# the phone's bridge_url). A release build for other people runs with no site.json.
+if [ -z "${AO_BRIDGE_URL:-}" ] && [ -f ../config/site.json ]; then
+  AO_BRIDGE_URL="$(python3 -c 'import json,sys
+d = json.load(open(sys.argv[1]))
+m = d.get("mac") if isinstance(d.get("mac"), dict) else {}
+u = str(m.get("bridge_url") or d.get("bridge_url") or "").strip()
+print(u.rstrip("/") + "/" if u else "")' ../config/site.json 2>/dev/null || true)"
+  [ -n "$AO_BRIDGE_URL" ] && export AO_BRIDGE_URL && echo "Default bridge: $AO_BRIDGE_URL (voice/config/site.json)"
+fi
 npx tauri build --bundles app
 
 app="src-tauri/target/release/bundle/macos/$APP_NAME.app"

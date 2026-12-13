@@ -1,9 +1,9 @@
 // Run: node web/tests/nowplaying-native.test.mjs
-// System media controls through the shell (web/nowplaying-native.js, NowPlaying.swift):
-// the switch, the reply state the card shows, the command mapping, the link's
+// System media controls through the shell (web/nowplaying-native.js, NowPlaying.swift,
+// 2026-11-11): the switch, the reply state the card shows, the command mapping, the link's
 // dedupe, and what the page says again after a pause, stop or next from Control Center while away.
 import assert from "node:assert/strict";
-import { NP_LINGER_MS, NativeNowPlaying, lingerOn, nowPlayingOn, remoteAction, replyState } from "../nowplaying-native.js";
+import { NP_LINGER_MS, NativeNowPlaying, lingerOn, navResumeHeld, navRewinds, nowPlayingOn, remoteAction, replyState } from "../nowplaying-native.js";
 import { BgVoiceLink, afterReturn } from "../bgvoice.js";
 
 let passed = 0;
@@ -33,6 +33,21 @@ await test("commands: only the transport's acts", () => {
   assert.equal(remoteAction("seek"), null);
 });
 
+await test("nav pause: a nav resume is held while he records; nothing else is", () => {
+  assert.equal(navResumeHeld({ by: "nav", act: "resume", recording: true }), true);
+  assert.equal(navResumeHeld({ by: "nav", act: "resume", recording: false }), false);
+  assert.equal(navResumeHeld({ by: "nav", act: "pause", recording: true }), false);
+  assert.equal(navResumeHeld({ by: undefined, act: "resume", recording: true }), false);
+  assert.equal(navResumeHeld({ by: "", act: "resume", recording: true }), false);
+});
+
+await test("nav pause: only a nav resume starts the sentence again; every other resume keeps the spot", () => {
+  assert.equal(navRewinds({ by: "nav", act: "resume" }), true);
+  assert.equal(navRewinds({ by: "nav", act: "pause" }), false);
+  assert.equal(navRewinds({ by: undefined, act: "resume" }), false);
+  assert.equal(navRewinds({ by: "", act: "resume" }), false);
+});
+
 await test("link: configure sends the switch; update is deduplicated; remote listener wired", async () => {
   const calls = [];
   let listener = null;
@@ -49,7 +64,7 @@ await test("link: configure sends the switch; update is deduplicated; remote lis
   assert.deepEqual(calls.map((c) => c[0]), ["configure", "update", "update"]);
   assert.deepEqual(calls[0][1], { on: false });
   assert.deepEqual(calls[1][1], { state: "playing", title: "Operator", player: "a3", backend: "native", next: true, previous: true });
-  // Nothing next: the shell greys Next out on the lock screen.
+  // Nothing next (2026-11-12): the shell greys Next out on the lock screen.
   link.update({ state: "paused", title: "Operator", player: "a3", next: false, previous: true });
   assert.equal(calls.length, 4, "a change of next is sent");
   assert.deepEqual([calls[3][1].next, calls[3][1].previous], [false, true]);
@@ -88,7 +103,7 @@ await test("disarm passes paused / stopped / skipped through; older shells give 
   assert.deepEqual(o.skipped, []);
 });
 
-// Seen once: the card went 2 s after the page let go, and Play in Control Center opened
+// 2026-11-12 13:30: the card went 2 s after the page let go, and Play in Control Center opened
 // Apple Music. After a reply ends the card stays paused a while, only while the page runs.
 await test("linger: the card stays paused after a reply ends, then goes; never on a frozen page", () => {
   assert.equal(replyState({ active: false, paused: false, armed: false, linger: true }), "paused");

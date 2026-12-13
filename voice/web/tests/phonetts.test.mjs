@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 const store = new Map();
 globalThis.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
 const { routeFor, voiceKind, fallbackText, clampSpeed, wavBlobFromBase64, ttsMode, phoneTtsAvailable, phoneClip, phoneOrMac, initPhoneTts, britishOnMac,
-  TTS_MODES, TTS_LABELS, TTS_HELP, _engine, _reset, notePhonemes, phonemesFor, effectiveMode, crashHeld } = await import("../phonetts.js");
+  TTS_MODES, TTS_LABELS, TTS_HELP, _engine, _reset, _setFresh, notePhonemes, phonemesFor, effectiveMode, crashHeld } = await import("../phonetts.js");
 
 let passed = 0;
 async function test(name, fn) {
@@ -105,9 +105,10 @@ globalThis.window = {
 const settle = () => new Promise((r) => setTimeout(r, 5));
 const synths = () => calls.filter((c) => c.op === "synthesize");
 
-await test("with the shell: default stays the Mac; nothing is synthesized or prepared", async () => {
+await test("with the shell, a device that ran the app before: stays the Mac (written down); nothing is synthesized or prepared", async () => {
   assert.equal(phoneTtsAvailable(), true);
   assert.equal(ttsMode(), "mac");
+  _setFresh(false);
   initPhoneTts({ log: (ev, d) => logs.push({ ev, ...d }), flash: (t) => flashes.push(t), voices: () => ["af_heart", "bm_daniel", "my:warm-mix", "jf_alpha", "af_heart"] });
   await settle();
   assert.equal(await phoneOrMac("Hello.", { voice: "af_heart", speed: 1 }, async () => "MAC"), "MAC");
@@ -115,6 +116,30 @@ await test("with the shell: default stays the Mac; nothing is synthesized or pre
   assert.equal(calls.filter((c) => c.op === "prepare").length, 0);
   assert.deepEqual(calls.find((c) => c.op === "configure"), { op: "configure", mode: "mac", british: "phone" });
   assert.equal(_engine().caution, true);
+  assert.equal(store.get("fleetvoice.ttsMode"), '"mac"', "an existing device keeps the Mac it used");
+});
+
+await test("a fresh install of the iPhone app starts on the phone and downloads the voice (Casey, 2026-12-05)", async () => {
+  // "both voice to text and text to voice should default to being local on the phone when first installed"
+  _reset();
+  store.delete("fleetvoice.ttsMode");
+  _setFresh(true);
+  const before = calls.length;
+  const ev = [];
+  initPhoneTts({ log: (e, d) => ev.push({ e, ...d }) });
+  await settle();
+  assert.equal(ttsMode(), "phone");
+  assert.equal(calls.slice(before).find((c) => c.op === "prepare")?.download, true);
+  assert.ok(ev.some((x) => x.e === "tts-mode-default" && x.mode === "phone" && x.fresh === true && x.download === true));
+  // His choice stays: a stored Mac on a fresh install is kept, and nothing downloads.
+  _reset();
+  store.set("fleetvoice.ttsMode", '"mac"');
+  const n = calls.length;
+  initPhoneTts({ log: (e, d) => logs.push({ ev: e, ...d }), flash: (t) => flashes.push(t) }); // the shared loggers again
+  await settle();
+  assert.equal(ttsMode(), "mac");
+  assert.equal(calls.slice(n).filter((c) => c.op === "prepare").length, 0);
+  _setFresh(null);
 });
 
 await test("phone mode, ready: the clip comes from the phone with the page's voice and clamped speed; tts-local has no words", async () => {
@@ -152,7 +177,7 @@ await test("the Mac's phonemes (a sentence event's ph) go to the shell with that
   assert.deepEqual(synths().at(-1), { op: "synthesize", text: "Not from a live event.", voice: "af_heart", speed: 1 });
   const t = logs.filter((l) => l.ev === "tts-local").at(-1);
   assert.equal(t.ph, false);
-  assert.equal(t.g2p, "phone"); // this fake shell, like older builds, answers no g2p
+  assert.equal(t.g2p, "phone"); // this fake shell, like build 2611181450, answers no g2p
 });
 
 await test("a blended voice goes to the Mac and says so once", async () => {
@@ -165,6 +190,70 @@ await test("a blended voice goes to the Mac and says so once", async () => {
   assert.ok(logs.filter((l) => l.ev === "tts-local" && l.where === "mac").every((l) => l.voice !== "my:warm-mix"), "blend names are not logged");
   // A plain voice right after still comes from the phone.
   assert.equal((await phoneOrMac("Plain again.", { voice: "af_heart", speed: 1 }, async () => "MAC")).type, "audio/wav");
+});
+
+await test("a shell that makes blends (2026-12-06): a known blend is made on the phone with its recipe; others still go to the Mac", async () => {
+  const { syncPhoneVoices, phoneCanCover, blendRecipe, phoneBlends } = await import("../phonetts.js");
+  const vm = [["am_michael", 0.5], ["am_fenrir", 0.3], ["bm_george", 0.2]];
+  const list = [{ id: "my:sketch-maker", custom: true, parts: vm }, { id: "my:tokyo", custom: true, parts: [["af_heart", 0.5], ["jf_alpha", 0.5]] }];
+  // Pure: routing with and without the shell's blends.
+  const ready = { state: "ready" };
+  assert.deepEqual(routeFor("phone", ready, "my:sketch-maker", { blends: false, recipe: vm }), { where: "mac", why: "blend" }, "an older shell: the Mac");
+  assert.deepEqual(routeFor("phone", ready, "my:sketch-maker", { blends: true, recipe: null }), { where: "mac", why: "blend" }, "recipe unknown: the Mac");
+  assert.deepEqual(routeFor("phone", ready, "my:sketch-maker", { blends: true, recipe: vm }), { where: "phone" });
+  assert.deepEqual(routeFor("phone", { state: "loading" }, "my:sketch-maker", { blends: true, recipe: vm }), { where: "mac", why: "loading" });
+  assert.deepEqual(routeFor("phone", ready, "my:tokyo", { blends: true, recipe: list[1].parts }), { where: "mac", why: "language" });
+  assert.deepEqual(routeFor("phone", ready, "my:sketch-maker", { blends: true, recipe: vm, britishMac: true }), { where: "phone" }, "American-led: the British switch leaves it");
+  assert.deepEqual(routeFor("phone", ready, "my:b", { blends: true, recipe: [["bm_george", 0.6], ["am_puck", 0.4]], britishMac: true }), { where: "mac", why: "british" });
+  assert.deepEqual(blendRecipe("mix:af_heart=0.6,am_michael"), [["af_heart", 0.6], ["am_michael", 1]]);
+  assert.deepEqual(blendRecipe("my:sketch-maker", list), vm);
+  assert.equal(blendRecipe("my:nope", list), null);
+  assert.equal(blendRecipe("af_heart", list), null);
+
+  window.fvNative.tts.blends = true;
+  assert.equal(phoneBlends(), true);
+  flashes.length = 0;
+  initPhoneTts({ log: (ev, d) => logs.push({ ev, ...d }), flash: (t) => flashes.push(t), voices: () => ["af_heart", "my:sketch-maker", "my:gone", "jf_alpha"], blends: () => list });
+  await settle();
+  listeners.engine({ state: "ready", progress: 1 });
+  const blob = await phoneOrMac("Made on the phone.", { voice: "my:sketch-maker", speed: 1 }, async () => "MAC");
+  assert.equal(blob.type, "audio/wav");
+  assert.deepEqual(synths().at(-1), { op: "synthesize", text: "Made on the phone.", voice: "my:sketch-maker", speed: 1, parts: vm });
+  const t = logs.filter((l) => l.ev === "tts-local").at(-1);
+  assert.equal(t.where, "phone");
+  assert.equal(t.voice, "blend");
+  assert.equal(t.blend, "my:sketch-maker");
+  // An inline mix carries its own recipe: no parts sent.
+  await phoneOrMac("Inline.", { voice: "mix:af_heart=0.6,am_michael=0.4", speed: 1 }, async () => "MAC");
+  assert.deepEqual(synths().at(-1), { op: "synthesize", text: "Inline.", voice: "mix:af_heart=0.6,am_michael=0.4", speed: 1 });
+  // A blend the page has no recipe for, or with a foreign part: the Mac, each said once.
+  assert.equal(await phoneOrMac("Gone.", { voice: "my:gone", speed: 1 }, async () => "MAC"), "MAC");
+  assert.equal(await phoneOrMac("Tokyo.", { voice: "my:tokyo", speed: 1 }, async () => "MAC"), "MAC");
+  assert.ok(logs.some((l) => l.ev === "tts-local-fallback" && l.why === "blend" && l.voice === "blend"));
+  assert.ok(logs.some((l) => l.ev === "tts-local-fallback" && l.why === "language" && l.voice === "blend"));
+  // The shell cannot make it now (its parts not from the Mac): the Mac, one line.
+  shell.fail = "EBLEND";
+  flashes.length = 0;
+  assert.equal(await phoneOrMac("Not yet.", { voice: "my:sketch-maker", speed: 1 }, async () => "MAC"), "MAC");
+  assert.deepEqual(flashes, [], "said as a blend reason (already said once this launch), never 'isn't working'");
+  assert.equal(fallbackText("blend"), "This blended voice comes from the Mac for now.");
+  assert.equal(logs.filter((l) => l.ev === "tts-local-failed").at(-1).code, "EBLEND");
+  shell.fail = null;
+  // Plain voices are untouched by all of it.
+  assert.equal((await phoneOrMac("Plain.", { voice: "af_heart", speed: 1 }, async () => "MAC")).type, "audio/wav");
+  // The shell gets the blends in use and every saved recipe (it makes them ahead, and BgVoice can).
+  syncPhoneVoices();
+  const sync = calls.filter((c) => c.op === "voices").at(-1);
+  assert.deepEqual(sync.voices, ["af_heart", "my:sketch-maker"]);
+  assert.deepEqual(sync.blends, list.map((b) => ({ id: b.id, parts: b.parts })));
+  assert.equal(phoneCanCover("my:sketch-maker", { state: "downloaded" }), true);
+  assert.equal(phoneCanCover("my:tokyo", { state: "downloaded" }), false);
+  // Back to an older shell for the tests below.
+  window.fvNative.tts.blends = false;
+  assert.equal(phoneCanCover("my:sketch-maker", { state: "downloaded" }), false, "an older shell: a blend is the Mac's");
+  initPhoneTts({ log: (ev, d) => logs.push({ ev, ...d }), flash: (t) => flashes.push(t), voices: () => ["af_heart", "bm_daniel", "my:warm-mix", "jf_alpha", "af_heart"] });
+  await settle();
+  flashes.length = 0;
 });
 
 await test("engine not ready: the Mac, one plain line, and it loads when it is on disk", async () => {
@@ -193,7 +282,7 @@ await test("the phone engine fails on a sentence: the Mac makes it, said once", 
   assert.equal(await phoneOrMac("Fails.", { voice: "af_heart", speed: 1 }, async () => "MAC"), "MAC");
   assert.equal(await phoneOrMac("Fails twice.", { voice: "af_heart", speed: 1 }, async () => "MAC"), "MAC");
   assert.deepEqual(flashes, ["The phone voice isn't working. Using the Mac."]);
-  assert.equal(logs.filter((l) => l.ev === "tts-local-failed").length, 2);
+  assert.equal(logs.filter((l) => l.ev === "tts-local-failed" && l.code === "EFAILED").length, 2);
   shell.fail = null;
 });
 
@@ -206,7 +295,7 @@ await test("the British switch sends British voices to the Mac", async () => {
   store.delete("fleetvoice.ttsBritish");
 });
 
-await test("a crash last time (older shell): the Mac speaks this launch, his setting is never rewritten", async () => {
+await test("a crash last time (older shell): the Mac speaks this launch, his setting is never rewritten (2026-11-19)", async () => {
   _reset();
   flashes.length = 0;
   store.set("fleetvoice.ttsMode", '"phone"');
@@ -269,7 +358,7 @@ await test("iOS ended the app mid-sentence (no crash): not counted, the phone sp
   _reset();
 });
 
-await test("no service: set to the Mac, the phone voice on disk makes what already arrived; back online it unloads", async () => {
+await test("no service (2026-11-13): set to the Mac, the phone voice on disk makes what already arrived; back online it unloads", async () => {
   const { phoneCanCover, networkFailure, offlineOver } = await import("../phonetts.js");
   store.set("fleetvoice.ttsMode", '"mac"');
   listeners.engine({ state: "downloaded", progress: 1 });
@@ -295,7 +384,7 @@ await test("no service: set to the Mac, the phone voice on disk makes what alrea
   await assert.rejects(phoneOrMac("Refused.", { voice: "af_heart", speed: 1 }, async () => { throw Object.assign(new Error("bad"), { status: 400 }); }));
   assert.equal(networkFailure(Object.assign(new Error("x"), { name: "AbortError" })), false);
   assert.equal(networkFailure({ code: "ESLOW", status: undefined }), true);
-  // Back online: unloaded again (the setting chose the Mac).
+  // Back online: unloaded again (he chose the Mac).
   let unloaded = 0;
   window.Capacitor.Plugins.AgentTTS.unload = async () => (unloaded++, {});
   offlineOver();

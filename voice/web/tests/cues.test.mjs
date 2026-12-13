@@ -72,7 +72,7 @@ test("chime() plays a cue made in code at once, and says when it ends (the noise
   await c.chime("cancel");
   assert.equal(played.length, 2); // wait sounds off: only forced cues
 });
-test("thinking: the listening pad itself, pulsing at 0.5 Hz, softer; listening steady", () => {
+test("thinking (2026-11-11): the listening pad itself, pulsing at 0.5 Hz, softer; listening steady", () => {
   assert.equal(Object.keys(THINKING_SOUNDS)[0], "tone");
   assert.ok(!THINKING_SOUNDS.ambient); // the steady pad is the listening sound
   assert.equal(new Cues({ createAudio: () => ({ setAttribute() {} }) }).sound, "tone");
@@ -103,7 +103,7 @@ test("thinking: the listening pad itself, pulsing at 0.5 Hz, softer; listening s
   const tp = think.samples.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
   assert.ok(Math.abs(think.samples[think.samples.length - 1] - think.samples[0]) < tp * 0.01);
 });
-test("lockThinkingGainDb: the handed pad is the same pad, only louder, never clipped", () => {
+test("lockThinkingGainDb (2026-11-18): the handed pad is the same pad, only louder, never clipped", () => {
   const pad = parseWav(readFileSync(new URL("../sounds/ambient.wav", import.meta.url)).buffer);
   const { rate } = pad;
   const c = new Cues({ createAudio: () => ({ setAttribute() {} }) });

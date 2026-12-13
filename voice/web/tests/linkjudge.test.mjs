@@ -1,6 +1,6 @@
 // Run: node web/tests/linkjudge.test.mjs
 // When the link to the Mac counts as down (web/linkjudge.js), with the page's polling simulated
-// on a relayed path: health polls every 15 s with a 4 s
+// on a relayed path (reconnect-causes-2026-11-19.md): health polls every 15 s with a 4 s
 // timeout, a recheck 3 s after a failed one, the stream's pings every 5 s. During a stall every
 // request waits; it is answered when the stall ends if its timeout has not passed.
 import assert from "node:assert/strict";
@@ -106,7 +106,7 @@ test("a real outage (2 min): down within about 12 s, one down and one up, up whe
   assert.ok(r.ups[0].t >= 150000 && r.ups[0].t <= 150500);
   assert.ok(r.ups[0].ms >= 110000);
 });
-test("health fails but the stream keeps answering (17 of 37 logged episodes): never down", () => {
+test("health fails but the stream keeps answering (17 of Nov 19's 37 episodes): never down", () => {
   const r = simulate({ at: 14900, ms: 60000, ws: false });
   assert.equal(r.downs.length, 0, JSON.stringify(r.log));
 });

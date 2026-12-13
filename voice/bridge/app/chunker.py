@@ -2,7 +2,7 @@
 
 Feed raw text deltas; get back complete sentences ready to speak.
 
-Rules:
+Rules (PLAN.md Contract B):
 - A sentence ends at `.`, `!` or `?` (plus any closing quotes/brackets) that is
   followed by whitespace, or at a newline.
 - If the pending text reaches LONG_CLAUSE chars with no sentence end, flush at
@@ -10,11 +10,12 @@ Rules:
 - `flush()` returns whatever is left (call at turn end or block end).
 
 Extras for speech: common abbreviations ("e.g.", "Dr.", "vs.") do not split and
-light markdown markers are stripped. Nothing is left out silently, since skipped content can
-carry valuable information: every list item and every table row is read,
+light markdown markers are stripped. Nothing is left out silently (the owner, 2026-11-12:
+"it leaves out valuable information"): every list item is read, a table is said in one line
+(TABLE_LINE, the owner 2026-12-05: [the owner's words, omitted]),
 and what is unpleasant aloud is said short: a fenced code block becomes "A python code
-block, 12 lines, is in the message.", a URL "link to example.com", a path its last part,
-a long hex id its first four characters. What is only noise when heard gets a
+block, 12 lines, is in the message." (a block tagged `copy` is read like any text, copyblock.py), a URL "link to example.com", a path its last part,
+a long hex id its first four characters. What is only noise when heard (2026-11-18) gets a
 short stand-in: a command in inline code, a git remote, a UUID, a run of 7+ digits. Last, what
 the speech engines cannot read (versions, times, money, letter-digit names, dictionary names) is
 spelled out (spoken.py).
@@ -22,11 +23,19 @@ spelled out (spoken.py).
 
 from __future__ import annotations
 
+import logging
 import re
 from urllib.parse import urlsplit
 
+from .copyblock import is_copy_fence
 from .spoken import spell_for_speech
 
+log = logging.getLogger("bridge.chunker")
+
+# What is said in place of a markdown table, once per table; the table is still shown (the owner,
+# 2026-12-05: [the owner's words, omitted]). The page's
+# replay (web/replay.js TABLE_LINE) says the same.
+TABLE_LINE = "There is a table in the chat."
 
 class Spoken(str):
     """A sentence as spoken (spelled for the phone's own word-to-sound step), carrying `plain`:
@@ -77,8 +86,8 @@ _MD_PREFIX = re.compile(r"^\s*(#{1,6}\s+|[-*+]\s+|>\s+|\d+[.)]\s+(?=\S))")
 _MD_LINK = re.compile(r"\[([^\]]+)\]\([^)]+\)")
 
 
-# What is noise when heard (a reply's task-tracker link was once read digit by digit; long
-# numbers, links and terminal commands are not spoken whole). One rule set, kept the
+# What is noise when heard (the owner, 2026-11-18: a reply's Asana link was read digit by digit,
+# "it should not try to speak long numbers/links/terminal commands"). One rule set, kept the
 # same as web/speechnoise.js (replay, read from here, a run): a URL says "link to <site>", a
 # command in inline code "a command", a git remote "a git address", a path its file name (or
 # "a file path" when that is noise too), a UUID "an id", a hex id its first four characters,
@@ -138,10 +147,10 @@ def _spoken_url(m: re.Match) -> str:
 
 
 def _spoken_path(m: re.Match) -> str:
-    """A path says its file name ("~/bakery/plans/spring.md" is "spring.md"), or "a file path"
+    """A path says its file name ("~/garden/plans/spring.md" is "spring.md"), or "a file path"
     when the name is noise too (a long number, an id, a jumble). Two or three plain words or
-    numbers with slashes are not a path ("workmac/studiomac/travelmac" must not be said
-    "travelmac", nor "11/18/2026" "2026"): a word list says each word, a date is left for
+    numbers with slashes are not a path (2026-11-18, "bluemac/redmac/greenmac" was said
+    "greenmac", "11/18/2026" "2026"): a word list says each word, a date is left for
     spoken.py. A path starts with / ~ or ., or has a dot or _ in a part, or 4+ parts."""
     raw = m.group(0)
     bare = raw.rstrip(".")  # a sentence's full stop is not part of a word list
@@ -172,8 +181,8 @@ def is_command(code: str) -> bool:
     first = words[0].lstrip("$").strip() or (words[1] if len(words) > 1 else "")
     if c.startswith("$ ") or first in _COMMANDS or re.search(r"\.(?:sh|py|js|mjs|rb)$", first):
         return True
-    # A bare ">" (`count > 0`, `a -> b`) or a slash in the first word (a path with a space, `TideKit
-    # Sim.app`) is not a command.
+    # A bare ">" (`count > 0`, `a -> b`) or a slash in the first word (a path with a space, `TideOS
+    # Sim.app`) is not a command (2026-11-18 audit).
     return any(re.match(r"--?[A-Za-z]", w) for w in words[1:]) or bool(re.search(r"\||&&|~/", c))
 
 
@@ -189,7 +198,7 @@ _REPEAT = re.compile(r"\b(link to [\w.-]+)(?:[\s,;]+\1\b)+", re.I)
 def _strip_noise(s: str) -> str:
     """URLs, git remotes, paths, ids and long numbers said short (see _URL above). Applies to
     a piece that is only the URL too: a link on a line of its own was read whole, digit by
-    digit."""
+    digit (2026-11-18)."""
     s = _URL.sub(_spoken_url, s)
     s = _GIT_REMOTE.sub("a git address", s)
     s = _IMAGE_FILE.sub("an image", s)
@@ -199,6 +208,14 @@ def _strip_noise(s: str) -> str:
     s = _LONG_NUMBER.sub("a long number", s)
     s = _REPEAT.sub(r"\1", s)
     return re.sub(r"\s+([.,;:!?])", r"\1", s)
+
+
+def shown_field(s) -> dict:
+    """{"shown": written form} for a sentence event when the spoken form differs from it (a chunker
+    Spoken: "11:13 AM" said "eleven thirteen A em"), else {}. The receipts keep it so the pile's
+    bubble shows what was written (pilesum.py row_text)."""
+    plain = getattr(s, "plain", None)
+    return {"shown": str(plain)} if plain and str(plain) != str(s) else {}
 
 
 def stand_in_only(s: str) -> bool:
@@ -247,7 +264,7 @@ def _cells(row: str) -> list[str]:
 
 def table_rows(rows: list[str]) -> list[str]:
     """A markdown table as spoken rows: with a header, each row pairs it with its cells
-    ("Loaf: Rye, Oven: Daily."); a header with no rows says its cells. Every cell is read."""
+    ("Plant: Tomato, Water: Daily."); a header with no rows says its cells. Every cell is read."""
     rows = [r for r in rows if r.strip()]
     header: list[str] = []
     if len(rows) >= 2 and _TABLE_SEP.fullmatch(rows[1]) and not _TABLE_SEP.fullmatch(rows[0]):
@@ -300,6 +317,7 @@ class SentenceChunker:
         self._buf = ""
         self._line = ""  # current partial line (for code fence detection)
         self._in_fence = False
+        self._in_copy = False  # inside a fenced block tagged `copy`: its words are read (copyblock.py)
         self._kind: str | None = None  # kind of the current line once known
         self._rows: list[str] = []  # lines of the table being read
         self._code_lang = ""  # language of the open code block
@@ -323,6 +341,13 @@ class SentenceChunker:
                         self._rows.append(line)
                     elif not line.strip():
                         out.extend(self._end_table())
+                if line.strip().startswith("```") and (self._in_copy or (not self._in_fence and is_copy_fence(line))):
+                    # A copy block (text to hear and copy, the owner 2026-12-09): its fences are not
+                    # read, its lines are read as they come like any other line, each once.
+                    self._drop_tail(line)
+                    out.extend(self._emit_all())
+                    self._in_copy = not self._in_copy
+                    continue
                 if line.strip().startswith("```"):
                     # Fence toggles. The fence line is not read; the block is said as a marker.
                     if not self._in_fence:
@@ -378,24 +403,27 @@ class SentenceChunker:
         self._buf = ""
         self._line = ""
         self._in_fence = False
+        self._in_copy = False
         return out
 
     # -- internals ----------------------------------------------------------
+    def _drop_tail(self, line: str) -> None:
+        """A fence line's characters went into the buffer as it came: take them out again."""
+        t, b = line.strip(), self._buf.rstrip()
+        if t and b.endswith(t):
+            self._buf = b[: len(b) - len(t)]
+
     def _end_table(self) -> list[str]:
-        """A table ended: every row is read (table_rows)."""
+        """A table ended: one line says it is there (TABLE_LINE), its rows are not read."""
         rows, self._rows = self._rows, []
-        out: list[str] = []
-        saved, self._buf = self._buf, ""
-        for r in table_rows(rows):
-            self._buf = r
-            out.extend(self._long_flush())
-            out.extend(self._emit_all())
-        self._buf = saved
-        return out
+        if not table_rows(rows):
+            return []
+        log.info("table-said-as-line rows=%d", sum(1 for r in rows if r.strip()))
+        return self._emit(TABLE_LINE)
 
     def _enter_line(self, kind: str) -> list[str]:
         """A new line of `kind` has started: a line that is not a table row ends a table.
-        Every list item is read, so lists need no bookkeeping."""
+        Every list item is read (the owner, 2026-11-12), so lists need no bookkeeping."""
         return self._end_table() if kind != "table" else []
 
     def _emit(self, piece: str) -> list[str]:

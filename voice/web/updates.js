@@ -18,7 +18,8 @@ function voicePart(v) {
   const at = v.commit ? ` ${v.commit}` : "";
   switch (v.state) {
     case "deployed": return v.message && v.message !== "deployed" && v.message !== "baseline" ? `voice app${at}: ${v.message}` : `voice app${at} deployed`;
-    case "deploying": return `voice app${at}: deploying (tests, then a quiet moment)`;
+    case "deploying": return v.stuck && v.message ? `voice app${at}: ${v.message}`  // fleet/updater.py flag_stuck_deploy
+      : `voice app${at}: deploying (tests, then a quiet moment)`;
     case "deferred": return `voice app${at}: waiting for a quiet moment`;
     case "failed": return `voice app${at}: ${v.message || "deploy failed"}`;
     default: return `voice app${at}: ${v.state}`;
@@ -47,7 +48,7 @@ export function updateLine(m, now = Date.now()) {
   const v = voicePart(m.voice);
   if (v) {
     parts.push(v);
-    if (m.voice.state === "failed" && level === "ok") level = "warn";
+    if ((m.voice.state === "failed" || m.voice.stuck) && level === "ok") level = "warn";
   }
   return { name, text: parts.join(" · "), level };
 }

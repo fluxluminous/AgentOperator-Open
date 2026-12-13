@@ -6,6 +6,7 @@ export const SORTS = {
   mine: "My latest interaction",
   name: "Name",
   machine: "Machine",
+  loops: "Open loops",
 };
 
 const STATE_RANK = { blocked: 0, needs_attention: 0, working: 1, idle: 2, done: 3, closed: 4 };
@@ -14,23 +15,30 @@ const nameOf = (s) => String(s.name || s.summary || s.session_id || "").toLowerC
 const recency = (s) => -(s.last_active || 0);
 const mine = (s) => -(s.last_user_active || 0);
 
-/** The bridge says when the owner last started a turn in each session (last_user_active); an older
+/** The bridge says when he last started a turn in each session (last_user_active); an older
  * bridge does not, and "My latest interaction" is then hidden and sorts as Recent. */
 export const hasMine = (list) => list.some((s) => s && "last_user_active" in s);
 
-export function sortSessions(list, by = "attention", localMachine = null) {
+/** loops: each session's count of everything waiting on him (a Map of session_id to number), the
+ * same count its row shows (app.js rowLoopsCounts, H-041). Only the "loops" order reads it. */
+export function sortSessions(list, by = "attention", localMachine = null, loops = null) {
   const rows = [...list];
   if (by === "mine" && !hasMine(rows)) by = "recent";
+  const attention = (a, b) => (STATE_RANK[a.state] ?? 5) - (STATE_RANK[b.state] ?? 5) || recency(a) - recency(b);
+  const owed = (s) => (loops && loops.get(s.session_id)) || 0;
   const cmp = {
-    attention: (a, b) => (STATE_RANK[a.state] ?? 5) - (STATE_RANK[b.state] ?? 5) || recency(a) - recency(b),
+    attention,
     recent: (a, b) => recency(a) - recency(b),
-    // The owner's own messages only (routine and agent turns never move a row); never addressed: last, by Recent.
+    // His own messages only (routine and agent turns never move a row); never addressed: last, by Recent.
     mine: (a, b) => mine(a) - mine(b) || recency(a) - recency(b),
     name: (a, b) => nameOf(a).localeCompare(nameOf(b)),
     machine: (a, b) =>
       (a.machine !== localMachine) - (b.machine !== localMachine) ||
       String(a.machine || "").localeCompare(String(b.machine || "")) ||
       nameOf(a).localeCompare(nameOf(b)),
+    // Open loops (V-147; the owner, 2026-12-07: [the owner's words, omitted]): most
+    // waiting on him first; ties and rows with none keep the default order (Needs attention).
+    loops: (a, b) => owed(b) - owed(a) || attention(a, b),
   }[by] || ((a, b) => 0);
   return rows.sort(cmp);
 }
@@ -74,8 +82,21 @@ export const RESTING = {
   detached: ["resting", "It was released. It resumes when you open it."],
 };
 
+/** A session the fleet is moving to another Mac (bridge moves.py "move"). Existing words only
+ * until the owner approves the new ones in the Dec 6 move handoff ([the owner's words, omitted], [the owner's words, omitted]). */
+export function moveText(s) {
+  const m = s && s.move;
+  if (!m) return null;
+  const to = m.to || "the other Mac";
+  if (m.state === "moving") return ["resting", `Starting ${s.name || "it"} on ${to}. This can take up to a minute.`];
+  if (m.state === "failed") return ["Stopped", String(m.why || "")];
+  return null;
+}
+
 /** The state text of a roster row and its tooltip: [text, title]. */
 export function stateText(s) {
+  const mv = moveText(s);
+  if (mv) return mv;
   if (s.stopped) return ["Stopped", ""];
   if (s.resting) return RESTING[s.resting] || ["resting", "It resumes when you open it."];
   return [STATE_LABEL[s.state] || s.state || "", ""];
@@ -83,7 +104,7 @@ export function stateText(s) {
 
 /** A row the triage calls "blocked" (or "needs you") whose need says there is none
  *  ("none, the assistant only reports...", "Nothing to do"), or a "blocked" row with no need
- *  at all, needs nothing from the user: it is shown and sorted as idle (web W39). The proper fix
+ *  at all, needs nothing from the owner: it is shown and sorted as idle (web W39). The proper fix
  *  is in what the agents report; this keeps a "none" from being drawn red meanwhile. */
 export function settleNeed(s) {
   if (!s || (s.state !== "blocked" && s.state !== "needs_attention")) return s;

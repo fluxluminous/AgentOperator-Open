@@ -4,12 +4,12 @@ The name is the session's real name as Claude Code has it when a human set it th
 (/rename or --name), else the fleet persona name, else the app's default
 (sessions.display_names; the row's "name_source" says which: claude, persona, default). It is
 never stored or changed here: rename it in Claude and the app follows on the next list. Nicknames are optional extra
-spoken addresses (up to 5) for "Hey" (and Quietly, Silently): another name the owner likes, or what
+spoken addresses (up to 5) for "Hey" (and Quietly, Silently): another name he likes, or what
 the recognizer hears instead. They are matched in addition to the real name, never instead.
 
 Stored on the bridge (config/session_names.json), the hub every device talks to and the
 one place that already sees every Mac's sessions. Key: the fleet persona and its machine
-("persona:studiomac:atlasbot", survives /clear and revive), else the session id.
+("persona:redmac:fitbot", survives /clear and revive), else the session id.
 Entries: {"nicknames", "updated", "by", "label" (the real name when saved)}. Older entries
 ({"name", "alternates"}: a spoken name that replaced the shown one) migrate on load: the
 custom name and the alternates become nicknames, nothing lost (`migrate`).
@@ -33,14 +33,14 @@ MIN_LETTERS = 3  # the wake matcher ignores names shorter than this
 
 # Words the app itself listens for. One line of JSON each: test_names checks web/names.js has the same.
 COMMAND_WORDS = ["hey", "hi", "hello", "okay", "quietly", "silently", "send it", "send", "over", "that's all", "end message", "cancel", "never mind", "scratch that", "forget it", "standby", "stand by", "hands free", "let's talk", "conversation mode", "stop", "tell", "ask", "message", "yes", "no", "done"]
-COMMON_WORDS = ["about", "again", "also", "back", "call", "check", "code", "come", "could", "down", "find", "fine", "first", "from", "good", "great", "help", "here", "home", "just", "know", "like", "look", "make", "more", "need", "next", "nice", "note", "open", "please", "read", "really", "right", "said", "same", "show", "some", "start", "sure", "talk", "test", "text", "thanks", "thank you", "that", "then", "there", "they", "thing", "think", "this", "time", "today", "update", "wait", "want", "well", "what", "when", "where", "which", "with", "work", "would", "write", "yeah", "your"]
+COMMON_WORDS = ["about", "again", "also", "back", "call", "check", "code", "come", "could", "down", "find", "fine", "flow", "from", "good", "great", "help", "here", "home", "just", "know", "like", "look", "make", "more", "need", "next", "nice", "note", "open", "please", "read", "really", "right", "said", "same", "show", "some", "start", "sure", "talk", "test", "text", "thanks", "thank you", "that", "then", "there", "they", "thing", "think", "this", "time", "today", "update", "wait", "want", "well", "what", "when", "where", "which", "with", "work", "would", "write", "yeah", "your"]
 
 SIMILAR = 0.75  # spelling or sound similarity at or above this between session names: warn
 SIMILAR_WORD = 0.8  # against a command or everyday word
 
 
 def norm(s: str) -> str:
-    """Case and punctuation insensitive form: "Atlas-Bot" == "atlasbot"."""
+    """Case and punctuation insensitive form: "Fit-Bot" == "fitbot"."""
     return re.sub(r"[^a-z0-9]", "", str(s or "").lower())
 
 
@@ -67,8 +67,8 @@ _VOWELS = set("aeiouy")
 def phon_key(s: str) -> str:
     """A metaphone-style sound key: digraphs folded, voiced and unvoiced pairs merged, c to
     s or k, vowels after the first letter dropped, h after a consonant and w not before a
-    vowel dropped, doubles collapsed. "AtlasBot" -> "atlspt", "HomeBot" -> "hmpt", "Clair"
-    and "Claire" -> "klr"."""
+    vowel dropped, doubles collapsed. "FitBot" -> "ftpt", "FixBot" -> "fkspt", "Flow"
+    and "Flo" -> "fl"."""
     w = norm(s)
     if w.startswith("kn"):
         w = w[1:]
@@ -207,6 +207,15 @@ def apply(rows: list[dict], names: dict, old_ids: dict | None = None) -> list[di
     for r in rows:
         key = name_key(r)
         e = names.get(key)
+        persona = (r.get("persona") or "").strip().lower()
+        if e is None and persona and r.get("moved_from"):
+            # moved to another Mac (fleet.py move): nicknames set while it lived on the old one
+            old = f"persona:{r['moved_from']}:{persona}"
+            if old in names:
+                key, e = old, names[old]
+        if e is None and persona and r.get("moved_from") and f"sid:{r.get('session_id')}" in names:
+            key = f"sid:{r.get('session_id')}"  # set on its old row while it was not running
+            e = names[key]
         if e is None:
             for old in by_new.get(r.get("session_id"), []):
                 if f"sid:{old}" in names:

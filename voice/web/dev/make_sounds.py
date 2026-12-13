@@ -7,7 +7,7 @@ ambient.wav: 24 s soft pad (D major add9, detuned sine voices, slow swells, a sl
   Kokoro speech, and the page plays it about 24 dB under that.
 received.wav, typed.wav, cancel.wav: the old tick, two-note chime and falling notes, kept
   only for the desktop dictation build (voice/desktop/scripts/build.sh). The page's short
-  cues are made in code (web/palette.js); it reads none of these.
+  cues are made in code since 2026-11-12 (web/palette.js); it reads none of these.
 """
 import wave
 from pathlib import Path

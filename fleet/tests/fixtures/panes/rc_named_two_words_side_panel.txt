@@ -1,0 +1,11 @@
+⏺ All set. Nothing else is running.                                                                           │2 files changed +11 -4
+                                                                                                              │
+  ⎿  Remote Control disconnected.                                                                             │NOTES.md  +2 -1
+                                                                                                              │CHANGELOG.md  +9 -3
+❯ /remote-control The Surveyor                                                                                │NOTES.md                                                  [ ask ]
+  ⎿  /remote-control is active · Continue here, on your phone, or at https://claude.ai/code/session_01ABC     │
+                                                                                                              │
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+❯                                                                                                             │
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+  ? for shortcuts                                                                                             │

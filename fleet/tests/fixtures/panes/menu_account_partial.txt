@@ -1,0 +1,22 @@
+
+────────────────────────────────────────────────────────────────────────
+ This session belongs to another account
+
+ Started as    owner@example.com
+ Logged in as  fleet@example.com
+
+  ❯ Exit Claude Code
+    Change login
+    Copy to fleet@example.com and continue
+
+
+
+
+
+
+
+
+
+
+
+

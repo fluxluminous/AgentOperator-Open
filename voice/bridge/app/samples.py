@@ -10,7 +10,7 @@ Each final utterance (not the live partials) lands as
 Kept 7 days, the folder capped at 2 GB (oldest first), pruned hourly and after stores.
 
 List them: GET /api/samples?days=1&limit=50 (newest first, with transcripts and an
-audio URL), or GET /api/samples/<date>/<id>.wav for the audio.
+audio URL), GET /api/samples/<date>/<id>.wav for the audio, or scripts/samples.py.
 """
 
 from __future__ import annotations

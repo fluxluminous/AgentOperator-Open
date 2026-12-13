@@ -8,7 +8,7 @@ assert.equal(linkLine({ switch: false, enabled: false, line: "Off" }), "Off. Thi
 assert.equal(linkLine({ address: false, switch: true, enabled: true, line: "Connected to studio" }), "Connected to studio.");
 assert.equal(linkLine({ switch: true, enabled: false }), "On the next time the app starts.");
 assert.equal(linkLine({ switch: false, enabled: true, line: "Tailscale" }), "Off the next time the app starts.");
-assert.equal(linkLine({ switch: true, enabled: true, line: "Direct to studiomac, 12 ms" }), "Direct to studiomac, 12 ms.");
+assert.equal(linkLine({ switch: true, enabled: true, line: "Direct to redmac, 12 ms" }), "Direct to redmac, 12 ms.");
 assert.equal(linkLine({ enabled: true, line: "Tailscale" }), "Tailscale.");
 
 // Agents' Connection changes (bridge settings.py link_refusal says the same): checked here

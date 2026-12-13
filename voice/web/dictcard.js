@@ -1,6 +1,6 @@
-// dictcard.js: the words being dictated, shown in the talk button's own frame (people
-// swiping to cancel or to move the words into text tend to drag the text itself, so the
-// live text lives in the button).
+// dictcard.js: the words being dictated, shown in the talk button's own frame (the owner,
+// 2026-11-24: [the owner's words, omitted]
+// ).
 // While a hold talks (a finger on the mic, or a Bluetooth button), the button grows upward into
 // a card that holds the live words, and the whole frame follows the finger for the hold's
 // gestures. The gestures themselves are unchanged (micstart.js swipeGesture decides them).
@@ -29,7 +29,7 @@ export function cardMaxHeight(linePx, viewportH, { lines = 5, share = 0.4 } = {}
 }
 
 /** One axis of the frame's follow: 1:1 up to `free` px, then a soft pull (half as far, at most
- *  `free` more). Past the threshold it still moves, so the owner feels the edge without a wall. */
+ *  `free` more). Past the threshold it still moves, so he feels the edge without a wall. */
 function follow(d, free) {
   const a = Math.abs(d);
   if (a <= free) return d;

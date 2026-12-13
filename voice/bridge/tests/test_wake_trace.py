@@ -1,5 +1,5 @@
-"""The wake trace: first three words of a "hey"-like clip, the deciding stage and the
-two best agents; and its capped log (wakelog.py)."""
+"""The wake trace (2026-11-27): first three words of a "hey"-like clip, the deciding stage and the
+two best agents; and its capped log (wakelog.py). Cases from his real misses, Nov 26."""
 
 import json
 
@@ -8,8 +8,8 @@ from app.wake import match_wake, wake_trace
 
 from test_wake import TARGETS
 
-NOTES = {"id": "nb", "names": ["notesbot"], "label": "notesbot", "machine": "workmac"}
-MAIL = {"id": "mb", "names": ["MailBot"], "label": "MailBot", "machine": "studiomac"}
+ZYNK = {"id": "kb", "names": ["zynkbot"], "label": "zynkbot", "machine": "bluemac"}  # made up, one sound off
+PLANNER = {"id": "pb", "names": ["PlannerBot"], "label": "PlannerBot", "machine": "redmac"}
 
 
 def trace(text, targets):
@@ -17,19 +17,19 @@ def trace(text, targets):
 
 
 def test_agent_missing_from_targets_shows_as_name_low():
-    # "Hey nodesbot." reads as "hey" with no candidate when the page has not offered NotesBot
-    # (nt counts the agents it did); the matcher itself scores it 0.95.
-    t = trace("Hey, nodesbot.", TARGETS)
-    assert t["heyish"] and t["stage"] == "name-low" and t["w3"] == "Hey nodesbot" and t["nt"] == len(TARGETS)
+    # 11:21 PM: a "Hey <agent>." said twice, dropped as "hey" with no candidate. The page had not
+    # offered that agent (nt counts the agents it did): the matcher itself scores it 0.95.
+    t = trace("Hey, zinkbot.", TARGETS)
+    assert t["heyish"] and t["stage"] == "name-low" and t["w3"] == "Hey zinkbot" and t["nt"] == len(TARGETS)
     assert all(x["score"] < 0.75 for x in t["top"])
-    t = trace("Hey, nodesbot.", TARGETS + [NOTES])
-    assert t["stage"] == "match" and t["top"][0] == {"name": "notesbot", "score": 0.95}
+    t = trace("Hey, zinkbot.", TARGETS + [ZYNK])
+    assert t["stage"] == "match" and t["top"][0] == {"name": "zynkbot", "score": 0.95}
 
 
 def test_guarded_a_with_a_close_name_is_name_low():
-    # "A mail spot." for MailBot: 0.76 after "A" (needs 0.82), woken by the near-miss net.
-    t = trace("A mail spot.", TARGETS + [MAIL])
-    assert t["heyish"] and t["stage"] == "name-low" and "MailBot" in [x["name"] for x in t["top"]]
+    # 12:39 PM: a close name after "A" scored 0.79 (needs 0.82), woken by the near-miss net.
+    t = trace("A plan a spot.", TARGETS + [PLANNER])
+    assert t["heyish"] and t["stage"] == "name-low" and t["top"][0]["name"] == "PlannerBot"
 
 
 def test_only_three_words_ever():

@@ -1,5 +1,6 @@
-// Headless check: typing lets go of the mic (typingmic.js: while typing, the app
-// releases the microphone so Apple's built-in dictation stays easy to use). On the real app.js in mock mode, phone-sized, with the iPhone shell
+// Headless check: typing lets go of the mic (typingmic.js, 2026-11-11, Casey: [the owner's words, omitted]
+//
+// ). On the real app.js in mock mode, phone-sized, with the iPhone shell
 // faked (VoiceCore with AgentAudio.typing; then an older VoiceCore shell without it):
 //  1. Waiting for Hey: focus -> typing sent once, the page's capture stops, wake listening off,
 //     the button says so; blur -> typing off sent, capture back, Waiting for Hey again
@@ -13,9 +14,8 @@
 // Muted, no real microphone, closes what it starts.
 //   node web/tests/typingmic.check.mjs        (needs Chrome and node 22)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -32,7 +32,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const PROFILE = mkdtempSync(join(tmpdir(), "typingmic-"));
+const PROFILE = checkTemp("typingmic");
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${PROFILE}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
   "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });

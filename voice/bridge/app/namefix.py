@@ -1,15 +1,15 @@
 """Agent names in dictated text: put a misheard name back to its real spelling.
 
-The fleet knows every agent's name, so a transcriber's near miss of one ("atlas pot", "Atlus",
-"bake headquarters") can be put right after the fact. Driven only by the wake targets the page sends
+The fleet knows every agent's name, so a transcriber's near miss of one ("fit bought", "Firepit",
+"zest effects") can be put right after the fact. Driven only by the wake targets the page sends
 (the live roster: names, nicknames, aliases, plus the user's own config/wake_aliases*.json);
 nothing here knows any particular name. Rules, all generic:
 
-  - wake.spoken_forms: how a name is said, added to what it is matched against: "BakeHQ" is
-    also "bake aitch cue" (a run of capitals spelled as letter names).
+  - wake.spoken_forms: how a name is said, added to what it is matched against: "ZestFX" is
+    also "zest ef ex" (a run of capitals spelled as letter names).
   - A span of one to three words is replaced only when one target is the clear best match
     (CORRECT_MIN, and every other target at least MARGIN below it).
-  - A span made only of dictionary words ("shelf bot", "agent") is ordinary speech unless it
+  - A span made only of dictionary words ("fit me", "agent") is ordinary speech unless it
     ends in "bot" (or a mishearing of it) against a name that does, or follows an addressing
     word ("tell", "ask", "hey" ...). A name said right is never touched, nor is a word that is
     itself a target name ("code").
@@ -58,7 +58,7 @@ def is_word(w: str) -> bool:
 
 def _pretty(t: dict, name: str) -> str:
     """The spelling to write: the target's own name that sounds like what matched, written the
-    way the roster writes it (a lowercase alias like "mabelbot" gets "MabelBot")."""
+    way the roster writes it (a lowercase alias like "coinbot" gets "CoinBot")."""
     real = [n for n in (t.get("names") or []) if n]
     sq = wake.squash(name, False)
     same = [n for n in real if wake.squash(n, False) == sq and n != n.lower()]
@@ -126,10 +126,10 @@ def correct_names(text: str, targets: list[dict], aliases: dict | None = None) -
             if re.search(r"[^\s\-]", _WORD.sub("", gap)):
                 continue  # a written break inside the span: not one name
             if q in exact and k == 1 and (is_word(span[0]) or span[0] != span[0].lower()):
-                continue  # said right ("AtlasBot"), or a word that is a name ("code"): kept as is
+                continue  # said right ("FitBot"), or a word that is a name ("code"): kept as is
             if k > 1 and (low[0] in EDGE_WORDS or low[-1] in EDGE_WORDS
                           or any(w in STOP_WORDS and w != "to" for w in low[1:-1])):
-                continue  # "Hey AtlasBot", "AtlasBot the": a name never takes in a word around it
+                continue  # "Hey FitBot", "FitBot the": a name never takes in a word around it
             # Cheap gate first (most spans are ordinary words): dictionary words only are
             # scored when they end in "bot" or follow an addressing word.
             words_only = all(is_word(w) for w in low)
@@ -163,7 +163,7 @@ def correct_names(text: str, targets: list[dict], aliases: dict | None = None) -
             start, end = toks[i].start(), toks[i + k - 1].end()
             heard = text[start:end]
             if re.search(r"'s$", heard, re.I) and not new.endswith("'s"):
-                new += "'s"  # "mabel bot's" -> "MabelBot's"
+                new += "'s"  # "coin bot's" -> "CoinBot's"
             elif heard.lower().endswith("s") and not new.lower().endswith("s") and wake.squash(heard[:-1], False) == wake.squash(new, False):
                 new += "s"
             if heard != new:

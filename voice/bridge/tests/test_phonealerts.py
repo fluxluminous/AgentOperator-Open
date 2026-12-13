@@ -68,6 +68,47 @@ def test_alert_shape_and_fallback_id():
     assert b["id"] == pa.alert_id(r) and len(b["id"]) == 16 and b["sid"] == "" and b["from"] == ""
 
 
+def test_a_prompt_alert_says_so_and_carries_no_more_words():
+    a = pa.to_alert(row(0, kind="prompt"), NOW)
+    assert a["kind"] == "prompt" and a["text"] == row(0)["message"].strip() and a["sid"] == "s1"
+    assert "kind" not in pa.to_alert(row(0), NOW)
+    assert "kind" not in pa.to_alert(row(0, kind="other"), NOW)
+    assert "kind" not in pa.to_alert(row(0, kind="prompt", sid=""), NOW)  # nothing to read
+
+
+def test_an_approval_alert_carries_the_cards_id_so_the_page_raises_the_card():
+    aid = "0123456789abcdef0123456789abcdef"
+    assert pa.to_alert(row(0, approval=aid), NOW)["approval"] == aid
+    assert "approval" not in pa.to_alert(row(0), NOW)
+    for bad in ("", "../x", "ABC", 5, "a" * 80):
+        assert "approval" not in pa.to_alert(row(0, approval=bad), NOW)
+
+
+def test_fleets_alert_row_names_the_approval(monkeypatch):
+    monkeypatch.setattr(fleet, "_session_name", lambda sid: "operator")
+    monkeypatch.setattr(fleet, "_quiet_now", lambda cfg: False)
+    monkeypatch.setattr(fleet, "_owner_wait_cfg", lambda: {"quiet": [23, 8]})
+    r = fleet._alert_row("Approval needed", 2, "op-sid", approval="ab" * 16)
+    assert r["approval"] == "ab" * 16 and pa.to_alert(dict(r, ts=NOW), NOW)["approval"] == "ab" * 16
+    assert "approval" not in fleet._alert_row("x", 2)
+
+
+def test_an_ask_alert_carries_the_agents_question_whole(monkeypatch):
+    """Dec 10, 2:45 PM: his tap on "Waiting on you" must land on the reply holding the question,
+    so the alert carries the question whole (its text is cut at 120 characters)."""
+    monkeypatch.setattr(fleet, "_session_name", lambda sid: "builder")
+    monkeypatch.setattr(fleet, "_quiet_now", lambda cfg: False)
+    monkeypatch.setattr(fleet, "_owner_wait_cfg", lambda: {"quiet": [23, 8]})
+    q = "One question: should the older reply still play when the newer one repeats it?"
+    r = fleet._alert_row("Waiting on you: builder (12m): One question: should the...", 2, "s-b",
+                         kind="ask", ask=q)
+    a = pa.to_alert(dict(r, ts=NOW), NOW)
+    assert a["kind"] == "ask" and a["ask"] == q and a["sid"] == "s-b"
+    assert "ask" not in fleet._alert_row("x", 2, "s-b")
+    assert "ask" not in pa.to_alert(row(0, kind="ask"), NOW)  # no words: an ordinary alert
+    assert "kind" not in pa.to_alert(row(0, kind="ask", ask=q, sid=""), NOW)  # no session
+
+
 def test_watcher_starts_at_the_end_then_broadcasts_each_new_alert_once(tmp_path):
     log = tmp_path / "alerts.jsonl"
     write(log, row(0))  # before the bridge started: never pushed
@@ -145,7 +186,7 @@ def test_fleet_alert_source_never_raises(monkeypatch):
     assert fleet._alert_source() == "abc"
 
 
-# Quiet hours: priority 3 at any hour; priority 2 held until 8 AM.
+# Quiet hours (Casey, 2026-11-26): priority 3 at any hour; priority 2 held until 8 AM.
 from datetime import datetime  # noqa: E402
 
 NIGHT = datetime(2026, 11, 26, 2, 0).timestamp()      # 2 AM local, in quiet hours

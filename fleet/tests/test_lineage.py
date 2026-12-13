@@ -201,13 +201,13 @@ def test_stale_persona_two_hops_back_is_rekeyed(fl):
 
 
 def test_route_by_name_follows_unrekeyed_registry(fl):
-    fl.PERSONAS.write_text(json.dumps({"A": {"name": "mabelbot", "pane": "%3"}}))
+    fl.PERSONAS.write_text(json.dumps({"A": {"name": "coinbot", "pane": "%3"}}))
     fl.LINEAGE.write_text(json.dumps({"successor": {"A": {"new": "B"}, "B": {"new": "C"}}}))
-    sid, redirect = fl._route("mabelbot")
+    sid, redirect = fl._route("coinbot")
     assert sid == "C" and redirect["old_session_id"] == "A" and redirect["chain"] == ["A", "B", "C"]
     assert fl._route("C") == ("C", None)
-    assert fl._persona_for("C")["name"] == "mabelbot"
-    assert "mabelbot" in fl._names_for("C")
+    assert fl._persona_for("C")["name"] == "coinbot"
+    assert "coinbot" in fl._names_for("C")
 
 
 def test_operator_sid_follows(fl):
@@ -218,10 +218,10 @@ def test_operator_sid_follows(fl):
 
 
 def test_wake_old_id_types_into_successor_pane(fl, monkeypatch):
-    fl.PERSONAS.write_text(json.dumps({"A": {"name": "mabelbot", "pane": "%3", "cwd": "/w/bakery"}}))
+    fl.PERSONAS.write_text(json.dumps({"A": {"name": "coinbot", "pane": "%3", "cwd": "/w/profit"}}))
     fl.LINEAGE.write_text(json.dumps({"successor": {"A": {"new": "B"}}}))
-    monkeypatch.setattr(fl, "_tmux_panes", lambda: {"%3": {"pid": 30, "session": "bakery",
-                                                           "path": "/w/bakery", "server": "1"}})
+    monkeypatch.setattr(fl, "_tmux_panes", lambda: {"%3": {"pid": 30, "session": "profit",
+                                                           "path": "/w/profit", "server": "1"}})
     typed = []
     monkeypatch.setattr("subprocess.run", lambda args, **kw: typed.append(args))
     monkeypatch.setattr(fl, "_type_into_pane",
@@ -240,7 +240,7 @@ def test_wake_truly_closed_unregistered_keeps_inbox_path(fl, monkeypatch):
 
 def test_mute_grant_inbox_carry_over(fl):
     fl.NAG_MUTES.write_text(json.dumps({"A": "forever"}))
-    fl.POLICY.write_text(json.dumps({"grants": [{"from": "A", "to": "atlasbot"},
+    fl.POLICY.write_text(json.dumps({"grants": [{"from": "A", "to": "fitbot"},
                                                 {"from": "operator", "to": "A"}]}))
     fl.INBOX_DIR.mkdir()
     (fl.INBOX_DIR / "A.jsonl").write_text(json.dumps({"from": "x", "text": "queued"}) + "\n")
@@ -248,7 +248,7 @@ def test_mute_grant_inbox_carry_over(fl):
     hook(fl, rec("SessionStart", "B", 0.2, source="clear", pid=7))
     assert json.loads(fl.NAG_MUTES.read_text()) == {"B": "forever"}
     assert fl._muted("B")
-    assert fl._policy() == [{"from": "B", "to": "atlasbot"}, {"from": "operator", "to": "B"}]
+    assert fl._policy() == [{"from": "B", "to": "fitbot"}, {"from": "operator", "to": "B"}]
     assert not (fl.INBOX_DIR / "A.jsonl").exists()
     assert "queued" in (fl.INBOX_DIR / "B.jsonl").read_text()
 
@@ -274,7 +274,7 @@ def test_list_hides_replaced_rows_and_never_reports_dead_persona_live(fl, monkey
         {"event": "SessionStart", "session_id": "D", "ts": now - 50, "cwd": "/q"},
         {"event": "SessionEnd", "session_id": "D", "ts": now - 40, "cwd": "/q"})
     fl.LINEAGE.write_text(json.dumps({"successor": {"A": {"new": "B", "ts": now}}}))
-    fl.PERSONAS.write_text(json.dumps({"A": {"name": "mabelbot", "pane": "%3", "cwd": "/p"},
+    fl.PERSONAS.write_text(json.dumps({"A": {"name": "coinbot", "pane": "%3", "cwd": "/p"},
                                        "D": {"name": "gone", "pane": "%2", "cwd": "/q"}}))
     dump = fl._local_dump(1)
     ids = [r["session_id"] for r in dump["sessions"]]
@@ -282,8 +282,8 @@ def test_list_hides_replaced_rows_and_never_reports_dead_persona_live(fl, monkey
     b = next(r for r in dump["sessions"] if r["session_id"] == "B")
     assert b["replaces"] == ["A"] and b["wake"] == "instant"
     p = {x["name"]: x for x in dump["personas"]}
-    assert p["mabelbot"]["session_id"] == "B" and p["mabelbot"]["live"] is True
-    assert p["mabelbot"]["registered_as"] == "A"
+    assert p["coinbot"]["session_id"] == "B" and p["coinbot"]["live"] is True
+    assert p["coinbot"]["registered_as"] == "A"
     assert p["gone"]["live"] is False  # pane alive, but its session is closed
 
 

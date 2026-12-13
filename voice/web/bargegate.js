@@ -1,7 +1,7 @@
 // Barge-in gate: decides whether speech heard WHILE A REPLY PLAYS is a voice worth
 // pausing the reply for. Pure, no DOM, so node can test it (web/tests/bargegate.test.mjs).
 //
-// Evidence (a humming room, phone client.log over about 90 minutes, 9 false pauses that
+// Evidence (2026-11-09 shop noise, phone client.log 13:30 to 15:09, 9 false pauses that
 // ended in barge-resume or an empty clip, against 20+ real barge-ins):
 //   false triggers: speech-frame level -57.5 to -64.5 dBFS (clip rms -60 to -68, peak -44
 //                   to -48), Silero meanProb 0.63 to 0.86, speechMs 576 to 1824, pitch
@@ -17,7 +17,7 @@ export const BARGE_DEFAULTS = {
   playbackThreshold: 0.85,
   // Continuous voiced time before a reply is paused (normal minSpeechMs is 400).
   playbackMinSpeechMs: 450,
-  // Mean power of the speech frames, dBFS. Real speech sits near -30, the room hum near -60.
+  // Mean power of the speech frames, dBFS. Real speech sits near -30, the shop noise near -60.
   minLevelDb: -48,
   // Loudest speech-frame sample, dBFS. Real speech peaks above -16, the noise below -43.
   minPeakDb: -36,

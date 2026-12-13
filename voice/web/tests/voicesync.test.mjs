@@ -1,7 +1,7 @@
 // Run: node web/tests/voicesync.test.mjs
 // A session voice changed outside the page (an agent's set_session_voice) reaches what the page
-// speaks in. Otherwise an agent that sets af_sarah, then my:warm-narrator, still hears am_liam on
-// the phone, because the page held the voice it read when it opened the session.
+// speaks in. 2026-11-28: Sketch2CNC set af_sarah, then my:sketch-maker; the phone kept speaking
+// am_liam because the page held the voice it read when it opened the session.
 import assert from "node:assert/strict";
 import { applyVoiceEvent, makeEditClock, syncVoices } from "../voicesync.js";
 
@@ -12,18 +12,18 @@ function test(name, fn) {
   console.log(`ok - ${name}`);
 }
 
-const DES = "11111111-2222-3333-4444-555555555555";
-const row = (voice, speed = 1.25, sid = DES) => ({ session_id: sid, voice, speed });
+const VEC = "a45367fa-0000-c6d1-b5cd-673810b2f1b7";
+const row = (voice, speed = 1.25, sid = VEC) => ({ session_id: sid, voice, speed });
 
 test("the roster's newer voice replaces the one read at open", () => {
-  const voiceBy = { [DES]: { voice: "am_liam", speed: 1.25 } };
-  const changed = syncVoices(voiceBy, [row("my:warm-narrator")], { askedAt: 1000 });
-  assert.deepEqual(changed, [DES]);
-  assert.deepEqual(voiceBy[DES], { voice: "my:warm-narrator", speed: 1.25 });
+  const voiceBy = { [VEC]: { voice: "am_liam", speed: 1.25 } };
+  const changed = syncVoices(voiceBy, [row("my:sketch-maker")], { askedAt: 1000 });
+  assert.deepEqual(changed, [VEC]);
+  assert.deepEqual(voiceBy[VEC], { voice: "my:sketch-maker", speed: 1.25 });
 });
 
 test("nothing changes when the roster agrees", () => {
-  const voiceBy = { [DES]: { voice: "am_liam", speed: 1.25 } };
+  const voiceBy = { [VEC]: { voice: "am_liam", speed: 1.25 } };
   assert.deepEqual(syncVoices(voiceBy, [row("am_liam")], { askedAt: 1000 }), []);
 });
 
@@ -35,21 +35,21 @@ test("sessions this page never opened are left to the roster row", () => {
 
 test("this page's own save in flight is not undone by an older roster", () => {
   const clock = makeEditClock();
-  const voiceBy = { [DES]: { voice: "bf_emma", speed: 1.25 } };
-  clock.begin(DES);
+  const voiceBy = { [VEC]: { voice: "bf_emma", speed: 1.25 } };
+  clock.begin(VEC);
   assert.deepEqual(syncVoices(voiceBy, [row("am_liam")], { askedAt: 5000, editedAt: clock.at }), []);
-  clock.settle(DES, 6000);
+  clock.settle(VEC, 6000);
   assert.deepEqual(syncVoices(voiceBy, [row("am_liam")], { askedAt: 5500, editedAt: clock.at }), []); // asked before it landed
-  assert.equal(voiceBy[DES].voice, "bf_emma");
-  assert.deepEqual(syncVoices(voiceBy, [row("af_sarah")], { askedAt: 7000, editedAt: clock.at }), [DES]); // a later change elsewhere wins
-  assert.equal(voiceBy[DES].voice, "af_sarah");
+  assert.equal(voiceBy[VEC].voice, "bf_emma");
+  assert.deepEqual(syncVoices(voiceBy, [row("af_sarah")], { askedAt: 7000, editedAt: clock.at }), [VEC]); // a later change elsewhere wins
+  assert.equal(voiceBy[VEC].voice, "af_sarah");
 });
 
 test("the bridge event applies at once, speed clamped", () => {
-  const voiceBy = { [DES]: { voice: "am_liam", speed: 1.25 } };
-  const changed = applyVoiceEvent(voiceBy, { type: "voice_changed", session_id: DES, voice: "my:warm-narrator", speed: 9 }, { clamp: (s) => Math.min(4, s) });
-  assert.deepEqual(changed, [DES]);
-  assert.deepEqual(voiceBy[DES], { voice: "my:warm-narrator", speed: 4 });
+  const voiceBy = { [VEC]: { voice: "am_liam", speed: 1.25 } };
+  const changed = applyVoiceEvent(voiceBy, { type: "voice_changed", session_id: VEC, voice: "my:sketch-maker", speed: 9 }, { clamp: (s) => Math.min(4, s) });
+  assert.deepEqual(changed, [VEC]);
+  assert.deepEqual(voiceBy[VEC], { voice: "my:sketch-maker", speed: 4 });
 });
 
 test("an event for a session not opened yet is held for voiceFor", () => {
@@ -60,17 +60,17 @@ test("an event for a session not opened yet is held for voiceFor", () => {
 
 test("an event while this page's save is in flight waits for the roster", () => {
   const clock = makeEditClock();
-  const voiceBy = { [DES]: { voice: "bf_emma", speed: 1.25 } };
-  clock.begin(DES);
-  assert.deepEqual(applyVoiceEvent(voiceBy, { session_id: DES, voice: "am_liam", speed: 1.25 }, { editedAt: clock.at }), []);
-  assert.equal(voiceBy[DES].voice, "bf_emma");
+  const voiceBy = { [VEC]: { voice: "bf_emma", speed: 1.25 } };
+  clock.begin(VEC);
+  assert.deepEqual(applyVoiceEvent(voiceBy, { session_id: VEC, voice: "am_liam", speed: 1.25 }, { editedAt: clock.at }), []);
+  assert.equal(voiceBy[VEC].voice, "bf_emma");
 });
 
 test("an event with no voice changes nothing", () => {
-  const voiceBy = { [DES]: { voice: "am_liam", speed: 1.25 } };
-  assert.deepEqual(applyVoiceEvent(voiceBy, { session_id: DES }), []);
+  const voiceBy = { [VEC]: { voice: "am_liam", speed: 1.25 } };
+  assert.deepEqual(applyVoiceEvent(voiceBy, { session_id: VEC }), []);
   assert.deepEqual(applyVoiceEvent(voiceBy, null), []);
-  assert.equal(voiceBy[DES].voice, "am_liam");
+  assert.equal(voiceBy[VEC].voice, "am_liam");
 });
 
 console.log(`${passed} passed`);

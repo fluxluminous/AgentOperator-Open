@@ -1,5 +1,5 @@
-// Headless check: input latency of the mic button, measured in the page itself.
-// Timestamps (performance.now) are taken by capture listeners
+// Headless check: input latency of the mic button, measured in the page itself (2026-11-10,
+// input-latency-2026-11-10.md). Timestamps (performance.now) are taken by capture listeners
 // and hooks installed before app.js runs:
 //   pointerdown, first change of the button (class or data-*), first frame painted after it,
 //   haptic call, first hold frame captured, pointerup, first change after release, first
@@ -11,9 +11,7 @@
 // Muted, fake media devices only (no real microphone), mock server, closes what it starts.
 //   node web/tests/inputlatency.check.mjs [native|browser]    (default: both; needs Chrome, node 22)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -69,7 +67,10 @@ const HOOKS = `(() => {
 })();`;
 
 const NATIVE = `(() => {
-  // A phone that has used the mic before (a first launch starts in Mic off and asks
+  // The page only: injected scripts run in every frame, and the usage sheet's sandboxed frame
+  // (index.html tokenPageFrame since Dec 9, no allow-same-origin) throws on sessionStorage.
+  if (window !== window.top) return;
+  // A phone that has used the mic before (2026-11-11: a first launch starts in Mic off and asks
   // for no mic until a touch; these checks are about the warm mic of a phone in use).
   try { localStorage.setItem("fleetvoice.micGranted", "true"); } catch {}
   const L = {};
@@ -98,7 +99,7 @@ async function coldRun() {
   const PORT = await freePort();
   const DBG = await freePort();
   const mock = await startMock(root, PORT);
-  const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "il-"))}`,
+  const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("il")}`,
     "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required",
     "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
   const cleanup = () => { mock.kill(); chrome.kill(); };
@@ -160,7 +161,7 @@ async function run(path) {
   const PORT = await freePort();
   const DBG = await freePort();
   const mock = await startMock(root, PORT);
-  const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "il-"))}`,
+  const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("il")}`,
     "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required",
     "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
   const cleanup = () => { mock.kill(); chrome.kill(); };

@@ -1,6 +1,6 @@
 // Run: node web/tests/reconnect.test.mjs
 // Reconnect decisions (web/reconnect.js) and BridgeStream (web/api.js) with a fake
-// WebSocket, including a phone incident: back from another app the
+// WebSocket, including the 2026-11-09 14:27 phone incident: back from another app the
 // socket closed 1006, the reconnect hung in CONNECTING and nothing ever reconnected.
 import assert from "node:assert/strict";
 import {
@@ -50,8 +50,16 @@ test("pongOverdue: a ping unanswered for 10 s (two missed pings), only for a bri
   assert.equal(pongOverdue({ pingOutAt: 1000, now: 1e9, pongSeen: false }), false);
 });
 test("backoff and connect timeout stay bounded", () => {
-  assert.equal(backoffMs(0), 400);
-  assert.equal(backoffMs(20), 3000);
+  // A10 (2026-12-06): first retry 100 ms (was 400), our own wait capped at 1 s (was 3 s).
+  assert.equal(backoffMs(0), 100);
+  assert.equal(backoffMs(1), 200);
+  assert.equal(backoffMs(3), 800);
+  assert.equal(backoffMs(4), 1000);
+  assert.equal(backoffMs(20), 1000);
+  let at = 0;
+  const tries = [];
+  for (let n = 0; n < 6; n++) tries.push(Math.round((at += backoffMs(n))));
+  assert.deepEqual(tries, [100, 300, 700, 1500, 2500, 3500]); // was 400, 1040, 2064, 3702, 6324, 9324
   assert.equal(CONNECT_TIMEOUT_MS, 12000);
   assert.equal(connectTimeoutMs(0), CONNECT_TIMEOUT_MS);
   assert.equal(connectTimeoutMs(50), 15000);
@@ -94,7 +102,7 @@ globalThis.navigator ??= { userAgent: "node" };
 
 const sockets = [];
 let hang = false; // new sockets never open or close (the iPhone after a return)
-// A relayed path: with net.autoPong the bridge answers each ping after 50 ms; while
+// A relayed path (2026-11-19): with net.autoPong the bridge answers each ping after 50 ms; while
 // net.stalled nothing moves (pongs wait, new sockets wait to open) and it all arrives at once
 // when the stall ends (stallEnd). net.dead: the path is gone (new sockets never open).
 const net = { autoPong: false, stalled: false, dead: false, waiting: [] };
@@ -234,7 +242,7 @@ test("a stream closed on purpose never reconnects", () => {
   assert.equal(opens(), 1);
 });
 
-// ---- stalls on a relayed path: ridden out quietly, real outages still seen ----
+// ---- stalls on a relayed path (2026-11-19): ridden out quietly, real outages still seen ----
 function relayRig() {
   const r = rig();
   net.autoPong = true;
@@ -342,7 +350,7 @@ test("every message tells the page the link is alive (onAlive)", () => {
 test("linkBanner: up shows nothing", () => {
   assert.deepEqual(linkBanner({ since: 0, now: 1e6 }), { text: "", recheckMs: 0 });
 });
-test("linkBanner: one missed health poll (about 3 s on a phone) shows nothing", () => {
+test("linkBanner: one missed health poll (the 2026-11-18 phone, about 3 s) shows nothing", () => {
   const b = linkBanner({ since: 1e6, now: 1e6 + 3100 });
   assert.equal(b.text, "");
   assert.ok(b.recheckMs > 0 && b.recheckMs <= LINK_QUIET_MS - 3100 + 50);

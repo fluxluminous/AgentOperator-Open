@@ -1,14 +1,12 @@
-// Headless check: Settings > Sounds lists every short cue with a Play button, so
-// each one can be heard on the phone; and the cues the page plays are the palette's.
+// Headless check: Settings > Sounds lists every short cue with a Play button (2026-11-12), so
+// Casey can hear each one on his phone; and the cues the page plays are the palette's.
 //  1  the list: one row per palette cue, in its order, plain names, text selectable
 //  2  Play: that cue plays (forced, with wait sounds off too), at the volume above the list
 //  3  the volume slider sits in the section and moves every cue
 //  4  a cue made in code plays at once, and the page knows when it ends
 // Muted, fake media devices only (no real microphone), closes what it starts.
 //   node web/tests/sounds.check.mjs
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ORDER, PALETTE } from "../palette.js";
@@ -25,7 +23,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "snd-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("snd")}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required",
   "--window-size=393,852", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
@@ -75,15 +73,16 @@ await ev(`(() => {
   return true; })()`);
 
 // 1) the list
-await ev("(document.querySelector('#settingsSheet').hidden = false, true)");
+check("1: the list is folded behind one \"Hear every sound\" row, closed (Dec 12)", await ev("(() => { const f = document.getElementById('soundListFold'); return !!f && !f.open && f.querySelector(':scope > summary').textContent === 'Hear every sound' && f.contains(document.getElementById('soundList')) && f.closest('details.settings-fold')?.id === 'sgSounds'; })()"));
+await ev("(document.querySelector('#settingsSheet').hidden = false, document.getElementById('sgSounds').open = true, document.getElementById('soundListFold').open = true, true)");
 await sleep(300);
 const rows = await ev(`[...document.querySelectorAll("#soundList .sound-row")].map((r) => ({ cue: r.dataset.cue, name: r.querySelector(".sound-name")?.textContent, btn: r.querySelector("button")?.textContent, sel: getComputedStyle(r.querySelector(".sound-txt")).userSelect, h: r.getBoundingClientRect().height }))`);
 check("1: one row per cue, in the palette's order", JSON.stringify(rows.map((r) => r.cue)) === JSON.stringify(ORDER), JSON.stringify(rows.map((r) => r.cue)));
 check("1: plain names, a Play button each", rows.every((r) => r.name === PALETTE[r.cue].label && r.btn === "Play"), JSON.stringify(rows.slice(0, 3)));
 check("1: the text is selectable", rows.every((r) => r.sel === "text" || r.sel === "auto"), JSON.stringify([...new Set(rows.map((r) => r.sel))]));
 check("1: rows are tappable height (44 px or more)", rows.every((r) => r.h >= 44), JSON.stringify(rows.map((r) => Math.round(r.h))));
-const inSection = await ev(`document.getElementById("soundList").closest("section")?.id === "soundsSection" && !!document.querySelector("#soundsSection #cuesRange")`);
-check("3: the volume slider is in the Sounds section", inSection);
+const inSection = await ev(`document.getElementById("soundList").closest("section")?.id === "soundsSection" && !!document.querySelector("#settingsTop #cuesRange")`);
+check("3: the list is in the Sounds section, its volume slider on top of Settings (Dec 12 regrouping)", inSection);
 
 // 2) Play, with wait sounds off
 await ev("(__fv.cues.setEnabled(false), __ch.length = 0, __plays.length = 0, true)");

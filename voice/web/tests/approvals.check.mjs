@@ -5,9 +5,8 @@
 // Allow. Needs Chrome and node 22; starts the mock server itself; the bridge is stubbed in-page.
 //   node web/tests/approvals.check.mjs            (SHOTS=/dir saves PNGs per state and size)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,7 +23,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const profile = mkdtempSync(join(tmpdir(), "ap-"));
+const profile = checkTemp("ap");
 const chrome = await launchChrome(CHROME, ["--headless=new", "--mute-audio", `--remote-debugging-port=${DBG}`, `--user-data-dir=${profile}`,
   "--autoplay-policy=no-user-gesture-required", "--window-size=1280,900", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); try { rmSync(profile, { recursive: true, force: true }); } catch {} };
@@ -73,6 +72,7 @@ async function key(k) {
 
 const STUB = `(() => {
   window.__calls = []; window.__answerStatus = 200;
+  window.__toasts = []; const t0 = window.fvToast; window.fvToast = (m, k) => (window.__toasts.push(m), t0 && t0(m, k));
   const real = window.fetch.bind(window);
   const j = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
   window.fetch = async (u, init = {}) => {
@@ -80,7 +80,7 @@ const STUB = `(() => {
     if (!/api\\/(approvals|devices)/.test(url)) return real(u, init);
     window.__calls.push({ url, method: init.method, headers: init.headers || {}, body: init.body || "" });
     if (/\\/answer$/.test(url)) return j({ ok: true }, window.__answerStatus);
-    if (/devices\\/pair$/.test(url)) return j({ pair_id: "p1", claim: "claim-1", code: "4821", name: "iPhone", expires_in: 300, machine: "studiomac", macs: ["studiomac", "workmac"], first: true }, 202);
+    if (/devices\\/pair$/.test(url)) return j({ pair_id: "p1", claim: "claim-1", code: "4821", name: "iPhone", expires_in: 300, machine: "redmac", macs: ["redmac", "bluemac"], first: true }, 202);
     if (/devices\\/pair\\//.test(url)) return j(window.__pairState || { state: "pending", code: "4821" });
     if (/api\\/devices$/.test(url)) return j({ devices: [{ id: "d1", name: "iPhone" }], self: "d1" });
     return j({ approvals: [] });
@@ -93,9 +93,9 @@ const STUB = `(() => {
   }
   return true;
 })()`;
-const REQ = (id, extra = {}) => JSON.stringify({ type: "approval", id, kind: "create_persona", title: "create persona DevBot on studiomac",
-  question: "Create persona 'DevBot' on studiomac in /Users/alex/code/AgentOperator? (requested by 'operator')",
-  machine: "studiomac", requested_by: "operator", timeout: 300, remaining: 292, state: "pending", ...extra });
+const REQ = (id, extra = {}) => JSON.stringify({ type: "approval", id, kind: "create_persona", title: "create persona OperatorLab on redmac",
+  question: "Create persona 'OperatorLab' on redmac in /Users/sam/code/AgentOperator? (requested by 'operator')",
+  machine: "redmac", requested_by: "operator", timeout: 300, remaining: 292, state: "pending", ...extra });
 
 async function load(paired) {
   await cdp("Page.navigate", { url: `http://127.0.0.1:${PORT}/?mock=1&quiet=1` });
@@ -119,7 +119,7 @@ for (const [w, h, mobile] of [[393, 852, true], [1280, 800, false]]) {
   check(`${tag} the layer is up`, (await ev(`!document.getElementById('approvals').hidden`)) === true);
   check(`${tag} no default: nothing focused, no autofocus`, await ev(`!document.activeElement?.closest?.('#approvals') && !document.querySelector('#approvals [autofocus]')`));
   check(`${tag} both buttons weigh the same`, await ev(`(() => { const [d, a] = document.querySelectorAll('.appr-btn'); const s = (e) => getComputedStyle(e); return s(d).backgroundColor === s(a).backgroundColor && s(d).fontWeight === s(a).fontWeight && d.getBoundingClientRect().width === a.getBoundingClientRect().width; })()`));
-  check(`${tag} spoken line`, (await ev(`__approvals.lastAnnounce`)) === "Approval needed: create persona DevBot on studiomac.", await ev(`__approvals.lastAnnounce`));
+  check(`${tag} spoken line`, (await ev(`__approvals.lastAnnounce`)) === "Approval needed: create persona OperatorLab on redmac.", await ev(`__approvals.lastAnnounce`));
   const left = await ev(`document.querySelector('.appr-card[data-id="a1"] .appr-left').textContent`);
   check(`${tag} countdown`, /^4:5\d left$/.test(left), left);
   await shot(`${tag}-pending`);
@@ -139,7 +139,7 @@ for (const [w, h, mobile] of [[393, 852, true], [1280, 800, false]]) {
   await tap('.appr-card[data-id="a2"] .appr-allow');
   await sleep(200);
   check(`${tag} a tap in the first moment is ignored`, (await ev(`__calls.filter(c => /a2\\/answer/.test(c.url)).length`)) === 0);
-  await ev(`(__approvals.onEvent({ type: "approval_resolved", id: "a2", outcome: "deny", via: "dialog", machine: "studiomac" }), true)`);
+  await ev(`(__approvals.onEvent({ type: "approval_resolved", id: "a2", outcome: "deny", via: "dialog", machine: "redmac" }), true)`);
 
   // a real tap answers, token only in the header
   await tap('.appr-card[data-id="a1"] .appr-allow');
@@ -147,12 +147,33 @@ for (const [w, h, mobile] of [[393, 852, true], [1280, 800, false]]) {
   const calls = await ev(`__calls.filter(c => /answer/.test(c.url))`);
   check(`${tag} a tap sends one answer`, calls.length === 1 && JSON.parse(calls[0].body).decision === "allow", JSON.stringify(calls));
   check(`${tag} token in the Authorization header, not the URL`, calls[0]?.headers?.Authorization === "Device tok-secret-123" && !calls[0].url.includes("tok-secret"));
-  check(`${tag} card says it was sent from here`, (await ev(`document.querySelector('.appr-card[data-id="a1"] .appr-status').textContent`)) === "Allowed from this device.");
+  // One press (Casey, Dec 6): the answered card is gone at once, no [the owner's words, omitted] card with Close.
+  check(`${tag} one tap: the answered card is gone at once`, (await ev(`!document.querySelector('.appr-card[data-id="a1"]')`)) === true);
+  await ev(`(__approvals.onEvent(${REQ("a1")}), true)`); // the next poll still lists it (the Mac had not caught up)
+  await sleep(150);
+  check(`${tag} one tap: it stays gone across the next poll`, (await ev(`!document.querySelector('.appr-card[data-id="a1"]')`)) === true);
+  check(`${tag} one tap: still one answer sent`, (await ev(`__calls.filter(c => /a1\\/answer/.test(c.url)).length`)) === 1);
+
+  // a double tap sends one answer
+  await ev(`(__approvals.clear(), __approvals.onEvent(${REQ("a6")}), true)`);
+  await sleep(800);
+  await ev(`(() => { const b = document.querySelector('.appr-card[data-id="a6"] .appr-allow'); b.click(); b.click(); return true; })()`);
+  await sleep(300);
+  check(`${tag} a double tap sends one answer`, (await ev(`__calls.filter(c => /a6\\/answer/.test(c.url)).length`)) === 1);
+
+  // an answer that did not reach the Mac: the card comes back with the reason on it
+  await ev(`(__approvals.clear(), window.__answerStatus = 503, __approvals.onEvent(${REQ("a7")}), true)`);
+  await sleep(800);
+  await tap('.appr-card[data-id="a7"] .appr-allow');
+  await sleep(300);
+  check(`${tag} a lost answer brings the card back with its reason`, (await ev(`document.querySelector('.appr-card[data-id="a7"] .appr-status')?.textContent`)) === "Couldn't reach the Mac. Try again."
+    && (await ev(`document.querySelectorAll('.appr-card[data-id="a7"] .appr-btn:not([disabled])').length`)) === 2);
+  await ev(`(window.__answerStatus = 200, true)`);
 
   // answered on the Mac's screen
   await ev(`(__approvals.clear(), __approvals.onEvent(${REQ("a3", { title: "let workbot message planbot", kind: "grant", question: "Allow 'workbot' to message 'planbot'?" })}), true)`);
-  await ev(`(__approvals.onEvent({ type: "approval_resolved", id: "a3", outcome: "allow", via: "dialog", machine: "studiomac" }), true)`);
-  check(`${tag} resolved elsewhere says where`, (await ev(`document.querySelector('.appr-card[data-id="a3"] .appr-status').textContent`)) === "Allowed on studiomac's screen.");
+  await ev(`(__approvals.onEvent({ type: "approval_resolved", id: "a3", outcome: "allow", via: "dialog", machine: "redmac" }), true)`);
+  check(`${tag} resolved elsewhere says where`, (await ev(`document.querySelector('.appr-card[data-id="a3"] .appr-status').textContent`)) === "Allowed on redmac's screen.");
   check(`${tag} resolved card has no answer buttons`, (await ev(`document.querySelectorAll('.appr-card[data-id="a3"] .appr-btn').length`)) === 0);
   await shot(`${tag}-resolved-elsewhere`);
 
@@ -169,7 +190,9 @@ for (const [w, h, mobile] of [[393, 852, true], [1280, 800, false]]) {
   await sleep(800);
   await tap('.appr-card[data-id="a5"] .appr-deny');
   await sleep(300);
-  check(`${tag} a late answer says so`, (await ev(`document.querySelector('.appr-card[data-id="a5"] .appr-status').textContent`)) === "Too late: it was already answered or expired.");
+  check(`${tag} a late answer says so in one line, the card gone`, (await ev(`(window.__toasts || []).includes("Too late: it was already answered or expired.")`)) === true
+    && (await ev(`!document.querySelector('.appr-card[data-id="a5"]')`)) === true);
+  await ev(`(window.__answerStatus = 200, true)`);
 
   // unpaired device
   await load(false);
@@ -186,10 +209,10 @@ for (const [w, h, mobile] of [[393, 852, true], [1280, 800, false]]) {
   await sleep(2200);
   const poll = await ev(`__calls.find(c => /devices\\/pair\\/p1/.test(c.url))`);
   check(`${tag} pairing claim goes in a header, not the URL`, poll && poll.headers["X-Pair-Claim"] === "claim-1" && !poll.url.includes("claim-1"), JSON.stringify(poll || pairCall));
-  check(`${tag} pairing says to confirm on the Mac, by name`, /^Confirm on a Mac: a window asking to pair this device is open on any of your Macs \(studiomac, workmac\)/.test(await ev(`document.querySelector('.appr-pairing .appr-q').textContent`)));
+  check(`${tag} pairing says to confirm on the Mac, by name`, /^Confirm on a Mac: a window asking to pair this device is open on any of your Macs \(redmac, bluemac\)/.test(await ev(`document.querySelector('.appr-pairing .appr-q').textContent`)));
   await shot(`${tag}-pairing`);
 
-  // The owner walks to the Mac and the page reloads meanwhile: the request is picked up again, and
+  // He walks to the Mac and the page reloads meanwhile: the request is picked up again, and
   // the Allow on the Mac pairs this device. Then an approval card can be answered here.
   const pre = (await cdp("Page.addScriptToEvaluateOnNewDocument", { source: STUB })).result.identifier;
   await cdp("Page.navigate", { url: `http://127.0.0.1:${PORT}/?mock=1&quiet=1` });
@@ -224,7 +247,12 @@ for (const paired of [false, true]) {
   for (const id of ["n1", "n2", "n3"]) await ev(`(__rawEvent(${REQ(id)}), true)`);
   await sleep(900);
   let v = await ev(HIT);
-  check(`${tag}: three requests arrive as one closed strip`, v.open === false && v.h > 0 && v.h <= 60 && (paired ? /^3 need you/ : /^3 waiting, pair this device/).test(v.bar), JSON.stringify(v));
+  // A new request opens the strip by itself: Allow and Deny one tap away (2026-12-03).
+  check(`${tag}: three requests arrive open, all three shown`, v.open === true && v.shown === 3 && (paired ? /^3 need you/ : /^3 waiting, pair this device/).test(v.bar), JSON.stringify(v));
+  await tap(".appr-bar");
+  await sleep(300);
+  v = await ev(HIT);
+  check(`${tag}: a tap folds it into one closed strip`, v.open === false && v.h > 0 && v.h <= 60, JSON.stringify(v));
   check(`${tag}: closed, the mic, Sessions and the text field can be tapped`, v.mic && v.sessions && v.text, JSON.stringify(v));
   check(`${tag}: the strip sits between the header and the mic, over neither`, v.top >= v.headerBottom && v.bottom <= v.composerTop, JSON.stringify(v));
   await shot(`strip-${tag}-closed`);
@@ -238,7 +266,7 @@ for (const paired of [false, true]) {
   await sleep(300);
   v = await ev(HIT);
   check(`${tag}: Not now hides that one here and answers nothing`, v.shown === 2 && /^2 /.test(v.bar) && (await ev(`__calls.filter(c => /answer$/.test(c.url)).length`)) === 0, JSON.stringify(v));
-  await ev(`(__rawEvent({ type: "approval_resolved", id: "n1", outcome: "allow", via: "dialog", machine: "studiomac" }), true)`);
+  await ev(`(__rawEvent({ type: "approval_resolved", id: "n1", outcome: "allow", via: "dialog", machine: "redmac" }), true)`);
   await tap('.appr-card[data-id="n2"] .appr-later');
   await tap('.appr-card[data-id="n3"] .appr-later');
   await sleep(300);
@@ -247,7 +275,28 @@ for (const paired of [false, true]) {
   await sleep(400);
   check(`${tag}: the Sessions button really works`, (await ev(`document.body.classList.contains("roster-open")`)) === true);
 }
-// ---- the owner's own pairing request: Cancel ends it for everyone; nothing blocks while it waits
+// ---- the fleet's alert for an approval opens that card; no text banner covers it (2026-12-03)
+await load(true);
+await ev(`(__rawEvent(${REQ("r1")}), __approvals.setOpen(false), true)`);
+const PA = (id, approval) => `(__phoneAlerts.onEvent({ type: "phone_alert", id: "${id}", ts: Date.now() / 1000, priority: 2, sid: "", from: "operator",
+  text: "Approval needed (5 min to answer): Create persona? Open Agent Operator to answer, or click on redmac's screen.", approval: "${approval}" }), true)`;
+const BANNER = `(() => { const b = document.getElementById("alertBanner"); return Boolean(b && !b.hidden); })()`;
+await ev(PA("pa1", "r1"));
+await sleep(900);
+check("alert: an approval's alert opens its card, Allow and Deny showing", (await ev(`__approvals.isOpen()`)) === true
+  && (await ev(`[...document.querySelectorAll('.appr-card[data-id="r1"] .appr-btn')].map(b => b.textContent).join()`)) === "Deny,Allow");
+check("alert: no text banner over it", (await ev(BANNER)) === false);
+await shot("alert-raises-card");
+await tap('.appr-card[data-id="r1"] .appr-deny');
+await sleep(500);
+check("alert: one tap answers it", Boolean(await ev(`__calls.find(c => /approvals\\/r1\\/answer$/.test(c.url) && JSON.parse(c.body).decision === "deny")`)));
+await ev(PA("pa2", "zz9"));
+await sleep(900);
+check("alert: an approval this page does not have still shows the banner, naming it (it goes when that ends)",
+  (await ev(BANNER)) === true && (await ev(`document.getElementById("alertBanner").dataset.approval`)) === "zz9");
+await ev(`(document.getElementById("alertBanner").hidden = true, true)`);
+
+// ---- his own pairing request: Cancel ends it for everyone; nothing blocks while it waits
 await load(false);
 await ev(`(__approvals.openPairing(), true)`);
 await sleep(900);
@@ -259,7 +308,7 @@ await tap(".appr-pairing .appr-cancel");
 await sleep(500);
 const del = await ev(`__calls.find(c => c.method === "DELETE" && /devices\\/pair\\/p1$/.test(c.url))`);
 check("pairing: Cancel tells the Mac, with the claim in a header", del && del.headers["X-Pair-Claim"] === "claim-1", JSON.stringify(del));
-check("pairing: it says nothing was paired and forgets the request", /cancelled/.test(await ev(`document.querySelector('.appr-pairing .appr-status').textContent`))
+check("pairing: one press: the card is gone at once and the request forgotten", (await ev(`!document.querySelector('.appr-pairing') && document.getElementById("approvals").hidden`)) === true
   && (await ev(`localStorage.getItem("agentoperator.pairing")`)) === null && (await ev(`localStorage.getItem("agentoperator.deviceToken")`)) === null);
 console.log(fails ? `${fails} FAILED` : "all ok");
 process.exit(fails ? 1 : 0);

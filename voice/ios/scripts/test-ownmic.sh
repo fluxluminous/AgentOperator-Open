@@ -156,11 +156,11 @@ var cap = OwnMicPress(mode: .always)
 _ = cap.down(at: 0); _ = cap.decided(.frames); _ = cap.opened(at: 10)
 var tt = 1000.0
 var capFx: [E] = []
-while cap.micOpen && tt <= 301_000 { cap.frame(at: tt, sound: true); capFx = cap.tick(at: tt, held: true); tt += 1000 }
-check(closes(capFx) == [.send] && tt - 1000 == 300_000, "held 5 minutes: closed at the cap, his words sent as a release would")
+while cap.micOpen && tt <= 1_801_000 { cap.frame(at: tt, sound: true); capFx = cap.tick(at: tt, held: true); tt += 1000 }
+check(closes(capFx) == [.send] && tt - 1000 == 1_800_000, "held 30 minutes: closed at the cap, his words sent as a release would (was 5 minutes until 2026-12-10)")
 var capU = OwnMicPress(mode: .always)
-_ = capU.down(at: 0); _ = capU.decided(.frames); _ = capU.opened(at: 10); capU.frame(at: 299_500, sound: true)
-check(closes(capU.tick(at: 300_000, held: nil)) == [.stale("the mic was left open")], "5 minutes, held not known: kept unsent")
+_ = capU.down(at: 0); _ = capU.decided(.frames); _ = capU.opened(at: 10); capU.frame(at: 1_799_500, sound: true)
+check(closes(capU.tick(at: 1_800_000, held: nil)) == [.stale("the mic was left open")], "30 minutes, held not known: kept unsent")
 
 // MARK: fallback to Push to Talk when capture cannot start
 var fb = OwnMicPress(mode: .always)
@@ -195,7 +195,7 @@ var c = OwnMicPress(mode: .always)
 _ = c.down(at: 0); _ = c.decided(.frames); _ = c.opened(at: 10)
 check(c.release(at: 900, drop: true) == [.stopTone, .close(.discard)], "Cancel: closed, nothing kept")
 
-// MARK: a press over a reply paused at it (locked design; before it a single tap paused the reply, the
+// MARK: a press over a reply paused at it (2026-11-19, locked: a single tap paused the reply, the
 // barge at that same down stopped it for good, the next tap's Play went to another reply)
 var ph = OwnMicPress(mode: .always)
 check(ph.down(at: 0, replyHeld: true) == [.decide] && ph.replyHeld, "down over a paused reply: decide first, the reply is held")
@@ -219,8 +219,9 @@ var php = OwnMicPress(mode: .always)
 _ = php.down(at: 0, replyHeld: true)
 check(php.decided(.ptt) == [.beginPTT], "handed to Push to Talk: no barge here (its tap gate barges only a hold)")
 
-// MARK: away, a hold over a reply that says nothing resumes it (pick up where the voice last
-// stopped; in the app an empty hold resumes it, 03ac9ab; away it was stopped for good at the release)
+// MARK: away, a hold over a reply that says nothing resumes it (2026-11-19: [the owner's words, omitted]
+// ;
+// in the app an empty hold resumes it, 03ac9ab; away it was stopped for good at the release)
 typealias HA = HeldTalkWait.Act
 do {
     var w = HeldTalkWait(uid: "U1", at: 0)
@@ -248,7 +249,7 @@ do {
     var old = HeldTalkWait(uid: "U1", at: 0)
     check(old.event(type: "failed", uid: "U1", op: "stt", reason: "empty", now: HeldTalkWait.maxMs + 1) == .keep, "an outcome after 3 minutes: stays paused, never a late resume")
     check(HeldTalkWait(uid: "", at: 0).uid == nil, "an empty uid is no uid")
-    // Rule G: a reply the user had paused before the hold keeps its place.
+    // Rule G (2026-11-19): a reply he had paused himself before the hold keeps its place.
     var own = HeldTalkWait(uid: "U1", at: 0, resumes: false)
     check(own.event(type: "end", uid: "U1", kept: false, now: 10) == .keep, "his own pause, the hold said nothing: kept paused where it is, never resumed")
     own = HeldTalkWait(uid: "U1", at: 0, resumes: false)

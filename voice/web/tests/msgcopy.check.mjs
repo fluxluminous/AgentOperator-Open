@@ -1,14 +1,13 @@
-// Headless check: the copy icon beside every bubble's time. A tap puts the
+// Headless check: the copy icon beside every bubble's time (Casey, 2026-11-17). A tap puts the
 // whole message on the clipboard as written (a reply's markdown source, not the rendered
-// HTML; the user's message as sent, link targets and all), turns the icon to a check for about
+// HTML; his message as sent, link targets and all), turns the icon to a check for about
 // 1.5 s, and is never a message tap: no read, no read-from-here, no pause or play of speech.
 // Without navigator.clipboard it falls back to a hidden textarea + execCommand. Real taps
 // (CDP touch input), so the user gesture is real.
 // Needs Chrome and node 22; starts the mock server itself.
 //   node web/tests/msgcopy.check.mjs            (SHOT=/path.png saves a screenshot)
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,7 +23,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "mc-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("mc")}`,
   "--autoplay-policy=no-user-gesture-required", "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
 process.on("exit", cleanup);
@@ -72,8 +71,8 @@ await cdp("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints:
 await cdp("Page.navigate", { url: `http://127.0.0.1:${PORT}/?mock=1&quiet=1` });
 await sleep(2500);
 
-const ATLAS = "55555555-aaaa-4bbb-8ccc-000000000005";
-await ev(`(__fv.selectSession(${JSON.stringify(ATLAS)}), true)`);
+const HEALTH = "55555555-aaaa-4bbb-8ccc-000000000005";
+await ev(`(__fv.selectSession(${JSON.stringify(HEALTH)}), true)`);
 await sleep(1500);
 
 const MINE = "Can you check [the dashboard](https://example.com/dash) and tell me\nwhat the build says?";
@@ -129,7 +128,7 @@ check("reply copy: stays unread, no read hint, no read mode, no playback", r.unp
 await sleep(1500);
 check("the check goes back to the copy icon", (await ev(`document.querySelector("#mcmsg .msg-copy").classList.contains("copied")`)) === false);
 
-// 2. The user's message: as sent (the link's target, not just its label).
+// 2. His message: as he sent it (the link's target, not just its label).
 await ev(`(window.__copied = [], true)`);
 await tap("#mcuser .msg-copy");
 r = await ev(`({ copied: __copied, reached: __reached, done: document.querySelector("#mcuser .msg-copy").classList.contains("copied") })`);

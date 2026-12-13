@@ -1,12 +1,25 @@
 {
-  "launch_auth": {
-    "default": "auto",
-    "personas": {}
+  "outside_worker": "",
+  "router": {
+    "source_name": "JournalBot",
+    "subjective_dir": "~/code/Wiki/JournalBot-wiki/wiki/subjective",
+    "bots": ["planbot", "workbot"],
+    "trend_bot": "planbot",
+    "session_dirs": {"workbot": "WorkProjects"},
+    "private_terms": ["symptom\\w*", "diagnos\\w*", "medication\\w*", "meds?", "labs?", "bloodwork", "supplement\\w*"]
   },
-  "load_alarm": {
-    "enabled": true,
-    "per_core": 2.5,
-    "sustain_min": 2,
-    "gap_min": 30
-  }
+  "human_files": {"hub": "", "hub_root": "~/Library/Mobile Documents/com~apple~CloudDocs/Agent Outputs"},
+  "launch_auth":{"default": "auto", "personas": {}},
+  "load_alarm": {"enabled": true, "per_core": 2.5, "sustain_min": 2, "gap_min": 30},
+  "hard_block": {"repeat": true, "first_repeat_min": 20, "repeat_min": 60, "min_gap_min": 5, "quiet_repeats": false},
+  "consult": {"codex": false, "gemini": false, "write": false, "daily_cap": 20, "keys": {}},
+  "asks": {"mode": "on", "keep_days": 14, "defer_cap_days": 3, "min_words": 4, "overlap": 0.6, "withdraw_after_s": 120},
+  "clarify_filter": "on",
+  "tasks": {"clarifier": ""},
+  "task_loop_rule": false,
+  "clock_wakes": "on",
+  "appointments": {"grace_min": 15, "early_min": 10, "part_grace_min": 240, "talk_minutes": 15, "review_minutes": 30, "spoken": "off", "calendar_agent": ""},
+  "weekly_review": {"enabled": true, "weekday": 4, "start": "13:00", "end_hour": 18, "stagger_min": 3, "report_wait_min": 45, "max_load_per_core": 1.5, "include_operator": true, "chase": true, "chase_from_hour": 9},
+  "loops": {"review_gate": "on", "review_days": 7},
+  "repos": {"create": "all", "public": "ask", "agents": {}}
 }

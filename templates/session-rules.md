@@ -4,11 +4,12 @@ Paste the blocks below into each agent's `CLAUDE.md` (or into your machine-wide
 `~/.claude/CLAUDE.md` so every session gets them). Replace `the owner` with your
 name if you like. Delete what you do not want.
 
-Four blocks are inserted and kept up to date by the fleet itself, so you do not
-need to paste them: **Session handoff**, **Open loops**, **Human files** and
-**Agent Operator itself**
-(`fleet.py` adds them to every persona's `CLAUDE.md`, naming the owner from the
-`owner_name` setting). They are shown at the end for reference.
+Eight blocks are inserted and kept up to date by the fleet itself, so you do not
+need to paste them: **Session handoff**, **Open loops**, **Human files**,
+**Screen control**, **Reply kinds**, **Speak first**, **Agent Operator itself** and
+**Working with other agents** (`fleet.py` adds them to every persona's `CLAUDE.md`,
+naming the owner from the `owner_name` setting; `fleet.py standard-rules` adds them to a
+folder by hand). They are listed at the end for reference.
 
 Your personal rules (people, exceptions, model choices, house style) belong in your
 own private files, not in this repo: see "Your private layer" in `README.md`.
@@ -29,7 +30,7 @@ own private files, not in this repo: see "Your private layer" in `README.md`.
   directly before committing the owner to a cost or deleting something that cannot be restored.
 
 ## Asking the owner for attention (priority 0-3)
-- Pass `priority` to `alert_owner` and `message_session` (default 1; `urgent=True` means 3):
+- Pass `priority` to the fleet's owner alert tool (in your fleet MCP tools) and `message_session` (default 1; `urgent=True` means 3):
   0 log only, 1 quiet (FYI, can wait), 2 attention (blocks you, or due today),
   3 break through (production work or a release blocked, deadline within hours, safety or something irreversible at risk).
   Claim what the situation earns; triage corrects over-claims.
@@ -66,7 +67,6 @@ own private files, not in this repo: see "Your private layer" in `README.md`.
   store pages, replies) until the owner has read and approved that exact text.
 - Scheduled and automatic sends count. Nothing is queued "just in case".
 - Drafting is welcome: show the exact text and wait for a yes. A yes covers that version only.
-- Standing exceptions, if any, are listed in the owner's private rules.
 
 ## No dialogs on the owner's screen
 - Nothing you run may raise a dialog on the owner's screen (password, Keychain or permission
@@ -133,7 +133,19 @@ own private files, not in this repo: see "Your private layer" in `README.md`.
 - Files for the owner go only through the fleet `publish_file(path, title, description, draft)` tool or `fleet.py publish`. They land in `~/Agent Outputs/<your fleet name>/`.
 - (The fleet inserts the full block; see `fleet/humanfiles.py`.)
 
+## Screen control (fleet standard)
+- (The fleet inserts the full block; see `fleet/screencontrol.py`.)
+
+## Reply kinds (fleet standard)
+- Start each reply to the owner with one marker alone on the first line: `[needs you]`, `[news]`, `[ack]` or `[quiet]`.
+- (The fleet inserts the full block; see `fleet/replykinds.py`.)
+
+## Speak first (fleet standard)
+- (The fleet inserts the full block; see `fleet/speakfirst.py`.)
+
 ## Agent Operator itself (fleet standard)
-- For anything about Agent Operator itself (setup, restarts, permission mode, updates, connecting, waking or fixing agents, sign-in), never ask the person to use Terminal or tmux or to deal with technical details: do it yourself, or tell the operator. Your own project's technical work with a technical user is not covered.
-- When a person truly must act (a password, a sign-in, a macOS switch, a warning only they may accept), give them one plain step they can do with a tap in the app or a click on the Mac, never a command to type. The one exception is the documented one-line install on a brand new Mac.
+- For anything about Agent Operator itself, never ask the person to use Terminal or tmux or to deal with technical details: do it yourself, or tell the operator. Your own project's technical work with a technical user is not covered. This includes setup, restarts, permission mode, updates, connecting, waking or fixing agents, and sign-in; the one exception is the documented one-line install on a brand new Mac.
+
+## Working with other agents (fleet standard)
+- (The fleet inserts the full block; see `fleet/otheragents.py`.)
 ```

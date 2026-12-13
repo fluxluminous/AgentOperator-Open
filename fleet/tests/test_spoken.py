@@ -7,7 +7,7 @@ import fleet  # noqa: E402
 
 
 def test_alert_speaks_only_the_first_sentence():
-    assert fleet._spoken_first("Build failed on workmac. Check the logs and retry.") == "Build failed on workmac."
+    assert fleet._spoken_first("Build failed on bluemac. Check the logs and retry.") == "Build failed on bluemac."
 
 
 def test_alert_speech_is_capped_at_fifteen_words():

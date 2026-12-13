@@ -1,6 +1,6 @@
 """Which Claude models exist right now, for the per-session model picker.
 
-Source, in order:
+Source, in order (verified on redmac 2026-11-10):
 1. Live: GET https://api.anthropic.com/v1/models with Claude Code's own OAuth token
    (login Keychain item "Claude Code-credentials", or a `claude setup-token` file) plus the
    `anthropic-beta: oauth-2025-04-20` header, or ANTHROPIC_API_KEY when one is set. The
@@ -15,10 +15,10 @@ Grouping: each id is parsed into family (fable, opus, sonnet, haiku, or anything
 version. The newest of each family is a top-level row, ordered by tier; everything else
 goes under "More models". A family this file has never heard of still gets its own row.
 
-Per-session availability: a running Claude Code process keeps the
+Per-session availability (verified 2026-11-10): a running Claude Code process keeps the
 /model list it loaded at startup. A session started before a model was released has no
-row for it (a session started the week before had no "Fable 5.2" row; a fresh process of the
-same CLI build 2.1.319 lists it). `/model <id>` would reach it, but in an interactive session
+row for it (FitBot, started Nov 7, had no "Fable 5.2" row; a fresh process of the same
+CLI build 2.1.319 lists it). `/model <id>` would reach it, but in an interactive session
 that also saves the id as the owner's default for new sessions, so the relay never types it.
 Such a model is reported per session as unavailable ("restart this session to use it"),
 never hidden for everyone.

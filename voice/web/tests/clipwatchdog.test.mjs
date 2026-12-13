@@ -1,5 +1,5 @@
 // Run: node web/tests/clipwatchdog.test.mjs
-// The iPhone app's player (native-engine.js HybridAudio): a silent unlock clip is
+// The iPhone app's player (native-engine.js HybridAudio), 2026-11-12: a silent unlock clip is
 // never played natively (never speech, never the floor, never "playing" in the shell), and a
 // native clip stuck in the shell (render beats with frames not moving, or no end long after its
 // length) is stopped, played once more if it never sounded, else settled. The shell bug it

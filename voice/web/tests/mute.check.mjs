@@ -1,13 +1,12 @@
-// Headless check: talk-back muted means silent on every path (talkback.js; an agent once
-// spoke aloud while mute was on). With Muted on (the
+// Headless check: talk-back muted means silent on every path (talkback.js; Casey 2026-11-17:
+// [the owner's words, omitted]). With Muted on (the
 // real button): a reply's play button, a held press on it (the run), a tap on its text ("play
 // here"), a forced line, a system line and a clip put straight on the queue all stay silent; a
 // Settings voice preview still speaks. Unmuted, the play button reads the reply again.
 // Muted Chrome, mock server. Needs Chrome and node 22.
 //   node web/tests/mute.check.mjs
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -22,7 +21,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const profile = mkdtempSync(join(tmpdir(), "mute-"));
+const profile = checkTemp("mute");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${profile}`, "--mute-audio",
   "--autoplay-policy=no-user-gesture-required", "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
@@ -63,7 +62,7 @@ const ev = async (expr) => {
 
 const BASE = `http://127.0.0.1:${PORT}`;
 const SID = "22222222-aaaa-4bbb-8ccc-000000000002";
-const LONG = "The flour supplier moved the order up. The rye starter is fed. Loaves bake Friday.";
+const LONG = "FABCO moved the order to production. The fixtures invoice is paid. Boards ship Friday.";
 const tts = async () => (await (await fetch(`${BASE}/mock/tts-log`)).json()).map((x) => x.text);
 const played = () => ev(`__fv.queue.history.length`);
 const quietFor = async (ms) => {
@@ -97,7 +96,7 @@ check("muted: the play button says nothing", (await quietFor(1500)) && (await tt
 await ev(`(__fv.playRunFrom(${bubble}), true)`);
 check("muted: a held press on the play button (the run) says nothing", (await quietFor(1500)) && (await tts()).length === t0 && (await played()) === h0);
 
-// A quick tap on the text: the transcript's own tap path (taptoggle.js), real touch input.
+// A quick tap on the text (real touch input): never playback since 2026-12-06, muted or not.
 const at = await ev(`(() => { const r = ${bubble}.getBoundingClientRect(); return { x: r.left + 30, y: r.top + 12 }; })()`);
 for (const type of ["touchStart", "touchEnd"]) {
   await cdp("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: at.x, y: at.y }] });
@@ -112,7 +111,7 @@ await ev(`(__fv.queue.enqueue("Straight onto the queue.", {}, { sid: ${JSON.stri
 check("muted: a clip put straight on the queue is dropped before it sounds", (await quietFor(2500)) && (await played()) === h0);
 
 h0 = await played();
-await ev(`(__fv.speak("Hi, this is a preview.", ${JSON.stringify(SID)}, { force: true, preview: true }), true)`);
+await ev(`(__fv.speak("Hi Casey, this is a preview.", ${JSON.stringify(SID)}, { force: true, preview: true }), true)`);
 for (let i = 0; i < 40 && (await played()) === h0; i++) await sleep(150);
 check("muted: a Settings voice preview still speaks", (await played()) > h0);
 await quietFor(3000);
@@ -124,10 +123,10 @@ t0 = (await tts()).length;
 h0 = await played();
 await ev(`(${bubble}.querySelector('.replay-btn').click(), true)`);
 for (let i = 0; i < 60 && (await played()) === h0; i++) await sleep(150);
-check("unmuted: the play button reads the reply", (await played()) > h0 && (await tts()).slice(t0).some((x) => /flour supplier moved/.test(x)), JSON.stringify((await tts()).slice(t0)));
+check("unmuted: the play button reads the reply", (await played()) > h0 && (await tts()).slice(t0).some((x) => /FABCO moved/.test(x)), JSON.stringify((await tts()).slice(t0)));
 
-// Muting mid-reply holds it where it is (mute, unmute, then play picks up right where it left
-// off): paused and silent while muted, a remote Play
+// Muting mid-reply holds it where it is (Casey 2026-11-19: [the owner's words, omitted]
+// ): paused and silent while muted, a remote Play
 // (lock screen, AirPods) says nothing, unmute alone says nothing, and Play goes on with the same
 // reply from the same sentence and spot (no new clip asked for, no other reply).
 for (let i = 0; i < 60 && !(await ev(`__fv.queue.audible`)); i++) await sleep(100);
@@ -144,7 +143,7 @@ check("muted: it stays paused and silent", JSON.stringify(await cur()) === JSON.
 await ev(`(__fv.tpFacts && __fv.state.talkMuted && (document.querySelector('.tp-play')?.click(), true))`);
 await sleep(1200);
 check("muted: the transport's Play (what a remote Play runs) says nothing", (await ev(`__fv.queue.paused && !__fv.queue.audible`)) && (await played()) === h0 && (await cur()).at === held.at);
-// Muted, the mic button is not shown: the mute button is the whole row (mutehold.js).
+// Muted, the mic button is not shown: the mute button is the whole row (mutehold.js, 2026-11-23).
 // A tap where the mic was is a tap on the mute button: no mic tap, nothing resumes, still muted,
 // the hint says hold.
 const micAt = await ev(`(() => { const r = document.getElementById('micBtn').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
@@ -201,7 +200,7 @@ check("live: then the sentence that came while muted", await ev(`__fv.queue.hist
 await ev(`(document.querySelector('.tp-stop')?.click(), true)`);
 await quietFor(600);
 
-// Mute mutes both (mutemic.js): the mic is closed, nothing listens, a press records
+// Mute mutes both (mutemic.js, 2026-11-19): the mic is closed, nothing listens, a press records
 // nothing; unmute brings back the mic state from before (Waiting for Hey here).
 await ev(`(__fv.state.talkMuted && document.getElementById('muteBtn').click(), true)`); // unmuted first
 for (let i = 0; i < 40 && (await ev(`__fv.state.voiceOff`)); i++) await sleep(100);
@@ -226,7 +225,7 @@ check("unmute brings back Waiting for Hey", (await ev(`!__fv.state.talkMuted && 
 check("the remembered state is used once", (await ev(`localStorage.getItem('fleetvoice.mutedMicWas')`)) === "null");
 check("the button says so", (await ev(`document.getElementById('muteLabel').textContent`)) === "Mic and voice on");
 // Mic off then mute: unmute comes back Waiting for Hey, never Mic off (a tap no longer leaves
-// Mic off; unmuting says "Mic and voice on").
+// Mic off, 2026-11-19; unmuting says "Mic and voice on").
 await ev(`__fv.voiceOff('test').then(() => true)`);
 check("Mic off before muting", (await ev(`__fv.state.voiceOff && !__fv.state.talkMuted`)) === true);
 await ev(`(document.getElementById('muteBtn').click(), true)`);

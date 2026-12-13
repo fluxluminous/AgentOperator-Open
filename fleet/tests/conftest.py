@@ -1,4 +1,5 @@
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -22,6 +23,10 @@ def _live_guard():
 _live_guard().install()
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+# The product's suite tests the product alone, also in a checkout that holds an extension:
+# extensions test themselves (their conftest switches them back on after loading this one).
+os.environ["AO_EXTENSIONS"] = "off"
 
 
 @pytest.fixture(autouse=True)
@@ -56,11 +61,33 @@ def _own_permission_mode_files(monkeypatch, tmp_path):
     monkeypatch.setattr(fleet, "PERMISSION_MODES_CACHE", tmp_path / "permission-modes.json")
     monkeypatch.setattr(fleet, "NEWAGENT_LAST", tmp_path / "newagent-last.json")
     monkeypatch.setattr(fleet, "CLAUDE_SETTINGS", tmp_path / "claude-settings.json")
-    # fleet/config.json (this Mac's chosen default among others) and the permission question
-    # records are the test's own, absent unless a test writes them: never the real files
+    # fleet/config.json (this Mac's chosen default among others) is the test's own, absent
+    # unless a test writes it: as in a fresh checkout, never the real file
     monkeypatch.setattr(fleet, "FLEET_CONFIG", tmp_path / "fleet-config.json")
+    # the first-setup permission question and the restart roll keep their records here too
     monkeypatch.setattr(fleet, "PERMISSION_QUESTION_STATE", tmp_path / "permission-question.json")
     monkeypatch.setattr(fleet, "PERMISSION_RESTART_STATUS", tmp_path / "permission-restart.json")
+    monkeypatch.setattr(fleet, "PERMISSION_RESTART_LOG", tmp_path / "permission-restart.log")
+    # the owner-facing name table (_name_table) is built fresh per test, from the test's own files
+    monkeypatch.setattr(fleet, "_NAME_TABLE", {})
+    monkeypatch.setattr(fleet, "SHOWN_NAMES_SEEN", tmp_path / "shown-names-seen.json")
+    monkeypatch.setattr(fleet, "SHOWN_NAMES_LOG", tmp_path / "shown-names.jsonl")
+
+
+@pytest.fixture(autouse=True)
+def _owner_operator(monkeypatch, tmp_path_factory):
+    """Every test runs with an operator that has its own job description (an owner's
+    OPERATOR.md, a file of the test's own), the same in a private checkout (docs/OPERATOR.md)
+    and in the public one (no such file): so no test gets the stock operator's extras (shown
+    name, support agent, setup question) unless it asks for them. The gate tests in
+    test_support_agent.py remove it to get a stock install."""
+    import fleet
+    own = tmp_path_factory.mktemp("owner")  # beside the test's tmp_path, never inside it
+    doc = own / "OPERATOR.md"
+    doc.write_text("# The owner's own operator\n")
+    monkeypatch.setattr(fleet, "OWNER_OPERATOR_DOC", doc)
+    monkeypatch.setattr(fleet, "OWNER_OVERLAY", own / "overlay")
+    monkeypatch.setattr(fleet, "SYSTEM_AGENT_HOME", own / "system-agent")
 
 
 @pytest.fixture(autouse=True)
@@ -70,6 +97,25 @@ def _own_auth_probe_cache(monkeypatch, tmp_path):
     test_secret_argv's launches looked like."""
     import fleet
     monkeypatch.setattr(fleet, "AUTH_PROBE_CACHE", tmp_path / "auth-probe.json")
+
+
+@pytest.fixture(autouse=True)
+def _no_real_tmux_jobs(monkeypatch):
+    """No test runs a shell job in a real tmux server unless it names a private socket
+    (-L/-S). The login check runs `tmux run-shell -b` through Popen (2026-12-04, after a
+    run-shell crash took down the live server), so a fixture that fakes only
+    subprocess.run would otherwise reach this Mac's live server. A subclass, so code that
+    checks isinstance(..., subprocess.Popen) still works; test fakes replace it."""
+    import subprocess
+    real = subprocess.Popen
+
+    class GuardedPopen(real):
+        def __init__(self, args, *a, **kw):
+            argv = [str(x) for x in args] if isinstance(args, (list, tuple)) else [str(args)]
+            if "run-shell" in argv and not ({"-L", "-S"} & set(argv)):
+                raise AssertionError("a test ran `tmux run-shell` on the live tmux server")
+            super().__init__(args, *a, **kw)
+    monkeypatch.setattr(subprocess, "Popen", GuardedPopen)
 
 
 @pytest.fixture(autouse=True)
@@ -116,3 +162,38 @@ def _no_real_keychain(monkeypatch):
     def no_security(*a, **k):
         raise AssertionError("a test ran the real `security` tool")
     monkeypatch.setattr(keychain, "_run", no_security)
+
+
+@pytest.fixture(autouse=True)
+def _own_work_kinds(monkeypatch):
+    """His kinds of work are the seed in every test, and no test asks the live voice bridge for
+    them (a test that wants a list patches fleet._work_kinds_fetch or calls loops.set_work_kinds)."""
+    import fleet
+    import loops
+    monkeypatch.setattr(fleet, "_work_kinds_fetch", lambda: None)
+    monkeypatch.setattr(fleet, "_WORK_KINDS_AT", {"t": 0.0})
+    monkeypatch.setattr(loops, "_KINDS", None)
+    monkeypatch.setattr(loops, "_kinds_loaded", True, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _no_live_someday_setting(monkeypatch):
+    """No test asks the live voice bridge for the somedayReview setting (the weekly review's
+    lists, reviewlists.py): unset, so the default applies unless a test patches it."""
+    import fleet
+    monkeypatch.setattr(fleet, "_someday_review_fetch", lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def _revive_guards_quiet(monkeypatch, tmp_path):
+    """The revive guards (reviveguard.py) keep their files in the test's own folder, judge the
+    clock right without git or ssh, find every conversation file present and tell nobody.
+    test_reviveguard.py puts the real ones back where it tests them."""
+    import fleet
+    monkeypatch.setattr(fleet, "REVIVE_GUARD_STATE", tmp_path / "revive-guard.json")
+    monkeypatch.setattr(fleet, "REVIVE_GUARD_LOG", tmp_path / "revive-guard.jsonl")
+    monkeypatch.setattr(fleet, "CLOCK_CHECK_CACHE", tmp_path / "clock-check.json")
+    monkeypatch.setattr(fleet, "CLAUDE_USER_SETTINGS", tmp_path / "claude-user-settings.json")
+    monkeypatch.setattr(fleet, "_clock_gate", lambda by: "")
+    monkeypatch.setattr(fleet, "_revive_transcript_exists", lambda sid: True)
+    monkeypatch.setattr(fleet, "_revive_guard_tell", lambda sid, text, level: False)

@@ -44,7 +44,7 @@ check(!PTTHold.ready(seconds: 600, fullDuplex: false, blocked: false), "full dup
 check(!PTTHold.ready(seconds: 600, fullDuplex: true, blocked: true) && !PTTHold.ready(seconds: 0, fullDuplex: true, blocked: false),
       "a press was refused under the hold, or it is off: no hold")
 check(PTTHold.clamp(-5) == 0 && PTTHold.clamp(99_999) == 3600 && PTTHold.clamp(.nan) == 600 && PTTHold.clamp(120) == 120, "hold seconds: 0 to 3600")
-// A press under the kept speaker (a phone report: 5 of 5 silent, input muted by iOS)
+// A press under the kept speaker (2026-11-12 17:30 to 17:33: 5 of 5 silent, input muted by iOS)
 check(PTTPress.yieldFirst(holding: true, replySpeaker: false), "agent kept as the speaker: the press clears it before asking to transmit")
 check(PTTPress.yieldFirst(holding: false, replySpeaker: true), "a reply is the speaker: cleared first too")
 check(!PTTPress.yieldFirst(holding: false, replySpeaker: false), "nobody is the speaker: begin at once, as the first press of the run")
@@ -68,7 +68,7 @@ check(!PTTPress.restart(sinceCaptureMs: 5000, sound: false, inputMuted: true, hf
 check(PTTPress.lastCheckMs == 3000, "the dead check stops 3 s into a capture")
 check(PTTHold.staleDeactivation(capturing: false), "12:40:31: the last transmission's late deactivation does not end a press that has not recorded yet")
 check(!PTTHold.staleDeactivation(capturing: true), "a deactivation while recording is real: the transmission ends")
-// A phone report: the capture began without an activation at 2.54 s and iOS's hand-over
+// 10:17:24 AM 2026-11-23: the capture began without an activation at 2.54 s and iOS's hand-over
 // (deactivate, then activate 3 ms later) came 29 ms after: it waits for the activation.
 check(PTTHold.handOverDeactivation(capturing: true, activated: false, sinceCaptureMs: 29), "10:17:24: a hand-over 29 ms after a start without activation: wait for the activation")
 check(!PTTHold.handOverDeactivation(capturing: true, activated: false, sinceCaptureMs: 4000), "seconds into a recording: real, the transmission ends")
@@ -136,18 +136,21 @@ store.save(snd)
 store.recoverInterrupted()
 it = store.load("u2")!
 check(it.state == "stale" && it.ms == 500 && it.staleWhy == "the app stopped while it recorded",
-      "killed mid-recording (a phone report: 13 min left open, sent at the relaunch as one message): repaired to 500 ms, kept as stale, never sent (\(it.state) \(it.ms))")
+      "killed mid-recording (1:57 AM 2026-11-19: 13 min left open, sent at the relaunch as one message): repaired to 500 ms, kept as stale, never sent (\(it.state) \(it.ms))")
 check(PTTPolicy.next(state: "stale", created: 90_000, offeredAt: nil, sentAt: nil, nextTry: nil, inflight: false, pageAlive: true, now: 100_000, graceMs: 2500) == .none
       && PTTPolicy.next(state: "stale", created: 90_000, offeredAt: nil, sentAt: nil, nextTry: nil, inflight: false, pageAlive: false, now: 100_000, graceMs: 2500) == .none,
       "stale: never offered to the page as a recording, never sent from here")
 check(PTTPolicy.next(state: "stale", created: 0, offeredAt: nil, sentAt: nil, nextTry: nil, inflight: false, pageAlive: false,
                      now: PTTPolicy.claimedKeepMs + 1, graceMs: 2500) == .expire, "stale: forgotten after 7 days")
-// No microphone stays open (the wedged-mic report, build 15)
+// No microphone stays open (1:44 to 1:57 AM 2026-11-19)
 check(PTTPress.openCheck(ageMs: 10_000, unheldMs: nil) == nil, "open check: held (or not known), 10 s: goes on")
 check(PTTPress.openCheck(ageMs: 10_000, unheldMs: 1900) == nil, "open check: no button held for 1.9 s: grace (a release on its way)")
 check(PTTPress.openCheck(ageMs: 10_000, unheldMs: 2000) == "unheld", "open check: no button held for 2 s: ended, kept unsent")
-check(PTTPress.openCheck(ageMs: 300_000, unheldMs: nil) == "cap", "open check: 5 minutes in all: ended (hard cap)")
-check(PTTPress.openCheck(ageMs: 777_890, unheldMs: 770_000) == "unheld", "the wedged-mic report: the never-ended transmission would have ended 2 s after it began")
+check(PTTPress.openCheck(ageMs: 300_000, unheldMs: nil) == nil, "open check: held 5 minutes: goes on (2026-12-10: hold as long as he likes)")
+check(PTTPress.openCheck(ageMs: 1_799_000, unheldMs: nil) == nil, "open check: held 29 min 59 s: goes on")
+check(PTTPress.openCheck(ageMs: 1_800_000, unheldMs: nil) == "cap", "open check: 30 minutes in all: ended (the stuck button's cap)")
+check(PTTPress.sttTimeout(0) == 25 && PTTPress.sttTimeout(57_600_000) == 25 + 450, "upload timeout: 25 s, plus 1 s per 4 s of audio (30 min: 475 s)")
+check(PTTPress.openCheck(ageMs: 777_890, unheldMs: 770_000) == "unheld", "1:44:04 to 1:57:05 AM: the never-ended transmission would have ended 2 s after it began")
 let rw = try! Data(contentsOf: u2)
 check(u32(rw, 40) == 16000, "repaired header size")
 check(store.load("u3") == nil && !FileManager.default.fileExists(atPath: store.wavURL("u3").path), "a cut recording under 0.25 s is dropped")
@@ -178,7 +181,7 @@ var g = PTTCueGate(pressAt: 0, output: "BluetoothHFP")
 check(g.step(now: 0) == .wait(4000) && g.step(now: 1000) == .wait(3000), "cue: no session yet: wait (never at the down, where the yield swallowed it)")
 g.mic(at: 500)
 check(g.micAt == nil, "cue: a sample before the activation does not count")
-// A press while driving (build 10), AirPods Pro, A2DP at the press: activation +347, capture +762,
+// 10:51:56 PM driving (build 10), AirPods Pro, A2DP at the press: activation +347, capture +762,
 // iOS held the mic until +1380; build 10 played at +850, inside that window, and was not heard
 g = PTTCueGate(pressAt: 0, output: "BluetoothA2DPOutput")
 g.route(at: 344, output: "BluetoothHFP"); g.active(at: 347); g.route(at: 358, output: "BluetoothHFP")
@@ -187,7 +190,7 @@ check(g.step(now: 1300) == .wait(50), "cue: still digital silence at +950 after 
 g.mic(at: 1380)
 check(g.micAt == 1380 && g.step(now: 1380) == .wait(50) && g.step(now: 1480) == .play("live"),
       "cue: iOS lets go of the input, steady 100 ms, route quiet: play (+1133 after the activation)")
-// Build 11: route changes at +1802 under a VoiceCore restart, mic back at +2118
+// 10:55:00 PM (build 11): route changes at +1802 under a VoiceCore restart, mic back at +2118
 g = PTTCueGate(pressAt: 0, output: "BluetoothHFP"); g.active(at: 1264); g.route(at: 1802, output: "BluetoothHFP")
 g.mic(at: 1950)
 check(g.step(now: 1950) == .wait(50) && g.step(now: 2050) == .wait(2) && g.step(now: 2052) == .play("live"),
@@ -207,9 +210,9 @@ g = PTTCueGate(pressAt: 0, output: "Speaker"); g.active(at: 900); g.mic(at: 1000
 check(g.step(now: 1150) == .play("live"), "cue: the phone's speaker, mic live, no switch: 250 ms after the activation")
 g = PTTCueGate(pressAt: 0, output: "Speaker")
 check(g.step(now: 3999) == .wait(1) && g.step(now: 4000) == .wait(50) && g.step(now: 60_000) == .wait(50),
-      "cue: nothing records this press (the wedged-mic report, build 15 bloomed 'no session' at 4.2 s with no transmission): no mic-open sound, ever")
+      "cue: nothing records this press (1:44 to 1:48 AM 2026-11-19, build 15 bloomed 'no session' at 4.2 s with no transmission): no mic-open sound, ever")
 // Sixteenth build: the press's capture going live counts as the activation (no didActivate in
-// the full duplex case; ptt-capture-noactivation, capture "frames", AirPods HFP)
+// the full duplex case; 1:44:07 AM ptt-capture-noactivation, capture "frames", AirPods HFP)
 g = PTTCueGate(pressAt: 0, output: "BluetoothHFP")
 g.live(at: 2632)
 check(g.activeAt == 2632 && g.activeHow == "capture", "cue: no activation callback, but the recording is live (VoiceCore's frames): active from there")
@@ -240,9 +243,9 @@ check(abs(20 * log10(Double(PTTTone.gainFactor(db: 30, peak: 0.0063)) * 0.0063) 
 check(PTTTone.gainFactor(db: 99, peak: 0.0063) == PTTTone.gainFactor(db: 30, peak: 0.0063) && PTTTone.clampGainDb(99) == 30, "tone gain: over 30 dB is 30")
 check(PTTTone.gainFactor(db: -10, peak: 0.0063) == 1 && PTTTone.clampGainDb(-10) == 0 && PTTTone.clampGainDb(.nan) == 0, "tone gain: never quieter, nonsense is 0")
 check(PTTTone.gainFactor(db: 20, peak: 0.5) == 1 && PTTTone.gainFactor(db: 20, peak: 0) == 1, "tone gain: a loud source is never raised; silence is left alone")
-// Never a transmission that does not end (the wedged-mic report, build 15)
+// Never a transmission that does not end (1:44:02 AM 2026-11-19, build 15)
 check(!PTTPress.restart(sinceCaptureMs: 1506, sound: false, inputMuted: true, hfp: false, restarted: false, released: true),
-      "the wedged-mic report: dead check 182 ms after the release: never restart (it began a transmission no press ended; 10 presses sent nothing)")
+      "1:44:02 AM: dead check 182 ms after the release: never restart (it began a transmission no press ended; 10 presses sent nothing)")
 check(PTTPress.restart(sinceCaptureMs: 1506, sound: false, inputMuted: true, hfp: false, restarted: false, released: false),
       "the same dead mic while still held: restart as before")
 check(PTTPress.orphan(source: "ble", stopAsked: false) && PTTPress.orphan(source: "app", stopAsked: false),
@@ -259,16 +262,16 @@ check(g.step(now: 1500) == .drop, "cue: released before it: dropped")
 g = PTTCueGate(pressAt: 0, output: "BluetoothHFP"); g.active(at: 900); g.active(at: 1400); g.mic(at: 1500); g.mic(at: 1600)
 check(g.activeAt == 900 && g.micAt == 1500, "cue: the first activation and the first unmuted reading count")
 // Thirteenth build: the input as iOS reports it (AVAudioApplication.isInputMuted), steady 100 ms.
-// A press on build 12, AirPods Pro in HFP: activation +1543, unmuted for 4 ms at
+// 11:50:19 PM 2026-11-16 (build 12), AirPods Pro in HFP: activation +1543, unmuted for 4 ms at
 // +1709, muted again, released at +2331. Build 12 played at +1846 on a first non-zero sample with
-// iOS still reporting the input muted, and nothing was heard.
+// iOS still reporting the input muted, and he heard nothing.
 g = PTTCueGate(pressAt: 0, output: "BluetoothHFP"); g.active(at: 1543)
 g.input(muted: false, at: 1709); g.input(muted: true, at: 1713)
 check(g.micAt == nil && g.step(now: 1760) == .wait(50) && g.step(now: 1846) == .wait(50),
       "cue: unmuted for 4 ms, then muted again: start over (build 12 played here)")
 g.input(muted: false, at: 2331)
 check(g.step(now: 2381) == .wait(50) && g.step(now: 2431) == .play("live"), "cue: released for good: 100 ms steady, then play (+888 after the activation)")
-// A phone report: A2DP to HFP at the press, activation +439, input muted at the capture, released +1476
+// 11:50:27 PM: A2DP to HFP at the press, activation +439, input muted at the capture, released +1476
 g = PTTCueGate(pressAt: 0, output: "BluetoothA2DPOutput")
 g.route(at: 206, output: "BluetoothA2DPOutput"); g.route(at: 322, output: "BluetoothHFP"); g.active(at: 439)
 g.input(muted: true, at: 854)
@@ -319,7 +322,7 @@ check(PTTCueProbe.summary(out: [(150, -3, 1024)], mic: room, speaker: false, vp:
       && PTTCueProbe.summary(out: [(150, -3, 1024)], mic: room, speaker: true, vp: true)["mic"] as? String == "n/a (voice processing)",
       "probe: on a headset, or with the echo canceller on, the microphone proves nothing")
 check(PTTCueProbe.db(0) == -90 && abs(PTTCueProbe.db(0.5) - -6.02) < 0.01, "probe: dBFS, floored at -90")
-// In order per session (a phone with no mobile service): a newer one waits for an older unsent one.
+// In order per session (2026-11-13, driving out of service): a newer one waits for an older unsent one.
 let oe: [PTTOrder.Entry] = [
     .init(uid: "a1", sid: "S", created: 100, state: "recorded"),
     .init(uid: "a2", sid: "S", created: 200, state: "transcribed"),
@@ -332,6 +335,29 @@ check(PTTOrder.waitsFor(uid: "b1", all: oe) == nil, "order: another session goes
 check(PTTOrder.waitsFor(uid: "a2", all: oe.map { $0.uid == "a1" ? .init(uid: "a1", sid: "S", created: 100, state: "failed") : $0 }) == nil,
       "order: a failed older one (kept with its audio) does not block")
 check(PTTOrder.waitsFor(uid: "x", all: [.init(uid: "x", sid: nil, created: 1, state: "recorded")]) == nil, "order: no session yet: nothing to wait for")
+// F-149 (2026-12-12): the native send carries the paired device token; without one it is the old request.
+let sendURL = URL(string: "api/sessions/abc/send", relativeTo: URL(string: "https://bridge.example:8444/")!)!
+let sendBody = try! JSONSerialization.data(withJSONObject: ["text": "hi", "utterance_id": "u1", "message_id": "u1"])
+var before = URLRequest(url: sendURL, timeoutInterval: 20) // the request exactly as PTTHTTP.send built it before F-149
+before.httpMethod = "POST"
+before.httpBody = sendBody
+before.setValue("application/json", forHTTPHeaderField: "Content-Type")
+before.setValue("UA/1", forHTTPHeaderField: "User-Agent")
+func same(_ a: URLRequest, _ b: URLRequest) -> Bool {
+    a == b && a.url == b.url && a.httpMethod == b.httpMethod && a.httpBody == b.httpBody && a.timeoutInterval == b.timeoutInterval
+        && a.cachePolicy == b.cachePolicy && (a.allHTTPHeaderFields ?? [:]) == (b.allHTTPHeaderFields ?? [:])
+}
+for (tok, what) in [(nil, "no token"), ("", "an empty token"), ("   \n", "a blank token"), ("ab\ncd", "a token with a line break"),
+                    ("ab cd", "a token with a space"), ("tökén", "a token outside plain ASCII"), (String(repeating: "x", count: 513), "a token over 512")] as [(String?, String)] {
+    let r = PTTSendRequest.make(url: sendURL, body: sendBody, userAgent: "UA/1", deviceToken: tok)
+    check(same(r, before) && r.value(forHTTPHeaderField: "Authorization") == nil, "send: \(what): the request sent before F-149, no Authorization header")
+}
+let paired = PTTSendRequest.make(url: sendURL, body: sendBody, userAgent: "UA/1", deviceToken: "  tok_AB-12.z9  ")
+check(paired.value(forHTTPHeaderField: "Authorization") == "Device tok_AB-12.z9", "send: a paired token: Authorization: Device <token> (trimmed), as the page sends")
+var pairedLess = paired
+pairedLess.setValue(nil, forHTTPHeaderField: "Authorization")
+check(same(pairedLess, before), "send: with the token, everything else (url, method, body, timeout, other headers) is unchanged")
+check(PTTSendRequest.deviceAuth("x") == "Device x" && PTTSendRequest.deviceAuth(nil) == nil, "send: deviceAuth basics")
 print(fails == 0 ? "PASS" : "FAIL \(fails)")
 exit(fails == 0 ? 0 : 1)
 SWIFT

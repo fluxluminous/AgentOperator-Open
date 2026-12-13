@@ -7,9 +7,8 @@
 // Needs Chrome and node 22.
 //   node web/tests/addmac.check.mjs            (SHOTS=/dir saves PNGs per state and size)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -25,7 +24,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const profile = mkdtempSync(join(tmpdir(), "am-"));
+const profile = checkTemp("am");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", "--mute-audio", `--remote-debugging-port=${DBG}`, `--user-data-dir=${profile}`,
   "--window-size=1280,900", "--no-first-run", "about:blank"], { stdio: "ignore" });
@@ -129,8 +128,8 @@ for (const [w, h, mobile] of [[393, 852, true], [1280, 800, false]]) {
   await shot(`${tag}-form`);
 
   // a live installation is refused
-  await type("#addMacName", "kiosk");
-  await type("#addMacTarget", "lobby@kiosk");
+  await type("#addMacName", "gallery");
+  await type("#addMacTarget", "art@gallery");
   await tap(".am-start");
   await sleep(700);
   check(`${tag} a live installation is refused in plain words`, /Stopped at: Check the name/.test(await text(".am-summary")) && /live installation/.test(await text(".am-failed .am-say")));

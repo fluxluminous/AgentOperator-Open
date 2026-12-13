@@ -1,8 +1,8 @@
 #!/bin/bash
 # Simulator check of the one audio owner (build 18; simtest-oneaudio.js): the session configuration
 # and engine rebuilds counted across 10 presses in front, the background (Settings opened over the
-# app) with 10 presses and 3 quick taps, mute, unmute, a reply and a replay, AirPods presses and an
-# audio lock change. Scripted button radio (FV_BLE_FAKE=buttons), simulated Push to Talk channel
+# app) with 10 presses and 3 quick taps, mute, unmute, a reply and a replay, and an audio lock
+# change. Scripted button radio (FV_BLE_FAKE=buttons), simulated Push to Talk channel
 # (FV_PTT_SIM=1), mock bridge. Headless (simctl only); the Mac's output is muted for the run and put
 # back as it was.
 #   ios/scripts/simtest-oneaudio.sh [--no-build]     (SIM=<udid> of a simulator of your own)
@@ -65,5 +65,5 @@ done
 kill "$PID" 2>/dev/null || true
 xcrun simctl terminate "$SIM" "$BUNDLE_ID" 2>/dev/null || true
 grep -aE "FVSELFTEST" "$LOG" | sed 's/^.*FVSELFTEST/FVSELFTEST/' | grep -v " mark "
-grep -aE "PushToTalk: (stem-press|ptt-tap-gated|ptt-begin|audio-rearm|press-route-change)" "$LOG" | sed 's/^.*PushToTalk:/PushToTalk:/' | head -20
+grep -aE "PushToTalk: (ptt-tap-gated|ptt-begin|audio-rearm|press-route-change)" "$LOG" | sed 's/^.*PushToTalk:/PushToTalk:/' | head -20
 grep -qE "FVSELFTEST PASS" "$LOG" && echo PASS || { echo FAIL; exit 1; }

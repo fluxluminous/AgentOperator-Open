@@ -1,5 +1,5 @@
-// Headless check: a live native mic is kept through the background (a hands-free
-// sentence must survive an app switch). The iPhone shell is faked as a background-
+// Headless check: a live native mic is kept through the background (2026-11-10 21:40: a
+// hands-free sentence cut by an app switch). The iPhone shell is faked as a background-
 // capable one (fvNative.capture.background, AgentAudio background/backlog). On the real
 // app.js in mock mode:
 //  1. hands-free, mid-utterance, hidden: kept (no hand-off, nothing cut); the page, frozen
@@ -9,9 +9,7 @@
 // Muted, fake media devices only (no real microphone), closes what it starts.
 //   node web/tests/bgkeep.check.mjs        (needs Chrome and node 22)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -28,7 +26,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "bgkeep-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("bgkeep")}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
   "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
@@ -70,7 +68,7 @@ const waitFor = async (expr, ms = 20000) => {
 // keeps capture running while hidden (frames keep coming; a frozen page is simulated by
 // dropping them, then backlog() returns them), setOwner(false) tears the engine down.
 const FAKE = `(() => {
-  // A phone that has used the mic before (a first launch is Mic off).
+  // A phone that has used the mic before (2026-11-11: a first launch is Mic off).
   try { localStorage.setItem("fleetvoice.micGranted", "true"); } catch {}
   let vis = "visible";
   Object.defineProperty(Document.prototype, "visibilityState", { get: () => vis, configurable: true });
@@ -131,7 +129,7 @@ const backInFront = async () => { await ev("(__setVis('visible'), true)"); await
 
 // 1. Hands-free, mid-utterance, the app goes to the background: nothing is cut, capture
 //    goes on, the page (frozen: it gets no live frames) drains them on return.
-await ev("__fv.enterHandsFree('test').then(() => true, () => true)"); // only on purpose
+await ev("__fv.enterHandsFree('test').then(() => true, () => true)"); // only on purpose since 2026-11-11
 check("1: hands-free on", await waitFor("__fv.state.micOn", 8000));
 await ev("(__fv.openSeg() && __fv.segFrames(1500), true)");
 const uid = await ev("__fv.state.seg?.uid || null");
@@ -160,9 +158,10 @@ await sleep(500);
 check("2: idle Off: hand-off to WebKit, no keep", (await ev("__fake.count('setOwner:false')")) === 1 && (await ev("__fake.count('background:true')")) === 0, JSON.stringify(await ev("__fake.calls")));
 await backInFront();
 
-// 3. A Bluetooth button holds to talk and the owner switches apps mid-sentence: the button
+// 3. A Bluetooth button holds to talk and he switches apps mid-sentence (2026-11-22 ~2:35 PM,
+//    [the owner's words, omitted]): the button
 //    still holds, so the recording goes on (kept capture) and its release sends it whole.
-await fetch(`${BASE}/mock/stt`, { method: "POST", body: JSON.stringify({ text: "the rye loaves go in after the croissants" }) });
+await fetch(`${BASE}/mock/stt`, { method: "POST", body: JSON.stringify({ text: "it is currently on version three" }) });
 await ev("(__fv.buttonTalkBegin(), true)");
 check("3: the button holds", await waitFor("__fv.state.hold?.confirmed && __fv.state.hold.button", 3000));
 await sleep(800);
@@ -172,7 +171,7 @@ check("3: nothing cut", (await clogs("cut-kept")).length === 0, JSON.stringify(a
 check("3: still recording", await ev("Boolean(__fv.state.hold && !__fv.state.hold.released)"));
 check("3: capture kept, not handed to WebKit", (await ev("__fake.count('background:true')")) >= 1 && (await ev("__fake.count('setOwner:false')")) === 0, JSON.stringify(await ev("__fake.calls")));
 await ev("(__fv.buttonTalkEnd('send'), true)");
-const sent3 = async () => (await (await fetch(`${BASE}/api/sessions/${A}/transcript`)).json()).filter((m) => m.role === "user" && String(m.text).includes("go in after the croissants")).map((m) => m.text);
+const sent3 = async () => (await (await fetch(`${BASE}/api/sessions/${A}/transcript`)).json()).filter((m) => m.role === "user" && String(m.text).includes("currently on version three")).map((m) => m.text);
 for (const t0 = Date.now(); Date.now() - t0 < 15000 && !(await sent3()).length; ) await sleep(200);
 const s3 = await sent3();
 check("3: the release sends it whole, not marked cut off", s3.length === 1 && !s3[0].includes("cut off"), JSON.stringify(s3));

@@ -1,17 +1,15 @@
 // Headless check: the transcript is always in time order (order.js), on the real app.js against
 // the mock bridge (dev/mock_server.py POST /mock/history, /mock/transcript-add, /mock/delivery).
-//  1. a history load that answers late and empty while the owner's next
-//     message is sending, then the owner's delivered message redrawn: the delivered (older) one is above
+//  1. TIDE OS, 2026-11-19 1:05 AM PST: a history load that answers late and empty while his next
+//     message is sending, then his delivered message redrawn: the delivered (older) one is above
 //     the sending (newer) one, and every item is in time order
 //  2. a history read that fails: a plain note, a retry by itself, the history then in place; never
 //     "No history yet."
-//  3. a reply stamped before the owner's message (the Mac's clock runs fast): below their message, showing
-//     the clamped time; the owner's message at the time the owner sent it on the phone
-//  4. an item that goes in above the part the owner is reading keeps their place (no jump)
+//  3. a reply stamped before his message (the Mac's clock runs fast): below his message, showing
+//     the clamped time; his message at the time he sent it on the phone
+//  4. an item that goes in above the part he is reading keeps his place (no jump)
 //   node web/tests/order.check.mjs        (needs Chrome and node 22)
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -28,7 +26,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "order-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("order")}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
   "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
@@ -92,16 +90,16 @@ await mockPost("/mock/delivery", { hold: "unsent_text" });
 await mockPost("/mock/history", { delay_ms: 2500, empty: 2 }); // the newest-items ask and the full one both come back empty
 await ev(`(__fv.loadTranscript(__fv.state.activeId), true)`); // a reload of the history, slow and empty
 await sleep(400);
-await typeSend("The new shelf labels are printing.");
-check("1: his second message is sending", await waitFor(`[...document.querySelectorAll("#transcript .msg.user")].some((b) => b.textContent.includes("shelf labels") && b.classList.contains("pending"))`, 3000));
+await typeSend("The latest Xcode is installing.");
+check("1: his second message is sending", await waitFor(`[...document.querySelectorAll("#transcript .msg.user")].some((b) => b.textContent.includes("Xcode") && b.classList.contains("pending"))`, 3000));
 check("1: the slow history load ended", await waitFor(`[...document.querySelectorAll("#transcript .line")].some((l) => l.textContent.includes("No history yet."))`, 6000));
 await sleep(300);
 let list = await items();
-check("1: the delivered 1:03 message is above the sending 1:05 one", idx(list, "Are you there?") >= 0 && idx(list, "Are you there?") < idx(list, "shelf labels"), JSON.stringify(list));
+check("1: the delivered 1:03 message is above the sending 1:05 one", idx(list, "Are you there?") >= 0 && idx(list, "Are you there?") < idx(list, "Xcode"), JSON.stringify(list));
 check("1: every item in time order", ordered(list), JSON.stringify(list));
 await mockPost("/mock/delivery/release");
 await mockPost("/mock/delivery", { hold: null });
-check("1: the second one delivered", await waitFor(`[...document.querySelectorAll("#transcript .msg.user")].some((b) => b.textContent.includes("shelf labels") && b.dataset.delivery === "delivered")`, 5000));
+check("1: the second one delivered", await waitFor(`[...document.querySelectorAll("#transcript .msg.user")].some((b) => b.textContent.includes("Xcode") && b.dataset.delivery === "delivered")`, 5000));
 await sleep(5000);
 check("1: still in order after the reply", ordered(await items()), JSON.stringify(await items()));
 
@@ -114,23 +112,23 @@ list = await items();
 check("2: never 'No history yet.' over a history", !list.some((x) => x.t.includes("No history yet.")), JSON.stringify(list));
 check("2: in time order", ordered(list), JSON.stringify(list));
 
-// 3. A reply stamped before the owner's message (the Mac's clock about 100 s fast).
+// 3. A reply stamped before his message (the Mac's clock about 100 s fast).
 const sentAt = Date.now();
 await ev(`(__fv.sentTimes.note(${JSON.stringify(A)}, "What time is it there?", ${sentAt}), true)`);
 await mockPost("/mock/transcript-add", { sid: A, items: [
   { role: "user", text: "What time is it there?", ts: new Date(sentAt + 3000).toISOString() },
-  { role: "assistant", text: "The reading room opens at nine.", ts: new Date(sentAt - 90000).toISOString() },
+  { role: "assistant", text: "It is late, go to sleep.", ts: new Date(sentAt - 90000).toISOString() },
 ] });
 await ev(`__fv.loadTranscript(__fv.state.activeId).then(() => true)`);
 list = await items();
 const q = list[idx(list, "What time is it there?")];
-const r = list[idx(list, "reading room opens")];
-check("3: the reply is below the message it answers", idx(list, "What time is it there?") < idx(list, "reading room opens"), JSON.stringify(list));
+const r = list[idx(list, "go to sleep")];
+check("3: the reply is below the message it answers", idx(list, "What time is it there?") < idx(list, "go to sleep"), JSON.stringify(list));
 check("3: his message at the time he sent it on the phone", q?.at === sentAt, JSON.stringify(q));
 check("3: the reply clamped to just after it, and shows that time", r?.at === sentAt + 1 && r.shown === q.shown, JSON.stringify([q, r]));
 check("3: in time order", ordered(list), JSON.stringify(list));
 
-// 4. An item above the part the owner reads keeps their place.
+// 4. An item above the part he reads keeps his place.
 const many = [];
 for (let i = 0; i < 40; i++) many.push({ role: i % 2 ? "assistant" : "user", text: `filler ${i} ` + "words ".repeat(20), ts: new Date(sentAt + 10000 + i * 1000).toISOString() });
 await mockPost("/mock/transcript-add", { sid: A, items: many });

@@ -1,40 +1,40 @@
 
-  "It will go flat in the first week," she said. "Then we'll write a note about why."
+  "It will crack in the first frost," she said. "Then we will write to the board about why."
 
-  He did not argue. He had come down from a small bakery near the north trail, where the ovens were older than the street and the flour
-  came in sacks that Tomas could still lift without thinking. He had taken the job because the kitchen needed someone who understood
-  dough that did not care about the clock, and because the morning bake list had grown longer than one person could read. He had not
-  expected the clock to be the easy part.
+  He did not argue. He was thirty-one, from a fishing family farther up the coast, and his uncle had kept the old beacon on the north spit
+  for twenty years before the storms took the jetty. He had come to Gull Point because the post paid for his sister's schooling, and
+  because the board had said the station needed someone patient with machines that only worked when nobody was watching. He had not
+  expected the machines to be the easy part.
 
-  The back kitchen sat at the far end of the building, a long narrow room behind the reading room wall where the bakery had grown like
-  a vine along a fence. Inside it, the air was warm and close and carried flour in every draft. The oven was the largest thing in the
-  room, a black iron box with three shelves of trays, and the croissant racks stood beside it under a row of hooks that rattled when the
-  door swung shut. The starter was to live on the top shelf, near the window, where an old bread tin had been cleaned out and turned
-  into a home for the jar.
+  The station stood on a low shelf of black rock at the end of the headland, a white tower with a keeper's cottage tucked against it like
+  a barnacle on a hull. Inside it, the air was cold and damp and smelled of paraffin and salt. The lamp room was the highest dry space
+  on the point, a round glass chamber with brass rails, a clockwork drive, and a great ring of prisms that caught the low afternoon sun
+  and threw it across the floor in thin bright bands. The lamp was to sit at the centre, on an iron pedestal that had been scraped and
+  painted over a week of short grey days.
 
-  The first problem was warmth. Dough rises with the heat of the room, with the slow climb of it through the morning and the steady
-  breath of the oven. Under the window there was no steady heat, only a cold draft that came and went with the door. The first loaves
-  that went into the oven in the second week came out flat and pale, the size of a saucer, and sat in a row on the rack while
-  the shift looked at them and said nothing.
+  The first problem was the clockwork. The lens had to turn once every twenty seconds, steady as a heartbeat, and the old drive had worn
+  teeth that slipped whenever the wind leaned on the tower. On the first trial night the beam stuttered across the water for an hour,
+  sweeping and stopping and sweeping again, and two of the trawlers coming home from the bank took it for a wreck signal and turned
+  back toward the rocks before they understood.
 
-  Tomas watched this from a stool with a notebook on his knee. He wrote down the times and the counts. He did not write down what he
-  felt, which was something close to pride that the jar was still bubbling at all.
+  Oren sat with the drive in pieces on a canvas sheet and a pencil behind his ear. He counted the teeth and measured the springs. He did
+  not write down how afraid he had been, which was more than he would admit to anyone who had not seen the boats turn.
 
-  The second problem was flour. The rye came in coarse and the white came in fine, and the two never sat well together in one bowl, so
-  the croissant trays had been made by hand for months by a shift with floured sleeves and an air of quiet patience. The starter was
-  supposed to change that. In the plan, Ines had written, the bake list would grow to forty trays within a
+  The second problem was the fuel. The paraffin came in dented cans that leaked along the seams, and half of every delivery was lost
+  before it reached the tower, so the lamp had burned at half wick for most of November under a keeper too stubborn to complain. The
+  new burner was supposed to fix that. In her letters, Crane had written, the light would reach eleven miles on a
 [38;5;246m  ⎿  Interrupted · What should Claude do instead?[39m
 
-[38;5;246m[48;5;237m❯ [38;5;231mBenchmark: in the foreground, run python3 [39m
-  [38;5;231m/tmp/probe/bench.py and report the[39m
-  [38;5;231mnumber.[39m
+[38;5;246m[48;5;237m❯ [38;5;231mTiming test: in the foreground, run python3 [39m
+  [38;5;231m/tmp/lab/spin.py and give me the[39m
+  [38;5;231mresult.[39m
 [49m
-[38;5;211m⏺[39m [1mBash[0m(python3 /tmp/probe/bench.py)
+[38;5;211m⏺[39m [1mBash[0m(python3 /tmp/lab/spin.py)
 [38;5;246m  ⎿  Interrupted · What should Claude do instead?[39m
 
-[38;5;246m[48;5;237m❯ [38;5;231mthen say kiwi[39m
+[38;5;246m[48;5;237m❯ [38;5;231mthen say walnut[39m
 
-[38;5;231m[49m⏺[39m kiwi
+[38;5;231m[49m⏺[39m walnut
 
 [38;5;246m✻[39m [38;5;246mCogitated for 1s · done 11:53 AM[39m
 

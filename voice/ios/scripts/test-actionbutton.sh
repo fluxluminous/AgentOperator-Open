@@ -120,13 +120,13 @@ check(c3.allSatisfy { $0.count <= 50 } && c3.count >= 9, "one huge sentence: spl
 check(ReplyChunks.split("   ").chunks.isEmpty, "empty reply: nothing")
 check(ReplyChunks.clean("See [the doc](http://x) now") == "See the doc now", "links keep their words")
 
-// Every recording has an end (in the first phone test "Start talking" ran to the 5 min cap)
+// Every recording has an end (first phone test 2026-11-11: "Start talking" ran to the 5 min cap)
 check(ActionEndPolicy.autoEnd(via: "start-intent", setting: false), "Start talking ends by itself even with auto send off")
 check(ActionEndPolicy.autoEnd(via: "siri", setting: false), "Siri ends by itself")
 check(!ActionEndPolicy.autoEnd(via: "intent", setting: false) && ActionEndPolicy.autoEnd(via: "control", setting: true), "toggles follow the setting")
 let d0 = ActionSettings()
 check(d0.silenceMs == 1600 && d0.pressSilenceMs == 2500 && d0.autoCapSeconds == 60 && d0.maxSeconds == 120 && !d0.autoSend,
-      "defaults: a press-started talk stays open until the next press, 1.6 s / 2.5 s quiet, 60 s / 120 s caps")
+      "defaults: a press-started talk stays open until the next press (2026-11-12), 1.6 s / 2.5 s quiet, 60 s / 120 s caps")
 check(!ActionEndPolicy.autoEnd(via: "control", setting: d0.autoSend) && !ActionEndPolicy.autoEnd(via: "intent", setting: d0.autoSend),
       "default: the Lock Screen control and the Action button do not send by themselves after a silence")
 check(ActionEndPolicy.capSeconds(via: "siri", d0) == 60 && ActionEndPolicy.capSeconds(via: "intent", d0) == 120, "cap by kind")
@@ -167,6 +167,13 @@ check(!ActionAnnounce.privateOutput(["Speaker"]) && !ActionAnnounce.privateOutpu
 check(ActionPageSend.keepChime(phase: "claimed", pageSilent: true) && !ActionPageSend.keepChime(phase: "claimed", pageSilent: false) && !ActionPageSend.keepChime(phase: "sent", pageSilent: true), "page sends it: the chime goes on only while the page is silent (BgVoice armed), until it is sent")
 var lv = ActionSettings(); lv.apply(["cueLevelDb": -30])
 check(abs(lv.soundVolume - 0.501) < 0.01 && ActionSettings().soundVolume == 1, "state sounds at the page's level")
+// Driving mode and the louder tunables from the page (CueLoud): kept through the store, null resets.
+var dv = ActionSettings(); dv.apply(["driving": true, "cueLouderThinkingDb": 9, "cueLouderListeningDb": 3])
+var dv2 = ActionSettings(); dv2.apply(dv.plain)
+check(dv2.driving && dv2.cueLouderThinkingDb == 9 && dv2.cueLouderListeningDb == 3, "driving and the louder tunables survive the store")
+dv2.apply(["cueLouderThinkingDb": NSNull(), "driving": false])
+check(!dv2.driving && dv2.cueLouderThinkingDb == nil && dv2.cueLouderListeningDb == 3, "null takes a tunable back to the default")
+check(!ActionSettings().driving && ActionSettings().cueLouderThinkingDb == nil, "defaults: not driving, no tunables")
 // Start-only intent pressed again: the press machine (later press sends, quick cancels, third ignored)
 var st = ActionPressMachine(windowMs: 1500)
 check(ActionEndPolicy.startMeaning(st.press(at: 0).outcome) == .recording, "start: recording")
@@ -194,7 +201,7 @@ check(TalkControlPure.message(for: .failed) != nil, "control: failed start shows
 check([ActionOutcome.recording, .sent, .cancelled, .flashlight, .ignored, .selected].allSatisfy { TalkControlPure.message(for: $0) == nil },
       "control: every other outcome is silent text (its cue says it)")
 
-// Accidental presses (room noise can be transcribed into nonsense and sent): is there a voice?
+// Accidental presses (2026-11-11: shop noise was transcribed into nonsense and sent): is there a voice?
 // Real speech from the macOS voice (say), noise made here. argv[1]: the folder with the clips.
 let clips = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : ""
 func wav(_ name: String) -> [Float] {
@@ -246,14 +253,14 @@ let pink8 = rms(pink(128000), -20)
 check(verdict(pink8) == .discard(why: "low-speech"), "8 s of pink noise at -20 dBFS: discarded (voice \(Int(speech(pink8))) ms)")
 let white8 = rms((0..<128000).map { _ in rnd() }, -20)
 check(verdict(white8) == .discard(why: "low-speech"), "8 s of white noise: discarded (voice \(Int(speech(white8))) ms)")
-var kitchen = rms(pink(128000), -26) // a busy back kitchen: rumble, a mixer hum with harmonics, a whine, bangs
-for i in 0..<kitchen.count {
+var shop = rms(pink(128000), -26) // a workshop: rumble, a motor hum with harmonics, a whine, bangs
+for i in 0..<shop.count {
     let t = Float(i) / 16000
-    kitchen[i] += 0.05 * sin(2 * Float.pi * 120 * t) + 0.03 * sin(2 * Float.pi * 240 * t) + 0.02 * sin(2 * Float.pi * 360 * t) + 0.02 * sin(2 * Float.pi * 3100 * t)
+    shop[i] += 0.05 * sin(2 * Float.pi * 120 * t) + 0.03 * sin(2 * Float.pi * 240 * t) + 0.02 * sin(2 * Float.pi * 360 * t) + 0.02 * sin(2 * Float.pi * 3100 * t)
 }
-for b in [20000, 61000, 99000] { for i in 0..<1600 { kitchen[b + i] += 0.5 * rnd() * exp(-Float(i) / 300) } }
-kitchen = rms(kitchen, -20)
-check(verdict(kitchen) == .discard(why: "low-speech"), "8 s of kitchen noise (hum, whine, bangs) at -20 dBFS: discarded (voice \(Int(speech(kitchen))) ms)")
+for b in [20000, 61000, 99000] { for i in 0..<1600 { shop[b + i] += 0.5 * rnd() * exp(-Float(i) / 300) } }
+shop = rms(shop, -20)
+check(verdict(shop) == .discard(why: "low-speech"), "8 s of workshop noise (hum, whine, bangs) at -20 dBFS: discarded (voice \(Int(speech(shop))) ms)")
 var saw = [Float](repeating: 0, count: 128000)
 var ph: Float = 0
 for i in 0..<saw.count {
@@ -274,8 +281,8 @@ check(verdict([Float](repeating: 0, count: 80000)) == .discard(why: "low-speech"
 check(verdict(sentence) == .send && speech(sentence) > 800, "a real sentence: sent at once, no hold (voice \(Int(speech(sentence))) ms of \(sentence.count / 16))")
 let quiet = peak(sentence, -46)
 check(verdict(quiet) == .send, "the same sentence spoken quietly (-46 dBFS peak): kept (voice \(Int(speech(quiet))) ms)")
-let inKitchen = mix(sentence, rms(kitchen, -30))
-check(verdict(inKitchen) != .discard(why: "low-speech") && speech(inKitchen) > 600, "the sentence over kitchen noise: kept (voice \(Int(speech(inKitchen))) ms)")
+let inShop = mix(sentence, rms(shop, -30))
+check(verdict(inShop) != .discard(why: "low-speech") && speech(inShop) > 600, "the sentence over workshop noise: kept (voice \(Int(speech(inShop))) ms)")
 check(verdict(yes) == .hold(ms: 3000), "\"Yes.\": kept, but doubtful: its send waits 3 s for an undo press (voice \(Int(speech(yes))) ms)")
 var off = ActionSettings(); off.apply(["ignoreAccidental": false])
 check(ActionGuard.verdict(speechMs: 0, clipMs: 8000, off) == .send, "Ignore accidental presses off: everything is sent as before")

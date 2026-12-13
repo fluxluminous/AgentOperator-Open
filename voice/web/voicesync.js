@@ -1,8 +1,8 @@
 // Session voices changed outside this page (an agent's set_session_voice, another device's
 // picker) reach the voice this page speaks in. app.js keeps state.voiceBy[sid] from the moment
 // it opened a session, and voiceFor() prefers it over the roster row, so without this a change
-// made elsewhere was never heard until the session was reopened (DesignBot kept
-// speaking am_liam after it set af_sarah and then my:warm-narrator).
+// made elsewhere was never heard until the session was reopened (2026-11-28, Sketch2CNC kept
+// speaking am_liam after it set af_sarah and then my:sketch-maker).
 //
 // Two ways in, one rule: the bridge's value wins unless this page has a change of its own that
 // the bridge may not have seen yet. editedAt[sid] is Infinity while this page's own save is in

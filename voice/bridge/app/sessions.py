@@ -16,32 +16,89 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 from .priority import norm_priority
-from .chunker import SentenceChunker
+from .chunker import SentenceChunker, shown_field
 from . import phonemes
 from . import procs
+from . import panesend as ps
+from . import brief as brief_mod
+from . import latenote
 from . import driving, site
 from .policy import Policy
 from .pins import PinStore
 from . import receipts as receipts_mod
+from . import followall
+from . import sendorigin
 from .receipts import ReceiptStore
 from .delivery import DELIVERED, FAILED, QUEUED, REASONS, TYPING, DeliveryLedger
 from . import hosted as hosted_mod
 from .hosted import HostedStore
 from .relay import PERSONAS as PERSONAS_PATH, RelaySession, Tmux, find_panes, meaningful_name, pane_for_pid, personas
+from .relay import GONE as PANE_GONE, pane_state
 from . import remote as remote_mod
 from . import claudeapp
 from . import context as context_mod
+from . import moves as moves_mod
 from . import names as names_mod
 from . import rename as rename_mod
 from . import spoken as spoken_mod
 from . import turnstate
+from . import outofusage
 from .models import ModelCatalog
-from .transcript import find_session_file, last_him_ms
+from .himmarks import HimMarks
+from .transcript import _origin_of, deep_him_ms, find_session_file, last_him_ms
 from .voices import VoiceStore
 
 log = logging.getLogger("fleetvoice.sessions")
 
 HOME = Path.home()
+CLAUDE_PROJECTS = HOME / ".claude" / "projects"  # <folder as Claude names it>/<session id>.jsonl
+
+
+def folder_key(path: str | None) -> str:
+    """A working folder the way Claude names its transcript folder (each character that is not
+    a letter or digit a hyphen), symlinks resolved, so a folder and a transcript's place compare.
+    "" when unknown. "~" is this Mac's home (a registry may write it so)."""
+    p = os.path.expanduser(str(path or "").strip()).rstrip("/")
+    return re.sub(r"[^A-Za-z0-9]", "-", os.path.realpath(p)) if p else ""
+
+
+def _differ(a: tuple[str, str], b: tuple[str, str]) -> bool:
+    """Two (folder key, persona name) pairs known to be different agents."""
+    (fa, na), (fb, nb) = a, b
+    return bool((fa and fb and fa != fb) or (na and nb and na != nb))
+
+
+def moved_folders(moved: dict, registries: list[dict]) -> dict[str, str]:
+    """{folder key: one key for all its places} from the fleet's explicit move records: a
+    session `fleet.py move` carried to another Mac (moved.json on the Mac it left, the entry's
+    `moved_from` in the registry of the Mac it went to) is the same agent in both folders, e.g.
+    /Users/sam/code/2DBot and /Users/alex/code/2DBot. A record, never a guess."""
+    pairs = [(r.get("from_cwd"), r.get("to_cwd")) for r in (moved or {}).values() if isinstance(r, dict)]
+    for reg in registries:
+        pairs += [((e.get("moved_from") or {}).get("cwd"), e.get("cwd")) for e in (reg or {}).values()
+                  if isinstance(e, dict) and isinstance(e.get("moved_from"), dict)]
+    root: dict[str, str] = {}
+
+    def find(k: str) -> str:
+        while root.get(k, k) != k:
+            k = root[k]
+        return k
+    for a, b in pairs:
+        ka, kb = folder_key(a), folder_key(b)
+        if ka and kb and ka != kb:
+            ra, rb = find(ka), find(kb)
+            if ra != rb:
+                root[max(ra, rb)] = min(ra, rb)
+    return {k: find(k) for k in root}
+
+
+async def _clear_start_exec(target, machine: str, args: list[str], timeout: float) -> tuple[int, str]:
+    """fleet.py on the session's Mac for the clear start mark (newagent.fleet_exec; tests swap
+    this one name)."""
+    from . import newagent
+    return await newagent.fleet_exec(target, machine, args, timeout)
+
+
 DEFAULT_SCRATCH = site.path("scratch_dir", site.VOICE_DIR / "scratch")  # voice/scratch unless site.json says otherwise
 SDK_CACHE_TTL = 20.0
 RECENT_LIMIT = int(os.environ.get("FLEETVOICE_RECENT_LIMIT", "40"))
@@ -61,7 +118,8 @@ def internal_cwd(cwd: str | None, home: Path = HOME) -> bool:
 
 
 def is_hidden_row(row: dict, registry: dict) -> bool:
-    """True when the row is a hidden fleet persona's (its registry entry says "hidden": true)."""
+    """True when the row is a hidden fleet persona's (its registry entry says "hidden": true:
+    the operator's support agent, fleet.py _is_hidden)."""
     e = claudeapp._entry_for(row, registry) if registry else None
     return isinstance(e, dict) and bool(e.get("hidden"))
 
@@ -123,8 +181,8 @@ class AgentsCache:
     One answer serves every caller for `fresh` seconds (several relays poll at once).
     `run_cli` (`claude agents --json`, which reads the login keychain) runs only when the
     files are missing, at most once per `fallback_every` s, waiting twice as long after each
-    failure (up to `max_backoff`); in between, its last answer is reused. Polling the CLI every
-    2 s once took down a Mac's securityd and locked its keychain."""
+    failure (up to `max_backoff`); in between, its last answer is reused.
+    2026-11-25: polling the CLI every 2 s took down bluemac's securityd and locked its keychain."""
 
     def __init__(self, read_files: Callable[[], Awaitable[list[dict] | None]],
                  run_cli: Callable[[], Awaitable[list[dict]]], fresh: float = 1.5,
@@ -381,13 +439,15 @@ def merge_roster(agents: list[dict], infos: list[Any], bridge: dict[str, dict],
             continue
         r = row(sid)
         title = _info_get(info, "custom_title")
+        title = title if meaningful_name(title) else None  # never the fleet's nudge as a name
         summary = _info_get(info, "summary")
         if title and not r["live"] and not (meta.get(sid) or {}).get("pending"):
             r["name"] = title  # a closed session: its /rename title in the transcript
             r["name_source"] = "claude"
         r["name"] = r["name"] or title
         r["cwd"] = r["cwd"] or _info_get(info, "cwd")
-        r["summary"] = summary or _info_get(info, "first_prompt")
+        first = _info_get(info, "first_prompt")
+        r["summary"] = next((x for x in (summary, first) if x and not ps.fleet_typed(x)), None)
         lm = _info_get(info, "last_modified")
         if isinstance(lm, (int, float)):
             r["last_active"] = max(r["last_active"] or 0, int(lm))
@@ -416,6 +476,8 @@ def merge_roster(agents: list[dict], infos: list[Any], bridge: dict[str, dict],
             r["persona_main"] = bool(d.get("persona_main"))
             r["name"] = d.get("name") or r["name"]
             r["name_source"] = d.get("source") if d.get("name") else None
+            if d.get("check"):
+                r["name_check"] = d["check"]  # read and removed by namecheck.run
         # Where the name came from: "claude" (set there by a human), "persona" (fleet), "default".
         r["name_source"] = r.get("name_source") or "default"
         if not r["name"]:
@@ -457,7 +519,7 @@ def dedupe_rows(rows: list[dict]) -> list[dict]:
     """Collapse rows with the same project dir and name (old transcripts left in the
     same folder), keeping the live one, else the attached one, else the newest. Live first:
     a relay still attached under a session id that /clear ended is a dead row, and ranking
-    attached first let it hide the live session (DesignBot)."""
+    attached first let it hide the live session (Sketch2CNC, 2026-11-28)."""
     best: dict[tuple, dict] = {}
     order: list[tuple] = []
     for r in rows:
@@ -584,6 +646,11 @@ def attention_state(r: dict, hook: dict | None) -> None:
         r["need_hint"] = hook.get("hint") or None
     if hook and state == "needs_attention" and hook.get("ts"):
         r["need_at"] = hook["ts"]  # when this ask came: a second prompt is a new block (web blockedvoice.js)
+    if hook and state == "blocked" and hook.get("ts"):
+        # When the turn the fleet's verdict is about ended (its Stop hook). The CLI's busy flag and
+        # its status_at move with background work after that (sub-agents, a watcher), so the page
+        # dates the verdict by this, never by them (web rapidfire.js verdictForHim, A7, Dec 6).
+        r["verdict_at"] = hook["ts"]
     if hook and hook.get("ts"):
         r["last_active"] = max(r.get("last_active") or 0, int(hook["ts"] * 1000))
 
@@ -603,7 +670,7 @@ def display_names(agents: list[dict], panes: dict[str, str], windows: dict[str, 
        shown exactly as Claude has it. source "claude".
     2. Else (Claude has only its auto name, like "agentoperator-2a", or none) and the session
        is a fleet persona: the persona's name as the app showed it before nicknames (its tmux
-       window name set on purpose, "WriterBot", else the registry name). source "persona".
+       window name set on purpose, "SproutBot", else the registry name). source "persona".
     3. Else, not a persona: also what the app showed before (the window name, Claude's auto
        name without its suffix, the folder). source "default".
 
@@ -613,7 +680,7 @@ def display_names(agents: list[dict], panes: dict[str, str], windows: dict[str, 
     plus "-" and 2 to 4 letters or digits. A /rename flips nameSource to "user" at once and
     the roster re-reads it on every list, so the app follows with no restart.
     Every candidate (window, Claude's name, persona, the auto name's stem, folder) is kept
-    as an alias, so "Hey agentoperator" still wakes DevBot; nicknames come on top."""
+    as an alias, so "Hey agentoperator" still wakes OperatorLab; nicknames come on top."""
     out: dict[str, dict] = {}
     for a in agents:
         sid = a.get("sessionId")
@@ -631,7 +698,26 @@ def display_names(agents: list[dict], panes: dict[str, str], windows: dict[str, 
         auto = bool(m) and _slug(m.group(1)) in {_slug(base), _slug(pname)} - {""}
         src = a.get("nameSource")
         human = bool(aname) and (src == "user" or (src != "derived" and not auto))
+        # Not his name, whatever Claude says (it marks both "user"): the fleet's own nudge as a
+        # title, or, for a persona, a copied session's automatic "<first prompt> (Branch)" title.
+        # The persona or launch name shows instead (OperatorLab, 2026-12-09).
+        if ps.fleet_typed(aname) or (pname and ps.branch_title(aname)):
+            human = False
         window = windows.get(pane) if pane else None
+        # persona_main: the persona's own managed session (its registered id or its pane), not just
+        # another process in its folder (a headless job: live handoff name resolution, 2026-11-29)
+        main = bool(persona) and (persona["session_id"] == sid or bool(pane and persona.get("pane") == pane))
+        # The agent's expected name (its registry "title", fleet/agentnames.py): shown instead of
+        # a name nobody chose, never over one a person set (the owner, 2026-12-09, L-207).
+        expect = (persona or {}).get("title") if main else None
+        expect = expect if expect and meaningful_name(expect) and not ps.fleet_typed(expect) else None
+        # A name a person set in the Mac's name map (title_map) wins over the agent's other own
+        # names (its persona or tmux window name): OperatorLab shows as "The Surveyor" at once,
+        # while the name check renames it in Claude when idle (the owner, 2026-12-09, L-212).
+        own = [n for n in (pname, window) if n] if expect and (persona or {}).get("title_map") else []
+        if human and own and aname.casefold() in {n.casefold() for n in own} \
+                and aname.casefold() != expect.casefold():
+            human = False
         # Not human-set: the candidates exactly as before nicknames (a strict stem match), so
         # nothing that is not a persona changes; a persona never shows Claude's auto name.
         old_auto = bool(m) and m.group(1).lower() in {base.lower(), (pname or "").lower()}
@@ -639,16 +725,20 @@ def display_names(agents: list[dict], panes: dict[str, str], windows: dict[str, 
         cands = [window, title, pname, m.group(1) if (old_auto or auto and not human) else None, aname, base]
         if human:
             name, source = aname, "claude"
+        elif expect:
+            name, source = expect, "persona"
         else:  # exactly what the app showed before nicknames
             name = next((c for c in cands if c and meaningful_name(c)), None)
             if name and base and name.lower() == base.lower():
-                name = base  # the folder usually has the human casing ("homebot" -> "HomeBot")
+                name = base  # the folder usually has the human casing ("housekit" -> "HouseKit")
             source = "persona" if pname else "default"
-        # persona_main: the persona's own managed session (its registered id or its pane), not just
-        # another process in its folder (a headless job: live handoff name resolution)
-        main = bool(persona) and (persona["session_id"] == sid or bool(pane and persona.get("pane") == pane))
-        out[sid] = {"name": name, "source": source, "aliases": list(dict.fromkeys(c for c in cands if c)),
-                    "persona": pname or None, "persona_main": main}  # persona: the stable agent identity (web pins survive /clear)
+        if expect:
+            cands.insert(0, expect)
+        out[sid] = {"name": name, "source": source, "aliases": list(dict.fromkeys(c for c in cands if c and not ps.fleet_typed(c))),
+                    "persona": pname or None, "persona_main": main,  # persona: the stable agent identity (web pins survive /clear)
+                    # for the name check and the voice carry-over (namecheck.py)
+                    "check": {"expected": expect, "claude": aname, "source": src, "own": own,
+                              "replaces": (persona or {}).get("replaces") if main else None} if main else None}
     return out
 
 
@@ -838,7 +928,8 @@ class BridgeSession:
         t = self.turn
         for s in sents:
             self.mgr.broadcast(self.session_id, {"type": "sentence", "turn_id": t.turn_id,
-                                                 "index": t.index, "text": s, **phonemes.fields(s)})
+                                                 "index": t.index, "text": s, **phonemes.fields(s),
+                                                 **shown_field(s)})
             t.index += 1
 
     async def _read_loop(self, client) -> None:
@@ -987,9 +1078,11 @@ class SessionManager:
         # Where each relay into another Mac last ran: sid -> {machine, pane, cwd}. With the
         # aliases, on disk (followed.json) so a /clear is still followed after a restart.
         self.remote_places: dict[str, dict] = {}
+        self.claude_projects_dir = CLAUDE_PROJECTS
         self._followed_file = self.config_dir / "followed.json"
         self._load_followed()
         self.receipts = ReceiptStore(self.config_dir / "receipts.json")
+        self.taps: list = []  # fn(sid, event) for every broadcast event (livehandoff.tap); never fail one
         self.pins = PinStore(self.config_dir / "pins.json")  # pinned agents in the web roster (synced)
         self.names = names_mod.NamesStore(self.config_dir / "session_names.json")  # nicknames (wake)
         # Rename in Claude (rename.py): the SDK calls for a closed session, replaceable in tests.
@@ -1019,24 +1112,56 @@ class SessionManager:
         self.client_activity: dict[str, tuple[bool, float, float]] = {}  # client -> (recording, when, last busy)
         # client -> monotonic start of its current unbroken "recording" stretch. A page that
         # reports recording without a break for longer than stuck_after_s is taken as a stuck
-        # flag, not activity: drains ignore it (one page held every deploy for 30 min).
+        # flag, not activity: drains ignore it (2026-11-19: one page held every deploy for 30 min).
         self._rec_since: dict[str, float] = {}
         self._stuck_logged: set[str] = set()
         self.stuck_after_s = 20 * 60.0
         self.draining_until = 0.0  # monotonic deadline; sends are refused while draining
+        self.drain_refused = 0  # his sends refused while draining, ever (the reliability log counts per drain)
         # The final quiet before a restart once the cap is reached: no voice activity from any
         # page (an utterance, a hold, a transcription or a send in flight, a reply playing) for
-        # this long. It was 3 s, and one restart came 3.1 s after a reply ended while
-        # the owner's reply-end to next-press gaps that hour were 0.9, 3.9 and 6.7 s.
+        # this long. It was 3 s, and a 2026-11-11 restart came 3.1 s after a reply ended while
+        # his reply-end to next-press gaps that hour were 0.9, 3.9 and 6.7 s.
         self.gap_settle_s = 20.0
+        # Lightning round (the owner, Dec 7, 2026: [the owner's words, omitted] to [the owner's words, omitted]
+        # ): while the round is on, a deploy
+        # goes at the next gap this long in which no page speaks, records or sends and no turn is
+        # in flight, instead of the 2 quiet minutes he never gives in a round (wait_round_gap).
+        self.round_gap_s = 3.0
+        # A conversation he is having (the owner, Dec 12, 2026, 2:32 AM, driving, mid-talk with The
+        # Surveyor): no automatic restart within convo_heard_s after the last voice moment of any page
+        # (a reply he heard ending included) while he sent a message in the last convo_sent_s; he is
+        # likely about to answer. Not in a Lightning round (its own 3 s gap, Dec 7) and not after his
+        # own Update now (his press means he is not talking, Dec 9).
+        self.convo_heard_s = 45.0
+        self.convo_sent_s = 180.0
+        self.owner_sent_at = 0.0  # monotonic: his last message accepted (send)
+        # client -> (speaking, recording or sending now, its last such moment): the page's report
+        # without "waiting for a reply" (web/deployhold.js voiceHold). A page that does not send it
+        # counts its whole "recording" here. Only a round's deploy reads it.
+        self.client_voice: dict[str, tuple[bool, float]] = {}
+        self._voice_since: dict[str, float] = {}
+        # client -> his open recording right now (talking, holding, transcribing, sending), without a
+        # reply playing or waiting for one: what his "Update now" release still waits for. A page that
+        # does not send it counts its `voice` report (or its whole "recording") here.
+        self.client_talk: dict[str, bool] = {}
+        # A deploy waiting for his quiet gap (drain with quiet > 0): {"commit", "reason", "since"}
+        # shown on every page as "Update now" (deploy_waiting events), or None. His press (or an agent
+        # on his word) releases it: _deploy_release = {"by", "why", "at"} (the owner, Dec 9, 2026).
+        self.deploy_wait: dict | None = None
+        self._deploy_release: dict | None = None
         # Delivery truth (delivery.py): every accepted message until the terminal has it,
         # on disk so a restart resumes them in order and never types one twice.
         self.delivery = DeliveryLedger(self.config_dir / "delivery.json")
+        # His latest turn per session, never forgotten (himmarks.py: "My latest interaction").
+        self.him_marks = HimMarks(self.config_dir / "him_marks.json")
         self._live_turns: set[str] = set()  # ledger turns sitting in a running session's queue
         self._resume_tasks: dict[str, asyncio.Task] = {}
+        self._gone_tasks: dict[str, tuple[asyncio.Task, float]] = {}  # sid -> (retry timer, when due)
         self._resume_attempts: dict[str, int] = {}
         self._follow_tasks: set[asyncio.Task] = set()  # following a /clear the bridge typed
         self._shutting_down = False
+        self._follow_all_failed: dict[str, float] = {}  # sid -> when its relay failed to start (followall.py)
 
     # -- persistence of bridge-created sessions --------------------------------
     def _load_meta(self) -> dict[str, dict]:
@@ -1055,9 +1180,10 @@ class SessionManager:
     # -- SDK metadata ----------------------------------------------------------
     @staticmethod
     def _default_sdk_lister() -> list[Any]:
-        from claude_agent_sdk import list_sessions
+        # list_sessions(limit=...) read every transcript (10 to 14 s here); sdklist reads only the newest.
+        from .sdklist import recent_sessions
 
-        return list_sessions(limit=RECENT_LIMIT)
+        return recent_sessions(RECENT_LIMIT)
 
     async def sdk_sessions(self, force: bool = False) -> list[Any]:
         async with self._sdk_lock:
@@ -1110,10 +1236,16 @@ class SessionManager:
                             relay_panes=panes, display=names)
         for r in rows:
             r["machine"] = self.machine
+        rows += await self._local_starting(agents, rows)
         rows += await self.remote_rows()
+        # A session the fleet moves to another Mac keeps one row, never a dead one (moves.py).
+        rows = moves_mod.merge(rows, self.machine, self._moves())
         rename_mod.hold_names(self, rows)  # a confirmed rename shows at once, even on a stale read
         # Nicknames (the session menu): every Mac's rows, one file on this bridge.
         names_mod.apply(rows, self.names.load(), self.aliases)
+        # Every agent keeps its expected name and its voice follows a new id (namecheck.py, L-207).
+        from . import namecheck
+        namecheck.run(self, rows)
         # Archived scratch sessions stay out unless asked for; a waiting rename shows on its row.
         rows = rename_mod.annotate(self, rows, archived)
         self._last_rows = rows
@@ -1135,22 +1267,39 @@ class SessionManager:
             r["machine_emoji"] = emoji.get(r["machine"], "")
             r["machine_display"] = display.get(r["machine"], r["machine"])
             attention_state(r, hooks.get(r["session_id"]))
+            moves_mod.state(r)  # waiting at a question before it starts: the card shows it
             # "working" only while a turn runs: an interrupt fires no Stop hook, and the CLI says
             # busy while background work runs (turnstate.py)
             stopped = self.turn_stops.get(r["session_id"])
             if r.get("machine") == self.machine:
                 turnstate.settle(r, hooks.get(r["session_id"]), stopped)
+                # the turn clock (A17): how long it works, and stalled or Anthropic trouble
+                try:
+                    ck = turnstate.clock(r, hooks.get(r["session_id"]))
+                except Exception:  # noqa: BLE001  a roster read never fails over the clock
+                    ck = None
+                if ck:
+                    r["clock"] = ck
             elif stopped:
                 turnstate.settle(r, None, stopped)
+        # A pane seen at a menu that fired no hook (the account menu, 2026-12-09): it needs him.
+        if self.__dict__.get("menu_watch") is not None:
+            self.menu_watch.apply(rows)
+        turnstate.mark_shared_stalls([r for r in rows if r.get("machine") == self.machine])
+        self._log_clock_changes(rows)
+        # out of usage or signed out: kept out of the round, told once (outofusage.py, Dec 12)
+        await asyncio.to_thread(outofusage.roster, self, rows)
         self._annotate_resting(rows)
         await asyncio.to_thread(self._annotate_context, rows)
         await asyncio.to_thread(self._annotate_him, rows)
+        self._him_deep_remote(rows)
         await self._annotate_permissions(rows)
         from . import restarts  # "stopped": a persona whose process is gone (Start again)
         restarts.annotate(rows, self.persona_loader(), self.machine,
                           {m: d.get("personas") or [] for m, d in self.remote_cache.items() if d.get("ok")})
         await asyncio.to_thread(self._annotate_claude_app, rows)
         await asyncio.to_thread(self._annotate_hidden, rows)
+        self._annotate_clearing(rows)
         return rows
 
     def _annotate_hidden(self, rows: list[dict]) -> None:
@@ -1158,21 +1307,41 @@ class SessionManager:
         "hidden": true (fleet.py _is_hidden), the operator's support agent. Such rows stay in
         the roster for the bridge's own lookups (an agent answering its terminal prompt), but
         everything shown or spoken drops them (public_rows: the app's lists, wake names, live
-        handoff)."""
-        local = claudeapp.load_registry(self.personas_path)
-        remote = {m: d.get("registry") or {} for m, d in self.remote_cache.items() if d.get("ok")}
-        for r in rows:
-            reg = local if r.get("machine") == self.machine else remote.get(r.get("machine")) or {}
-            if is_hidden_row(r, reg):
-                r["hidden_agent"] = True
-                r["internal"] = True
+        handoff). A fleet with no hidden persona (every one until now) is left as it was.
+        Never fails the roster."""
+        try:
+            local = claudeapp.load_registry(self.personas_path)
+            remote = {m: d.get("registry") or {} for m, d in self.remote_cache.items() if d.get("ok")}
+            if not any(isinstance(e, dict) and e.get("hidden")
+                       for reg in (local, *remote.values()) for e in reg.values()):
+                return
+            for r in rows:
+                reg = local if r.get("machine") == self.machine else remote.get(r.get("machine")) or {}
+                if is_hidden_row(r, reg):
+                    r["hidden_agent"] = True
+                    r["internal"] = True
+        except Exception as e:  # noqa: BLE001
+            log.warning("hidden annotate failed: %r", e)
+
+    def _annotate_clearing(self, rows: list[dict]) -> None:
+        """An approved self clear still waiting: what for, since when, gives up when, on its
+        row (clearhold.py, the owner, Dec 9). Never fails the roster."""
+        try:
+            from . import clearhold
+            docs = {self.machine: (clearhold.load(self.status_log.parent / "self-clear.json"), 0.0)}
+            for m, d in self.remote_cache.items():
+                if m != self.machine and d.get("ok"):
+                    docs[m] = (d.get("selfclear") or {}, float(d.get("skew") or 0.0))
+            clearhold.annotate(rows, docs)
+        except Exception as e:  # noqa: BLE001
+            log.warning("clearing annotate failed: %r", e)
 
     async def _follow_cleared(self, agents: list[dict]) -> None:
         """A local relay whose session id is no longer live (/clear, a restart) follows the
         new id now in its pane at every roster read, not only at its next send. Until then
         it stayed attached under the dead id: the app listed that dead row and not the live
         session, and its voice, nicknames and place keyed to the persona showed on neither
-        (DesignBot: cleared, then no message sent through the app). A relay with
+        (Sketch2CNC, 2026-11-28: cleared, then no message sent through the app). A relay with
         a turn in flight is left to its own follow (_wait_ready)."""
         if not agents:
             return  # liveness unknown: never take a session for gone
@@ -1204,6 +1373,27 @@ class SessionManager:
             rem = claudeapp.candidates(rows, m) if m != self.machine and d.get("ok") else []
             if rem:
                 claudeapp.annotate(rem, d.get("registry") or {}, d.get("rc") or {})
+
+    def _log_clock_changes(self, rows: list[dict]) -> None:
+        """One log line each time a row's clock trouble starts, changes or ends (A17), so a
+        stall or an Anthropic outage can be found afterwards. Never raises."""
+        try:
+            seen = getattr(self, "_clock_trouble", None)
+            if seen is None:
+                seen = self._clock_trouble = {}
+            now = {r["session_id"]: (r.get("clock") or {}).get("trouble") or ""
+                   for r in rows if r.get("machine") == self.machine and r.get("session_id")}
+            for sid in set(seen) | set(now):
+                was, cur = seen.get(sid, ""), now.get(sid, "")
+                if was != cur:
+                    r = next((x for x in rows if x.get("session_id") == sid), {})
+                    ck = r.get("clock") or {}
+                    log.info("turn clock %s: %s -> %s (quiet %ss, error %s, shared %s)",
+                             r.get("name") or sid[:8], was or "fine", cur or "fine",
+                             ck.get("quiet_s"), ck.get("error") or "-", ck.get("shared") or "-")
+            self._clock_trouble = {k: v for k, v in now.items() if v}
+        except Exception:  # noqa: BLE001
+            pass
 
     def _annotate_resting(self, rows: list[dict]) -> None:
         """A session this bridge hosts that has no process right now is not "closed": it
@@ -1298,26 +1488,81 @@ class SessionManager:
 
     HIM_ROWS = 80
     HIM_DAYS = 14
+    HIM_DEEP_PER_READ = 2  # local one-time deeper looks per roster read (each up to 64 MB)
+
+    def _him_marks(self) -> HimMarks:
+        m = self.__dict__.get("him_marks")
+        if m is None:
+            m = self.him_marks = HimMarks(Path(self.__dict__.get("config_dir") or "/nonexistent") / "him_marks.json")
+        return m
 
     def _annotate_him(self, rows: list[dict]) -> None:
-        """last_user_active (ms): when the owner last started a turn in the session (their app message,
-        typed in its terminal or the Claude app, the owner's Telegram), never a routine or another
-        agent's turn. Local rows from the transcript (cached; appended bytes only); rows on
-        other Macs carry it from the probe. None: not in reach (never, or long ago)."""
+        """last_user_active (ms): when the owner last started a turn in the session (his app message,
+        typed in its terminal or the Claude app, his Telegram), never a routine or another
+        agent's turn. Seen in local rows' transcripts (cached; appended bytes only) and, for rows
+        on other Macs, by the probe; then the newest time ever seen for the session (himmarks.py:
+        a probe that no longer finds it, a restart, a move to a new id never lose it). A local
+        session with none gets one deeper look, ever. None: never seen."""
+        marks = self._him_marks()
         cutoff = (time.time() - self.HIM_DAYS * 86400) * 1000
-        n = 0
+        n, deep = 0, self.HIM_DEEP_PER_READ
         for r in rows:
-            if r.get("machine") != self.machine:
-                r.setdefault("last_user_active", None)
+            sid = r.get("session_id") or ""
+            seen = r.get("last_user_active") if r.get("machine") != self.machine else None
+            if r.get("machine") == self.machine and n < self.HIM_ROWS and (
+                    r.get("live") or (r.get("last_active") or 0) >= cutoff):
+                n += 1
+                try:
+                    path = self.relay_file_finder(sid, r.get("cwd"))
+                    seen = last_him_ms(path)
+                    if seen is None and path is not None and deep > 0 and not marks.looked(sid) \
+                            and not marks.sids.get(sid):
+                        deep -= 1
+                        seen = deep_him_ms(path)
+                        marks.mark_looked(sid)
+                except Exception:  # noqa: BLE001
+                    pass
+            r["last_user_active"] = marks.resolve(sid, seen, r.get("persona"), bool(r.get("persona_main")))
+        marks.save()
+
+    def _him_deep_remote(self, rows: list[dict]) -> None:
+        """Sessions on other Macs whose probe never found his turn (it reads the last 4 MB only)
+        and that have no time remembered: one deeper look each (remote.deep_him), in the
+        background, one at a time per Mac, never repeated (not even after a restart)."""
+        marks = self._him_marks()
+        want: dict[str, list[str]] = {}
+        for r in rows:
+            m, sid = r.get("machine"), r.get("session_id") or ""
+            if (m and m != self.machine and r.get("last_user_active") is None and not r.get("not_answering")
+                    and r.get("live") and sid and not marks.looked(sid)):
+                want.setdefault(m, []).append(sid)
+        if not want:
+            return
+        hosts = self.hosts_loader()
+        tasks = self.__dict__.setdefault("_him_deep_tasks", {})
+        for m, sids in want.items():
+            busy = tasks.get(m)
+            if m not in hosts or (busy is not None and not busy.done()):
                 continue
-            r["last_user_active"] = None
-            if n >= self.HIM_ROWS or (not r.get("live") and (r.get("last_active") or 0) < cutoff):
-                continue
-            n += 1
-            try:
-                r["last_user_active"] = last_him_ms(self.relay_file_finder(r["session_id"], r.get("cwd")))
-            except Exception:  # noqa: BLE001
-                pass
+            tasks[m] = asyncio.ensure_future(self._him_deep_run(m, hosts[m], sids[:remote_mod.HIM_DEEP_MAX_SIDS]))
+
+    async def _him_deep_run(self, machine: str, target: str, sids: list[str]) -> None:
+        marks = self._him_marks()
+        runner = self.__dict__.get("him_deep_runner") or remote_mod.deep_him
+        try:
+            found = await runner(target, sids)
+        except Exception as e:  # noqa: BLE001
+            log.info("his-turn deeper look on %s failed: %r", machine, e)
+            return
+        if found is None:
+            return  # the Mac did not answer: a later roster read tries again
+        raised = [sid for sid, ms in found.items() if sid in sids and marks.note(sid, ms)]
+        for sid in sids:
+            marks.mark_looked(sid)
+        await asyncio.to_thread(marks.save)
+        log.info("his-turn deeper look on %s: %d sessions, %d found", machine, len(sids), len(raised))
+        if raised:
+            self.broadcast_all({"type": "roster_changed", "reason": "his latest turn found"})
 
     def context(self, sid: str) -> dict:
         """The live context size of one session (the page asks after every turn)."""
@@ -1345,10 +1590,15 @@ class SessionManager:
         fails = self._remote_fails.get(machine, 0)
         return now - last > min(self.REMOTE_TTL * (2 ** fails), self.REMOTE_BACKOFF_MAX)
 
-    async def refresh_remote(self, wait: float = 3.0) -> None:
+    REMOTE_FORCE_MIN_S = 2.0  # a forced probe (a prompt just raised) is never sooner than this after the last answer
+
+    async def refresh_remote(self, wait: float = 3.0, force: bool = False) -> None:
         """Re-probe due machines in the background; wait up to `wait` s only for machines we
         have never heard from. One probe per machine at a time (a slow Mac never stacks up
-        probes, nor holds up the others), and a Mac that keeps failing is probed less often."""
+        probes, nor holds up the others), and a Mac that keeps failing is probed less often.
+        force: a session just stopped at a prompt somewhere (prompt_seen, an unknown session's
+        card): every Mac answering well is probed now, not REMOTE_TTL after its last answer,
+        and the wait covers every probe on its way, so the row and its pane are known at once."""
         hosts = self.hosts_loader()
         now = time.time()
         for m in list(self.remote_cache):
@@ -1371,12 +1621,16 @@ class SessionManager:
                 log.info("machine %s unreachable (%d in a row): %s", m, self._remote_fails[m], r.get("error"))
             self.remote_cache[m] = r
 
+        def forced_due(m: str) -> bool:
+            last = (self.remote_cache.get(m) or {}).get("ts", 0)
+            return not self._remote_fails.get(m) and now - last > self.REMOTE_FORCE_MIN_S
+
         for m, t in hosts.items():
             busy = self._remote_probes.get(m)
-            if (busy is None or busy.done()) and self.remote_due(m, now):
+            if (busy is None or busy.done()) and (self.remote_due(m, now) or (force and forced_due(m))):
                 self._remote_probes[m] = asyncio.create_task(run(m, t))
         pending = [self._remote_probes[m] for m in hosts
-                   if m not in self.remote_cache and m in self._remote_probes
+                   if (force or m not in self.remote_cache) and m in self._remote_probes
                    and not self._remote_probes[m].done()]
         if pending and wait > 0:
             await asyncio.wait(pending, timeout=wait)  # never cancels; they finish in the background
@@ -1387,8 +1641,8 @@ class SessionManager:
         index: dict[str, dict] = {}
         for m, d in sorted(self.remote_cache.items()):
             # A Mac that missed this check keeps its sessions listed as last seen, marked
-            # not answering (seen once: three ssh timeouts to a loaded workmac and
-            # its sessions vanished from the app while they ran on).
+            # not answering (TideOS, 2026-11-18: three ssh timeouts to a loaded bluemac and
+            # its sessions vanished from the app while TideOS ran on).
             away = not d.get("ok")
             if away:
                 d = self._remote_good.get(m)
@@ -1397,6 +1651,7 @@ class SessionManager:
             agents = [a for a in d["agents"] if a.get("sessionId") and isinstance(a.get("pid"), int)]
             panes = remote_panes(d)
             names = display_names(agents, panes, d["windows"], d["personas"])
+            reg = d.get("registry") or {}
             seen = set()
             for a in sorted(agents, key=lambda a: a["sessionId"] not in panes):
                 sid = a["sessionId"]
@@ -1408,9 +1663,13 @@ class SessionManager:
                 v = self.voices.get(sid, a.get("cwd"))
                 s = self.sessions.get(sid)
                 # Last activity is the remote transcript's mtime (skew corrected), as local rows
-                # use theirs; startedAt alone buried a persona that just had a turn.
+                # use theirs; startedAt alone buried a persona that just had a turn (2026-11-11).
                 started = a.get("startedAt") if isinstance(a.get("startedAt"), (int, float)) else 0
                 last = max(int(started), (d.get("mtimes") or {}).get(sid, 0)) or None
+                check = nm.get("check")
+                if check:  # the folder it left on a move: where its voice was kept (namecheck.carry)
+                    mf = (reg.get(sid) or {}).get("moved_from")
+                    check = dict(check, moved_from_cwd=mf.get("cwd") if isinstance(mf, dict) else None)
                 rows.append({
                     "session_id": sid, "name": nm.get("name") or a.get("name"), "aliases": nm.get("aliases") or [],
                     "persona": nm.get("persona") or None, "persona_main": bool(nm.get("persona_main")),
@@ -1422,13 +1681,28 @@ class SessionManager:
                     "attachable": bool(pane), "attached": bool(s and s.attached),
                     "reason": None if pane else f"on {m}, open outside tmux; close it there to talk here",
                     "voice": v["voice"], "speed": v["speed"], "greeting": v.get("greeting"),
+                    **({"moved_from": moves_mod._moved_from(reg[sid])} if isinstance(reg.get(sid), dict)
+                       and moves_mod._moved_from(reg[sid]) else {}),
+                    **({"name_check": check} if check else {}),  # namecheck.run reads and removes it
                     **({"not_answering": True} if away else {})})
                 if pane and not away:
                     index[sid] = {"machine": m, "target": d["target"], "cwd": a.get("cwd") or "",
                                   "pane": pane, "home": d.get("home") or "", "name": nm.get("name")}
+            # Started by the fleet but stopped at a question before Claude reports in (a folder
+            # trust question after a move): a row with its pane, so the prompt card shows (moves.py).
+            for sid, info in moves_mod.starting(reg, d["agents"], (d.get("panes") or {}).values()).items():
+                if sid in seen:
+                    continue
+                seen.add(sid)
+                rows.append({**moves_mod.starting_row(sid, m, info, self.voices.get),
+                             **({"not_answering": True} if away else {})})
+                if not info["ended"] and not away:
+                    index[sid] = {"machine": m, "target": d["target"], "cwd": info.get("cwd") or "",
+                                  "pane": info["pane"], "home": d.get("home") or "", "name": info.get("name"),
+                                  "starting": True}
         # A Mac that did not answer this time keeps its sessions' last known place, so a send
         # to one is queued (and tried until that Mac answers) instead of refused as an unknown
-        # session (seen once: a resend during a workmac blip got 404). Dropped only
+        # session (TideOS, 2026-11-18: a resend during a bluemac blip got 404). Dropped only
         # when that Mac answers without the session.
         hosts = self.hosts_loader()
         for sid, info in self.remote_index.items():
@@ -1437,6 +1711,28 @@ class SessionManager:
                 index[sid] = info
         self.remote_index = index
         return name_collisions(rows)
+
+    def prompt_alert(self, sid: str) -> None:
+        """prompt_seen in the background (the alert watcher calls this); the task is kept until it ends."""
+        bg = self.__dict__.setdefault("_prompt_tasks", set())
+        t = asyncio.ensure_future(self.prompt_seen(sid))
+        bg.add(t)
+        t.add_done_callback(bg.discard)
+
+    async def prompt_seen(self, sid: str) -> None:
+        """The fleet just raised "<agent> is stopped at a prompt" for `sid` (a phone alert of
+        kind prompt). Before, the card waited for the next roster probe of that Mac (REMOTE_TTL)
+        and the page's next roster read (20 s): 7 to 33 s after the alert on Dec 8 (moves to
+        goldmac). Now the Macs are probed at once, so the row and its pane are known here,
+        and every page is told to look again (pane_prompt "waiting"): the card is up about as
+        soon as the alert. Never raises."""
+        try:
+            if self.hosts_loader():
+                await self.refresh_remote(wait=4.0, force=True)
+                await self.remote_rows()
+            self.broadcast_all({"type": "pane_prompt", "session_id": sid, "event": "waiting"})
+        except Exception:  # noqa: BLE001 - the ordinary probe still finds it
+            log.exception("prompt_seen %s", sid[:8])
 
     async def locate_pane(self, s: Any) -> str | None:
         """Where relay `s`'s session is now, from a fresh read of its OWN Mac (never another
@@ -1457,6 +1753,10 @@ class SessionManager:
             self._remote_good[machine] = r
             self._remote_fails.pop(machine, None)
             pane = remote_panes(r).get(sid)
+            if not pane:  # stopped at a question before it starts: its pane is still its place
+                st = moves_mod.starting(r.get("registry") or {}, r.get("agents") or [],
+                                        (r.get("panes") or {}).values()).get(sid)
+                pane = st["pane"] if st and not st["ended"] else None
             if pane and sid in self.remote_index:
                 self.remote_index[sid] = {**self.remote_index[sid], "pane": pane}
             return pane
@@ -1472,8 +1772,8 @@ class SessionManager:
     async def remote_agents(self, machine: str) -> list[dict]:
         """Another Mac's live sessions (`claude agents --json` shape). Never `claude agents
         --json` on a timer: every run of the claude CLI reads the login keychain, and relays
-        ask for this every 2 s near a turn's end (about 145 keychain requests a
-        minute on workmac; securityd crashed and came back with the keychain locked). It reads
+        ask for this every 2 s near a turn's end (2026-11-25: about 145 keychain requests a
+        minute on bluemac; securityd crashed and came back with the keychain locked). It reads
         that Mac's session files (AGENTS_PROBE: no keychain, far lighter than the roster
         probe), one answer shared by every caller for a moment; the CLI runs there only as a
         rate-limited fallback for a Mac with no sessions folder (AgentsCache)."""
@@ -1528,6 +1828,103 @@ class SessionManager:
         s.start()
         log.info("remote relay %s on %s pane %s", sid, info["machine"], info["pane"])
         return s
+
+    async def follow_move(self, s: Any) -> bool:
+        """A relay whose session is in no pane on its own Mac any more: when a fresh roster of
+        another Mac (this one included) lists the same session id in a pane (a fleet move keeps
+        the id), the relay is moved there and True is returned. False when it is live nowhere
+        else (it really stopped). Dec 12 (an agent moved to another Mac): the relay
+        kept its old pane and his message failed as "its terminal window closed"."""
+        if not isinstance(s, RelaySession):
+            return False
+        mine = self._machine_of(s)
+        if mine != self.machine:  # moved onto this Mac?
+            agents = await self.agents_fetcher()
+            live = [a for a in agents if a.get("sessionId") == s.session_id and isinstance(a.get("pid"), int)]
+            pane = (await self.relay_panes(live)).get(s.session_id) if live else None
+            if pane:
+                self._relocate(s, {"machine": self.machine, "pane": pane, "cwd": live[0].get("cwd")})
+                return True
+        if not self.hosts_loader():
+            return False
+        await self.refresh_remote(wait=4.0, force=True)
+        await self.remote_rows()
+        info = self.remote_index.get(s.session_id)
+        if not info or info.get("machine") in (None, mine) or not info.get("pane"):
+            return False
+        self._relocate(s, info)
+        return True
+
+    def _machine_of(self, s: Any) -> str:
+        return getattr(s, "machine", None) or self.machine
+
+    def _relocate(self, s: RelaySession, info: dict) -> None:
+        """Point a relay at the same session on another Mac (what _start_remote_relay or
+        _start_relay sets up), keeping its queue, turns and clients. Its follower restarts on
+        that Mac's transcript."""
+        old = (self._machine_of(s), s.pane)
+        s.pane = info["pane"]
+        s.cwd = info.get("cwd") or s.cwd
+        if info.get("machine") in (None, self.machine):
+            s.tmux, s.machine, s.tail_factory, s.status_fetcher = self.tmux, None, None, None
+            s.file_finder = self.relay_file_finder
+            self.remote_places.pop(s.session_id, None)
+            self.remote_index.pop(s.session_id, None)
+            self._remember(s.session_id, s.pane, s.cwd)
+        else:
+            target = info["target"]
+            s.tmux = remote_mod.RemoteTmux(target)
+            s.machine = info["machine"]
+            s.remote_target = target
+            s.remote_home = info.get("home") or ""
+            s.remote_path = remote_mod.remote_jsonl_path(s.remote_home, s.cwd, s.session_id)
+
+            async def tail_factory():
+                t = remote_mod.RemoteJsonlTail(target, s.remote_path)
+                await t.start()
+                return t
+
+            async def status():
+                return await self.remote_agents(s.machine)
+
+            s.tail_factory, s.status_fetcher = tail_factory, status
+            self._place(s.session_id, info)
+        s._restart_follower()
+        log.info("relay %s moved: %s pane %s -> %s pane %s (same session, moved by the fleet)",
+                 s.session_id, old[0], old[1], self._machine_of(s), s.pane)
+
+    async def _left_its_mac(self, s: RelaySession) -> bool:
+        """Follow-all: is relay `s`'s session gone from its own Mac? This Mac: its pane is gone
+        (one local tmux call). Another Mac: that Mac's last good probe (no new ssh) answered
+        and does not list the session live."""
+        if self._machine_of(s) == self.machine:
+            try:
+                return await pane_state(s.tmux, s.pane) == PANE_GONE
+            except Exception:  # noqa: BLE001
+                return False
+        d = self.remote_cache.get(s.machine) or {}
+        if not d.get("ok"):
+            return False
+        return not any(a.get("sessionId") == s.session_id and isinstance(a.get("pid"), int)
+                       for a in d.get("agents") or [])
+
+    async def _follow_moves(self, cands: list[dict]) -> None:
+        """Follow-all: a relay whose session id now shows up on another Mac (a fleet move) and
+        has left its own Mac moves there at once, so its replies stay in the receipts and his
+        next message is typed there with no failed first try. A relay with a turn in hand is
+        left to its send (_check_pane follows the move the same way)."""
+        for c in cands:
+            s = self.sessions.get(c.get("sid"))
+            if not isinstance(s, RelaySession) or s.turn is not None or s.stop.is_set() or not c.get("pane"):
+                continue
+            if c.get("kind") == "remote":
+                info = c.get("info") or {}
+            else:
+                info = {"machine": self.machine, "pane": c["pane"], "cwd": (c.get("owner") or {}).get("cwd")}
+            if (info.get("machine") or self.machine) == self._machine_of(s):
+                continue  # listed on the Mac it already relays into: not a move
+            if await self._left_its_mac(s):
+                self._relocate(s, info)
 
     def cwd_for(self, sid: str) -> str | None:
         """Best known project dir for a session (bridge state, meta, last roster)."""
@@ -1623,6 +2020,9 @@ class SessionManager:
                 ns = self._start_relay(new_agent["sessionId"], new_agent, pane)
                 self._announce_rebind(sid, ns.session_id, pane, ns.cwd)
                 return ns
+            # Moved (or moving) to another Mac, or waiting at a question before it starts here:
+            # never resumed here as a second copy; the message is kept for the new place.
+            self._move_hold(sid)
             cwd, is_new, name = await self._resolve_cwd(sid, agents)
             why = self.policy.block_reason(cwd)
             if why:
@@ -1642,23 +2042,147 @@ class SessionManager:
 
     async def find_successor(self, s: Any, agents: list[dict]) -> dict | None:
         """The live agent that replaced session `s` (anything with session_id, pane, cwd):
-        same tmux pane, else the only unclaimed one in the same project dir."""
+        same tmux pane, else the only unclaimed one in the same project dir. Only ever the
+        same agent: same working folder, and the same persona where the registry names both.
+        A pane number alone is never enough: tmux numbers panes from %0 again after its
+        server restarts (2026-12-04: one agent followed %4 to another agent, and three of his
+        messages went to the wrong agent)."""
+        cwd = folder_key(s.cwd)
+        if not cwd:
+            return None  # whose it was is unknown: follow nothing
         live = [a for a in agents if a.get("sessionId") and a["sessionId"] != s.session_id
-                and isinstance(a.get("pid"), int)]
+                and isinstance(a.get("pid"), int) and folder_key(a.get("cwd")) == cwd]
         taken = {sid for sid, o in self.sessions.items() if sid != s.session_id and o.attached}
-        live = [a for a in live if a["sessionId"] not in taken]
+        live = [a for a in live if a["sessionId"] not in taken
+                and not self.different_agents(s.session_id, a["sessionId"],
+                                              {s.session_id: s.cwd, a["sessionId"]: a.get("cwd")})]
         if not live:
             return None
         panes = await self.relay_panes(live)
         hit = [a for a in live if s.pane and panes.get(a["sessionId"]) == s.pane]
         if hit:
             return hit[0]
-        cwd = (s.cwd or "").rstrip("/")
-        if cwd and s.pane and await self.tmux.alive(s.pane):
-            same = [a for a in live if (a.get("cwd") or "").rstrip("/") == cwd
-                    and a["sessionId"] not in panes]
+        if s.pane and await self.tmux.alive(s.pane):
+            same = [a for a in live if a["sessionId"] not in panes]
             if len(same) == 1:
                 return same[0]
+        return None
+
+    def _identity(self, sids: list[str], folders: dict[str, str | None] | None = None) -> dict[str, tuple[str, str]]:
+        """{sid: (folder key, persona name)} for session ids, "" where unknown. The folder:
+        `folders`, the live session, the relays this bridge ran, the places of relays into
+        other Macs, the persona registry, else the folder of its transcript on this Mac. The
+        folders of a session the fleet moved to another Mac count as one (moved_folders)."""
+        reg = {p.get("session_id"): p for p in self.persona_loader()}
+        out: dict[str, tuple[str, str]] = {}
+        for sid in sids:
+            p = reg.get(sid) or {}
+            folder = ((folders or {}).get(sid) or getattr(self.sessions.get(sid), "cwd", None)
+                      or self.pane_history.get(sid, ("", ""))[1]
+                      or (self.remote_places.get(sid) or {}).get("cwd")
+                      or (getattr(self, "remote_index", {}).get(sid) or {}).get("cwd") or p.get("cwd"))
+            out[sid] = (folder_key(folder), str(p.get("name") or "").strip().lower())
+        for sid, key in self._transcript_folders([s for s, (f, _) in out.items() if not f]).items():
+            out[sid] = (key, out[sid][1])
+        same = self._moved_folders()
+        return {sid: (same.get(f, f), n) for sid, (f, n) in out.items()}
+
+    @staticmethod
+    def _load_dict(path: Path) -> dict:
+        try:
+            d = json.loads(path.read_text())
+            return d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _moved_folders(self) -> dict[str, str]:
+        """moved_folders from this Mac's moved.json and registry and the other Macs' registries."""
+        regs = [self._load_dict(self.personas_path)] + [d.get("registry") or {} for d in
+                                                        getattr(self, "remote_cache", {}).values() if isinstance(d, dict)]
+        return moved_folders(self._load_dict(self.personas_path.with_name("moved.json")), regs)
+
+    def _move_record(self, sid: str) -> dict:
+        """This Mac's record of moving session `sid` to another Mac ({to, to_cwd, from_cwd,
+        new_session_id}), or {} (never moved from here, or it came back)."""
+        r = self._load_dict(self.personas_path.with_name("moved.json")).get(sid)
+        return r if isinstance(r, dict) and not r.get("returned") else {}
+
+    def _moves(self) -> dict:
+        """This Mac's moved.json (fleet.py move): every session moved from here, with its phase."""
+        return self._load_dict(self.personas_path.with_name("moved.json"))
+
+    async def _local_starting(self, agents: list[dict], rows: list[dict]) -> list[dict]:
+        """moves.starting for this Mac's own personas: a fleet launch here that stopped at a
+        question before Claude reported in (its pane still there)."""
+        reg = self._load_dict(self.personas_path)
+        marked = {sid: e for sid, e in reg.items() if isinstance(e, dict)
+                  and (isinstance(e.get("start_wait"), dict) or isinstance(e.get(moves_mod.DEV_WAIT_KEY), dict))}
+        if not marked:
+            return []
+        panes = set()
+        for e in marked.values():
+            pane = (e.get("start_wait") or {}).get("pane") or (e.get(moves_mod.DEV_WAIT_KEY) or {}).get("pane") or e.get("pane")
+            try:
+                if pane and await self.tmux.alive(pane):
+                    panes.add(pane)
+            except Exception:  # noqa: BLE001 - unknown: not offered now, looked at again next read
+                continue
+        listed = {r.get("session_id") for r in rows if r.get("live")}
+        out = []
+        for sid, info in moves_mod.starting(marked, agents, panes).items():
+            if sid not in listed:
+                out.append(moves_mod.starting_row(sid, self.machine, info, self.voices.get))
+        return out
+
+    def _move_hold(self, sid: str) -> None:
+        """A message for a session that is moving (or waiting at a question before it starts)
+        and has no terminal to type into yet: refused with a 503, which the page keeps and sends
+        again by itself (web delivery.js), so it goes to the new Mac once the session is there.
+        Logged with ids only (never the text)."""
+        rec = self._moves().get(sid)
+        moving = moves_mod.active(rec) and rec.get("to") != self.machine
+        e = self._load_dict(self.personas_path).get(sid) or {}
+        wait = e.get("start_wait") if isinstance(e.get("start_wait"), dict) else e.get(moves_mod.DEV_WAIT_KEY)
+        if not moving and not isinstance(wait, dict):
+            return
+        from . import reliabilitylog
+        to = rec.get("to") if moving else self.machine
+        reliabilitylog.note("move-held-message", session=sid, to=to, phase=(rec or {}).get("phase") if moving else "start_wait")
+        log.info("move-held-message %s (to %s)", sid[:8], to)
+        raise Unavailable(f"{(rec or {}).get('name') or sid[:8]} is moving to {to}; kept and sent there by itself"
+                          if moving else "it is waiting at a question before it starts; kept and sent once it is up",
+                          moving=True)
+
+    def _transcript_folders(self, sids: list[str]) -> dict[str, str]:
+        """{sid: folder key} from where Claude keeps each session's transcript on this Mac."""
+        found: dict[str, str] = {}
+        if not sids:
+            return found
+        try:
+            dirs = [d.path for d in os.scandir(self.claude_projects_dir) if d.is_dir()]
+        except OSError:
+            return found
+        for sid in sids:
+            d = next((d for d in dirs if os.path.exists(os.path.join(d, f"{sid}.jsonl"))), None)
+            if d:
+                found[sid] = os.path.basename(os.path.realpath(d))
+        return found
+
+    def different_agents(self, a: str, b: str, folders: dict[str, str | None] | None = None) -> bool:
+        """True when two session ids are known to be different agents: different working
+        folders, or different persona names in the registry. Unknown is not different."""
+        ids = self._identity([a, b], folders)
+        return _differ(ids[a], ids[b])
+
+    def _agent_name(self, *sids: str) -> str | None:
+        """The name he knows an agent by, for a quiet line about it."""
+        rows = {r.get("session_id"): r.get("name") for r in self._last_rows}
+        reg = {p.get("session_id"): p.get("name") for p in self.persona_loader()}
+        for sid in sids:
+            for n in (rows.get(sid), reg.get(sid), (self.remote_index.get(sid) or {}).get("name"),
+                      getattr(self.sessions.get(sid), "name", None)):
+                if meaningful_name(n):
+                    return n
         return None
 
     def _remember(self, sid: str, pane: str | None, cwd: str | None) -> None:
@@ -1703,15 +2227,24 @@ class SessionManager:
             log.warning("persona update %s -> %s failed: %r", old, new, e)
 
     def _announce_rebind(self, old: str, new: str, pane: str | None, cwd: str | None) -> None:
+        if self.different_agents(old, new, {new: cwd}):
+            log.warning("not following %s -> %s: a different agent", old, new)
+            return
         self.aliases[old] = new
         self.delivery.rebind(old, new)
         for k, v in list(self.aliases.items()):
-            if v == old:
+            if v != old:
+                continue
+            if self.different_agents(k, new, {new: cwd}):  # an older bad link: never carried on
+                log.warning("dropped saved link %s -> %s: a different agent than %s", k, old, new)
+                del self.aliases[k]
+            else:
                 self.aliases[k] = new
         self._save_followed()
         self._update_persona(old, new, pane, cwd)
+        name = self._agent_name(old, new) or "This agent"
         self.broadcast(new, {"type": "rebound", "old_session_id": old, "session_id": new,
-                             "message": "Operator restarted its session; reconnecting"})
+                             "message": f"{name} restarted; reconnecting"})
         self.broadcast_all({"type": "roster_changed", "reason": "session replaced"})
 
     def rebind(self, s: RelaySession, agent: dict, info: dict | None = None) -> None:
@@ -1719,6 +2252,9 @@ class SessionManager:
         keep receiving events and sends to the old id reach the new one."""
         old, new = s.session_id, agent["sessionId"]
         log.info("relay rebound %s -> %s (pane %s)", old, new, s.pane)
+        other = self.sessions.get(new)
+        if other is not None and other is not s:
+            self._retire_duplicate(other, s)
         if self.sessions.get(old) is s:
             del self.sessions[old]
         self.sessions[new] = s
@@ -1734,6 +2270,132 @@ class SessionManager:
         self._remember(new, s.pane, s.cwd)
         s._restart_follower()
         self._announce_rebind(old, new, s.pane, s.cwd)
+
+    def _retire_duplicate(self, other: Any, keep: RelaySession) -> None:
+        """One relay per session id (Dec 9, PromoBot): `keep` moves onto an id another relay
+        already runs (the follow-all pass started one for the new id before the old relay
+        followed the clear). Two relays meant two followers on one transcript: every reply
+        spoken twice, his own message shown again as "terminal". The other one stops: at once
+        when it has nothing in hand, else after the turn it is typing (its follower stops at its
+        next read, Follower._orphaned). Prompts it typed are claimed by `keep` from now on."""
+        log.warning("relay %s: a second relay held this id; it stops (one relay per session)", other.session_id)
+        if not isinstance(other, RelaySession):
+            return
+        keep._claims = keep._claims + [c for c in other._claims if c not in keep._claims]
+        if other.turn is None and other.queue.empty() and not other._front:
+            other.stop.set()
+            return
+
+        async def after_turn() -> None:
+            try:
+                await asyncio.wait_for(other.idle.wait(), timeout=other.reply_timeout + 60)
+            except asyncio.TimeoutError:
+                pass
+            other.stop.set()
+        t = asyncio.ensure_future(after_turn())
+        self._follow_tasks.add(t)
+        t.add_done_callback(self._follow_tasks.discard)
+
+    # -- receipts for every session (followall.py, A9) ------------------------------------
+    async def follow_all_once(self, limit: int = followall.PER_PASS) -> list[str]:
+        """Start a relay for up to `limit` roster sessions this bridge could relay and does not
+        follow yet (a live terminal session in a tmux pane, here or on another Mac), so their
+        replies are in the receipts. Never starts a session the bridge would own; never types.
+        Returns the ids started."""
+        if self._shutting_down or self.draining:
+            return []
+        cands: list[dict] = []
+        try:
+            agents = await self.agents_fetcher()
+        except Exception as e:  # noqa: BLE001
+            log.info("follow-all: no local agents list: %r", e)
+            agents = []
+        panes = await self.relay_panes(agents) if agents else {}
+        own = self.own_pids()
+        for sid, pane in panes.items():
+            owner = find_terminal_owner(sid, agents, own)
+            if owner:
+                cands.append({"sid": sid, "kind": "local", "pane": pane, "owner": owner})
+        if self.hosts_loader():
+            try:
+                await self.remote_rows()
+            except Exception as e:  # noqa: BLE001
+                log.info("follow-all: no remote rows: %r", e)
+            for sid, info in list(self.remote_index.items()):
+                cands.append({"sid": sid, "kind": "remote", "pane": info.get("pane"), "info": info})
+        await self._follow_moves(cands)
+        cands = self._follow_all_held(cands)
+        now = time.time()
+        started: list[str] = []
+        for c in followall.pick(cands, set(self.sessions), self._follow_all_failed, now, limit):
+            sid = c["sid"]
+            async with self._attach_lock:
+                if sid in self.sessions or self._shutting_down:
+                    continue  # a page attached it meanwhile
+                try:
+                    if c["kind"] == "remote":
+                        self._start_remote_relay(sid, c["info"])
+                    else:
+                        self._start_relay(sid, c["owner"], c["pane"])
+                except Exception as e:  # noqa: BLE001 - one failure never stops the pass
+                    self._follow_all_failed[sid] = now
+                    log.warning("follow-all failed %s (%s): %r", sid[:8], c["kind"], e)
+                    continue
+            self._follow_all_failed.pop(sid, None)
+            started.append(sid)
+            log.info("follow-all start %s (%s%s)", sid[:8], c["kind"],
+                     f" on {c['info'].get('machine')}" if c["kind"] == "remote" else "")
+        if started:
+            log.info("follow-all pass: started %d of %d candidates", len(started), len(cands))
+        return started
+
+    def _follow_all_held(self, cands: list[dict]) -> list[dict]:
+        """The follow-all candidates without the ones whose pane a live relay of the same agent
+        already holds under another id: that relay is the session's one relay. Dec 9, 6:22 AM:
+        the fleet cleared PromoBot on goldmac, this pass started a second relay for the new
+        id while the old relay still held the pane under the dead id, and his next send moved the
+        old relay onto the same id: two followers, every reply spoken twice. Now the pass moves
+        an idle old relay to the new id itself (rebind: what his next send would have done, by
+        reading only); one with a turn in hand follows at that turn (_wait_ready)."""
+        held: dict[tuple, RelaySession] = {}
+        for s in self.sessions.values():
+            if isinstance(s, RelaySession) and s.pane and s.task and not s.task.done() and not s.stop.is_set():
+                held[(getattr(s, "machine", None) or self.machine, s.pane)] = s
+        listed = {c.get("sid") for c in cands}
+        out: list[dict] = []
+        for c in cands:
+            machine = (c.get("info") or {}).get("machine") if c.get("kind") == "remote" else self.machine
+            r = held.get((machine or self.machine, c.get("pane")))
+            sid = c.get("sid")
+            if r is None or r.session_id == sid or sid in self.sessions:
+                out.append(c)
+                continue
+            cwd = (c.get("info") or {}).get("cwd") if c.get("kind") == "remote" else (c.get("owner") or {}).get("cwd")
+            if self.different_agents(r.session_id, sid, {sid: cwd}):
+                out.append(c)  # another agent in a reused pane number: its own relay
+                continue
+            if r.session_id in listed or r.turn is not None:
+                log.info("follow-all: %s shares pane %s with relay %s; not followed twice",
+                         sid[:8], c.get("pane"), r.session_id[:8])
+                continue
+            log.info("follow-all: relay %s follows its pane %s to %s (no second relay)",
+                     r.session_id[:8], c.get("pane"), sid[:8])
+            if c.get("kind") == "remote":
+                self.rebind(r, {"sessionId": sid, "cwd": cwd}, c["info"])
+            else:
+                self.rebind(r, c.get("owner") or {"sessionId": sid, "cwd": cwd})
+        return out
+
+    async def follow_all_loop(self) -> None:
+        await asyncio.sleep(followall.FIRST_PASS_S)
+        while not self._shutting_down:
+            try:
+                await self.follow_all_once()
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # noqa: BLE001 - the loop never dies
+                log.warning("follow-all pass failed: %r", e)
+            await asyncio.sleep(followall.PASS_S)
 
     def _start_relay(self, sid: str, owner: dict, pane: str) -> RelaySession:
         s = RelaySession(self, sid, owner.get("cwd") or "", owner.get("name"), pane, self.tmux,
@@ -1861,6 +2523,14 @@ class SessionManager:
                                        if isinstance(v, dict)})
         except (OSError, ValueError, AttributeError, TypeError):
             pass
+        # A saved link between two different agents heals itself here (2026-12-04: one agent's
+        # ids pointed at another agent and survived restarts in this file).
+        ids = self._identity(list({*self.aliases, *self.aliases.values()}))
+        bad = [k for k, v in self.aliases.items() if _differ(ids[k], ids[v])]
+        for k in bad:
+            log.warning("dropped saved link %s -> %s: different agents", k, self.aliases.pop(k))
+        if bad:
+            self._save_followed()
 
     def _save_followed(self) -> None:
         for m in (self.aliases, self.remote_places):
@@ -1896,10 +2566,13 @@ class SessionManager:
         pane = pane or place.get("pane")
         if machine:
             machines = [machine] if machine in hosts else []
-        else:  # not ours before: only a registry entry there can say where it went
+        else:  # not ours before: only a registry entry there, or this Mac's move record, says where it went
             machines = [m for m, d in self.remote_cache.items() if m in hosts and d.get("ok")
                         and any(isinstance(e, dict) and e.get("replaces") == sid
                                 for e in (d.get("registry") or {}).values())]
+        mv = self._move_record(sid)
+        if mv.get("to") in hosts and mv["to"] not in machines and (not machine or machine == mv["to"]):
+            machines.append(mv["to"])
         for m in machines:
             r = await self._probe_fresh(m, hosts[m])
             agents = [a for a in r.get("agents") or [] if a.get("sessionId") and isinstance(a.get("pid"), int)]
@@ -1910,15 +2583,25 @@ class SessionManager:
             back = {e["replaces"]: k for k, e in reg.items()
                     if isinstance(e, dict) and isinstance(e.get("replaces"), str)}
             new, n = sid, 0
+            if m == mv.get("to") and isinstance(mv.get("new_session_id"), str):
+                new = mv["new_session_id"]  # the move started it under a new id there (its record says so)
             while new in back and n < 10:
                 new, n = back[new], n + 1
+            folder = {a["sessionId"]: folder_key(a.get("cwd")) for a in agents}
+            was = folder_key(place.get("cwd"))
             if new == sid or new not in panes:
                 new = None
-                if pane:
+                if pane and was:  # a pane number alone is never enough: the same folder too
                     taken = {k for k, o in self.sessions.items() if o.attached and k != sid}
-                    same = [k for k, p in panes.items() if p == pane and k != sid and k not in taken]
+                    same = [k for k, p in panes.items() if p == pane and k != sid and k not in taken
+                            and folder.get(k) == was]
                     new = same[0] if len(same) == 1 else None
-            if not new:
+            if not new or (was and folder.get(new) and folder[new] != was):
+                continue  # never another agent's session (a different folder)
+            # "replaces" in that Mac's registry and a move record are the fleet's own word, but
+            # still never a different persona than the one he had (different_agents).
+            if self.different_agents(sid, new, {new: next((a.get("cwd") for a in agents if a["sessionId"] == new), None)}):
+                log.warning("not following %s -> %s on %s: a different agent", sid, new, m)
                 continue
             a = next((a for a in agents if a["sessionId"] == new), {})
             e = reg.get(new) if isinstance(reg.get(new), dict) else {}
@@ -1979,10 +2662,11 @@ class SessionManager:
         return None
 
     async def send(self, sid: str, text: str, utterance_id: str | None = None,
-                   message_id: str | None = None) -> str:
+                   message_id: str | None = None, brief: bool = False, said_at: float | None = None) -> str:
         """Queue a message; returns its turn id. message_id (else utterance_id) is the
         client's id for it: a repeat of an id the bridge already has is never queued or typed
-        again, whatever its state (the same turn id comes back)."""
+        again, whatever its state (the same turn id comes back). brief: a "Briefly" message
+        (brief.py), the one-line note goes after his words."""
         text = (text or "").strip()
         if not text:
             raise BridgeError("text is empty")
@@ -1996,6 +2680,7 @@ class SessionManager:
         if dup:
             log.info("dropped duplicate send of utterance %s to %s (turn %s)", utterance_id, sid, dup)
             return dup
+        self.owner_sent_at = time.monotonic()  # the conversation window (conversation_left)
         # Register before any await, so a concurrent repeat is caught too.
         turn_id = uuid.uuid4().hex[:12]
         if utterance_id:
@@ -2010,17 +2695,32 @@ class SessionManager:
         entry = None
         try:
             if self.draining:
+                self.drain_refused += 1
                 raise Unavailable("bridge updating, send again in a moment", updating=True)
-            # Read-awareness: one short flag only when the owner neither heard nor saw the
-            # last reply. Partly heard, seen, or unknown adds nothing. Only when the owner lets
-            # agents know (shareSeenStateWithAgents, off by default): off, the turn is still
-            # marked reported, so switching it on later never flags an old reply.
+            # Late (latenote.py, Dec 6, 2:22 PM): a message that waited on his phone says when he
+            # said it, right after his words, so the session never takes it for a new one.
+            late = latenote.with_note(text, said_at)
+            if late != text:
+                log.info("late note to %s: message %s said %.0f s ago", sid[:8], mid or turn_id, time.time() - float(said_at) / 1000.0)
+                text = late
+            # Read-awareness (A19, 2026-12-06): one fixed-form line of certain playback facts
+            # after his words ("he heard your last reply up to sentence 3 of 7"), only when
+            # something did not play; never a guess about what he saw. Only when the owner lets
+            # agents know (shareSeenStateWithAgents, off by default): off, the replies are
+            # still marked reported, so switching it on later never tells an old reply.
             note = self.receipts.note_for_next(sid)
             if note and receipts_mod.shared_with_agents(self.config_dir):
-                text = f"{note}\n{text}"
-            # Driving mode (driving.py): one fixed line after the owner's words asks for short spoken replies.
+                text = f"{text}\n{note}"
+                log.info("seen-heard note to %s: %s", sid[:8], note[:120])
+            # "Briefly" (brief.py): one fixed line after his words asks for a one-line answer.
+            text = brief_mod.with_note(text, brief)
+            # Driving mode (driving.py): one fixed line after his words asks for short spoken replies.
             text = driving.with_note(text, driving.is_on(self.config_dir))
-            entry = self.delivery.add(sid, turn_id, text, mid)
+            try:  # where it came from (sendorigin.py, L-203 step 2): recorded, never refused
+                origin = sendorigin.describe()
+            except Exception:  # noqa: BLE001
+                origin = {"paired": False, "device": None, "via": "unknown"}
+            entry = self.delivery.add(sid, turn_id, text, mid, origin=origin)
             self._live_turns.add(turn_id)
             s = self.sessions.get(sid)
             if not s or not s.task or s.task.done() or s.stop.is_set():
@@ -2029,9 +2729,10 @@ class SessionManager:
                 self.delivery.rebind(sid, s.session_id)
             s.last_activity = self.clock()
             self.hosted.touch(s.session_id)
-            self._requeue_orphans(s)  # older undelivered messages first: order holds
+            self._requeue_orphans(s, fresh=True)  # older undelivered messages first: order holds
             s.queue.put_nowait((turn_id, text))
             self._delivery_event(entry)
+            sendorigin.record(self.config_dir, entry, origin)
             return turn_id
         except BaseException:
             if entry is not None:
@@ -2053,6 +2754,8 @@ class SessionManager:
         e = self.delivery.by_turn(turn_id)
         if e is None:
             return None
+        if state == FAILED and code == "gone" and self._retry_gone(e, reason):
+            return e  # proven never typed: tried again in the background (see _retry_gone)
         fields = dict(extra)
         if state:
             fields["state"] = state
@@ -2060,11 +2763,16 @@ class SessionManager:
                 fields["code"] = code
                 fields["reason"] = reason or REASONS.get(code or "")
         prev = (e["state"], e.get("code"))
+        # His message, as the transcript would count it (a "[fleet" line is the fleet's), read
+        # now: the words are cleared once it is delivered.
+        his = _origin_of(None, e.get("text") or "") == "him"
         e = self.delivery.update(turn_id, persist=persist, **fields)
         if e is None:
             return None
         if e["state"] == DELIVERED:
             self._resume_attempts.pop(e["sid"], None)
+            if prev[0] != DELIVERED and his:
+                self._him_delivered(e)
         if (e["state"], e.get("code")) != prev:
             self._delivery_event(e)
             # Messages queued behind it say why they wait too.
@@ -2072,6 +2780,20 @@ class SessionManager:
                 if x["state"] == QUEUED and x["turn_id"] != turn_id:
                     self._delivery_event(x)
         return e
+
+    def _him_delivered(self, e: dict) -> None:
+        """His message reached the session: it is his latest turn there now (the "My latest
+        interaction" sort), on any Mac, without waiting for the transcript or the probe. Held
+        messages do not count until delivered, as a transcript read counts them (it has them
+        only then). Every page reorders its roster at once."""
+        try:
+            at = e.get("delivered_at") or time.time()
+            marks = self._him_marks()
+            if marks.note(e["sid"], int(float(at) * 1000)):
+                marks.save()
+                self.broadcast_all({"type": "roster_changed", "reason": "his message delivered"})
+        except Exception as x:  # noqa: BLE001  a delivery never fails over the sort
+            log.info("his-turn mark for %s failed: %r", str(e.get("sid"))[:8], x)
 
     def delivery_view(self, ids: list[str]) -> dict[str, dict]:
         self.expire_pending()
@@ -2084,8 +2806,13 @@ class SessionManager:
 
     def expire_pending(self) -> None:
         for e in self.delivery.expired():
+            # A message queued behind one held by a question waited on that question too: say so
+            # (the page tells him it waited a day behind a question on the agent's screen).
+            held = e.get("waited") or next((x.get("code") for x in self.delivery.pending(e["sid"])
+                                            if x.get("code") in ("menu", "unsent_text")), None)
             self.set_delivery(e["turn_id"], FAILED, "expired",
-                              reason="it waited 24 hours for the terminal and was not sent")
+                              reason="it waited 24 hours for the terminal and was not sent",
+                              **({"waited": held} if held else {}))
 
     def fail_pending(self, sid: str, reason: str) -> None:
         for e in self.delivery.pending(sid):
@@ -2095,13 +2822,21 @@ class SessionManager:
                 self.set_delivery(e["turn_id"], DELIVERED, resumed=True)
             self._live_turns.discard(e["turn_id"])
 
-    def _requeue_orphans(self, s: Any) -> int:
+    def _requeue_orphans(self, s: Any, fresh: bool = False) -> int:
         """Undelivered ledger messages for this session that no running queue holds (a
-        restart, a crashed session): into its queue, oldest first."""
+        restart, a crashed session): into its queue, oldest first. A message waiting out its
+        background retry (_retry_gone) goes when it is due, or at once with a new send of his
+        (fresh: the session was just reached, and order holds)."""
         n = 0
+        now = time.time()
         for e in self.delivery.pending(s.session_id):
             if e["turn_id"] in self._live_turns:
                 continue
+            if e.get("retry_at"):
+                if not fresh and e["retry_at"] > now:
+                    self._arm_gone_retry(s.session_id, e["retry_at"] - now)
+                    continue
+                self.delivery.update(e["turn_id"], retry_at=None)
             self._live_turns.add(e["turn_id"])
             s.queue.put_nowait((e["turn_id"], e.get("text") or ""))
             n += 1
@@ -2111,6 +2846,72 @@ class SessionManager:
 
     RESUME_DELAYS = (1.0, 3.0, 10.0, 30.0, 60.0)
     RESUME_MAX_CRASHES = 6  # a bridge-owned (SDK) session that keeps failing to start
+
+    # Background retry of his message to a session that was not there (the owner, Dec 12, about 5:24
+    # PM: [the owner's words, omitted]
+    # ). Only class (a), proven never typed: a "gone" failure (the session or its
+    # pane was gone before typing began, or its queue was dropped with it, or the bridge could
+    # not reach or start it) of an entry with no typed_at and no entered_at. Never "not_taken",
+    # "cleared", "not_seen" (its words may sit in the agent's box) or "expired". The same id and
+    # turn are queued again, so it is never typed twice. Backoff 5 s, 15 s, 45 s, then every
+    # 2 minutes; given up (failed, as before) once a try fails GONE_RETRY_FOR_S after he sent it:
+    # words typed into an agent half an hour later are out of context.
+    GONE_RETRY_S = (5.0, 15.0, 45.0, 120.0)
+    GONE_RETRY_FOR_S = 30 * 60.0
+
+    def _retry_gone(self, e: dict, reason: str | None) -> bool:
+        """A "gone" failure of this entry: kept pending and tried again later (True), or let
+        fail as before (False)."""
+        if e["state"] not in (QUEUED, TYPING) or e.get("typed_at") or e.get("entered_at"):
+            return False
+        text = e.get("text") or ""
+        if not text or _origin_of(None, text) != "him":
+            return False  # only his messages; the fleet's fail as before
+        now = time.time()
+        sid, tid = e["sid"], e["turn_id"]
+        if e.get("retry_at") and e["retry_at"] > now + 0.5:
+            # Not its own try (another message's failure or a resume swept it): it keeps its turn.
+            self._live_turns.discard(tid)
+            self._arm_gone_retry(sid, e["retry_at"] - now)
+            return True
+        if now - float(e.get("created") or now) >= self.GONE_RETRY_FOR_S:
+            log.info("gave up retrying message %s to %s after %d tries: %s",
+                     e.get("id") or tid, sid[:8], e.get("gone_retries") or 0, reason)
+            return False
+        n = int(e.get("gone_retries") or 0)
+        delay = self.GONE_RETRY_S[min(n, len(self.GONE_RETRY_S) - 1)]
+        log.info("message %s to %s not typed (%s): trying again in %.0f s (try %d)",
+                 e.get("id") or tid, sid[:8], reason, delay, n + 1)
+        self._live_turns.discard(tid)
+        self.set_delivery(tid, TYPING, "retrying", gone_retries=n + 1, retry_at=now + delay)
+        self._arm_gone_retry(sid, delay)
+        return True
+
+    def _arm_gone_retry(self, sid: str, delay: float) -> None:
+        due = time.time() + max(0.0, delay)
+        cur = self._gone_tasks.get(sid)
+        if cur and not cur[0].done():
+            if cur[1] <= due + 0.5:
+                return  # an earlier (or the same) try is already set
+            cur[0].cancel()
+        try:
+            task = asyncio.get_running_loop().create_task(self._gone_retry_run(sid, delay))
+        except RuntimeError:
+            return  # no loop (a sync caller in tests): resume_pending arms it later
+        self._gone_tasks[sid] = (task, due)
+
+    async def _gone_retry_run(self, sid: str, delay: float) -> None:
+        await asyncio.sleep(max(0.0, delay))
+        if self._shutting_down:
+            return
+        now = time.time()
+        due = [e for e in self.delivery.pending(sid) if e.get("retry_at") and e["retry_at"] <= now + 0.5]
+        if not due:
+            return
+        for e in due:
+            self.delivery.update(e["turn_id"], retry_at=None)
+        self._resume_attempts.pop(sid, None)
+        await self._resume_sid(sid, 0.0)
 
     def _schedule_resume(self, sid: str, delay: float | None = None) -> None:
         t = self._resume_tasks.get(sid)
@@ -2189,7 +2990,7 @@ class SessionManager:
             log.info("resumed %d hosted session(s) after a restart: %s", len(started), started)
         return started
 
-    async def control(self, sid: str, action: str, value: str | None = None) -> dict:
+    async def control(self, sid: str, action: str, value: str | None = None, by: str = "") -> dict:
         """compact / clear / model / effort for a terminal-owned (relay) session."""
         sid = self.resolve(sid)
         s = self.sessions.get(sid)
@@ -2199,18 +3000,51 @@ class SessionManager:
             raise BridgeError("controls work only on sessions running in a terminal (relay)")
         if action == "model":
             s.proc = await self.session_proc(sid)  # which claude process: its start time and pid
+        # A clear gets the fleet's one start message (fleet/clearstart.py, F-082): marked on the
+        # session's own Mac before /clear is typed, taken back when the clear is refused.
+        mark = await self._clear_start(s, ["mark", s.session_id, "--path", "app", "--by",
+                                           by or "the app", *(["--pane", s.pane] if s.pane else [])]
+                                       ) if action == "clear" else {}
         try:
             detail = await s.control(action, value)
         except RuntimeError as e:
+            if mark.get("id"):
+                await self._clear_start(s, ["unmark", mark["id"], "--why", str(e)[:200]])
             raise BridgeError(str(e))
         if action == "clear":
             # /clear gives the pane a new session id at once: follow it now, so the page moves
             # to the new transcript and the next message goes to the same pane, on any Mac
-            # (seen on workmac: the next send got 404 "unknown session").
+            # (TideOS on bluemac, 2026-11-18: the next send got 404 "unknown session").
             t = asyncio.create_task(self._follow_clear(s))
             self._follow_tasks.add(t)
             t.add_done_callback(self._follow_tasks.discard)
         return {"session_id": sid, "action": action, "value": value, "detail": detail}
+
+    async def _clear_start(self, s: RelaySession, args: list[str]) -> dict:
+        """`fleet.py clear-start <args>` on the Mac that runs `s` (its JSON answer, {} on any
+        failure: logged, and the clear itself goes on)."""
+        machine = getattr(s, "machine", None) or self.machine
+        target = None
+        if getattr(s, "tail_factory", None) or machine != self.machine:
+            target = getattr(s, "remote_target", None) or self.hosts_loader().get(machine)
+            if not target:
+                log.warning("clear start %s: %s is not in the hosts list", args[0], machine)
+                return {}
+        try:
+            rc, out = await _clear_start_exec(target, machine, ["clear-start", *args], 20)
+        except Exception as e:  # noqa: BLE001
+            rc, out = 1, repr(e)
+        for line in reversed((out or "").strip().splitlines()):
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(d, dict):
+                log.info("clear start %s %s on %s: %s", args[0], s.session_id, machine, d)
+                return d
+        log.warning("clear start %s %s on %s failed (rc %s): %s", args[0], s.session_id, machine,
+                    rc, (out or "")[-200:])
+        return {}
 
     async def _follow_clear(self, s: RelaySession, wait: float = 30.0) -> bool:
         """After the bridge typed /clear into `s`'s pane: rebind it to the new session id
@@ -2284,6 +3118,11 @@ class SessionManager:
         tid = str(event.get("turn_id") or "")
         if not (tid.startswith("auto-") and not self.subscribers.get(sid)):
             self.receipts.on_event(sid, event)  # unattended background turns are not tracked
+        for tap in self.taps:
+            try:
+                tap(sid, event)
+            except Exception as e:  # noqa: BLE001
+                log.warning("event tap failed for %s: %r", sid[:8], e)
         targets = [sid] + [old for old in self.aliases if self.resolve(old) == sid]
         for t in targets:
             for q in list(self.subscribers.get(t, ())):
@@ -2309,10 +3148,23 @@ class SessionManager:
     def draining(self) -> bool:
         return time.monotonic() < self.draining_until
 
-    def note_activity(self, client: str, recording: bool) -> None:
+    def note_activity(self, client: str, recording: bool, voice: bool | None = None,
+                      talk: bool | None = None) -> None:
         """A page reports voice activity (talking, sending, a reply playing) starting or
-        stopping; drains wait for it. The last busy moment is kept per client."""
+        stopping; drains wait for it. The last busy moment is kept per client. voice: the same
+        without "waiting for a reply" (None: a page that does not say, taken as `recording`).
+        talk: his open recording only (talking, transcribing, sending; None: taken as `voice`)."""
         now = time.monotonic()
+        v = bool(recording) if voice is None else bool(voice)
+        self.client_talk[client] = v if talk is None else bool(talk)
+        was, last_voice = self.client_voice.get(client, (False, 0.0))
+        if v or was:
+            last_voice = now  # speaking now, or it was until just now
+        if v:
+            self._voice_since.setdefault(client, now)
+        else:
+            self._voice_since.pop(client, None)
+        self.client_voice[client] = (v, last_voice)
         _, _, last_busy = self.client_activity.get(client, (False, 0.0, 0.0))
         if recording:
             last_busy = now
@@ -2362,12 +3214,20 @@ class SessionManager:
                 if getattr(s, "_trails", None)  # a reply still followed while a later message waits
                 or ((s.turn is not None or not s.queue.empty()) and not getattr(s, "blocked", False))]
 
+    def conversation_left(self) -> float:
+        """Seconds left of the conversation window (0: none): he sent a message in the last
+        convo_sent_s and the last voice moment of any page (talking, sending, a reply playing) was
+        under convo_heard_s ago."""
+        if not self.owner_sent_at or time.monotonic() - self.owner_sent_at > self.convo_sent_s:
+            return 0.0
+        return max(0.0, self.convo_heard_s - self.voice_quiet_for())
+
     async def wait_quiet(self, quiet: float, timeout: float) -> float:
         """Before draining: wait until no client has had voice activity for `quiet` s and
         no turn is in flight (up to `timeout`). Sends still work meanwhile."""
         t0 = time.monotonic()
         while time.monotonic() - t0 < timeout:
-            if self.quiet_for() >= quiet and not self.busy_sessions():
+            if self.quiet_for() >= quiet and not self.busy_sessions() and not self.conversation_left():
                 break
             await asyncio.sleep(1.0)
         return time.monotonic() - t0
@@ -2383,7 +3243,7 @@ class SessionManager:
         t0 = time.monotonic()
         since = None
         while time.monotonic() - t0 < timeout:
-            if self._active():
+            if self._active() or self.conversation_left():  # a back-and-forth is no gap (Dec 12)
                 since = None
             else:
                 since = since or time.monotonic()
@@ -2394,46 +3254,276 @@ class SessionManager:
             await asyncio.sleep(0.25)
         return False
 
+    def voice_clients(self) -> list[str]:
+        """Pages speaking, recording or sending right now (heartbeat within 10 s): recording_clients
+        without "waiting for a reply". One that has said so without a break for stuck_after_s is a
+        stuck flag, as there."""
+        now = time.monotonic()
+        return [c for c, (v, _) in self.client_voice.items()
+                if v and now - self.client_activity.get(c, (False, 0.0, 0.0))[1] < 10
+                and now - self._voice_since.get(c, now) <= self.stuck_after_s]
+
+    def talk_clients(self) -> list[str]:
+        """Pages where he is recording right now (talking, holding, transcribing, sending; heartbeat
+        within 10 s): no reply playing, no wait for one. A stuck flag aside, as recording_clients."""
+        now = time.monotonic()
+        stuck = set(self.stuck_clients())
+        return [c for c, t in self.client_talk.items()
+                if t and now - self.client_activity.get(c, (False, 0.0, 0.0))[1] < 10 and c not in stuck]
+
+    # -- "Update now": a deploy waiting for his quiet gap, released by his press (the owner, Dec 9, 2026,
+    # about 2:24 PM: [the owner's words, omitted]
+    # )
+    def deploy_wait_event(self) -> dict:
+        """The deploy_waiting event for a page: waiting, with the build's short id and why, or not."""
+        w = self.deploy_wait
+        if not w:
+            return {"type": "deploy_waiting", "waiting": False}
+        return {"type": "deploy_waiting", "waiting": True, "commit": w.get("commit") or "",
+                "reason": w.get("reason") or "", "since": w["since"],
+                **({"released": True} if self._deploy_release else {})}
+
+    def _deploy_wait_begin(self, commit: str, reason: str, quiet: float) -> None:
+        self.deploy_wait = {"commit": str(commit or "")[:12], "reason": str(reason or "")[:120],
+                            "since": time.time(), "_t0": time.monotonic()}
+        self._deploy_release = None
+        n = self.broadcast_all(self.deploy_wait_event())
+        log.info("deploy waiting for a quiet gap of %.0fs: %s %s; Update now shown on %d page streams",
+                 quiet, commit or "?", reason or "", n)
+
+    def _deploy_wait_end(self, outcome: str) -> None:
+        w, rel = self.deploy_wait, self._deploy_release
+        if not w:
+            return
+        self.deploy_wait = None
+        self._deploy_release = None
+        ev = {"type": "deploy_waiting", "waiting": False, "commit": w.get("commit") or "", "outcome": outcome}
+        if rel:
+            ev["released"] = {"by": rel["by"]}
+        self.broadcast_all(ev)
+        log.info("deploy wait over (%s) after %.0fs: %s%s", outcome, time.monotonic() - w["_t0"],
+                 w.get("commit") or "?", f", released by {rel['by']}" if rel else "")
+
+    def release_deploy_wait(self, by: str, why: str = "") -> dict:
+        """His "Update now": the waiting deploy stops waiting for quiet and goes straight to its
+        normal finish. Never under an open recording: if he is recording now, it goes the moment
+        that recording ends (drain). Nothing waits: {"released": false, "waiting": false}."""
+        w = self.deploy_wait
+        if not w:
+            log.info("Update now from %s: no deploy is waiting", by)
+            return {"released": False, "waiting": False}
+        waited = round(time.monotonic() - w["_t0"], 1)
+        if self._deploy_release:
+            return {"released": True, "already": True, "by": self._deploy_release["by"],
+                    "commit": w.get("commit") or "", "waited_s": waited}
+        self._deploy_release = {"by": str(by)[:80], "why": str(why or "")[:200], "at": time.monotonic()}
+        rec = self.talk_clients()
+        log.info("Update now: deploy %s released by %s after waiting %.0fs%s%s", w.get("commit") or "?", by, waited,
+                 f" ({why})" if why else "", "; waits for the recording on %s to end" % rec if rec else "")
+        return {"released": True, "by": self._deploy_release["by"], "commit": w.get("commit") or "",
+                "waited_s": waited, "recording": bool(rec)}
+
+    async def _unless_released(self, coro):
+        """Run a quiet wait; stop it the moment his Update now releases the deploy.
+        Returns (its result or None, released)."""
+        task = asyncio.ensure_future(coro)
+        try:
+            while not task.done():
+                if self._deploy_release:
+                    task.cancel()
+                    try:
+                        await task
+                    except asyncio.CancelledError:
+                        pass
+                    return None, True
+                await asyncio.wait({task}, timeout=0.1)
+            return task.result(), False
+        finally:
+            if not task.done():
+                task.cancel()
+
+    async def _release_after_recording(self, limit: float) -> int | None:
+        """After a release: wait while he records (never restart under an open recording), up to
+        limit. Returns the ms the recording deferred it, or None if it never ended in time."""
+        t0 = time.monotonic()
+        while self.talk_clients():
+            if time.monotonic() - t0 >= limit:
+                return None
+            await asyncio.sleep(0.1)
+        ms = int((time.monotonic() - t0) * 1000)
+        if ms:
+            log.info("Update now: the recording deferred the release by %d ms", ms)
+        return ms
+
+    def voice_quiet_for(self) -> float:
+        """Seconds since any page last spoke, recorded or sent (large if never)."""
+        if self.voice_clients():
+            return 0.0
+        now = time.monotonic()
+        last = max((lv for c, (v, lv) in self.client_voice.items()
+                    if not (v and now - self._voice_since.get(c, now) > self.stuck_after_s)), default=0.0)
+        return now - last if last else 1e9
+
+    def round_on(self) -> bool:
+        """Is a Lightning round running (the synced setting rapidFire, the bolt)?"""
+        from .settings import SettingsStore  # stdlib only
+        try:
+            return SettingsStore(Path(self.config_dir) / "settings.json").value("rapidFire") is True
+        except Exception:  # noqa: BLE001 - a broken settings file: no round, the normal quiet wait
+            return False
+
+    def live_stop_open(self) -> bool:
+        """Is he at a live Lightning round stop (an agent's own opening presented or answered just
+        now, liveround.py stop_open)? The round gap waits it out (Dec 9: a deploy restarted the bridge
+        in the middle of his first live round)."""
+        from .liveround import stop_open
+        try:
+            return stop_open(Path(self.config_dir) / "live_round.json")
+        except Exception:  # noqa: BLE001 - never blocks a deploy on its own error
+            return False
+
+    async def wait_round_gap(self, quiet: float, timeout: float) -> tuple[float, bool]:
+        """Before draining, while a Lightning round runs (the owner, Dec 7): wait (up to `timeout`)
+        for the next round_gap_s gap in which no page speaks, records or sends (voice_clients;
+        waiting for a reply is no hold here, its turn in flight is) and no turn is in flight.
+        A live stop in progress (an agent's own opening presented or answered just now,
+        live_stop_open; Dec 9) is no gap either.
+        The round is read again every second: once it is off, the normal quiet spell of `quiet`
+        s applies (wait_quiet). Returns (seconds waited, True if a round gap was taken)."""
+        t0 = time.monotonic()
+        since = None
+        checked, rnd, at_stop = -1.0, True, False
+        while time.monotonic() - t0 < timeout:
+            now = time.monotonic()
+            if now - checked >= 1.0:
+                rnd, checked = self.round_on(), now
+                at_stop = rnd and self.live_stop_open()  # a live stop in progress is no gap
+            if not rnd:
+                since = None
+                if self.quiet_for() >= quiet and not self.busy_sessions() and not self.conversation_left():
+                    return now - t0, False
+            elif at_stop or self.voice_clients() or self.busy_sessions():
+                since = None
+            else:
+                since = since or now
+                # Since the last voice moment of any page too: a burst between two polls counts.
+                if min(now - since, self.voice_quiet_for()) >= self.round_gap_s:
+                    return now - t0, True
+            await asyncio.sleep(0.25)
+        return time.monotonic() - t0, False
+
     async def drain(self, timeout: float = 30.0, hold: float = 120.0, quiet: float = 0.0,
-                    quiet_timeout: float = 0.0, at_cap: str = "defer", gap_timeout: float = 1800.0) -> dict:
+                    quiet_timeout: float = 0.0, at_cap: str = "defer", gap_timeout: float = 1800.0,
+                    commit: str = "", reason: str = "") -> dict:
+        """The quiet wait below, shown on every page as "Update now" while it lasts (deploy_waiting;
+        commit and reason: what waits, from scripts/deploy.sh). His press releases it
+        (release_deploy_wait): the wait ends at once and the finish follows as if the quiet spell had
+        come, except under an open recording (talk_clients), which it waits out first. The result
+        then says "released": {"by", "after_recording_ms"}."""
+        if quiet <= 0:
+            return await self._drain(timeout, hold, quiet, quiet_timeout, at_cap, gap_timeout)
+        self._deploy_wait_begin(commit, reason, quiet)
+        outcome = "error"
+        try:
+            out = await self._drain(timeout, hold, quiet, quiet_timeout, at_cap, gap_timeout)
+            outcome = "deferred" if out.get("deferred") else "released" if out.get("released") else "quiet"
+            return out
+        finally:
+            self._deploy_wait_end(outcome)
+
+    async def _drain(self, timeout: float = 30.0, hold: float = 120.0, quiet: float = 0.0,
+                     quiet_timeout: float = 0.0, at_cap: str = "defer", gap_timeout: float = 1800.0) -> dict:
         """Optionally wait for a quiet spell first (no voice activity for `quiet` s, up to
         `quiet_timeout`), then refuse new sends, wait for in-flight turns to finish (up to
         timeout) and tell every subscriber the bridge is restarting. The refusal lapses
         after `hold` seconds in case the restart never comes.
 
         Never while the owner is recording or a reply is playing. If the quiet spell never
-        comes (the owner is that active): at_cap="defer" (default) gives up and returns
+        comes (he is that active): at_cap="defer" (default) gives up and returns
         {"deferred": true}, so the deploy can be retried later and the coordinator told;
-        at_cap="gap" waits (up to gap_timeout) for the next gap between the owner's utterances
-        and replies, then drains. If the owner starts again during the drain, it is undone and
-        deferred too."""
-        waited_quiet = await self.wait_quiet(quiet, quiet_timeout) if quiet > 0 else 0.0
-        if quiet > 0 and (self.quiet_for() < quiet or self.busy_sessions()):
-            if at_cap != "gap" or not await self.wait_gap(gap_timeout):
+        at_cap="gap" waits (up to gap_timeout) for the next gap between his utterances
+        and replies, then drains. If he starts again during the drain, it is undone and
+        deferred too.
+
+        While a Lightning round runs (round_on) the quiet spell is the round's short gap instead
+        (wait_round_gap, the owner, Dec 7), and from then on [the owner's words, omitted] means speaking, recording or
+        sending (voice_clients): a page waiting for a reply holds nothing, its turn in flight does
+        (busy_sessions). The result then says "round_gap": true. --now (quiet=0) is unchanged."""
+        by_gap = False
+        freed = False  # his Update now released the quiet wait (release_deploy_wait)
+        q0 = time.monotonic()
+        if quiet > 0 and self.round_on():
+            got, freed = await self._unless_released(self.wait_round_gap(quiet, quiet_timeout))
+            waited_quiet, by_gap = got if got else (time.monotonic() - q0, False)
+        elif quiet > 0:
+            got, freed = await self._unless_released(self.wait_quiet(quiet, quiet_timeout))
+            waited_quiet = got if got is not None else time.monotonic() - q0
+        else:
+            waited_quiet = 0.0
+        if quiet > 0 and not by_gap and not freed and (self.quiet_for() < quiet or self.busy_sessions()
+                                                        or self.conversation_left()):
+            gap = False
+            if at_cap == "gap":
+                gap, freed = await self._unless_released(self.wait_gap(gap_timeout))
+            if not gap and not freed:
                 log.info("drain deferred: still active after %.0fs", waited_quiet)
                 return {"deferred": True, "quiet_wait_s": round(waited_quiet, 1),
                         "still_busy": self.busy_sessions(), "still_recording": self.recording_clients(),
                         "ignored_stuck": self.stuck_clients()}
-        self.draining_until = time.monotonic() + max(hold, timeout + 5)
+        rel = None
+        if freed:
+            rel = dict(self._deploy_release or {})
+            after = await self._release_after_recording(gap_timeout)
+            if after is None:
+                log.info("drain deferred: released, but he was still recording after %.0fs", gap_timeout)
+                return {"deferred": True, "quiet_wait_s": round(time.monotonic() - q0, 1),
+                        "still_busy": self.busy_sessions(), "still_recording": self.talk_clients(),
+                        "ignored_stuck": self.stuck_clients(), "released": {"by": rel.get("by")}}
+            rel = {"by": rel.get("by"), "after_recording_ms": after}
+            waited_quiet = time.monotonic() - q0
+        if quiet > 0:
+            self._deploy_wait_end("released" if freed else "quiet")
+        # After his release only his open recording holds the finish: a reply playing or a wait for
+        # one does not (he pressed it himself); turns in flight still get their bounded wait.
+        rec_now = self.talk_clients if freed else self.voice_clients if by_gap else self.recording_clients
+        until = time.monotonic() + max(hold, timeout + 5)
+        self.draining_until = until
         t0 = time.monotonic()
-        # Wait for turns in flight and for the owner to finish what the owner is saying.
-        while self._active() and time.monotonic() - t0 < timeout:
+        released = 0
+        # Wait for turns in flight and for the owner to finish what he is saying. While a page
+        # records (talking, an open hands-free mic, a reply playing) his sends are NOT held:
+        # the refusal is lifted at once and put back only when he stops (2026-12-06: a --now
+        # deploy held his sends for a minute, "Not sent yet: the Mac is updating", then
+        # deferred anyway, because an open hands-free mic counts as recording).
+        while (self.busy_sessions() or rec_now()) and time.monotonic() - t0 < timeout:
+            if rec_now():
+                if self.draining_until:
+                    self.undrain()
+                    released += 1
+                    log.info("drain: a page is recording, sends no longer held")
+            elif not self.draining_until:
+                self.draining_until = until
             await asyncio.sleep(0.25)
-        if self.recording_clients():
-            self.undrain()  # the owner is talking or listening to a reply: never cut that off
+        if not rec_now() and not self.draining_until:
+            self.draining_until = until
+        if rec_now():
+            self.undrain()  # he is talking or listening to a reply: never cut that off
             log.info("drain deferred: still recording after %.0fs", time.monotonic() - t0)
             return {"deferred": True, "quiet_wait_s": round(waited_quiet, 1), "waited_s": round(time.monotonic() - t0, 1),
-                    "still_busy": self.busy_sessions(), "still_recording": self.recording_clients(),
-                    "ignored_stuck": self.stuck_clients()}
+                    "still_busy": self.busy_sessions(), "still_recording": rec_now(),
+                    "ignored_stuck": self.stuck_clients(), "released_while_recording": released,
+                    **({"released": rel} if rel else {})}
         busy = self.busy_sessions()
         for sid in list(self.subscribers):
             self.broadcast(sid, {"type": "restarting", "turn_in_flight": sid in busy})
-        rec = self.recording_clients()
+        rec = rec_now()
         stuck = self.stuck_clients()
         log.info("drained in %.1fs; still busy: %s; still recording: %s; ignored as stuck: %s",
                  time.monotonic() - t0, busy, rec, stuck)
         return {"waited_s": round(time.monotonic() - t0, 1), "quiet_wait_s": round(waited_quiet, 1),
-                "still_busy": busy, "still_recording": rec, "ignored_stuck": stuck}
+                "still_busy": busy, "still_recording": rec, "ignored_stuck": stuck,
+                "released_while_recording": released, **({"round_gap": True} if by_gap else {}),
+                **({"released": rel} if rel else {})}
 
     def undrain(self) -> None:
         self.draining_until = 0.0

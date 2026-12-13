@@ -1,6 +1,6 @@
 """Child processes that never outlive the wait for them, and a watch on open files.
 
-The bridge once hit its 256 open-file limit after a night of load 30 to 40 on studiomac
+2026-11-26: the bridge hit its 256 open-file limit after a night of load 30 to 40 on redmac
 (`OSError(24, 'Too many open files')`; /api/sessions and PUT /api/settings answered 500 until a
 restart). Every `asyncio.wait_for(proc.communicate(), t)` that timed out or was cancelled left
 the child to itself: the ssh paths killed it on a timeout but never reaped it or closed its
@@ -98,6 +98,39 @@ def check_open_files(share: float = WARN_SHARE) -> tuple[int, int] | None:
     log.warning("open files: %d of a soft limit of %d (%.0f%%); a leak? lsof -p %d shows what they are",
                 n, limit, 100.0 * n / limit, os.getpid())
     return n, limit
+
+
+# ---------------------------------------------------------------- the open-file limit
+# 2026-12-09, 7:26 PM: a deploy restarted the bridge and, 7 s later, a Mac page reloading into the
+# new build asked for its ~190 modules at once. With a cold gzip cache each answer took a while,
+# so tailscale serve opened a connection per module, and the bridge (launchd's default soft limit
+# of 256 open files) answered 24 of them 500 "Too many open files"; that page never started.
+# A launchd job inherits `launchctl limit maxfiles` (256 soft, unlimited hard on macOS), so the
+# bridge raises its own soft limit at startup: no plist change, no reinstall on any Mac.
+OPEN_FILES_WANT = 8192
+
+
+def raise_open_file_limit(want: int = OPEN_FILES_WANT, *, rl=resource) -> tuple[int, int]:
+    """Raise the soft open-file limit to min(hard, want); never lower it. Returns (old, new).
+    macOS refuses a soft limit above kern.maxfilesperproc (EINVAL), so it steps down by halves
+    until one is taken. Logs the change, or why nothing changed."""
+    soft, hard = rl.getrlimit(rl.RLIMIT_NOFILE)
+    target = want if hard == rl.RLIM_INFINITY else min(hard, want)
+    if soft == rl.RLIM_INFINITY or soft >= target:
+        log.info("open files: soft limit %s already at least %d; left as it is", soft, target)
+        return soft, soft
+    t = target
+    while t > soft:
+        try:
+            rl.setrlimit(rl.RLIMIT_NOFILE, (t, hard))
+        except (ValueError, OSError):
+            t //= 2
+            continue
+        log.info("open files: soft limit raised from %d to %d (hard %s)", soft, t,
+                 "unlimited" if hard == rl.RLIM_INFINITY else hard)
+        return soft, t
+    log.warning("open files: could not raise the soft limit above %d (hard %s)", soft, hard)
+    return soft, soft
 
 
 async def watch_open_files(every: float = CHECK_EVERY) -> None:

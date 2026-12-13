@@ -1,6 +1,6 @@
-"""Push to Talk replies on a locked phone.
+"""Push to Talk replies on a locked phone (2026-11-12).
 
-The owner's words reach the agent from the Lock Screen already (PushToTalkLink.swift sends them
+His words reach the agent from the Lock Screen already (PushToTalkLink.swift sends them
 natively). The reply could not be spoken: iOS gives a suspended Push to Talk app no way to
 wake up except an Apple push of type `pushtotalk`. This file is the bridge's half:
 
@@ -20,7 +20,7 @@ wake up except an Apple push of type `pushtotalk`. This file is the bridge's hal
    stream from its address has pinged since the reply was ready (a live page pings every
    5 s; it would speak the reply itself). Turns the phone did not await (routine, agent,
    background, typed at the Mac) never get a push.
-4. Talk-back muted on the phone: the page says so (POST /api/ptt/talkback
+4. Talk-back muted on the phone (2026-11-17): the page says so (POST /api/ptt/talkback
    {muted}, paired device only; kept in config/ptt_talkback.json). While muted no push goes
    out and /api/ptt/reply has no sentences, so a locked phone never speaks a reply. The await
    still answers {push: true}: the phone's own 25 s watcher (which would speak) stays off.
@@ -209,6 +209,10 @@ class ReplyPush:
             t["quiet"] = True  # a quiet reply (quietmode.py): never pushed, never spoken locked
         if ev.get("attention"):
             t["attention"] = True
+        if str(ev.get("declared") or "").lower() == "ack":
+            # A declared [ack] (web/acksilent.js, Dec 6: "Yes, to both."): shown, never spoken,
+            # also on the locked phone. Set by any event of the turn (behind a headline, turn_end).
+            t["ack"] = True
         if kind == "sentence":
             i = ev.get("index")
             if isinstance(i, int) and not isinstance(i, bool) and len(t["sentences"]) < MAX_SENTENCES:
@@ -288,14 +292,16 @@ class ReplyPush:
             return
         if t.get("quiet"):
             return self._drop(tid, "quiet reply")
+        if t.get("ack"):
+            return self._drop(tid, "ack reply")
         if t["origin"] in NOT_HIS and not t.get("attention"):
-            return self._drop(tid, "not their turn")
+            return self._drop(tid, "not his turn")
         if not t["sentences"] and not t["text"].strip():
             return self._drop(tid, "nothing to say")
         ended = t["ended_at"]
         # Only a stream on this reply's own session speaks it (the page or BgVoice): a page
-        # alive in the background on another agent does not (once the user picked
-        # Operator with the button from another app, the page stayed on Dev Bot, and the
+        # alive in the background on another agent does not (2026-11-22, 11:03 PM: he picked
+        # Operator with the button from another app, the page stayed on Operator Lab, and the
         # reply was skipped as "phone connected" and never spoken).
         sids = self._sids(a["sid"], t["sid"])
         last = self.presence(a["ip"], sids) or 0.0
@@ -348,6 +354,17 @@ class ReplyPush:
                     pass
         return out
 
+    def silence(self, tid: str, why: str) -> None:
+        """A turn id that has no reply (a bare wake from the phone, proxy.ptt_bare_wake): its
+        await is answered without a push or a poll, so the phone neither waits nor speaks."""
+        self.pushed[tid] = {"outcome": "skipped", "why": why}
+        self._skip_poll(tid, why)
+        self._sweep()
+        self._note(tid, "skipped", why=why)
+
+    def silenced(self, tid: str) -> bool:
+        return (self.pushed.get(tid) or {}).get("outcome") == "skipped" and tid in self.polled_skips
+
     def reply_for(self, dev: str, tid: str) -> dict | None:
         a, t = self.awaits.get(tid), self.turns.get(tid)
         if not a and tid in self.polled_skips:
@@ -356,7 +373,7 @@ class ReplyPush:
             return None
         if a.get("poll") and not a.get("ready"):
             return None  # polled: not until the checks above have run (the page may speak it)
-        muted = self.mutes.muted(dev)  # a push already out when the owner muted: nothing to say
+        muted = self.mutes.muted(dev)  # a push already out when he muted: nothing to say
         sents = [] if muted else [{"index": i, "text": s} for i, s in sorted(t["sentences"].items()) if s.strip()]
         out = {"turn_id": tid, "session_id": t["sid"], "name": a["name"], "sentences": sents,
                "text": "" if muted else t["text"][:8000], **({"muted": True} if muted else {})}
@@ -499,7 +516,7 @@ class AwaitReq(BaseModel):
 async def ptt_await(req: AwaitReq, request: Request):
     """A Lock Screen message was sent natively and the phone is away: push its reply.
     {push: false} (no key, no token): the phone keeps its own watcher, as before.
-    deliver "poll" (the always-on mic): no push; answers {poll: true} and the phone
+    deliver "poll" (the always-on mic, 2026-11-19): no push; answers {poll: true} and the phone
     polls GET /api/ptt/reply/{turn} (404 until ready, then the sentences or {skip: why})."""
     me = require_device(request)
     if not me:
@@ -509,6 +526,10 @@ async def ptt_await(req: AwaitReq, request: Request):
         return {"push": False, "why": "not wired"}
     if not _TURN.match(req.turn_id) or not _SID.match(req.session_id):
         return _bad("bad session or turn id")
+    if hub.silenced(req.turn_id) and req.deliver != "poll":
+        # Nothing will be said (a bare wake: proxy.ptt_bare_wake): "push" keeps the phone's own
+        # 25 s watcher off, and no push ever comes.
+        return {"push": True, "why": "nothing to say"}
     if req.deliver == "poll":
         hub.wait_for(me["id"], request.client.host if request.client else None, req.session_id, req.turn_id,
                      req.name or "", poll=True)

@@ -1,8 +1,10 @@
 // phonestt.js: speech to text on the phone (iPhone app only), so only text goes to the Mac.
 //
-// Settings choose local or computer transcription, so only text ever goes over the internet.
-// Settings > Transcription: On the Mac (default, as before) / On this phone (Parakeet) /
-// On this phone (Apple). The shell's AgentSTT plugin (NativeTranscriber.swift) transcribes
+// The owner (2026-11-11): [the owner's words, omitted]
+// , [the owner's words, omitted].
+// Settings > Transcription: On the Mac / On this phone (Parakeet) / On this phone (Apple). A
+// fresh install of the iPhone app starts on Parakeet and downloads it (the owner, 2026-12-05,
+// firstrun.js); a device that ran the app before keeps its choice (the Mac when it never chose). The shell's AgentSTT plugin (NativeTranscriber.swift) transcribes
 // the same 16 kHz clip the page would upload; the page then posts only the words to
 // /api/stt (text + engine, no file), where the usual wake, near-wake and relay matching runs.
 //
@@ -11,10 +13,12 @@
 // a clip sends that clip the old way (audio to the Mac), and says so once. A bridge without
 // the text path (older build) gets the audio too.
 //
-// Shells without AgentSTT (the build on the owner's phone before this, browsers, the Mac app): no
+// Shells without AgentSTT (the build on his phone before this, browsers, the Mac app): no
 // setting, nothing changes.
 import { api } from "./api.js";
 import { wavBlob } from "./audio.js";
+import { FRESH_AT_LOAD, firstRunMode } from "./firstrun.js";
+import { KeepGate, KEEP_DELAY_MS } from "./keepgate.js";
 
 export const STT_MODES = ["mac", "parakeet", "apple"];
 export const STT_LABELS = { mac: "On the Mac", parakeet: "On this phone (Parakeet)", apple: "On this phone (Apple)" };
@@ -23,26 +27,28 @@ export const STT_HELP = {
   parakeet: "The Mac's own model, on the phone. One 460 MB download (use Wi-Fi). Only text is sent.",
   apple: "Apple's built-in speech. No download. Only text is sent. Weaker on agent names.",
 };
-// Live partial text while the owner talks: the clip so far, every this often (the Mac path stays
+// Live partial text while he talks: the clip so far, every this often (the Mac path stays
 // at 2.5 s; the phone has no upload and no queue behind other clips).
 export const PHONE_PARTIAL_MS = 1200;
 // A phone transcription slower than this goes to the Mac instead (the engine is stuck): 8 s,
-// or 0.2 s per second of audio for a long clip. Measured on a phone (83 clips, Apple) a
+// or 0.2 s per second of audio for a long clip. On his phone (Nov 11, 83 clips, Apple) a
 // clip took up to 0.11 s per second of audio (7.8 s for 79.5 s); a fixed 8 s timed out a
 // 63.9 s clip that was nearly done and sent it to the Mac after the wait.
 const PHONE_TIMEOUT_MS = 8000;
 export function phoneTimeoutMs(clipSec) {
   return Math.max(PHONE_TIMEOUT_MS, Math.round((clipSec || 0) * 200));
 }
-// Words Apple's recognizer should expect besides the session names (contextual strings).
+// Words Apple's recognizer should expect besides the session names (contextual strings). The fleet's
+// own names (its Macs, agents and people) come at run time from the names list (extra), never here.
 const VOCAB = ["Claude", "Fable", "Opus", "Sonnet", "Codex", "Copilot", "Xcode", "GitHub", "AirPods", "Tailscale",
-  "Parakeet", "Kokoro", "WorkMac", "StudioMac", "TravelMac", "DevBot", "AgentOperator", "TideKit", "WhatsApp"];
+  "Parakeet", "Kokoro", "AgentOperator"];
 
 const KEY = "fleetvoice.sttMode";
 const COMPARE_KEY = "fleetvoice.sttCompare";
 const KEEP_KEY = "fleetvoice.sttKeep"; // "off": phone-transcribed clips are not kept on the Mac
 
-let deps = { log: () => {}, flash: () => {}, names: () => [] };
+let deps = { log: () => {}, flash: () => {}, names: () => [], extra: () => [], keepBusy: () => null, keepSounding: () => false };
+let lastExtra = -1; // how many of the names list reached the transcriber, logged when it changes
 const engines = { parakeet: { state: "absent", progress: 0 }, apple: { state: "absent", progress: 0 } };
 let toldFallback = false; // "using the Mac" is said once until the engine is ready again
 let textPathMissing = false; // the bridge refused text (an older build): audio for the rest of this page
@@ -124,11 +130,12 @@ export function textsMatch(a, b) {
   return { same: sq(a) === sq(b), words: [wa.length, wb.length], common };
 }
 
-/** Contextual strings: session names and the owner's usual words, at most 100. Pure. */
-export function contextWords(names) {
+/** Contextual strings: session names and his usual words, then the fleet's names list
+ *  (extra, dictnames.js) after them, so it never displaces them; at most 100. Pure. */
+export function contextWords(names, extra = []) {
   const out = [];
   const seen = new Set();
-  for (const w of [...(names || []), ...VOCAB]) {
+  for (const w of [...(names || []), ...VOCAB, ...(extra || [])]) {
     const s = String(w || "").trim();
     const k = s.toLowerCase();
     if (!s || s.length > 40 || seen.has(k)) continue;
@@ -158,7 +165,7 @@ async function refresh() {
   renderSettings();
 }
 
-/** Get the chosen engine ready. download: only on the owner's choice in Settings (or Retry). */
+/** Get the chosen engine ready. download: only on his choice in Settings (or Retry). */
 async function prepare(engine, download) {
   const P = plugin();
   if (!P || !engines[engine]) return;
@@ -171,15 +178,33 @@ async function prepare(engine, download) {
   renderSettings();
 }
 
-/** Once, at boot: listen to the shell and load (never download) the chosen engine. */
-export function initPhoneStt({ log, flash, names } = {}) {
-  deps = { log: log || deps.log, flash: flash || deps.flash, names: names || deps.names };
+let freshOverride = null;
+const fresh = () => (freshOverride ?? FRESH_AT_LOAD);
+/** Tests: treat this device as a fresh install (true), one that ran before (false), or as loaded (null). */
+export function _setFresh(v) {
+  freshOverride = v;
+}
+
+/** Once, at boot: listen to the shell and load the chosen engine (download only on a fresh
+ *  install's first start, or his choice in Settings). */
+export function initPhoneStt({ log, flash, names, extra, keepBusy, keepSounding } = {}) {
+  deps = { log: log || deps.log, flash: flash || deps.flash, names: names || deps.names, extra: extra || deps.extra, keepBusy: keepBusy || deps.keepBusy, keepSounding: keepSounding || deps.keepSounding };
   if (!phoneSttAvailable()) return false;
+  let stored = null;
+  try {
+    stored = localStorage.getItem(KEY);
+  } catch {}
+  // The phone's own Parakeet: the Mac's model, his pick since 2026-11-12 (V-019).
+  const first = firstRunMode({ stored, fresh: fresh(), available: true, phone: "parakeet" });
+  if (first.write) {
+    saveMode(first.write);
+    deps.log("stt-mode-default", { mode: first.write, fresh: fresh(), download: first.download });
+  }
   const P = plugin();
   P.addListener?.("engine", onEngine);
   refresh().then(() => {
     const m = sttMode();
-    if (m !== "mac") prepare(m, false);
+    if (m !== "mac") prepare(m, first.download); // a fresh install: download now, as if he chose it
   });
   renderSettings();
   return true;
@@ -190,7 +215,7 @@ async function setMode(m) {
   saveMode(m);
   toldFallback = false;
   deps.log("stt-mode", { mode: m });
-  if (m !== "mac") await prepare(m, true); // the owner's choice: download now if needed
+  if (m !== "mac") await prepare(m, true); // his choice: download now if needed
   else plugin()?.unload?.({ why: "mode mac" }).catch?.(() => {});
   renderSettings();
 }
@@ -222,10 +247,16 @@ export async function phoneText(pcm, { uid = null, partial = false, quiet = fals
   }
   const t0 = performance.now();
   let timer = null;
+  const context = contextWords(deps.names(), deps.extra());
+  const extraIn = context.length - contextWords(deps.names()).length;
+  if (extraIn !== lastExtra) {
+    lastExtra = extraIn;
+    deps.log("stt-context", { words: context.length, names: extraIn }); // counts only, never the names
+  }
   try {
     // A late answer after the timeout is dropped here: that clip has gone to the Mac.
     const res = await Promise.race([
-      plugin().transcribe({ uid: uid || "", engine: r.engine, pcm: pcm16Base64(pcm), partial, context: contextWords(deps.names()) }),
+      plugin().transcribe({ uid: uid || "", engine: r.engine, pcm: pcm16Base64(pcm), partial, context }),
       new Promise((_, bad) => (timer = setTimeout(() => bad(new Error("phone transcription timed out")), phoneTimeoutMs(pcm.length / 16000)))),
     ]);
     if (res?.skipped) return null;
@@ -278,13 +309,16 @@ export function maybeCompare(uid, pcm, local) {
     .catch((err) => deps.log("stt-compare-failed", { uid, err: String(err?.message || err).slice(0, 80) }));
 }
 
-// ---------- Kept clips ----------
-// A phone-transcribed clip used to leave no trace but its words, so a wrong one ("We don't
-// want to go ahead." for "go ahead") could not be replayed. Now the last 20 are kept on the
+// ---------- Kept clips (2026-11-12) ----------
+// A phone-transcribed clip used to leave no trace but its words, so a wrong one ([the owner's words, omitted]
+// for "go ahead") could not be replayed. Now the last 20 are kept on the
 // Mac (bridge sttdebug.py: owner-only files, rotated, never leave the Mac) with the phone's
 // words; voice/scripts/stt-compare.sh runs them through the Mac's Parakeet. On by default
-// for now; Settings > Transcription turns it off.
-export const KEEP_DELAY_MS = 1500; // after the words have gone up: never in their way
+// for now; Settings > Transcription turns it off. Uploaded through keepgate.js (2026-12-09):
+// never ahead of speech, one at a time.
+export { KEEP_DELAY_MS };
+// The app's speech state comes through deps at each look (initPhoneStt keepBusy, keepSounding).
+export const keepGate = new KeepGate({ busy: () => deps.keepBusy(), sounding: () => deps.keepSounding(), log: (ev, d) => deps.log(ev, d) });
 
 export function keepOn() {
   try {
@@ -310,7 +344,7 @@ export function keepPhoneClip(uid, wav, local, extra = {}) {
   if (meta.trimMs != null) meta.trim_ms = meta.trimMs;
   delete meta.voicedSec;
   delete meta.trimMs;
-  const p = new Promise((done) => setTimeout(done, KEEP_DELAY_MS)).then(() => api.sttDebug(uid, wav, meta)).catch(() => {});
+  const p = keepGate.add(uid, () => api.sttDebug(uid, wav, meta)); // waits its turn behind speech (keepgate.js)
   kept.set(uid, p);
   p.finally(() => setTimeout(() => kept.get(uid) === p && kept.delete(uid), 60000));
 }
@@ -350,7 +384,7 @@ export function renderSettings() {
       '<p class="hint" id="sttState" role="status"></p>' +
       '<div class="toggles"><button id="sttAction" class="btn small" type="button" hidden></button> ' +
       '<button id="sttRemove" class="btn small ghost" type="button" hidden>Delete Parakeet (460 MB)</button></div>';
-    // The clips for checking: in Settings' Developer box (devbox.js moves this section there).
+    // The clips for checking: in Settings > Advanced (settingsfold.js moves this section there).
     const keep = document.createElement("section");
     keep.id = "sttKeepSection";
     keep.hidden = true;

@@ -92,7 +92,7 @@ async def test_waits_past_the_old_limit_then_types_when_clear(tmp_path):
     q = m.subscribe("relay-1")
     await m.send("relay-1", "please check the build", message_id="w1")
     await asyncio.sleep(1.5)
-    assert tmux.log == []  # never typed over the owner's text, never cleared it
+    assert tmux.log == []  # never typed over his text, never cleared it
     v = m.delivery_view(["w1"])["w1"]
     assert v["state"] == "typing" and v["code"] == "unsent_text"
     assert v["reason"] == "the terminal has unsent text"
@@ -173,6 +173,54 @@ async def test_http_send_reports_state_and_repeat(tmp_path, monkeypatch):
         del main.app.state.mgr
 
 
+async def test_retry_while_the_first_post_is_still_handled_is_never_handled_twice(tmp_path, monkeypatch):
+    """Dec 10, 2026 (Casey: [the owner's words, omitted]
+    ): the phone now gives up on a post after 8 s and posts again, same id. A
+    retry that arrives while the first post is still being handled (here: a slow copy of its
+    attachments to another Mac, before the ledger has it) is answered from it: one copy, one
+    message typed, and a later retry gets the ledger's answer as before."""
+    import httpx
+    monkeypatch.setenv("FLEETVOICE_NO_WARMUP", "1")
+    monkeypatch.setenv("FLEETVOICE_FAST_ACK", "0")
+    jsonl = tmp_path / "relay-1.jsonl"
+    jsonl.write_text("")
+    tmux = FakeTmux(jsonl, reply_script)
+    m = make_mgr(tmp_path, tmux)
+    main.app.state.mgr = m
+    gate = asyncio.Event()
+    copies = []
+    real_deliver = main.farfiles.deliver
+
+    async def slow_deliver(mgr, sid, paths, *a, **k):
+        copies.append(sid)
+        await gate.wait()
+        return await real_deliver(mgr, sid, [], *a, **k)
+
+    monkeypatch.setattr(main.farfiles, "deliver", slow_deliver)
+    try:
+        transport = httpx.ASGITransport(app=main.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://bridge") as c:
+            body = {"text": "the same words", "message_id": "slow-1"}
+            first = asyncio.create_task(c.post("/api/sessions/relay-1/send", json=body))
+            assert await wait_for(lambda: copies, timeout=2)
+            r2 = await c.post("/api/sessions/relay-1/send", json=body)  # the phone's retry, 8 s later
+            assert r2.status_code == 202
+            assert r2.json()["duplicate"] is True and r2.json()["in_hand"] is True
+            gate.set()
+            r1 = await first
+            assert r1.status_code == 202 and r1.json()["turn_id"]
+            r3 = await c.post("/api/sessions/relay-1/send", json=body)  # one more retry: the ledger answers
+            assert r3.json()["turn_id"] == r1.json()["turn_id"] and r3.json()["duplicate"] is True
+        assert copies == ["relay-1"], "handled once"
+        assert await wait_for(lambda: state_of(m, "slow-1") == "delivered")
+        await asyncio.sleep(0.3)
+        assert typed_texts(tmux) == ["the same words"]
+        assert "slow-1" not in main._SENDS_IN_HAND
+    finally:
+        del main.app.state.mgr
+        await m.shutdown()
+
+
 async def test_restart_resumes_undelivered_in_order(tmp_path):
     jsonl = tmp_path / "relay-1.jsonl"
     jsonl.write_text("")
@@ -184,7 +232,7 @@ async def test_restart_resumes_undelivered_in_order(tmp_path):
     await m.shutdown()  # a deploy: the bridge stops with both undelivered
     saved = json.loads((tmp_path / "cfg" / "delivery.json").read_text())
     assert [e["state"] for e in saved["items"]] == ["typing", "queued"]
-    tmux.screen = EMPTY  # meanwhile the owner sent their own text
+    tmux.screen = EMPTY  # meanwhile he sent his own text
     m2 = make_mgr(tmp_path, tmux)
     await m2.resume_pending()
     assert await wait_for(lambda: state_of(m2, "r2") == "delivered", timeout=15)
@@ -234,6 +282,7 @@ async def test_pane_gone_fails_permanently_with_reason(tmp_path):
     jsonl.write_text("")
     tmux = FakeTmux(jsonl, reply_script, screen=TYPED)
     m = make_mgr(tmp_path, tmux)
+    m.GONE_RETRY_FOR_S = 0  # past the background retry window (tests/test_gone_retry_1212.py): fails as before
     await m.send("relay-1", "one", message_id="g1")
     await m.send("relay-1", "two", message_id="g2")
     assert await wait_for(lambda: m.delivery_view(["g1"])["g1"].get("code") == "unsent_text")
@@ -347,7 +396,7 @@ async def test_sdk_session_delivered_when_the_sdk_accepts(tmp_path, monkeypatch)
     await m.shutdown()
 
 
-# -- stuck paste: Enter that did not submit, a slow screen, a held queue -------
+# -- stuck paste (2026-11-11): Enter that did not submit, a slow screen, a held queue -------
 import sys  # noqa: E402
 
 PS = sys.modules["agentoperator_fleet_panesend"]  # fleet/panesend.py, as the bridge loads it
@@ -384,9 +433,9 @@ def enters(tmux):
 
 
 async def test_slow_screen_is_not_delivered_until_the_terminal_takes_it(tmp_path):
-    """A terminal too slow to draw the words: the first Enter does not submit. Nothing counts
-    as delivered until the box shows our words, Enter again, delivered when the transcript
-    has it; typed once."""
+    """Today's 11:08 case: the terminal was too slow to draw the words, the first Enter did
+    not submit, and the old relay said "delivered" 1.5 s later. Now: nothing until the box
+    shows our words, Enter again, delivered when the transcript has it; typed once."""
     jsonl = tmp_path / "relay-1.jsonl"
     jsonl.write_text("")
     tmux = FakeTmux(jsonl, reply_script)
@@ -405,11 +454,11 @@ async def test_slow_screen_is_not_delivered_until_the_terminal_takes_it(tmp_path
     tmux.send_text, tmux.capture = send_text, capture
     eat_enters(tmux, 1)
     m = make_mgr(tmp_path, tmux)
-    await m.send("relay-1", "so check the rye loaf counts again", message_id="lag1")
+    await m.send("relay-1", "so do more of a deep dive into it", message_id="lag1")
     await asyncio.sleep(2.2)
     assert state_of(m, "lag1") == "typing"  # the old code had it "delivered" here
     assert await wait_for(lambda: state_of(m, "lag1") == "delivered", timeout=8)
-    assert len(enters(tmux)) == 2 and typed_texts(tmux) == ["so check the rye loaf counts again"]
+    assert len(enters(tmux)) == 2 and typed_texts(tmux) == ["so do more of a deep dive into it"]
     await m.shutdown()
 
 
@@ -422,7 +471,7 @@ def delivery_codes(q, ref):
     return out
 
 
-ASKS_HIM = {"stuck", "unsent_text", "menu"}  # codes that put a question to the owner on the page
+ASKS_HIM = {"stuck", "unsent_text", "menu"}  # codes that put a question to him on the page
 
 
 async def test_enter_swallowed_once_is_pressed_again_with_no_question(tmp_path, monkeypatch):
@@ -433,17 +482,18 @@ async def test_enter_swallowed_once_is_pressed_again_with_no_question(tmp_path, 
     eat_enters(tmux, 1)
     m = make_mgr(tmp_path, tmux)
     q = m.subscribe("relay-1")
-    await m.send("relay-1", "anything left on the morning bake list", message_id="e1")
+    await m.send("relay-1", "anything we should be doing right now", message_id="e1")
     assert await wait_for(lambda: state_of(m, "e1") == "delivered", timeout=60)
-    assert len(enters(tmux)) == 2 and typed_texts(tmux) == ["anything left on the morning bake list"]
+    assert len(enters(tmux)) == 2 and typed_texts(tmux) == ["anything we should be doing right now"]
     assert not ASKS_HIM & set(delivery_codes(q, "e1"))
     await m.shutdown()
 
 
 async def test_enter_swallowed_three_times_is_still_just_sending(tmp_path, monkeypatch):
-    """Claude Code can take most of a minute to take an Enter. The relay keeps pressing Enter
-    (the box holds exactly the owner's words), the bubble says it is sending, and nothing asks them
-    (no "Send it / Clear it" card over the app)."""
+    """OperatorLab, 2026-11-19 2:21 AM: Claude Code took about 50 s to take an Enter. The old
+    relay stopped pressing at 15 s and put a "Send it / Clear it" card over the app. Now it
+    keeps pressing Enter (the box holds exactly his words), the bubble says it is sending,
+    and nothing asks him."""
     quick_policy(monkeypatch)
     jsonl = tmp_path / "relay-1.jsonl"
     jsonl.write_text("")
@@ -451,18 +501,18 @@ async def test_enter_swallowed_three_times_is_still_just_sending(tmp_path, monke
     eat_enters(tmux, 3)
     m = make_mgr(tmp_path, tmux)
     q = m.subscribe("relay-1")
-    await m.send("relay-1", "the spring issue is ready, start the trail report", message_id="e3")
+    await m.send("relay-1", "I'm about to go to bed, put you on some tasks", message_id="e3")
     assert await wait_for(lambda: state_of(m, "e3") == "delivered", timeout=60)
     codes = delivery_codes(q, "e3")
     assert "not_submitted" in codes and not ASKS_HIM & set(codes), codes
-    assert len(enters(tmux)) == 4  # the first and three more, each only on the owner's words
-    assert typed_texts(tmux) == ["the spring issue is ready, start the trail report"]  # typed once
+    assert len(enters(tmux)) == 4  # the first and three more, each only on his words
+    assert typed_texts(tmux) == ["I'm about to go to bed, put you on some tasks"]  # typed once
     await m.shutdown()
 
 
 async def test_enter_that_never_takes_fails_with_his_words_and_the_next_waits(tmp_path, monkeypatch):
     """Every Enter swallowed: after the patient retries the message is not sent, said plainly
-    (the page keeps the owner's words with Put back); nothing asked of them for it. The next message
+    (the page keeps his words with Put back); nothing asked of him for it. The next message
     is never typed on top of the words left in the box."""
     quick_policy(monkeypatch)
     jsonl = tmp_path / "relay-1.jsonl"
@@ -483,7 +533,7 @@ async def test_enter_that_never_takes_fails_with_his_words_and_the_next_waits(tm
     await asyncio.sleep(0.8)
     assert typed_texts(tmux) == ["first message that sticks"]  # never typed on top
     assert len(enters(tmux)) == 6  # and never Enter on words that are no longer pending
-    # The owner clears the box at the Mac: the second one goes, once
+    # He clears the box at the Mac: the second one goes, once
     tmux.send_key = FakeTmux.send_key.__get__(tmux)
     tmux.box = ""
     assert await wait_for(lambda: state_of(m, "s2") == "delivered", timeout=60)
@@ -492,16 +542,16 @@ async def test_enter_that_never_takes_fails_with_his_words_and_the_next_waits(tm
 
 
 async def test_his_own_words_left_in_the_box_are_sent_with_enter_not_typed_again(tmp_path, monkeypatch):
-    """The box holds exactly the words of the message the owner sends (put back and sent again),
+    """The box holds exactly the words of the message he sends (put back and sent again),
     after whitespace and case: Enter only, never a second copy."""
     quick_policy(monkeypatch)
     jsonl = tmp_path / "relay-1.jsonl"
     jsonl.write_text("")
     tmux = FakeTmux(jsonl, reply_script)
-    tmux.box = "Anything left on the morning\n  bake list?"
+    tmux.box = "Anything we should be doing\n  right now?"
     m = make_mgr(tmp_path, tmux)
     q = m.subscribe("relay-1")
-    await m.send("relay-1", "anything left on the morning  bake list?", message_id="a1")
+    await m.send("relay-1", "anything we should be  doing right now?", message_id="a1")
     assert await wait_for(lambda: state_of(m, "a1") == "delivered", timeout=60)
     assert typed_texts(tmux) == [] and len(enters(tmux)) == 1
     assert not ASKS_HIM & set(delivery_codes(q, "a1"))
@@ -525,7 +575,7 @@ async def test_unrelated_text_in_the_box_is_never_sent_or_typed_over(tmp_path, m
 
 async def test_words_added_to_ours_are_never_sent_for_him(tmp_path, monkeypatch):
     """Our words with more typed after them (at the Mac): no more Enter on that box; it is
-    the owner's call (the page's note), never pressed by the app."""
+    his call (the page's note), never pressed by the app."""
     quick_policy(monkeypatch)
     jsonl = tmp_path / "relay-1.jsonl"
     jsonl.write_text("")
@@ -637,11 +687,12 @@ async def test_text_reaches_tmux_as_one_bracketed_paste():
     assert calls[0][-1] == "x" * 3000 and "-p" in calls[1]
 
 
-# -- a step to the other Mac fails mid-type -----------------------------------------------
-# The relay records typed_at and runs `tmux set-buffer` over ssh to workmac; ssh times out
-# (the buffer may land there, the paste never runs). The message must not sit in "typing"
-# with no reason, and a restart must not call it delivered without its words ever reaching
-# the other session.
+# -- a step to the other Mac fails mid-type (TideOS, 2026-11-18) ------------------------
+# 13:28:06 the relay recorded typed_at and ran `tmux set-buffer` over ssh to bluemac; ssh
+# timed out after 8 s (the buffer did land there, the paste never ran). The runner read
+# "typed already, only following failed" and moved on: the message sat in "typing" with no
+# reason, the page said "Sending" for 14 minutes, and a restart would have called it
+# delivered without its words ever reaching TideOS.
 
 def fail_once(tmux, exc, land=False):
     """tmux.send_text raises `exc` on its first call (after putting the words in the box when
@@ -676,10 +727,10 @@ async def test_set_buffer_timeout_is_retried_and_delivered_once(tmp_path):
     fail_once(tmux, "NotTyped")
     m = make_mgr(tmp_path, tmux)
     q = m.subscribe("relay-1")
-    await m.send("relay-1", "the overdue list needs a new column", message_id="sb1")
+    await m.send("relay-1", "dragging the pane should be easier", message_id="sb1")
     assert await wait_for(lambda: state_of(m, "sb1") == "delivered", timeout=8)  # old code: "typing" for good
     assert ("typing", "retrying") in codes_for(q, "sb1")  # said why it waited
-    assert typed_texts(tmux) == ["the overdue list needs a new column"]
+    assert typed_texts(tmux) == ["dragging the pane should be easier"]
     assert len(enters(tmux)) == 1
     await m.shutdown()
 
@@ -737,7 +788,7 @@ async def test_failed_enter_is_pressed_again_not_left_sending(tmp_path, monkeypa
 
 
 async def test_typed_but_never_entered_before_restart_is_typed_again(tmp_path):
-    """A stuck message as the ledger kept it: typed_at set, Enter never pressed, the
+    """The stuck TideOS message as the ledger kept it: typed_at set, Enter never pressed, the
     words nowhere on the screen. After a restart it is typed (once) and delivered; the old
     resume called it delivered without its words ever reaching the terminal."""
     jsonl = tmp_path / "relay-1.jsonl"
@@ -821,3 +872,47 @@ async def test_tmux_says_which_step_failed():
         except exc:
             continue
         raise AssertionError(f"{fail} failure did not raise {exc.__name__}")
+
+
+async def test_held_by_a_menu_for_a_day_fails_as_expired_not_gone(tmp_path, monkeypatch):
+    """Dec 12 report: three sends held behind a question on the agent's screen hit the 24-hour
+    cap and were reported "gone" (the page: "has stopped running"). The agent was alive: the cap
+    is "expired", and the ledger keeps what held it ("menu") so the page can say so. A message
+    queued behind it expires with the same cause."""
+    from app import relay
+    monkeypatch.setattr(relay, "MAX_PENDING_S", 1.0)
+    jsonl = tmp_path / "relay-1.jsonl"
+    jsonl.write_text("")
+    tmux = FakeTmux(jsonl, reply_script, screen=MENU)
+    m = make_mgr(tmp_path, tmux)
+    await m.send("relay-1", "one", message_id="x1")
+    await m.send("relay-1", "two", message_id="x2")
+    assert await wait_for(lambda: m.delivery_view(["x1"])["x1"].get("code") == "menu")
+    assert await wait_for(lambda: state_of(m, "x2") == "failed", timeout=6)
+    v = m.delivery_view(["x1", "x2"])
+    for ref in ("x1", "x2"):
+        assert v[ref]["state"] == "failed" and v[ref]["code"] == "expired", v[ref]
+        assert v[ref]["waited"] == "menu", v[ref]
+        assert "24 hours" in v[ref]["reason"]
+    assert typed_texts(tmux) == []  # nothing typed into the menu
+    await m.shutdown()
+
+
+def test_ledger_expiry_names_the_question_that_held_it(tmp_path):
+    """The ledger's own expiry (a restart, a page asking) gives a message queued behind one held
+    by a menu the same cause, so the page says it waited behind a question."""
+    import types
+    from app.delivery import DeliveryLedger, FAILED, TYPING
+    from app.sessions import SessionManager
+    led = DeliveryLedger(tmp_path / "d.json")
+    a = led.add("sid-1", "t1", "one", mid="a")
+    b = led.add("sid-1", "t2", "two", mid="b")
+    led.update("t1", state=TYPING, code="menu")
+    old = time.time() - 25 * 3600
+    a["created"] = b["created"] = old
+    calls = []
+    ns = types.SimpleNamespace(delivery=led)
+    ns.set_delivery = lambda tid, state=None, code=None, **kw: calls.append((tid, state, code, kw))
+    SessionManager.expire_pending(ns)
+    got = {tid: (st, code, kw.get("waited")) for tid, st, code, kw in calls}
+    assert got == {"t1": (FAILED, "expired", "menu"), "t2": (FAILED, "expired", "menu")}

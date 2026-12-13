@@ -6,11 +6,14 @@
 #   voice/link/install.sh --direct       also allow direct network paths (may show the macOS
 #                                        Local Network prompt; the default never dials the LAN)
 # Puts: ~/.agentoperator/bin/ao-link (the helper), ~/.agentoperator/link (its keys and paired
-# phones, 0700), ~/Library/LaunchAgents/com.agentoperator.link.plist, voice/link/logs (logs).
+# phones, 0700), ~/Library/LaunchAgents/<label>.plist (the label is the one in this folder's
+# plist template), voice/link/logs (logs).
 # The bridge's "Connect your iPhone" card finds the helper and its state at those same paths.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-LABEL=com.agentoperator.link
+TEMPLATE="$(ls "$HERE"/*.plist 2>/dev/null | head -1)"
+[ -n "$TEMPLATE" ] || { echo "link: error: no launchd template (*.plist) in $HERE" >&2; exit 1; }
+LABEL="$(/usr/libexec/PlistBuddy -c 'Print :Label' "$TEMPLATE")"
 AO="$HOME/.agentoperator"
 BIN="$AO/bin/ao-link"
 LINK_HOME="$AO/link"
@@ -23,7 +26,7 @@ for a in "$@"; do
   case "$a" in
     --from-source) FROM_SOURCE=1 ;;
     --direct) DIRECT=1 ;;
-    -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
     *) echo "link: unknown option $a (see --help)" >&2; exit 2 ;;
   esac
 done
@@ -82,7 +85,7 @@ sed -e "s#/Users/alex/code/AgentOperator/voice/link/target/release/ao-link#$BIN#
     -e "s#/Users/alex/code/AgentOperator/voice/link#$HERE#g" \
     -e "s#<string>serve</string>#$args#" \
     -e "s#/Users/alex#$HOME#g" \
-    "$HERE/$LABEL.plist" > "$tmp_plist"
+    "$TEMPLATE" > "$tmp_plist"
 plutil -lint -s "$tmp_plist" || die "the generated launchd file is not valid"
 if [ ! -f "$PLIST" ] || ! cmp -s "$tmp_plist" "$PLIST"; then
   mv -f "$tmp_plist" "$PLIST" && tmp_plist=""

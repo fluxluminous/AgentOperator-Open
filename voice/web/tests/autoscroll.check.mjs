@@ -1,12 +1,10 @@
 // Headless check: while a reply is spoken the transcript follows the highlighted sentence,
-// holds the owner's place when the owner scrolls away ("Jump to current" shown), returns to the sentence when
+// holds his place when he scrolls away ("Jump to current" shown), returns to the sentence when
 // the hold ends (viewfollow.js; the hold is shortened here), and still follows after a scrub
 // gesture. Needs Chrome and node 22 (global WebSocket); starts the mock server itself.
 //   node web/tests/autoscroll.check.mjs
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -22,7 +20,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "as-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("as")}`,
   "--mute-audio", "--autoplay-policy=no-user-gesture-required", "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
 process.on("exit", cleanup);
@@ -84,6 +82,7 @@ const run = async (n) => {
 };
 const drag = async (x0, y0, x1, y1) => {
   await cdp("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x0, y: y0 }] });
+  await sleep(320); // held still a quarter of a second first: the scrub arms (scrubhold.js ARM_MS)
   for (let s = 1; s <= 8; s++) { await cdp("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x0 + ((x1 - x0) * s) / 8, y: y0 + ((y1 - y0) * s) / 8 }] }); await sleep(16); }
   await cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 };
@@ -112,7 +111,7 @@ r = await run(25);
 await ev(`clearInterval(window.__tap)`);
 check("keeps following while the transcript is touched", r.seen > 5 && r.hidden === 0, `(${r.hidden} of ${r.seen} hidden)`);
 
-// 3. The user scrolls up: the owner's place is held (the default hold is 20 s).
+// 3. The user scrolls up: his place is held (the default hold is 20 s).
 await cdp("Input.synthesizeScrollGesture", { x: 200, y: 300, yDistance: 600, speed: 1500, gestureSourceType: "touch" });
 await sleep(500);
 const away = (await ev(probe)).top;
@@ -126,9 +125,9 @@ await sleep(1500);
 r = await run(6);
 check("'Jump to current' jumps to the spoken sentence and follows again", r.seen > 1 && r.hidden === 0 && !(await ev(arrow)), `(${r.hidden} of ${r.seen} hidden)`);
 
-// 4. The owner's hold ends (shortened to 2.5 s here): back to the spoken sentence, following again.
+// 4. His hold ends (shortened to 2.5 s here): back to the spoken sentence, following again.
 // (Was "resumes after scrolling back to the bottom": the action is the spoken sentence, not the
-// bottom, so now the end of the hold brings the owner back.)
+// bottom, so now the end of the hold brings him back.)
 await ev(`(localStorage.setItem('fleetvoice.viewHoldMs', '2500'), true)`);
 await cdp("Input.synthesizeScrollGesture", { x: 200, y: 300, yDistance: 600, speed: 1500, gestureSourceType: "touch" });
 await sleep(800);

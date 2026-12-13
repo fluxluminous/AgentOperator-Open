@@ -18,18 +18,21 @@ class World(rs.IO):
     """One pane (%1, tmux session so-Demo) running claude pid 200 under shell pid 100."""
 
     def __init__(self, running=True, busy=False, box="", menu=False, shell_pane=False, exits=True,
-                 other_pid=None, agents_ok=True, new_sid=None, streaming=False):
+                 other_pid=None, agents_ok=True, new_sid=None, streaming=False, bg_busy=False):
         self.t = 0.0
         self.calls = []
         self.busy, self.box, self.menu, self.exits = busy, box, menu, exits
         self.streaming = streaming            # a reply is streaming: the CLI says busy, no spinner is drawn
+        self.words = 0                        # what has streamed so far (grows on every look)
         self.shell_pane = shell_pane          # the pane keeps a shell when the CLI exits
         self.panes_ = {"%1": {"pid": 100, "session": "so-Demo", "command": "claude" if running else "zsh"}}
         self.ps_ = {100: (1, "-zsh")}
         self.agents_ = []
         if running:
             self.ps_[200] = (100, "claude --resume " + SID)
-            self.agents_.append({"pid": 200, "sessionId": SID, "status": "busy" if busy or streaming else "idle"})
+            # bg_busy: idle at its prompt, but background work keeps the session list at "busy"
+            self.agents_.append({"pid": 200, "sessionId": SID,
+                                 "status": "busy" if busy or streaming or bg_busy else "idle"})
         if other_pid:  # the same conversation, resumed by hand in another terminal
             self.ps_[other_pid] = (1, f"/Users/x/.local/bin/claude --resume {SID} --dangerously-skip-permissions")
         self.agents_ok = agents_ok
@@ -54,7 +57,10 @@ class World(rs.IO):
         return self.t
 
     def procs(self):
-        return [(p, pp, c) for p, (pp, c) in self.ps_.items()]
+        if getattr(self, "ps_fails", False):
+            return []  # what IO.procs gives when ps times out or fails
+        # a real process list always has launchd; an empty one means ps failed
+        return [(1, 0, "/sbin/launchd")] + [(p, pp, c) for p, (pp, c) in self.ps_.items()]
 
     def agents(self):
         return list(self.agents_) if self.agents_ok else None
@@ -63,7 +69,10 @@ class World(rs.IO):
         if self.menu:
             return "\n".join([RULE, " Do you want to proceed?", " ❯ 1. Yes", "   2. No"])
         spin = ["✻ Pondering… (3s)"] if self.busy else []
-        return "\n".join(["⏺ earlier", "", *spin, RULE, "❯ " + self.box, RULE, "  status"])
+        if self.streaming:
+            self.words += 1
+        said = ["⏺ " + " ".join(["word"] * self.words)] if self.words else []
+        return "\n".join(["⏺ earlier", "", *said, *spin, RULE, "❯ " + self.box, RULE, "  status"])
 
     def _start(self, pane, line):
         pid = self.next_pid
@@ -71,6 +80,8 @@ class World(rs.IO):
         argv = line.split()
         while argv and "=" in argv[0] and not argv[0].startswith("-"):
             argv.pop(0)  # the shell takes VAR=value prefixes; ps shows the command
+        if argv[:1] == ["nice"] and argv[1:2] == ["-n"]:
+            argv = argv[3:]  # nice execs its program: ps shows the program, not nice
         self.ps_[pid] = (self.panes_[pane]["pid"], " ".join(argv))
         self.panes_[pane]["command"] = "claude"
         self.agents_.append({"pid": pid, "sessionId": self.new_sid, "status": "idle"})
@@ -96,7 +107,7 @@ class World(rs.IO):
         if a[0] == "send-keys":
             pane, key = a[a.index("-t") + 1], a[-1]
             if key == "Escape":
-                self.busy = False
+                self.busy = self.streaming = False
                 for a_ in self.agents_:
                     a_["status"] = "idle"
             elif key == "Enter":
@@ -171,6 +182,48 @@ def test_a_streaming_reply_counts_as_busy_though_the_pane_shows_no_spinner(tmp_p
     assert run(w, mode="interrupt", tmp=tmp_path)["state"] == "restarted" and w.keys() == ["Escape", "Enter"]
 
 
+def stop_bg(w, tmp, mode="now", **kw):
+    return rs.restart(SID, PERSONAS, {}, w, lambda sid, e: LINE, mode=mode, lock_dir=tmp,
+                      stop_background=True, **kw)
+
+
+def test_background_work_keeps_the_list_busy_and_only_stop_background_restarts_it(tmp_path):
+    # Today's failure: an empty quiet prompt, but background work keeps the session list "busy".
+    # Since 2026-12-06 a quiet prompt with no live sub-agent is not mid-turn (a stale "busy",
+    # L-126); background work the CLI still holds is caught by its exit dialog (Escape, held).
+    w = World(bg_busy=True)
+    assert run(w, tmp=tmp_path)["state"] == "restarted" and w.typed() == ["/exit"]
+    w = World(bg_busy=True)
+    out = stop_bg(w, tmp_path)
+    assert out["state"] == "restarted" and w.typed() == ["/exit"] and w.keys() == ["Enter"]
+    assert "stopped_background" not in out  # no dialog came up, so nothing was stopped by us
+    assert sum(1 for a in w.calls if a[0] == "capture-pane") >= 2  # read twice, QUIET_GAP apart
+    assert w.t >= rs.QUIET_GAP
+    w = World(bg_busy=True)
+    out = stop_bg(w, tmp_path, mode="interrupt")
+    assert out["state"] == "restarted" and w.keys() == ["Enter"]  # quiet: no Escape is needed
+
+
+def test_stop_background_never_cuts_a_streaming_reply(tmp_path):
+    w = World(streaming=True)  # no spinner, no footer hint, the list says busy, the text grows
+    out = stop_bg(w, tmp_path)
+    assert out["state"] == "busy" and w.typed() == [] and w.keys() == [] and not w.new_sessions()
+    w = World(bg_busy=True)
+    real = w._screen
+    w._screen = lambda: real().replace("  status", "  ⏵⏵ bypass permissions on · esc to interrupt")
+    assert stop_bg(w, tmp_path)["state"] == "busy" and w.typed() == []  # the footer says a turn runs
+    w = World(busy=True, bg_busy=True)
+    assert stop_bg(w, tmp_path)["state"] == "busy" and w.typed() == []  # the spinner, as always
+
+
+@pytest.mark.parametrize("kw,why", [({"box": "half a thought"}, "unsent text"), ({"menu": True}, "menu")])
+def test_stop_background_still_refuses_text_or_a_menu(tmp_path, kw, why):
+    w = World(bg_busy=True, **kw)
+    out = stop_bg(w, tmp_path, mode="interrupt")
+    assert out["state"] == "not_ready" and why in out["why"]
+    assert w.typed() == [] and w.keys() == [] and not w.new_sessions()
+
+
 def test_no_exit_when_busy_cannot_be_checked_or_the_pane_holds_another_conversation(tmp_path):
     w = World()
     real = w.agents
@@ -208,12 +261,45 @@ def test_a_cli_that_does_not_exit_is_not_killed_and_nothing_is_started(tmp_path)
 
 
 def test_no_second_process_on_a_conversation_running_elsewhere(tmp_path):
-    # Its pane is gone, but the conversation was resumed by hand elsewhere.
+    # The HouseKit case: its pane is gone, but the conversation was resumed by hand elsewhere.
     w = World(running=False, other_pid=91139)
     del w.panes_["%1"]
     out = run(w, tmp=tmp_path)
     assert out["state"] == "refused" and out["pids"] == [91139] and "second one was not started" in out["why"]
     assert not w.new_sessions() and w.typed() == []
+
+
+def test_open_elsewhere_is_refused_before_its_pane_is_stopped(tmp_path):
+    """L-126 (graymac, 2026-12-04): it stopped the pane, then refused because a 23-day-old
+    Terminal copy ran the same conversation, and left the session down."""
+    w = World(other_pid=91139)  # running in its pane AND resumed by hand elsewhere
+    out = run(w, tmp=tmp_path)
+    assert out["state"] == "refused" and out["pids"] == [91139]
+    assert "terminal was not stopped" in out["why"]
+    assert w.typed() == [] and w.keys() == [] and 200 in w.ps_ and not w.new_sessions()
+
+
+def test_live_subagents_refuse_with_the_reason_and_stale_ones_do_not(tmp_path):
+    import os
+    import time as _t
+    proj = tmp_path / "projects"
+    sub = proj / "-x" / SID / "subagents"
+    sub.mkdir(parents=True)
+    f = sub / "agent-abc.jsonl"
+    f.write_text("{}\n")
+    now = _t.time()
+    os.utime(f, (now - 30, now - 30))
+    w = World(bg_busy=True)
+    out = rs.restart(SID, PERSONAS, {}, w, lambda s, e: LINE, lock_dir=tmp_path, projects=proj,
+                     wall=lambda: now)
+    assert out["state"] == "held" and out["held"] == {"subagents": 1}
+    assert "1 sub-agent is still working (the newest wrote 30 s ago)" in out["why"]
+    assert "Nothing was stopped" in out["why"] and w.typed() == [] and w.keys() == []
+    os.utime(f, (now - 600, now - 600))  # finished ten minutes ago: a stale "busy"
+    w = World(bg_busy=True)
+    out = rs.restart(SID, PERSONAS, {}, w, lambda s, e: LINE, lock_dir=tmp_path, projects=proj,
+                     wall=lambda: now)
+    assert out["state"] == "restarted" and w.typed() == ["/exit"]
 
 
 def test_guard_also_trusts_the_clis_own_session_list(tmp_path):
@@ -255,7 +341,7 @@ def test_recorded_session_is_restarted_in_its_own_shell_with_resume(tmp_path):
     w = World(shell_pane=True)
     out = run(w, personas=personas, records=records, tmp=tmp_path)
     assert out["state"] == "restarted" and out["kind"] == "recorded"
-    assert w.typed() == ["/exit", "PATH=$HOME/bin:$PATH FOO=$HOME/x claude --channels a b --remote-control DemoBot "
+    assert w.typed() == ["/exit", "PATH=$HOME/bin:$PATH FOO=$HOME/x nice -n 5 claude --channels a b --remote-control DemoBot "
                          f"--dangerously-skip-permissions --resume {SID}"]
     assert not w.new_sessions()  # typed into the shell it already has
 
@@ -286,7 +372,7 @@ def test_resume_line():
     assert rs.resume_line("claude --remote-control X --dangerously-skip-permissions -c", SID) == \
         f"claude --remote-control X --dangerously-skip-permissions --resume {SID}"
     assert rs.resume_line("claude --continue --x", SID) == f"claude --resume {SID} --x"
-    assert rs.resume_line("claude --resume 12345678-aaaa-bbbb-cccc-1234567890ab --x", SID) == f"claude --resume {SID} --x"
+    assert rs.resume_line("claude --resume 376c3ad2-0000-ce15-9749-17879dbff78d --x", SID) == f"claude --resume {SID} --x"
     assert rs.resume_line("claude --channels plugin:discord@claude-plugins-official", SID).endswith(f" --resume {SID}")
     with pytest.raises(ValueError):
         rs.resume_line("claude -c", "x; rm -rf ~")
@@ -328,7 +414,7 @@ def test_plan_says_what_would_happen_without_the_line():
 
 def test_revive_does_not_start_a_second_process(monkeypatch, capsys):
     """fleet.py revive (launchd, every 5 min): a persona whose pane died but whose
-    conversation runs elsewhere is left alone (never a duplicate process)."""
+    conversation runs elsewhere is left alone (the duplicate HouseKit of 2026-11-11)."""
     import subprocess
 
     import fleet
@@ -366,14 +452,14 @@ def test_fleet_restart_plan_and_unknown_session(monkeypatch, tmp_path):
 
 
 def test_a_recorded_session_that_fleet_never_registered_is_found_by_its_live_process(tmp_path):
-    # Sessions such as TrailBot that live in the launcher's file, not in fleet's persona registry.
+    # ZestFX, DeskBot: in the launcher's file, not in fleet's persona registry.
     records = {"so-Demo": {"name": "DemoBot", "tmux": "so-Demo", "cwd": "/tmp/demo", "command": "claude --remote-control DemoBot -c"}}
     w = World(shell_pane=True)
     w.agents_[0].update(cwd="/tmp/demo", name="DemoBot")
     p = rs.plan(SID, {}, records, w)
     assert p["can"] and p["kind"] == "recorded" and p["pane"] == "%1" and p["running"] and p["name"] == "DemoBot"
     out = run(w, personas={}, records=records, tmp=tmp_path)
-    assert out["state"] == "restarted" and w.typed() == ["/exit", f"claude --remote-control DemoBot --resume {SID}"]
+    assert out["state"] == "restarted" and w.typed() == ["/exit", f"nice -n 5 claude --remote-control DemoBot --resume {SID}"]
     assert rs.plan(SID, {}, {}, World())["can"] is False  # no record: still not ours
 
 
@@ -396,41 +482,41 @@ def test_permission_mode_and_name_are_read_from_a_command_line():
     assert rs.permission_mode("claude --permission-mode=plan --resume x") == "plan"
     assert rs.permission_mode("claude --resume x --settings y") == "none"  # the Mac's own defaultMode
     assert rs.same_mode("manual", "default") and not rs.same_mode("manual", "none")
-    assert rs.name_flag("claude --name 'Cata log' --resume x") == "Cata log" and rs.name_flag("claude -c") == ""
+    assert rs.name_flag("claude --name 'Gar den' --resume x") == "Gar den" and rs.name_flag("claude -c") == ""
 
 
 def test_records_mirror_the_personas_fleet_launched_and_follow_a_new_id(tmp_path):
     path = tmp_path / "launch-records.json"
-    path.write_text(json.dumps({"atlas": {"name": "AtlasBot", "tmux": "atlas", "cwd": "~", "command": "claude -c"}}))
-    reg = {SID: {"name": "Catalog", "pane": "%1", "cwd": "/tmp/g", "skip_permissions": True, "launch": {"auth": "login"}},
+    path.write_text(json.dumps({"health": {"name": "FitBot", "tmux": "health", "cwd": "~", "command": "claude -c"}}))
+    reg = {SID: {"name": "Garden", "pane": "%1", "cwd": "/tmp/g", "skip_permissions": True, "launch": {"auth": "login"}},
            "codex-x": {"name": "x", "harness": "codex"},
-           SID2: {"name": "AtlasBot", "pane": "%4", "cwd": "~", "external": True}}
-    recs = rs.sync_fleet_records(path, reg, "workmac", now=5.0)
-    assert recs["atlas"]["command"] == "claude -c"  # the launcher's imported line is kept as is
-    assert recs["so-Catalog"] == {"kind": "fleet", "session_id": SID, "name": "Catalog", "tmux": "so-Catalog",
-                                 "cwd": "/tmp/g", "permission": "bypassPermissions", "machine": "workmac", "recorded": 5.0}
+           SID2: {"name": "FitBot", "pane": "%4", "cwd": "~", "external": True}}
+    recs = rs.sync_fleet_records(path, reg, "bluemac", now=5.0)
+    assert recs["health"]["command"] == "claude -c"  # the launcher's imported line is kept as is
+    assert recs["so-Garden"] == {"kind": "fleet", "session_id": SID, "name": "Garden", "tmux": "so-Garden",
+                                 "cwd": "/tmp/g", "permission": "bypassPermissions", "machine": "bluemac", "recorded": 5.0}
     assert json.loads(path.read_text()) == recs and oct(path.stat().st_mode)[-3:] == "600"
     # revive gave it a new session id: the record moves with it and keeps its mode
     reg2 = {"aaaaaaaa-2222-3333-4444-555555555555": dict(reg[SID], pane="%7")}
-    recs = rs.sync_fleet_records(path, reg2, "workmac", now=9.0)
-    assert recs["so-Catalog"]["session_id"].startswith("aaaaaaaa") and recs["so-Catalog"]["permission"] == "bypassPermissions"
+    recs = rs.sync_fleet_records(path, reg2, "bluemac", now=9.0)
+    assert recs["so-Garden"]["session_id"].startswith("aaaaaaaa") and recs["so-Garden"]["permission"] == "bypassPermissions"
     before = path.stat().st_mtime_ns
-    rs.sync_fleet_records(path, reg2, "workmac", now=12.0)
+    rs.sync_fleet_records(path, reg2, "bluemac", now=12.0)
     assert path.stat().st_mtime_ns == before  # nothing changed: not written
-    assert rs.sync_fleet_records(path, {}, "workmac") == {"atlas": recs["atlas"]}  # released: record gone
+    assert rs.sync_fleet_records(path, {}, "bluemac") == {"health": recs["health"]}  # released: record gone
 
 
 def test_a_persona_registered_by_hand_is_recorded_in_the_mode_its_process_runs(tmp_path):
     w = World()
     w.ps_[200] = (100, f"claude --resume {SID} --dangerously-skip-permissions")
-    recs = rs.sync_fleet_records(tmp_path / "r.json", PERSONAS, "kitchenmac", now=1.0,
+    recs = rs.sync_fleet_records(tmp_path / "r.json", PERSONAS, "graymac", now=1.0,
                                  look=lambda e: rs.look_at_pane(e, w))
     assert recs["so-Demo"]["permission"] == "bypassPermissions" and recs["so-Demo"]["tmux"] == "so-Demo"
     # later, with the process gone, the record still knows
-    recs = rs.sync_fleet_records(tmp_path / "r.json", PERSONAS, "kitchenmac", look=lambda e: {})
+    recs = rs.sync_fleet_records(tmp_path / "r.json", PERSONAS, "graymac", look=lambda e: {})
     assert recs["so-Demo"]["permission"] == "bypassPermissions"
     # one fleet started in a chosen mode is recorded in that mode, without looking
-    recs = rs.sync_fleet_records(tmp_path / "r2.json", {SID: dict(PERSONAS[SID], permission_mode="plan")}, "kitchenmac",
+    recs = rs.sync_fleet_records(tmp_path / "r2.json", {SID: dict(PERSONAS[SID], permission_mode="plan")}, "graymac",
                                  look=lambda e: 1 / 0)
     assert recs["so-Demo"]["permission"] == "plan"
 
@@ -490,14 +576,14 @@ def test_every_persona_write_leaves_a_launch_record_on_this_mac(monkeypatch, tmp
     monkeypatch.setattr(fleet, "PERSONAS", tmp_path / "personas.json")
     monkeypatch.setattr(fleet, "FLEET_DIR", tmp_path)
     monkeypatch.setattr(fleet, "_restart_io", lambda: World())
-    monkeypatch.setattr(fleet, "_this_machine", lambda: "kitchenmac")
-    entry = {"name": "Catalog", "pane": "%1", "cwd": "/tmp/g", "skip_permissions": True, "launch": {"auth": "login"}}
+    monkeypatch.setattr(fleet, "_this_machine", lambda: "graymac")
+    entry = {"name": "Garden", "pane": "%1", "cwd": "/tmp/g", "skip_permissions": True, "launch": {"auth": "login"}}
     fleet._edit_personas(lambda r: r.__setitem__(SID, entry))  # what create and adopt do
     recs = json.loads(fleet.LAUNCH_RECORDS.read_text())
-    assert recs["so-Catalog"]["session_id"] == SID and recs["so-Catalog"]["permission"] == "bypassPermissions"
-    assert recs["so-Catalog"]["machine"] == "kitchenmac"
+    assert recs["so-Garden"]["session_id"] == SID and recs["so-Garden"]["permission"] == "bypassPermissions"
+    assert recs["so-Garden"]["machine"] == "graymac"
     fleet._restart_moved(SID, SID2, "%9")  # a restart that came back under a new id
-    assert json.loads(fleet.LAUNCH_RECORDS.read_text())["so-Catalog"]["session_id"] == SID2
+    assert json.loads(fleet.LAUNCH_RECORDS.read_text())["so-Garden"]["session_id"] == SID2
 
     def broken(*a, **kw):
         raise OSError("disk full")
@@ -526,7 +612,7 @@ def test_fleet_restart_reads_the_record_on_the_mac_it_runs_on(monkeypatch, tmp_p
 
 # --------------------------------------------------------------------------
 # The live-session list never polls the claude CLI (it reads the login keychain).
-# Polling `claude agents --json` can overload a Mac's securityd.
+# 2026-11-25: polling `claude agents --json` took down bluemac's securityd.
 # --------------------------------------------------------------------------
 def test_agents_come_from_session_files_not_the_cli(tmp_path):
     import os

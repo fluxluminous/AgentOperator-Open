@@ -1,5 +1,5 @@
-// Headless check: the side keys while a reply speaks (sidekeys.js, app.js).
-// Mock mode, muted, phone 393x852, a fake ButtonLink (Left ch_up, Right ch_down, as a Pryme)
+// Headless check: the side keys while a reply speaks (sidekeys.js, app.js; Casey, 2026-11-19).
+// Mock mode, muted, phone 393x852, a fake ButtonLink (Left ch_up, Right ch_down, as his Pryme)
 // and a fake NowPlaying (the shell's path when the app is away):
 //  1. Right: the next sentence of the reply; Left mid-sentence: the sentence before, again one
 //     more back, at the first sentence that one again
@@ -7,16 +7,15 @@
 //     kept; released, the speed stays; a skip keeps it
 //  3. Left held: one step slower
 //  4. held long: stops at 3x with the "can't go further" taps
-//  5. the next reply starts at the user's normal speed
+//  5. the next reply starts at his normal speed
 //  6. the shell's "faster" and "sentenceNext" (app away) act the same on the page's reply
 //  7. nothing speaking: a hold changes nothing
-//  8. a saved map (Left press = Previous pinned agent, Right = Next): a reply
+//  8. his saved map (Left press = Previous pinned agent, Right = Next; 2026-11-21): a reply
 //     speaking, a press still skips a sentence and stays on this agent; nothing speaking, the
 //     saved press runs (a pinned agent step)
 //   node web/tests/sidekeys.check.mjs
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -31,7 +30,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const profile = mkdtempSync(join(tmpdir(), "sidekeys-"));
+const profile = checkTemp("sidekeys");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${profile}`,
   "--autoplay-policy=no-user-gesture-required", "--mute-audio", "--window-size=393,852", "--no-first-run", "about:blank"], { stdio: "ignore" });
@@ -205,7 +204,7 @@ a = await st();
 check("4: held long: stops at 3x", a.temp === 3, JSON.stringify(a));
 check("4: with the two soft taps at the limit", a.hap.light >= l0 + 2, JSON.stringify(a));
 
-// 5. The next reply: the user's normal speed
+// 5. The next reply: his normal speed
 await ev(`(document.querySelector('#transport .tp-next').click(), true)`);
 check("5: the next reply plays", await until(`(${S}).reply === 3`, 10000), JSON.stringify(await st()));
 // the reset lands with the clip's play event, a moment after the clip is first seen playing
@@ -222,7 +221,7 @@ check("6: the shell's faster: 1.5x on the page's reply", (await st()).temp === 1
 await ev(`(__np.fire("sentenceNext"), true)`);
 check("6: the shell's sentence on", await until(`(${S}).n === ${n6 + 1}`, 6000), JSON.stringify(await st()));
 
-// 6b. Double press: Left twice = the message before, Right twice = the next.
+// 6b. Double press (Casey, 2026-11-21): Left twice = the message before, Right twice = the next.
 await sleep(600);
 await press("ch_up");
 await sleep(150);
@@ -245,7 +244,7 @@ await sleep(200);
 a = await st();
 check("7: nothing speaking: a hold changes nothing", !a.active && a.temp == null, JSON.stringify(a));
 
-// 8. A saved map: prev / next on the single press
+// 8. His saved map: prev / next on the single press
 await ev(`(localStorage.setItem("fleetvoice.buttonMap", ${JSON.stringify(JSON.stringify({ target: "screen", devices: { dev1: { name: "PTT-MA28", buttons: {
   ptt: { press: null, hold: "talk" }, ch_up: { press: "prev", hold: "speedDown" }, ch_down: { press: "next", hold: "speedUp" } } } } }))}), true)`);
 await cdp("Page.reload");

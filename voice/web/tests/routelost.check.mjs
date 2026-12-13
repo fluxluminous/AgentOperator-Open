@@ -1,5 +1,5 @@
-// Headless check: the user's headset taken away mid-session never makes replies play on the
-// phone's speaker (a Mac once took the AirPods, 11 replies played on the speaker while the pill
+// Headless check: his headset taken away mid-session never makes replies play on the phone's
+// speaker (2026-11-11: a Mac took his AirPods, 11 replies played on the speaker while the pill
 // said "speaking"). The iPhone shell is faked as today's builds are: audioRoute events
 // {outputs, headphones}, AgentAudio play/pause/stop/position with "player" started/ended; the
 // fake renders 50 ms ticks and counts what it rendered on the speaker. On the real app.js in
@@ -11,17 +11,17 @@
 //     phone": it plays on the speaker, and the next one too
 //  4. a fresh page on the speaker from the start: replies play, nothing held
 //  5. a clip "playing" whose position stops moving: the pill drops "speaking", speak-silent
-//  6. headset gone, a reply comes while the user is talking (held), the user sends: it
-//     waits for the route, then on the headset says "From earlier:" and the reply, once
-//  7. headset gone: a typed send, a session switch and back, and a press with
+//  6. (2026-11-12 12:42) headset gone, a reply comes while he is talking (held), he sends: it
+//     waits for the route, then on the headset says "From earlier:" and the reply, once (never
+//     heard, came while he was recording: the one exception of readstate.js mayPlayGeneral)
+//  7. (2026-11-25) headset gone: a typed send, a session switch and back, and a press with
 //     nothing said leave it held (a reply still waits); a dictated message sent ends it, and
 //     the next reply plays on the speaker
 // Muted, no microphone, closes and deletes the Chrome profile it makes.
 //   node web/tests/routelost.check.mjs        (needs Chrome and node 22)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -38,7 +38,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const profile = mkdtempSync(join(tmpdir(), "routelost-"));
+const profile = checkTemp("routelost");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${profile}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
@@ -239,11 +239,11 @@ await ev("(__fake.stall = false, true)");
 check("5: speaking again once it renders", await waitFor(`document.getElementById("status").dataset.state === "speaking"`, 3000), await status());
 await idle();
 
-// 6. Headset gone; a reply arrives while the user is talking; the user sends; the headset comes back.
+// 6. Headset gone; a reply arrives while he is talking; he sends; the headset comes back.
 check("6: page loads with the headset", await boot());
 await ev(`(window.__route(["Speaker"]), __done.length = 0, true)`);
 const plays6 = await ev("__fake.plays.length");
-await ev(`(__fv.state.utterancePipeline = 1, true)`); // the user's message is being transcribed and sent
+await ev(`(__fv.state.utterancePipeline = 1, true)`); // his message is being transcribed and sent
 await ev(`(() => { const s = __fv.state.stream; s.onEvent({ type: "turn_start", turn_id: "rl-held" });
   ["A reply that came while he was talking.", "Its second sentence."].forEach((t, i) => { s.onEvent({ type: "delta", turn_id: "rl-held", text: t + " " }); s.onEvent({ type: "sentence", turn_id: "rl-held", index: i, text: t }); });
   s.onEvent({ type: "turn_end", turn_id: "rl-held", text: "A reply that came while he was talking. Its second sentence." }); return true; })()`);
@@ -259,7 +259,7 @@ const d6 = await ev("__done.filter((d) => d.turn === 'rl-held')");
 check("6: 'From earlier:' then both sentences, heard, once", JSON.stringify(d6) === JSON.stringify([{ turn: "rl-held", heard: true, lead: "From earlier:" }, { turn: "rl-held", heard: true, lead: null }]), JSON.stringify(d6));
 check("6: nothing on the speaker", (await ev("__fake.plays")).slice(plays6).every((p) => p.route === "BluetoothHFP"), JSON.stringify((await ev("__fake.plays")).slice(plays6)));
 
-// 7. Headset gone; only a dictated message the user sends ends the hold.
+// 7. Headset gone; only a dictated message he sends ends the hold.
 check("7: page loads with the headset", await boot());
 await ev(`(window.__route(["Speaker"]), __done.length = 0, true)`);
 check("7: held", await ev("__fv.routeWatch.holding"));

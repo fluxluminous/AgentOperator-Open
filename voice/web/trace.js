@@ -114,7 +114,7 @@ function onMove(e) {
   active.maxd = Math.max(active.maxd, Math.hypot(active.dx, active.dy));
 }
 
-// iOS can drop a finger's pointerup and pointercancel: that gesture
+// iOS can drop a finger's pointerup and pointercancel (2026-11-10 16:01): that gesture
 // stayed "down" for good and every later press was taken for a second finger. Once no
 // finger is on the glass and no pointer event has ended it, it ends as "lost".
 export const LOST_MS = 300;

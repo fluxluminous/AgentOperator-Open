@@ -85,7 +85,7 @@ async def main():
         # 0) a background turn with nobody waiting: no pad
         await ev({"type": "turn_start", "turn_id": "bg0", "external": True, "source": "background", "followup": False})
         await asyncio.sleep(1)
-        check("no thinking sound for a background turn the owner did not start", not await c.ev(PAD), "")
+        check("no thinking sound for a background turn Casey did not start", not await c.ev(PAD), "")
         await ev({"type": "turn_end", "turn_id": "bg0", "external": True, "text": ""})
         # 1) send: pad at once, through turn_start and tool calls with no prose
         await send("check the deploy please")

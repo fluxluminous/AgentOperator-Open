@@ -44,13 +44,13 @@
       const runs = [];
       for (let k = 0; k < 2; k++) {
         const t1 = performance.now();
-        const r = await P.transcribe({ uid: `sim-${engine}-${k}`, engine, pcm: clip, partial: false, context: ["AtlasBot", "MabelBot", "DevBot", "Operator"] });
+        const r = await P.transcribe({ uid: `sim-${engine}-${k}`, engine, pcm: clip, partial: false, context: ["FitBot", "CoinBot", "OperatorLab", "Operator"] });
         runs.push({ ms: r.ms, rtt: Math.round(performance.now() - t1), text: r.text });
       }
       log(`${engine}: native final ${JSON.stringify(runs)}`);
       const p = await P.transcribe({ uid: `sim-${engine}-p`, engine, pcm: clip, partial: true, context: [] });
       log(`${engine}: partial call ${JSON.stringify({ ms: p.ms, text: p.text, skipped: p.skipped || false })}`);
-      const ok = runs.every((r) => /atlas\s*bot/i.test(r.text) && /overdue/i.test(r.text));
+      const ok = runs.every((r) => /health\s*bot/i.test(r.text) && /sleep/i.test(r.text));
       // Through the page: the phone mode on, the clip as an utterance; the mock bridge gets text.
       localStorage.setItem("fleetvoice.sttMode", JSON.stringify(engine));
       const i16 = new Int16Array(Uint8Array.from(atob(clip), (c) => c.charCodeAt(0)).buffer);

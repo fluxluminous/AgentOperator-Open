@@ -1,6 +1,7 @@
 // NativeSpeaker.swift: text to speech on the phone, so only text has to come from the Mac.
 //
-// Why: voice output is made locally too, so only text ever has to cross the network. The Mac's Kokoro takes 1.1 to
+// Why (2026-11-10/11): the owner: [the owner's words, omitted]
+// The Mac's Kokoro takes 1.1 to
 // 2.5 s per sentence before any audio is sent; on the phone there is no network in the way and
 // replies are spoken with the Mac reachable for text only.
 //
@@ -8,13 +9,30 @@
 // pinned in the Podfile): KokoroAneManager, the 7-stage chain, English frontend (Misaki
 // dictionary, a small Core ML model for unknown words). The same model and the same voice ids
 // (af_heart, bm_daniel, ...) as the Mac's voice service; the speed is part of the synthesis,
-// as on the bridge. Blended voices and non-English voices are not made here: the page and
-// BgVoice send those sentences to the Mac (NativeSpeakerPure.route). Apple's system voice is
-// never used.
+// as on the bridge. Non-English voices are not made here: the page and BgVoice send those
+// sentences to the Mac (NativeSpeakerPure.route). Apple's system voice is never used.
+//
+// Blended voices (2026-12-06). The owner, Nov 18: [the owner's words, omitted]
+// ; Dec 5,
+// asked whether to build blends on the phone: [the owner's words, omitted]; Dec 6, 2:45 AM:
+// [the owner's words, omitted] That night
+// 207 blended clips came from the Mac at about 1.8 s each, against about 0.2 s on the phone.
+// A Kokoro voice is a style vector (510 rows by phoneme count, 256 floats); a blend is the
+// weighted sum of its parts' vectors (bridge blend.py). The page sends each blend's recipe
+// (voices({blends}), synthesize({parts})); it is kept (UserDefaults) for BgVoice. The parts'
+// voice files come from the Mac (bridge GET /api/voices/pack/<voice>, never the internet), the
+// mix is made here as the bridge makes it (NativeSpeakerPure.mix, equal to the bit) and kept as
+// one more voice file named by its recipe (blend_<hash>.bin); synthesis then runs as for a plain
+// voice. Log: "blend-built" {ms, parts, fetched}.
+//
+// Kept loaded (2026-12-06): the night's 8 loads all followed a relaunch of the app by iOS (no
+// unload of ours); the model now loads at launch from here (not only when the page boots), comes
+// back on return to the foreground after a forced unload (a memory warning), and every load
+// and unload is logged with its reason ("tts-local-load" why, "tts-local-unload" why).
 //
 // Assets: about 90 MB on disk, measured in the simulator 2026-11-12 (the chain, the word-to-sound model, the dictionary) from Hugging Face
 // (FluidInference/kokoro-82m-coreml, public), plus about 3 MB per voice on its first use (kept
-// as 0.5 MB). Downloaded only when the page asks with prepare({download: true}) (the user's choice in
+// as 0.5 MB). Downloaded only when the page asks with prepare({download: true}) (his choice in
 // Settings, or Retry), never bundled, never at launch. Loaded lazily (at launch only if on the
 // phone and chosen), unloaded on a memory warning before Parakeet's model matters (a sentence
 // then goes to the Mac while it loads again).
@@ -27,8 +45,13 @@
 // The page: Capacitor.Plugins.AgentTTS and window.fvNative.tts (pageScript).
 //  status() -> {engine: {state, progress, error, sizeMB, caution, footprintMB}, mode, crashed}
 //  configure({mode: "mac"|"phone", british: "phone"|"mac"}): remembered for BgVoice
-//  prepare({download, voices}), voices({voices}), unload({why}), remove()
-//  synthesize({text, voice, speed, ph?, lead?}) -> {wav: base64 WAV 24 kHz mono 16-bit, ms, sec, voice, g2p}
+//  prepare({download, voices, why}), voices({voices, blends: [{id, parts}]}), unload({why}), remove()
+//  synthesize({text, voice, speed, ph?, lead?, parts?, id?, group?}) -> {wav: base64 WAV 24 kHz mono 16-bit, ms, sec, voice, g2p}
+//    id, group (2026-12-12): the request's name for cancel; rejected ECANCELLED when stopped.
+//  cancel({id} | {group}) -> {stopped: [ids]}: stops sentences nobody waits for any more
+//    (NativeSpeakerPure TtsRequests): one not started never reaches the engine, one being made
+//    stops at the engine's next stage boundary. fvNative.tts.cancel says this shell has it.
+//    parts: a blend's recipe [[voice, weight]] (voice "my:slug"); EBLEND when it cannot be made.
 //    ph: the Mac's phonemes of the text (bridge phonemes.py, 2026-11-18), spoken as they are
 //    (synthesizeFromPhonemes); lead: a preface the phone reads itself; g2p: "mac" or "phone".
 //    Without ph (or if they fail) the phone reads the text with its own step, as before.
@@ -53,17 +76,27 @@ public class AgentTTSPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "synthesize", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "unload", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "remove", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "cancel", returnType: CAPPluginReturnPromise),
     ]
 
+    /// The page's sentences in flight that it may stop (cancel), by id and group (2026-12-12).
+    static let requests = TtsRequests()
+
     /// Feature flag for the page, added after window.fvNative is defined (FleetVoiceShell).
+    /// blends: this shell makes blended voices itself (2026-12-06); an older shell has none, and
+    /// the page keeps sending blends to the Mac there. cancel: synthesize takes an id and group and
+    /// cancel() stops them (2026-12-12); an older shell has neither and the page asks as before.
     static let pageScript = WKUserScript(source: """
-    if (window.fvNative) window.fvNative.tts = { version: 1, engine: "kokoro", sampleRate: 24000, phonemes: true };
+    if (window.fvNative) window.fvNative.tts = { version: 1, engine: "kokoro", sampleRate: 24000, phonemes: true, blends: true, cancel: true };
     """, injectionTime: .atDocumentStart, forMainFrameOnly: true)
 
     override public func load() {
         NativeSpeaker.shared.emit = { [weak self] name, data in
             DispatchQueue.main.async { self?.notifyListeners(name, data: data) }
         }
+        // The model loads at launch when he chose the phone (2026-12-06), not first when the
+        // page boots, so a relaunch by iOS is ready sooner.
+        Task { await NativeSpeaker.shared.prepareIfChosen(why: "launch") }
     }
 
     @objc func status(_ call: CAPPluginCall) {
@@ -81,19 +114,22 @@ public class AgentTTSPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     /// Load the engine if it is on the phone; download it first only with download: true
-    /// (the user's choice in Settings). Resolves at once; progress comes as events.
+    /// (his choice in Settings). Resolves at once; progress comes as events.
     @objc func prepare(_ call: CAPPluginCall) {
         let download = call.getBool("download") ?? false
         let voices = (call.getArray("voices") as? [String]) ?? []
+        let why = call.getString("why") ?? (download ? "download" : "page")
         Task {
-            await NativeSpeaker.shared.prepare(download: download, voices: voices)
+            await NativeSpeaker.shared.prepare(download: download, voices: voices, why: why)
             call.resolve(await NativeSpeaker.shared.status())
         }
     }
 
-    /// Fetch the voice files that are not on the phone yet (the sessions' voices).
+    /// Fetch the voice files that are not on the phone yet (the sessions' voices), and make the
+    /// blends among them (blends: their recipes, [{id, parts}], kept for BgVoice).
     @objc func voices(_ call: CAPPluginCall) {
         let voices = (call.getArray("voices") as? [String]) ?? []
+        NativeSpeaker.noteBlends(call.getArray("blends"))
         Task {
             await NativeSpeaker.shared.wantVoices(voices)
             call.resolve([:])
@@ -107,17 +143,41 @@ public class AgentTTSPlugin: CAPPlugin, CAPBridgedPlugin {
         // The Mac's phonemes of the text (web/phonetts.js synthArgs), and a preface the phone reads.
         let ph = NativeSpeakerPure.validPhonemes(call.getArray("ph"))
         let lead = call.getString("lead")
-        Task {
+        // A blend's recipe (the page's copy of voices.json), kept for BgVoice too.
+        let parts = NativeSpeakerPure.blendParts(call.getArray("parts"))
+        if let v = voice, let p = parts { NativeSpeaker.noteBlend(id: v, parts: p) }
+        // A request the page may stop (cancel): registered before its Task exists, so a cancel
+        // that comes first still stops it before it starts.
+        let id = call.getString("id").flatMap { $0.isEmpty ? nil : String($0.prefix(80)) }
+        let box = id.map { Self.requests.add(id: $0, group: call.getString("group")) }
+        let task = Task {
+            defer { if let id { Self.requests.finish(id: id) } }
             do {
-                let r = try await NativeSpeaker.shared.synthesize(text: text, voice: voice, speed: speed, ph: ph, lead: lead)
+                let r = try await NativeSpeaker.shared.synthesize(text: text, voice: voice, speed: speed, ph: ph, lead: lead, parts: parts)
                 call.resolve(["wav": r.wav.base64EncodedString(), "ms": r.ms, "sec": (r.sec * 100).rounded() / 100, "voice": r.voice,
                               "g2p": r.g2p])
+            } catch is CancellationError {
+                call.reject("cancelled", "ECANCELLED")
             } catch let e as TtsError {
                 call.reject(e.message, e.code)
             } catch {
+                // A Core ML stage that ends with its own error because the request was stopped.
+                if Task.isCancelled { return call.reject("cancelled", "ECANCELLED") }
                 call.reject(String(describing: error).prefix(200).description, "EFAILED")
             }
         }
+        box?.set { task.cancel() }
+    }
+
+    /// Stop sentences the page no longer wants: {id} one request, {group} all of a group.
+    /// Resolves {stopped: [ids]} (those in flight; an unknown id is remembered for a moment in
+    /// case its synthesize is still on the way). Never touches any other request.
+    @objc func cancel(_ call: CAPPluginCall) {
+        var stopped: [String] = []
+        if let id = call.getString("id"), !id.isEmpty, Self.requests.cancel(id: String(id.prefix(80))) { stopped.append(String(id.prefix(80))) }
+        if let g = call.getString("group"), !g.isEmpty { stopped += Self.requests.cancel(group: g) }
+        if !stopped.isEmpty { CAPLog.print("AgentTTS: cancelled \(stopped.count) request(s)") }
+        call.resolve(["stopped": stopped])
     }
 
     @objc func unload(_ call: CAPPluginCall) {
@@ -159,8 +219,13 @@ actor NativeSpeaker {
     private var unloadWhenIdle = false
     private var sizeMB = 0
     private var memoryObserver: NSObjectProtocol?
+    private var foregroundObserver: NSObjectProtocol?
+    /// Blends being made now, by file name (one build per recipe at a time).
+    private var blendTasks: [String: Task<String, Error>] = [:]
+    /// The engine was unloaded by a memory warning: load it again on return to the foreground.
+    private var reloadWanted = false
 
-    // MARK: the user's setting (UserDefaults, so BgVoice can read it with the page frozen)
+    // MARK: his setting (UserDefaults, so BgVoice can read it with the page frozen)
 
     private static let modeKey = "fv.tts.mode"
     private static let britishKey = "fv.tts.british"
@@ -168,7 +233,7 @@ actor NativeSpeaker {
     private static let doneKey = "fv.tts.complete" // the download finished and the model loaded once
 
     /// How the last run ended (read once at first use; NativeSpeakerPure.lastRun). Never rewrites
-    /// the user's setting: a crash of the speech model holds speech on the Mac for this
+    /// his setting (2026-11-19): a crash of the speech model holds speech on the Mac for this
     /// launch only (crashedLastRun); the next launch tries the phone again. An end by iOS with a
     /// sentence in flight (no fault signal: a suspended app reclaimed, memory, an install) is
     /// logged and not counted.
@@ -190,11 +255,11 @@ actor NativeSpeaker {
         return (v, sig)
     }()
     private static var crashedLastRun: Bool { lastRun.verdict == .crashed }
-    /// The Mac speaks for this launch (a crash last run), unless the user chose the phone again since.
+    /// The Mac speaks for this launch (a crash last run), unless he chose the phone again since.
     private static var holdResumed = false
     static var held: Bool { crashedLastRun && !holdResumed }
 
-    /// The mode to speak with now: the user's setting, or the Mac while held. The setting is never changed here.
+    /// The mode to speak with now: his setting, or the Mac while held. His setting is never changed here.
     static var mode: String {
         if held { return "mac" }
         return UserDefaults.standard.string(forKey: modeKey) == "phone" ? "phone" : "mac"
@@ -202,7 +267,7 @@ actor NativeSpeaker {
 
     static var britishMac: Bool { UserDefaults.standard.string(forKey: britishKey) == "mac" }
 
-    /// resume: the user chose "On this phone" again in Settings: the hold after a crash ends now.
+    /// resume: he chose "On this phone" again in Settings: the hold after a crash ends now.
     static func setConfig(mode: String?, british: String?, resume: Bool = false) {
         _ = lastRun
         if resume { holdResumed = true }
@@ -238,16 +303,158 @@ actor NativeSpeaker {
     private func observeMemory() {
         guard memoryObserver == nil else { return }
         memoryObserver = NotificationCenter.default.addObserver(
-            forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: nil
+            forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
         ) { _ in
-            Task { await NativeSpeaker.shared.memoryWarning() }
+            let active = UIApplication.shared.applicationState == .active
+            Task { await NativeSpeaker.shared.memoryWarning(active: active) }
         }
+        // Back in front: an engine iOS made us drop (a memory warning) loads again now, not at
+        // the first sentence (2026-12-06).
+        foregroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
+        ) { _ in
+            Task { await NativeSpeaker.shared.prepareIfChosen(why: "foreground") }
+        }
+    }
+
+    // MARK: blended voices (2026-12-06)
+    // The recipes the page sent ({id: [[voice, weight]]}), kept so BgVoice can make a blend with
+    // the page frozen. A recipe sent with a clip replaces the kept one.
+
+    private static let blendsKey = "fv.tts.blends"
+    private static let blendLock = NSLock()
+
+    nonisolated static func noteBlend(id: String, parts: [BlendPart]) {
+        guard id.hasPrefix("my:") else { return } // an inline "mix:" carries its own
+        blendLock.lock(); defer { blendLock.unlock() }
+        var all = storedBlends()
+        let enc = parts.map { [$0.voice, $0.weight] as [Any] }
+        if let old = all[id] as? [[Any]], NativeSpeakerPure.blendParts(old) == parts { return }
+        all[id] = enc
+        saveBlends(all)
+    }
+
+    /// [{id, parts}] from the page (voices.json "blends" through api/voices).
+    nonisolated static func noteBlends(_ any: Any?) {
+        guard let list = any as? [[String: Any]] else { return }
+        for b in list.prefix(40) {
+            guard let id = b["id"] as? String, let p = NativeSpeakerPure.blendParts(b["parts"]) else { continue }
+            noteBlend(id: id, parts: p)
+        }
+    }
+
+    private static func storedBlends() -> [String: Any] {
+        guard let d = UserDefaults.standard.data(forKey: blendsKey),
+              let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return [:] }
+        return o
+    }
+
+    private static func saveBlends(_ all: [String: Any]) {
+        if let d = try? JSONSerialization.data(withJSONObject: all) { UserDefaults.standard.set(d, forKey: blendsKey) }
+    }
+
+    /// The recipe of a blend voice: an inline "mix:" spec, or a saved blend the page told us of.
+    nonisolated static func recipe(for voice: String?) -> [BlendPart]? {
+        guard let v = voice, NativeSpeakerPure.voiceKind(v) == .blend else { return nil }
+        if v.hasPrefix("mix:") { return NativeSpeakerPure.parseMix(v) }
+        blendLock.lock(); defer { blendLock.unlock() }
+        return NativeSpeakerPure.blendParts(storedBlends()[v])
+    }
+
+    /// The blend's voice file name, made if needed: its parts' files (from the Mac when missing),
+    /// mixed as the bridge mixes them, written once per recipe. Throws EBLEND.
+    func ensureBlend(id: String, parts: [BlendPart]) async throws -> String {
+        guard let dir = Self.chainDir else { throw TtsError(message: "the phone voice is not downloaded", code: "EBLEND") }
+        let name = NativeSpeakerPure.blendFileName(parts)
+        if FileManager.default.fileExists(atPath: dir.appendingPathComponent(name + ".bin").path) { return name }
+        if let t = blendTasks[name] { return try await t.value }
+        let t = Task<String, Error> { try await Self.buildBlend(id: id, parts: parts, name: name, dir: dir) }
+        blendTasks[name] = t
+        defer { blendTasks[name] = nil }
+        return try await t.value
+    }
+
+    private static func buildBlend(id: String, parts: [BlendPart], name: String, dir: URL) async throws -> String {
+        let t0 = Date()
+        let size = NativeSpeakerPure.packFloats * 4
+        var packs: [[Float]] = []
+        var fetched = 0
+        do {
+            for p in parts {
+                let f = dir.appendingPathComponent(p.voice + ".bin")
+                var d = try? Data(contentsOf: f)
+                if d?.count != size {
+                    let got = try await fetchPack(p.voice)
+                    try got.write(to: f, options: .atomic) // also the plain voice's file from now on (the same bytes)
+                    d = got
+                    fetched += 1
+                }
+                guard let fl = d.flatMap(NativeSpeakerPure.floats), fl.count == NativeSpeakerPure.packFloats else {
+                    throw TtsError(message: "the voice file of \(p.voice) is not a Kokoro voice", code: "EBLEND")
+                }
+                packs.append(fl)
+            }
+            guard let m = NativeSpeakerPure.mix(packs, weights: parts.map(\.weight)) else {
+                throw TtsError(message: "the parts of \(id) could not be mixed", code: "EBLEND")
+            }
+            try NativeSpeakerPure.data(m).write(to: dir.appendingPathComponent(name + ".bin"), options: .atomic)
+        } catch let e as TtsError {
+            DispatchQueue.main.async { NativeEventLog.shared.send("blend-failed", ["id": id, "err": e.message.prefix(160).description, "fetched": fetched]) }
+            throw e
+        } catch {
+            let msg = String(describing: error).prefix(160).description
+            DispatchQueue.main.async { NativeEventLog.shared.send("blend-failed", ["id": id, "err": msg, "fetched": fetched]) }
+            throw TtsError(message: msg, code: "EBLEND")
+        }
+        pruneBlends(dir, keep: name)
+        let ms = Int(Date().timeIntervalSince(t0) * 1000)
+        CAPLog.print("AgentTTS: blend \(id) made in \(ms) ms (\(parts.count) parts, \(fetched) fetched from the Mac)")
+        DispatchQueue.main.async {
+            NativeEventLog.shared.send("blend-built", ["ms": ms, "parts": parts.count, "fetched": fetched, "id": id,
+                                                       "recipe": NativeSpeakerPure.recipeKey(parts), "file": name])
+        }
+        return name
+    }
+
+    /// A stock voice's style vectors from the Mac (bridge GET api/voices/pack/<voice>): the
+    /// phone's voice file format, 510 x 256 float32. Never from the internet.
+    private static func fetchPack(_ voice: String) async throws -> Data {
+        guard NativeSpeakerPure.plainName(voice), let base = NativeEventLog.shared.baseURL,
+              let url = URL(string: "api/voices/pack/\(voice)", relativeTo: base) else {
+            throw TtsError(message: "the Mac's address is not known yet", code: "EBLEND")
+        }
+        var r = URLRequest(url: url, timeoutInterval: 20)
+        r.setValue(NativeEventLog.shared.userAgent, forHTTPHeaderField: "User-Agent")
+        let (d, resp) = try await URLSession.shared.data(for: r)
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard code == 200, d.count == NativeSpeakerPure.packFloats * 4 else {
+            throw TtsError(message: "the Mac did not send the voice \(voice) (HTTP \(code), \(d.count) bytes)", code: "EBLEND")
+        }
+        return d
+    }
+
+    /// Keep the 12 newest blend files (0.5 MB each); the one just made always stays.
+    private static func pruneBlends(_ dir: URL, keep: String) {
+        let fm = FileManager.default
+        guard let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
+        let blends = files.filter { $0.lastPathComponent.hasPrefix("blend_") && $0.pathExtension == "bin" && $0.lastPathComponent != keep + ".bin" }
+            .sorted { a, b in
+                let da = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                return da > db
+            }
+        for f in blends.dropFirst(11) { try? fm.removeItem(at: f) }
     }
 
     private func log(_ s: String) { CAPLog.print("AgentTTS: \(s)") }
 
     private func tele(_ ev: String, _ d: [String: Any]) {
-        DispatchQueue.main.async { NativeEventLog.shared.send(ev, d) }
+        DispatchQueue.main.async {
+            var x = d
+            // Loads and unloads carry the app's state (read on the main thread), for why they happened.
+            if ev == "tts-local-load" || ev == "tts-local-unload" { x["appState"] = PushToTalkLink.appState() }
+            NativeEventLog.shared.send(ev, x)
+        }
     }
 
     private func engineEvent() { emit?("engine", engineInfo()) }
@@ -328,12 +535,14 @@ actor NativeSpeaker {
     func status() -> [String: Any] {
         refreshDisk()
         // crashed: the speech model crashed the app last run (held on the Mac for this launch);
-        // ended: iOS ended it mid-sentence (not counted); hold: this shell keeps the user's setting.
+        // ended: iOS ended it mid-sentence (not counted); hold: this shell keeps his setting (2026-11-19).
         return ["engine": engineInfo(), "mode": Self.mode, "crashed": Self.crashedLastRun, "held": Self.held,
                 "ended": Self.lastRun.verdict == .ended, "signal": Int(Self.lastRun.signal), "hold": true, "version": 1]
     }
 
-    func prepare(download: Bool, voices: [String]) {
+    /// why: what asked for it ("launch", "foreground", "boot", "settings", "first-sentence",
+    /// "offline", "retry", "sentence", "bg-sentence"), logged with the load.
+    func prepare(download: Bool, voices: [String], why: String = "page") {
         if manager != nil || task != nil {
             engineEvent()
             if manager != nil { wantVoices(voices) }
@@ -350,16 +559,47 @@ actor NativeSpeaker {
         state = onDisk ? "loading" : "downloading"
         engineEvent()
         unloadWhenIdle = false
-        task = Task { await self.runLoad(download: !onDisk, voices: voices) }
+        reloadWanted = false
+        task = Task { await self.runLoad(download: !onDisk, voices: voices, why: why) }
     }
 
-    private func runLoad(download: Bool, voices: [String]) async {
+    /// Load the model now if he chose the phone and it is on the phone (never downloads): at
+    /// launch, and back in the foreground. Not while held after a crash (mode is then "mac").
+    func prepareIfChosen(why: String) {
+        observeMemory()
+        guard Self.mode == "phone", manager == nil, task == nil, Self.onDisk() else { return }
+        if state == "failed" && why == "foreground" { return } // a failed load waits for Retry, not every return
+        prepare(download: false, voices: [], why: why == "foreground" && reloadWanted ? "foreground after memory warning" : why)
+    }
+
+    /// hw.optional.arm.FEAT_SME (1 or 0), nil when the kernel does not say.
+    static let sme: Int? = {
+        var v: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        return sysctlbyname("hw.optional.arm.FEAT_SME", &v, &size, nil, 0) == 0 ? Int(v) : nil
+    }()
+
+    /// The phone's model id ("iPhone18,2"), for the load event.
+    static let hardware: String = {
+        var u = utsname()
+        uname(&u)
+        return withUnsafeBytes(of: &u.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+    }()
+
+    /// The fp32 vocoder fixes the garbled starts on SME CPUs (NativeSpeakerPure.vocoderFloat32).
+    static var vocoderPrecision: KokoroAneVocoderPrecision {
+        NativeSpeakerPure.vocoderFloat32(sme: sme) ? .float32 : .float16
+    }
+
+    private func runLoad(download: Bool, voices: [String], why: String) async {
         let t0 = Date()
         let before = Self.footprintMB()
+        var precision = Self.vocoderPrecision
         do {
             if download {
                 log("downloading Kokoro to \(Self.root?.path ?? "?")")
-                _ = try await KokoroAneResourceDownloader.ensureModels(variant: .english) { p in
+                let extra: Set<String> = precision == .float32 ? [ModelNames.KokoroAne.vocoderFloat32] : []
+                _ = try await KokoroAneResourceDownloader.ensureModels(variant: .english, additionalModelNames: extra) { p in
                     Task { await NativeSpeaker.shared.downloadProgress(p.fractionCompleted * 0.85) }
                 }
                 try await KokoroAneResourceDownloader.ensureG2PAssets { p in
@@ -371,8 +611,19 @@ actor NativeSpeaker {
                 progress = 1
                 engineEvent()
             }
-            let m = KokoroAneManager(variant: .english)
-            try await m.initialize()
+            // A phone that downloaded before the fp32 vocoder fetches it here (49 MB, once, inside
+            // initialize). If that fails (offline), it speaks with the fp16 one for now: the old
+            // sound rather than no phone voice; the next load tries again.
+            var m = KokoroAneManager(variant: .english, vocoderPrecision: precision)
+            do {
+                try await m.initialize()
+            } catch let e where precision == .float32 && !(e is CancellationError) {
+                log("the fp32 vocoder did not load (\(e)), using fp16 for now")
+                tele("tts-local-vocoder-fallback", ["error": String(describing: e).prefix(160).description])
+                precision = .float16
+                m = KokoroAneManager(variant: .english, vocoderPrecision: .float16)
+                try await m.initialize()
+            }
             // One short sentence, so "ready" means the first real one is not the slow one.
             let w0 = Date()
             _ = try await m.synthesizeDetailed(text: "Ready.", voice: NativeSpeakerPure.defaultVoice, speed: 1)
@@ -383,9 +634,10 @@ actor NativeSpeaker {
             state = "ready"
             error = nil
             let ms = Int(Date().timeIntervalSince(t0) * 1000)
-            log("ready in \(ms) ms (download: \(download), first sentence \(warmMs) ms, memory \(before) -> \(Self.footprintMB()) MB, disk \(sizeMB) MB)")
+            log("ready in \(ms) ms (\(why), download: \(download), first sentence \(warmMs) ms, memory \(before) -> \(Self.footprintMB()) MB, disk \(sizeMB) MB)")
             tele("tts-local-load", ["ms": ms, "download": download, "warmMs": warmMs, "memBeforeMB": before,
-                                    "memAfterMB": Self.footprintMB(), "diskMB": sizeMB])
+                                    "memAfterMB": Self.footprintMB(), "diskMB": sizeMB, "why": why,
+                                    "vocoder": precision.rawValue, "sme": Self.sme ?? -1, "hw": Self.hardware])
         } catch {
             let ns = error as NSError
             let network = ns.domain == NSURLErrorDomain || "\(error)".contains("NSURLErrorDomain") || error is DownloadError
@@ -395,7 +647,7 @@ actor NativeSpeaker {
             log("failed: \(error)")
             // Files that were never known whole and do not load: gone, so Retry fetches them again.
             if !UserDefaults.standard.bool(forKey: Self.doneKey) && !network && Self.filesPresent() { Self.deleteFiles() }
-            tele("tts-local-load", ["ok": false, "download": download, "error": String(describing: error).prefix(200).description])
+            tele("tts-local-load", ["ok": false, "download": download, "why": why, "error": String(describing: error).prefix(200).description])
         }
         task = nil
         engineEvent()
@@ -413,8 +665,15 @@ actor NativeSpeaker {
 
     /// The voice files for these voices, fetched if missing (3 MB each, kept as 0.5 MB), so a
     /// session's first sentence does not wait for one and works without any network later.
+    /// Blends among them (2026-12-06) are made now, their parts fetched from the Mac.
     func wantVoices(_ voices: [String]) {
-        guard let dir = Self.chainDir, manager != nil else { return }
+        guard let dir = Self.chainDir, Self.onDisk() else { return }
+        for v in Set(voices) where NativeSpeakerPure.voiceKind(v) == .blend {
+            guard let parts = Self.recipe(for: v),
+                  parts.allSatisfy({ [.american, .british].contains(NativeSpeakerPure.voiceKind($0.voice)) }) else { continue }
+            Task { _ = try? await self.ensureBlend(id: v, parts: parts) }
+        }
+        guard manager != nil else { return }
         let plain = Set(voices.filter { [.american, .british].contains(NativeSpeakerPure.voiceKind($0)) }).sorted()
         guard !plain.isEmpty else { return }
         Task.detached(priority: .utility) {
@@ -432,6 +691,7 @@ actor NativeSpeaker {
         unloadWhenIdle = false
         state = Self.onDisk() ? "downloaded" : "absent"
         log("unloaded (\(why)), memory \(Self.footprintMB()) MB")
+        tele("tts-local-unload", ["why": why, "memMB": Self.footprintMB()])
         engineEvent()
     }
 
@@ -453,12 +713,26 @@ actor NativeSpeaker {
         engineEvent()
     }
 
-    private func memoryWarning() async {
+    /// iOS asks for memory back: the engine goes (else iOS may end the whole app), and comes back
+    /// on return to the foreground, or in 30 s when the warning came with the app in front.
+    private func memoryWarning(active: Bool) async {
         guard manager != nil || task != nil else { return }
         log("memory warning at \(Self.footprintMB()) MB")
-        tele("tts-local-memory", ["loaded": manager != nil, "memMB": Self.footprintMB()])
+        tele("tts-local-memory", ["loaded": manager != nil, "memMB": Self.footprintMB(), "active": active])
+        reloadWanted = Self.mode == "phone"
         if task != nil { unloadWhenIdle = true; return }
         await unload(why: "memory warning")
+        if active && reloadWanted {
+            Task {
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                await self.reloadAfterWarning()
+            }
+        }
+    }
+
+    private func reloadAfterWarning() {
+        guard reloadWanted, manager == nil, task == nil else { return }
+        prepare(download: false, voices: [], why: "after memory warning")
     }
 
     // MARK: synthesize
@@ -468,23 +742,33 @@ actor NativeSpeaker {
     /// ph: the Mac's phonemes of the text (else the ones kept for it, if any); lead: a preface
     /// before it that the phone reads itself. g2p in the result: "mac" when spoken from the Mac's
     /// phonemes, "phone" when the phone's own step read the text (none, or they failed).
+    /// parts: a blend's recipe (else the kept one, Self.recipe); the blend is made (or reused)
+    /// and spoken as a plain voice. EBLEND when its recipe is unknown or it cannot be made.
     func synthesize(text: String, voice: String?, speed: Double?, background: Bool = false,
-                    ph: [String]? = nil, lead: String? = nil) async throws
+                    ph: [String]? = nil, lead: String? = nil, parts: [BlendPart]? = nil) async throws
         -> (wav: Data, ms: Int, sec: Double, voice: String, g2p: String) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { throw TtsError(message: "text is empty", code: "EINVAL") }
+        try Task.checkCancellation() // stopped before it started (cancel): never reaches the engine
         let v = (voice?.isEmpty == false) ? voice! : NativeSpeakerPure.defaultVoice
-        guard [.american, .british].contains(NativeSpeakerPure.voiceKind(v)) else {
+        let kind = NativeSpeakerPure.voiceKind(v)
+        var recipe: [BlendPart]?
+        if kind == .blend {
+            guard let r = parts ?? Self.recipe(for: v) else {
+                throw TtsError(message: "the phone does not know the recipe of \(v)", code: "EBLEND")
+            }
+            guard r.allSatisfy({ [.american, .british].contains(NativeSpeakerPure.voiceKind($0.voice)) }) else {
+                throw TtsError(message: "the phone does not make a part of \(v)", code: "EVOICE")
+            }
+            recipe = r
+        } else if ![.american, .british].contains(kind) {
             throw TtsError(message: "the phone does not make the voice \(v)", code: "EVOICE")
         }
         guard let m = manager else {
-            if task == nil && Self.onDisk() { prepare(download: false, voices: [v]) }
+            if task == nil && Self.onDisk() { prepare(download: false, voices: [v], why: background ? "bg-sentence" : "sentence") }
             throw TtsError(message: "the phone voice is \(state == "loading" ? "loading" : "not ready")", code: "ENOTREADY")
         }
-        _ = Self.lastRun // the last run's marks are read before this run's are written
-        TtsFaultMark.arm()
         busy += 1
-        UserDefaults.standard.set(true, forKey: Self.inflightKey)
         defer {
             busy -= 1
             if busy == 0 {
@@ -492,6 +776,13 @@ actor NativeSpeaker {
                 if unloadWhenIdle { Task { await self.unload(why: "memory warning (after use)") } }
             }
         }
+        // A blend: its voice file (made once per recipe, its parts from the Mac).
+        var pack = v
+        if let r = recipe { pack = try await ensureBlend(id: v, parts: r) }
+        try Task.checkCancellation() // stopped while its blend was made: the blend is kept, the sentence is not
+        _ = Self.lastRun // the last run's marks are read before this run's are written
+        TtsFaultMark.arm()
+        UserDefaults.standard.set(true, forKey: Self.inflightKey)
         let t0 = Date()
         #if DEBUG
         if Self.selftestFault == "error" { throw TtsError(message: "selftest: engine error", code: "EFAILED") }
@@ -512,7 +803,7 @@ actor NativeSpeaker {
                 }
                 for p in passes {
                     try Task.checkCancellation()
-                    let r = try await m.synthesizeFromPhonemesDetailed(p, voice: v, speed: spd)
+                    let r = try await m.synthesizeFromPhonemesDetailed(p, voice: pack, speed: spd)
                     samples += r.samples
                     rate = r.sampleRate
                 }
@@ -520,13 +811,15 @@ actor NativeSpeaker {
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
+                if Task.isCancelled { throw CancellationError() } // stopped, not a failure: no second try from the text
                 samples = []
                 log("the Mac's phonemes failed, reading the text: \(error)")
-                tele("tts-local-ph-failed", ["err": String(describing: error).prefix(120).description, "voice": v])
+                tele("tts-local-ph-failed", ["err": String(describing: error).prefix(120).description, "voice": recipe != nil ? "blend" : v])
             }
         }
         if samples.isEmpty {
-            let r = try await m.synthesizeDetailed(text: t, voice: v, speed: spd)
+            try Task.checkCancellation()
+            let r = try await m.synthesizeDetailed(text: t, voice: pack, speed: spd)
             samples = r.samples
             rate = r.sampleRate
             g2p = "phone"
@@ -535,8 +828,10 @@ actor NativeSpeaker {
         let ms = Int(Date().timeIntervalSince(t0) * 1000)
         let sec = Double(samples.count) / Double(rate)
         if background {
-            tele("tts-local", ["ms": ms, "chars": t.count, "voice": v, "cached": false, "where": "phone", "bg": true,
-                               "sec": (sec * 100).rounded() / 100, "g2p": g2p])
+            var d: [String: Any] = ["ms": ms, "chars": t.count, "voice": recipe != nil ? "blend" : v, "cached": false, "where": "phone", "bg": true,
+                                    "sec": (sec * 100).rounded() / 100, "g2p": g2p]
+            if recipe != nil { d["blend"] = v }
+            tele("tts-local", d)
         }
         return (NativeSpeakerPure.wav(samples: samples, sampleRate: rate), ms, sec, v, g2p)
     }
@@ -545,9 +840,10 @@ actor NativeSpeaker {
 
     /// One sentence for BgVoice, made on the phone when Settings > Voice says so and it can:
     /// done(wav) on any thread, or done(nil): ask the bridge as before (the setting is "mac",
-    /// a blended or foreign voice, the model not loaded, an error, or slower than 10 s).
+    /// a foreign voice or a blend it cannot make, the model not loaded, an error, or slower than 10 s).
     nonisolated static func backgroundClip(text: String, voice: String?, speed: Double, done: @escaping (Data?) -> Void) {
-        guard case .phone(let v) = NativeSpeakerPure.route(mode: mode, state: "ready", voice: voice, britishMac: britishMac) else {
+        guard case .phone(let v) = NativeSpeakerPure.route(mode: mode, state: "ready", voice: voice, britishMac: britishMac,
+                                                           blend: recipe(for: voice)) else {
             return done(nil)
         }
         let lock = NSLock()
@@ -563,12 +859,13 @@ actor NativeSpeaker {
         }
     }
 
-    /// No service (no mobile signal): BgVoice could not get a sentence from the Mac, so it is
+    /// No service (2026-11-13, driving): BgVoice could not get a sentence from the Mac, so it is
     /// made here when the phone voice is on the phone, whatever the setting (the same model and
     /// voice ids, so the voice does not change). A model on disk but not loaded is loaded for it.
-    /// done(nil) when it cannot (not downloaded, a blended or foreign voice, a failure, 20 s).
+    /// done(nil) when it cannot (not downloaded, a foreign voice or a blend it cannot make, a failure, 20 s).
     nonisolated static func offlineClip(text: String, voice: String?, speed: Double, done: @escaping (Data?) -> Void) {
-        guard onDisk(), case .phone(let v) = NativeSpeakerPure.route(mode: "phone", state: "ready", voice: voice, britishMac: false) else {
+        guard onDisk(), case .phone(let v) = NativeSpeakerPure.route(mode: "phone", state: "ready", voice: voice, britishMac: false,
+                                                                     blend: recipe(for: voice)) else {
             return done(nil)
         }
         let lock = NSLock()

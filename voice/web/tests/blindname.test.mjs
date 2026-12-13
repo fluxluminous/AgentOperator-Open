@@ -37,9 +37,9 @@ test("no reason is both blind and sighted", () => {
 test("the line: the name, short", () => {
   assert.equal(NAME_LINE, "{name}.");
   assert.equal(nameLine("Operator"), "Operator.");
-  assert.equal(nameLine("  Atlas Bot "), "Atlas Bot.");
+  assert.equal(nameLine("  Fit Bot "), "Fit Bot.");
   assert.equal(nameLine("Ready?"), "Ready?"); // a name's own end mark is kept, never doubled
-  assert.equal(nameLine("Dr. Quill."), "Dr. Quill.");
+  assert.equal(nameLine("Dr. Who."), "Dr. Who.");
 });
 
 test("\"Hey X\" and an agent's switch arrive silently: waiting replies keep their place; every other switch plays them", () => {

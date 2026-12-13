@@ -4,8 +4,49 @@ import { clientInfo } from "./clientinfo.js";
 import { backoffMs, connectTimeoutMs, FG_DEBOUNCE_MS, FG_PONG_MS, FG_RELOAD_MS, FG_RETRY_MS, HEARTBEAT_TICK_MS, linkState, PING_EVERY_MS, pongMissing, pongOverdue, reconnectAction, watchdogStep } from "./reconnect.js";
 
 
-async function req(method, path, { json, body, signal, raw = false } = {}) {
-  const init = { method, signal, headers: {} };
+// A REQUEST THAT HANGS FOREVER (Dec 10, 11:15 AM, bluemac's Mac app on "Starting..." with no
+// sessions): boot() waits for its first reads (sessions, voices, pins, settings) and none of them
+// had a timeout, so one request on a dead connection held the whole start, and the 15 s and 20 s
+// refreshes were only set up after it. Every GET without its own signal now gives up after
+// GET_TIMEOUT_MS: the aborted request lets WebKit drop its connection and the caller retries.
+export const GET_TIMEOUT_MS = 20000;
+/** An AbortSignal that fires after ms (AbortSignal.timeout where the WebView has it). */
+export function timeoutSignal(ms) {
+  if (typeof AbortSignal !== "undefined" && AbortSignal.timeout) return AbortSignal.timeout(ms);
+  if (typeof AbortController === "undefined") return undefined;
+  const ctl = new AbortController();
+  setTimeout(() => ctl.abort(), ms);
+  return ctl.signal;
+}
+// When the bridge last answered an HTTP request of this page (any status: an answer proves the
+// connection works). The stall watch (stallwatch.js) reads it.
+let answeredAt = 0;
+export const lastAnswerAt = () => answeredAt;
+export function noteAnswer(at = Date.now()) {
+  answeredAt = Math.max(answeredAt, at);
+}
+
+// A PAIRED DEVICE NAMES ITSELF ON HIS SENDS (L-203 step 2, Dec 12, 2026): the token pairing gave this
+// page (approvals.js keeps it under the same key) goes in the Authorization header of every request
+// that records his words (send, feedback, a round's answer, a loop dismissal), so the bridge can
+// record the send as from a paired device (bridge sendorigin.py). Nothing is refused without it: an
+// unpaired page sends as before and is only logged. Never in a URL or a log.
+export const DEVICE_TOKEN_KEY = "agentoperator.deviceToken"; // = approvals.js TOKEN_KEY (pinned by a test)
+/** {Authorization} for a paired page, else {}. */
+export function pairedAuth(storage = globalThis.localStorage) {
+  let t = "";
+  try {
+    t = (storage && storage.getItem(DEVICE_TOKEN_KEY)) || "";
+  } catch {}
+  return t ? { Authorization: `Device ${t}` } : {};
+}
+/** fetch init with pairedAuth() added to its headers (a caller's own Authorization wins). */
+export function withPairedAuth(init = {}, storage = globalThis.localStorage) {
+  return { ...init, headers: { ...pairedAuth(storage), ...(init.headers || {}) } };
+}
+
+async function req(method, path, { json, body, signal, raw = false, headers = null } = {}) {
+  const init = { method, signal: signal ?? (method === "GET" ? timeoutSignal(GET_TIMEOUT_MS) : undefined), headers: { ...(headers || {}) } };
   if (json !== undefined) {
     init.headers["Content-Type"] = "application/json";
     init.body = JSON.stringify(json);
@@ -13,6 +54,7 @@ async function req(method, path, { json, body, signal, raw = false } = {}) {
     init.body = body;
   }
   const res = await fetch(path, init);
+  noteAnswer();
   if (!res.ok) {
     let detail = "";
     let parsed = null;
@@ -41,6 +83,24 @@ async function req(method, path, { json, body, signal, raw = false } = {}) {
 
 const enc = encodeURIComponent;
 
+// A REQUEST THAT NEVER ANSWERS (Dec 6, 2:22 PM): the page's link to the Mac went dead without an
+// error (no request of the page reached the bridge from 2:21:40 to 2:24:19), and the check of his
+// words (api/stt) waited with no end: no retry, no "Kept" line, his two messages shown as if sent.
+// A final transcription now gives up after these, so the retry (withNetworkRetry) takes over on a
+// fresh connection and his bubble says it is kept. Partials and standby checks are unchanged.
+export const STT_TEXT_TIMEOUT_MS = 20000; // words from the phone: the bridge only matches wake phrases
+export const STT_AUDIO_TIMEOUT_MS = 90000; // audio: the Mac transcribes it (a long clip under load)
+// A long hold (2026-12-10: a held button never ends on silence, up to 30 minutes) is a big clip:
+// 32 bytes a ms at 16 kHz, 57 MB for 30 minutes, which needs time to go up and to be transcribed
+// (about 1 s per 13 s of audio on redmac under load). So a final clip gets one more second per
+// second of audio over the 90 s, never a timeout that retries a long message forever.
+export function sttAudioTimeoutMs(bytes) {
+  const n = Number(bytes);
+  return STT_AUDIO_TIMEOUT_MS + (Number.isFinite(n) && n > 0 ? Math.round(n / 32) : 0);
+}
+const sttTimeout = (ms) => (typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(ms) : undefined);
+const finalTimeout = (purpose, bytes = 0) => (purpose === "partial" || purpose === "wake" ? undefined : sttTimeout(sttAudioTimeoutMs(bytes)));
+
 // Response shapes (bridge/app, verified live):
 //   GET /api/sessions                 -> bare list of roster rows (always has `attachable`)
 //   GET /api/sessions/{id}/transcript -> bare list of {role, text, ts}; ts is an ISO 8601 string
@@ -61,20 +121,30 @@ export const api = {
     return req("POST", "api/sessions", { json: body });
   },
   attach(id) {
-    return req("POST", `api/sessions/${enc(id)}/attach`);
+    // boot() waits for this when it reopens his last session: never forever (Dec 10)
+    return req("POST", `api/sessions/${enc(id)}/attach`, { signal: timeoutSignal(GET_TIMEOUT_MS) });
   },
   detach(id) {
     return req("POST", `api/sessions/${enc(id)}/detach`);
   },
   /** utteranceId: one id per recording; the bridge ignores a repeat of the same id.
    *  messageId: one id per message (typed or spoken); the bridge never types an id twice.
-   *  A post that hangs gives up after 20 s (the outbox posts it again, same id). */
-  send(id, text, utteranceId = null, attachments = [], messageId = null) {
+   *  A post that hangs gives up after 20 s (the outbox posts it again, same id); signal: the
+   *  outbox's own end for this attempt (delivery.js SEND_TIMEOUT_MS, 8 s), used instead.
+   *  brief: a "Briefly" message (the bridge adds the one-line note, bridge/app/brief.py).
+   *  saidAt: when he said or typed it (ms); a message that arrives late is dated for the session
+   *  (bridge/app/latenote.py). An older bridge ignores it.
+   *  talkAt: when his talk or typing for it began (ms): the bridge's send cut starts there, so a
+   *  reply that came while he was recording is not before his message (bridge pilesum.py sent_cut). */
+  send(id, text, utteranceId = null, attachments = [], messageId = null, { brief = false, saidAt = null, talkAt = null, signal = null } = {}) {
     const json = { text };
     if (utteranceId) json.utterance_id = utteranceId;
     if (messageId) json.message_id = messageId;
     if (attachments.length) json.attachments = attachments;
-    return req("POST", `api/sessions/${enc(id)}/send`, { json, signal: AbortSignal.timeout?.(20000) });
+    if (brief) json.brief = true;
+    if (Number.isFinite(saidAt) && saidAt > 0) json.said_at = Math.round(saidAt);
+    if (Number.isFinite(talkAt) && talkAt > 0) json.talk_at = Math.round(talkAt);
+    return req("POST", `api/sessions/${enc(id)}/send`, { json, signal: signal || timeoutSignal(20000), headers: pairedAuth() });
   },
   /** What became of these messages: {items: {id: {state, code, reason, turn_id, session_id, ahead}}}.
    *  An old bridge answers 404 (no delivery truth: accepted counts as delivered). */
@@ -119,6 +189,14 @@ export const api = {
     fd.append("file", file, file.name || "upload");
     return req("POST", `api/upload?session_id=${enc(sessionId || "unsorted")}`, { body: fd });
   },
+  /** A feedback note (feedback.js, bridge feedback.py): his words and what the app showed. */
+  feedback(body) {
+    return req("POST", "api/feedback", { json: body, headers: pairedAuth() });
+  },
+  /** {makers}: whether a customer's install offers a copy of a note to the makers (feedback.py). */
+  feedbackOptions() {
+    return req("GET", "api/feedback/options", { headers: pairedAuth() });
+  },
   fleetUpdates() {
     return req("GET", "api/fleet/updates");
   },
@@ -136,6 +214,21 @@ export const api = {
   },
   pins() {
     return req("GET", "api/roster/pins");
+  },
+  /** The fleet's names list for the phone's transcriber (dictnames.js): {ok, names, count}. */
+  dictationNames() {
+    return req("GET", "api/dictation-names");
+  },
+  /** The dictionary screen (dictscreen.js, bridge app/dictionary.py): {ok, entries: [{heard, meant, learned}]}. */
+  dictionary() {
+    return req("GET", "api/dictionary");
+  },
+  /** Add to the dictionary: {heard, meant, learned} -> {ok, meant, heard, note?}. */
+  dictionaryAdd(body) {
+    return req("POST", "api/dictionary", { json: body });
+  },
+  dictionaryRemove(body) {
+    return req("POST", "api/dictionary/remove", { json: body });
   },
   /** Settings shared through the bridge (settings.js): {schema, scopes}. */
   settings() {
@@ -168,8 +261,8 @@ export const api = {
   cancelRename(id) {
     return req("DELETE", `api/sessions/${enc(id)}/rename`);
   },
-  setActiveDevice(device_id, name) {
-    return req("POST", "api/device/active", { json: { device_id, name } });
+  setActiveDevice(device_id, name, kind = "") {
+    return req("POST", "api/device/active", { json: { device_id, name, ...(kind ? { kind } : {}) } });
   },
   activeDevice() {
     return req("GET", "api/device/active");
@@ -177,14 +270,45 @@ export const api = {
   deviceHello(report) {
     return req("POST", "api/device/hello", { json: report });
   },
-  activity(client, recording) {
-    return req("POST", "api/activity", { json: { client, recording } });
+  activity(client, recording, voice, talk) {
+    return req("POST", "api/activity", { json: { client, recording, ...(voice == null ? {} : { voice }), ...(talk == null ? {} : { talk }) } });
+  },
+  /** His "Update now" while a deploy waits for its quiet gap (deploywait.js): a paired device only. */
+  releaseDeploy(client, auth) {
+    return req("POST", "api/deploy/release", { json: { client }, headers: auth });
   },
   clientLog(body) {
-    return req("POST", "api/clientlog", { json: body });
+    // A post that hangs would hold its batch forever (neither sent nor kept): it fails after 15 s,
+    // so the batch goes back into the backlog and is sent once the link is back (Dec 10).
+    return req("POST", "api/clientlog", { json: body, signal: timeoutSignal(15000) });
+  },
+  /** A batch of the spoken log (spokenlog.js): {device, version, dropped, recs}. Its own endpoint,
+   *  never client.log: the records carry the words said (bridge spokenlog.py). */
+  spoken(body) {
+    return req("POST", "api/spoken", { json: body });
   },
   receipts(id) {
     return req("GET", `api/sessions/${enc(id)}/receipts`);
+  },
+  /** Every session's receipts in one request (bridge receipts.py latest; Lightning round's
+   *  backlog). etag: the last answer's; unchanged since: {status: 304}. Else {status: 200, etag,
+   *  version, sessions: {sid: rows}} (rows as receipts(id)). An error throws (err.status 404: a
+   *  bridge without the route). */
+  async receiptsLatest(etag = "") {
+    const res = await fetch("api/receipts/latest", {
+      headers: etag ? { "If-None-Match": etag } : {},
+      cache: "no-store", // our own If-None-Match, so a 304 reaches us (not the browser's cache)
+      signal: AbortSignal.timeout?.(15000),
+    });
+    noteAnswer();
+    if (res.status === 304) return { status: 304, etag };
+    if (!res.ok) {
+      const err = new Error(`GET api/receipts/latest failed (${res.status})`);
+      err.status = res.status;
+      throw err;
+    }
+    const j = await res.json();
+    return { status: 200, etag: res.headers.get("etag") || "", version: j?.version || "", sessions: j?.sessions || {}, unheard: j?.unheard || null };
   },
   receipt(id, body) {
     return req("POST", `api/sessions/${enc(id)}/receipts`, { json: body });
@@ -200,7 +324,7 @@ export const api = {
     fd.append("file", wav, "speech.wav");
     if (meta) fd.append("meta", JSON.stringify(meta)); // a final utterance: the bridge keeps the clip
     if (purpose) fd.append("purpose", purpose); // "partial": a live partial, skipped while a final waits
-    const data = await req("POST", "api/stt", { body: fd, signal });
+    const data = await req("POST", "api/stt", { body: fd, signal: signal ?? finalTimeout(purpose, wav?.size) });
     return (typeof data === "string" ? data : data?.text || "").trim();
   },
   /** Speech to text with wake phrases: {text, wake}. purpose "wake" (standby): the bridge
@@ -212,7 +336,7 @@ export const api = {
     if (meta) fd.append("meta", JSON.stringify(meta));
     if (purpose) fd.append("purpose", purpose);
     if (wake) fd.append("wake", JSON.stringify(wake));
-    const data = await req("POST", "api/stt", { body: fd, signal });
+    const data = await req("POST", "api/stt", { body: fd, signal: signal ?? finalTimeout(purpose, wav?.size) });
     return { text: String(data?.text || "").trim(), wake: data?.wake || null, near: data?.near || null, relay: data?.relay || null };
   },
   /** As sttWake, for words already transcribed on the phone (phonestt.js): only the text goes
@@ -225,7 +349,7 @@ export const api = {
     if (meta) fd.append("meta", JSON.stringify(meta));
     if (purpose) fd.append("purpose", purpose);
     if (wake) fd.append("wake", JSON.stringify(wake));
-    const data = await req("POST", "api/stt", { body: fd, signal });
+    const data = await req("POST", "api/stt", { body: fd, signal: signal ?? sttTimeout(STT_TEXT_TIMEOUT_MS) });
     return { text: String(data?.text || "").trim(), wake: data?.wake || null, near: data?.near || null, relay: data?.relay || null };
   },
   /** Keep a phone-transcribed clip on the Mac for checking (bridge sttdebug.py, the last 20,
@@ -257,9 +381,10 @@ export const api = {
     const res = await req("POST", "api/voices/blend", { json: { parts }, signal, raw: true });
     return res.blob();
   },
-  /** Text to speech. Returns an audio Blob. */
-  async tts(text, voice, speed, signal) {
-    const res = await req("POST", "api/tts", { json: { text, voice, speed }, signal, raw: true });
+  /** Text to speech. Returns an audio Blob. said: the spoken log's id of the line it is for (the
+   *  bridge's record of the clip carries it, spokenlog.js), when known. */
+  async tts(text, voice, speed, signal, said = null) {
+    const res = await req("POST", "api/tts", { json: { text, voice, speed, path: said ? "page" : "page-ahead", ...(said ? { said } : {}) }, signal, raw: true });
     const blob = await res.blob();
     try {
       // How long the Mac took and whether it was made, joined or kept (proxy.py synth).
@@ -289,7 +414,7 @@ export function streamUrl(id) {
  * | stale {reason, silentMs} | stall-ridden {ms, revived?} | reconnect {reason}
  * | connect-timeout {ms} | dead {reason, ms} (the foreground watchdog gave up: reload the page).
  *
- * Make before break: a socket in doubt (a ping unanswered) is not closed. It is
+ * Make before break (2026-11-19): a socket in doubt (a ping unanswered) is not closed. It is
  * kept as the spare while a replacement connects beside it; whichever answers first stays and
  * the other is dropped, so only one socket ever delivers events. "closed" is said when the
  * socket really closed or its ping went unanswered for PONG_LIMIT_MS (since: when the silence
@@ -387,7 +512,7 @@ export class BridgeStream {
   _connect() {
     if (this.closed) return;
     // One socket at a time delivers events: an older one still connecting or half-open would
-    // deliver every event twice (seen in a phone log). The spare only waits, and is dropped
+    // deliver every event twice (seen 2026-11-09 00:50). The spare only waits, and is dropped
     // the moment this one opens.
     this._detach();
     clearTimeout(this._timer);
@@ -402,7 +527,7 @@ export class BridgeStream {
     this._connectAt = Date.now();
     this._connMs = connectTimeoutMs(this.retry);
     // A connect attempt can hang in CONNECTING with no event at all (iPhone, back from
-    // another app): give up on it and try again.
+    // another app, 2026-11-09 14:27): give up on it and try again.
     this._connTimer = setTimeout(() => {
       if (this.ws !== ws || ws.readyState !== 0) return;
       this.onStatus("connect-timeout", { ms: Date.now() - this._connectAt });
@@ -531,7 +656,7 @@ export class BridgeStream {
 
   /** Every second: a ping every 5 s on the live socket; a ping unanswered for 10 s (two more
    * went out meanwhile) means the link is dead. Not 3 s any more: on a relayed path the line
-   * stalls for seconds and comes back. */
+   * stalls for seconds and comes back (2026-11-19). */
   _heartbeat() {
     clearInterval(this._hb);
     this._hb = setInterval(() => this._beat(), HEARTBEAT_TICK_MS);
@@ -615,7 +740,9 @@ export class BridgeStream {
   _scheduleReconnect() {
     if (this.closed) return;
     clearTimeout(this._timer);
-    const delay = backoffMs(this.retry++); // quick return after a bridge restart
+    const n = this.retry++;
+    const delay = backoffMs(n); // quick return after a bridge restart
+    this.onStatus("retry", { n: n + 1, ms: delay, downMs: this._closedAt ? Date.now() - this._closedAt : 0 }); // every retry is logged (A10)
     this._timer = setTimeout(() => this._connect(), delay);
   }
 

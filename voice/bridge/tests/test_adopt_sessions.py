@@ -26,7 +26,7 @@ def row(sid, name, last, **kw):
 
 LIST = {"machine": "x", "checked": True, "sessions": [
     row(SID2, "Older", 100),
-    row(SID, "Trail News", 300),
+    row(SID, "Tide OS", 300),
     row(SID3, "Desk", 200, open=True, where="desktop", addable=False,
         reason="It is open in the Claude desktop app right now. Quit the Claude desktop app, then add it."),
 ]}
@@ -56,7 +56,7 @@ def test_list_is_newest_first_with_open_ones_marked(client):  # noqa: F811
     assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
     body = r.json()
     assert body["machine"] == m.machine and body["checked"] is True
-    assert [s["name"] for s in body["sessions"]] == ["Trail News", "Desk", "Older"]
+    assert [s["name"] for s in body["sessions"]] == ["Tide OS", "Desk", "Older"]
     desk = body["sessions"][1]
     assert desk["open"] is True and desk["addable"] is False and "Claude desktop app" in desk["reason"]
     (call,) = f.calls
@@ -84,14 +84,14 @@ def test_list_leaves_out_the_bridges_own_chats_and_internal_folders(client):  # 
 
 def test_list_on_another_mac_goes_over_ssh(client):  # noqa: F811
     c, m = client
-    m.hosts_loader = lambda: {"workmac": "workmac@workmac"}
+    m.hosts_loader = lambda: {"bluemac": "bluemac@bluemac"}
     _, hdr = paired(c)
     f = FakeFleet(c, {"checked": False, "sessions": [row(SID, "Remote", 1, addable=False, open=None,
                                                          reason="Could not check")]})
     try:
-        body = c.get("/api/adoptable", params={"machine": "workmac"}, headers=hdr).json()
-        assert body["machine"] == "workmac" and body["checked"] is False
-        assert f.calls[-1]["target"] == "workmac@workmac" and f.calls[-1]["args"] == ["adoptable"]
+        body = c.get("/api/adoptable", params={"machine": "bluemac"}, headers=hdr).json()
+        assert body["machine"] == "bluemac" and body["checked"] is False
+        assert f.calls[-1]["target"] == "bluemac@bluemac" and f.calls[-1]["args"] == ["adoptable"]
         assert c.get("/api/adoptable", params={"machine": "nomac"}, headers=hdr).status_code == 404
     finally:
         cleanup(c)
@@ -100,23 +100,23 @@ def test_list_on_another_mac_goes_over_ssh(client):  # noqa: F811
 def test_paired_add_runs_fleet_adopt_and_logs_the_device(client):  # noqa: F811
     c, m = client
     dev, hdr = paired(c)
-    f = FakeFleet(c, {"adopted": "Trail-News", "claude_name": "Trail News", "session_id": SID, "was": SID,
-                      "pane": "%4", "cwd": "/Users/me/code/trail-news", "permission_mode": "default",
+    f = FakeFleet(c, {"adopted": "Tide-OS", "claude_name": "Tide OS", "session_id": SID, "was": SID,
+                      "pane": "%4", "cwd": "/Users/me/code/flow", "permission_mode": "default",
                       "auth": "login", "remote_control": True})
     m.remote_cache[m.machine] = {"ts": 9e12}
     try:
-        r = c.post("/api/adopt", json={"session_id": SID, "name": "Trail News"}, headers=hdr)
+        r = c.post("/api/adopt", json={"session_id": SID, "name": "Tide OS"}, headers=hdr)
     finally:
         cleanup(c)
     assert r.status_code == 201, r.text
     b = r.json()
-    assert b["added"] is True and b["created"] == "Trail News" and b["persona"] == "Trail-News"
+    assert b["added"] is True and b["created"] == "Tide OS" and b["persona"] == "Tide-OS"
     assert b["session_id"] == SID and b["machine"] == m.machine and b["remote_control"] is True
     (call,) = f.calls
     assert call["args"] == ["adopt", SID] and call["target"] is None
     (log,) = [json.loads(x) for x in newagent.APPROVALS_LOG.read_text().splitlines()]
     assert log["kind"] == "adopt_session" and log["answered_via"] == "app"
-    assert log["device"] == {"id": dev["id"], "name": "iPhone"} and "Trail News" in log["question"]
+    assert log["device"] == {"id": dev["id"], "name": "iPhone"} and "Tide OS" in log["question"]
     assert hdr["Authorization"].split()[1] not in newagent.APPROVALS_LOG.read_text()
 
 
@@ -128,7 +128,7 @@ def test_an_open_session_is_refused_in_plain_words(client):  # noqa: F811
     try:
         r = c.post("/api/adopt", json={"session_id": SID}, headers=hdr)
         assert r.status_code == 409 and r.json()["detail"] == why and r.json()["open"] == "desktop"
-        f.reply = {"error": "It is already in Agent Operator as TrailNews.", "persona": "TrailNews"}
+        f.reply = {"error": "It is already in Agent Operator as TideOS.", "persona": "TideOS"}
         assert c.post("/api/adopt", json={"session_id": SID}, headers=hdr).status_code == 409
         f.reply = {"error": "It did not start. Its screen is below.", "screen": "Resume failed"}
         r = c.post("/api/adopt", json={"session_id": SID}, headers=hdr)
@@ -158,14 +158,14 @@ def test_bad_ids_unknown_macs_and_own_chats_are_refused(client):  # noqa: F811
 
 def test_add_on_another_mac_goes_over_ssh(client):  # noqa: F811
     c, m = client
-    m.hosts_loader = lambda: {"workmac": "workmac@workmac"}
+    m.hosts_loader = lambda: {"bluemac": "bluemac@bluemac"}
     _, hdr = paired(c)
     f = FakeFleet(c, {"adopted": "Remote", "claude_name": "Remote", "session_id": SID})
-    m.remote_cache["workmac"] = {"ts": 9e12}
+    m.remote_cache["bluemac"] = {"ts": 9e12}
     try:
-        r = c.post("/api/adopt", json={"session_id": SID, "machine": "workmac"}, headers=hdr)
+        r = c.post("/api/adopt", json={"session_id": SID, "machine": "bluemac"}, headers=hdr)
     finally:
         cleanup(c)
-    assert r.status_code == 201 and r.json()["machine"] == "workmac"
-    assert f.calls[0]["target"] == "workmac@workmac" and f.calls[0]["args"] == ["adopt", SID]
-    assert "workmac" not in m.remote_cache
+    assert r.status_code == 201 and r.json()["machine"] == "bluemac"
+    assert f.calls[0]["target"] == "bluemac@bluemac" and f.calls[0]["args"] == ["adopt", SID]
+    assert "bluemac" not in m.remote_cache

@@ -1,5 +1,5 @@
 """App settings held on the bridge, so agents can read and set them for the owner (fleet MCP
-app_settings / set_app_setting) and every device of the owner's sees the same ones.
+app_settings / set_app_setting) and every device of his sees the same ones.
 
   GET /api/settings                 {schema, scopes: {"global": {...}, "device:<id>": {...},
                                      "session:<sid>": {...}}}; each key {value, updated, by}
@@ -40,8 +40,20 @@ import threading
 import time
 from pathlib import Path
 
+from . import site
+
+# The page's own fallback (wake.js DEFAULT_USER_NAME): no one's real name, since the app ships to
+# other people. This install's owner_name (voice/config/site.json) is the default when set, so the
+# owner keeps hearing his own name without typing it in Settings.
+NEUTRAL_USER_NAME = "there"
+OWNER_NAME = str(site.SITE.get("owner_name") or "").strip()[:40] or NEUTRAL_USER_NAME
+
+# backOnlineSay values saved before this moment (2026-12-06 11:00 UTC) were the old default or a
+# choice made under it: migrate_back_online_off turns them off once.
+BACK_ONLINE_OFF_AT = 1796554800000
+
 SCHEMA: dict[str, dict] = {
-    "rosterSort": {"scope": "global", "type": "enum", "values": ["attention", "recent", "mine", "name", "machine"],
+    "rosterSort": {"scope": "global", "type": "enum", "values": ["attention", "recent", "mine", "name", "machine", "loops"],
                    "default": "attention", "label": "Sessions list order"},
     "showTest": {"scope": "global", "type": "bool", "default": False,
                  "label": "Show test sessions (closed or finished scratch sessions) in the list"},
@@ -52,8 +64,8 @@ SCHEMA: dict[str, dict] = {
     "commandWake": {"scope": "global", "type": "text", "max": 40, "default": "Hey Command",
                     "label": "Command wake word: only a message that starts with it is a command (tell, switch, "
                              "voice, mute ...); every other message goes to the agent word for word"},
-    "userName": {"scope": "global", "type": "text", "max": 40, "default": "The owner",
-                 "label": "Their name, as agents' greetings say it ({name})"},
+    "userName": {"scope": "global", "type": "text", "max": 40, "default": OWNER_NAME,
+                 "label": "His name, as agents' greetings say it ({name})"},
     "wakeSendPauseSec": {"scope": "global", "type": "number", "min": 1.5, "max": 6, "default": 2.5,
                          "label": "Wake words: seconds of silence that send an addressed message"},
     "wakeSilenceSec": {"scope": "global", "type": "number", "min": 2, "max": 120, "default": 20,
@@ -66,48 +78,304 @@ SCHEMA: dict[str, dict] = {
     "pauseSec": {"scope": "device", "type": "number", "min": 1, "max": 5, "step": 0.5, "default": 2.5,
                  "label": "Hands-free: seconds of silence that end an utterance"},
     "viewReturnSec": {"scope": "global", "type": "number", "min": 3, "max": 120, "default": 20,
-                      "label": "Reading along: seconds after their own scroll before the view returns to the spoken words"},
+                      "label": "Reading along: seconds after his own scroll before the view returns to the spoken words"},
+    # The owner, 2026-12-10 about 4:00 PM: [the owner's words, omitted]
+    # (web/scrubhold.js; Settings > Listening)
+    "scrubHoldMs": {"scope": "device", "type": "number", "min": 0, "max": 600, "step": 50, "default": 250,
+                    "label": "Hold before sliding between sentences: milliseconds a still finger on the playing "
+                             "reply holds before the sentence scrub arms (a tick); 0: no hold, a clear sideways "
+                             "swipe of about 48 px scrubs at once (web/scrubhold.js)"},
+    # The owner, 2026-12-10: [the owner's words, omitted]
+    # (web/scrubhold.js SCRUB_TICKS; Settings > Listening)
+    "scrubBuzz": {"scope": "device", "type": "enum", "values": ["light", "medium", "strong"], "default": "strong",
+                  "label": "Buzz per sentence while sliding between sentences: strong (a heavy tap per sentence, a "
+                           "double one into another message), medium or light (iPhone app)"},
     "drivingMode": {"scope": "global", "type": "bool", "default": False,
                     "label": "Driving mode: every message from the app asks for spoken replies of at most two "
-                             "sentences, and navigation phrases in their dictation are treated as background audio"},
+                             "sentences, and navigation phrases in his dictation are treated as background audio"},
     "drivingAuto": {"scope": "global", "type": "bool", "default": True,
                     "label": "Driving mode follows the iPhone's motion (on by default): the phone turns drivingMode on "
-                             "when it is sure the car is moving and off a few minutes after the drive. Off: drivingMode "
+                             "when it is sure the car is moving and off about 5 minutes after parking, or at once on "
+                             "arriving at a saved place. Off: drivingMode "
                              "stays as set by hand (an agent or a Shortcut)"},
     "shareSeenStateWithAgents": {"scope": "global", "type": "bool", "default": False,
-                                 "label": "Tell agents what I've seen or heard of their replies (the \"has not seen "
+                                 "label": "Tell agents what the owner has seen or heard of their replies (the \"has not seen "
                                           "or heard\" flag on messages, and the session_receipts tool); off by default"},
+    "showWorkTimer": {"scope": "global", "type": "bool", "default": False,
+                      "label": "Show how long a working agent has been at it, and a sign when it looks "
+                               "stalled or Anthropic seems to be having trouble (turnstate.py clock); off "
+                               "by default until the wording is approved"},
+    "developerMode": {"scope": "global", "type": "bool", "default": False,
+                      "label": "Developer mode: shows the technical screens and settings (the Developer box in "
+                               "Settings: tuning, test tools, builds and updates). Off for a new install; an install "
+                               "that existed before it came up on (migrate_developer_mode). Presentation only: "
+                               "logs and diagnostics keep recording either way"},
     "readAll": {"scope": "session", "type": "bool", "default": True,
                 "label": "Read every reply of this session aloud"},
     "backgroundReplies": {"scope": "session", "type": "enum", "values": ["quiet", "normal"], "default": None,
-                          "label": "Background replies (to turns the owner did not start, such as a fleet message): quiet "
+                          "label": "Background replies (to turns he did not start, such as a fleet message): quiet "
                                    "(not spoken, no notice, folded into one line) or normal; unset: quiet. The first "
-                                   "answer to their own exchange minutes after their turn is spoken. An agent's first "
+                                   "answer to his own exchange minutes after his turn is spoken. An agent's first "
                                    "line [quiet] or [attention] overrides it (quietmode.py)"},
     "blockedVoice": {"scope": "global", "type": "bool", "default": True,
                      "label": "Trial: when a session becomes blocked on a permission prompt, the system voice says "
                               "\"<name> is blocked and needs you.\" once, only when nothing else is being said "
-                              "(never over a reply or while the owner talks); not in the Settings screen (web/blockedvoice.js)"},
+                              "(never over a reply or while he talks); not in the Settings screen (web/blockedvoice.js)"},
+    "touchSwitchName": {"scope": "global", "type": "bool", "default": True,
+                        "label": "Say the agent's name when I switch (trial): a switch by touch (a Sessions list row, "
+                                 "a notice or chip, an edge swipe, a banner) says that agent's name once, in its own "
+                                 "voice, before anything is read there, as a blind switch does (web/blindname.js)"},
+    "updateAnnounce": {"scope": "global", "type": "bool", "default": True,
+                       "label": "Say updates aloud: the system voice says \"Updating, one moment.\" before an update's "
+                                "restart or reload and \"Updated.\" the moment it is back (over a talk or a reply too: "
+                                "a reply pauses for it), only on headphones or a speaker replies play on, never "
+                                "muted; not in the Settings screen "
+                                "(web/updatevoice.js)"},
+    "menuCardPlain": {"scope": "global", "type": "bool", "default": False,
+                      "label": "Plain menu cards (trial, off until approved): a terminal menu on the Needs you card "
+                               "shows the screen's own title and lines as plain text above its option buttons, "
+                               "instead of the terminal text block (paneprompts.py); not in the Settings screen"},
+    "explainPrompts": {"scope": "global", "type": "bool", "default": True,
+                       "label": "Explain permission requests in plain words: when the app shows a permission prompt, a "
+                                "fresh helper writes what it wants to do, why, and what could go wrong, under the card's "
+                                "title. Advice only: it never answers, and the real command stays one tap away (explain.py)"},
+    "macDialogCards": {"scope": "global", "type": "bool", "default": True,
+                       "label": "A macOS system dialog waiting on a Mac (privacy, iCloud Drive, Keychain, "
+                                "Accessibility, Local Network, downloaded app) shows as a card in the app with plain "
+                                "words from fleet/macdialog-cards.json, an agent's description when one arrives, and "
+                                "the stalled call it was seen under. The Macs look only when a fleet call stalls or an "
+                                "agent asks (mac_dialogs), never on a timer. Off: no cards; not in the Settings screen "
+                                "(macdialogs.py, web/macdialogs.js)"},
+    "macDialogPress": {"scope": "global", "type": "bool", "default": True,
+                       "label": "The dialog's own buttons on a Mac dialog card: a tap on a paired device makes Fleet "
+                                "Helper press exactly that button on that Mac, after checking the same dialog is still "
+                                "there. Never for password or Touch ID dialogs; no agent can press. Off: the cards are "
+                                "show only; not in the Settings screen (macdialogs.py, fleet/macdialogs.py press)"},
+    "attentionVoice": {"scope": "global", "type": "enum", "values": ["on", "urgent", "off"], "default": "on",
+                       "label": "Spoken attention requests: when an agent asks for him (ask_owner, a hard block), the "
+                                "operator's voice says \"<agent> would like to talk about <topic>.\" on: routine ones "
+                                "once in a real pause, urgent ones right after the reply that is playing and at most "
+                                "twice more; urgent: only urgent ones; off: never (attention.py, web/attention.js)"},
+    "replySummaries": {"scope": "global", "type": "bool", "default": False,
+                       "label": "Catch-up summaries: three or more unheard replies of a session fold into one "
+                                "summary bubble (a Sonnet summary, or headlines while it is made), shown and said "
+                                "on arrival instead of the replies. Off (the default since Dec 10, 2026, at his "
+                                "request, temporary): no bubble and no model call; each reply is shown and said by "
+                                "itself, in order (pilesum.py, web/pileview.js); not in the Settings screen"},
+    "permissionSummary": {"scope": "global", "type": "bool", "default": True,
+                          "label": "Summary on permission cards: the agent's own description of what it wants to "
+                                   "do (from its tool call in the transcript) and Claude Code's reason for asking, at "
+                                   "the top of the card, or a plain note that none is available. Information only; "
+                                   "the details and buttons are unchanged (permsummary.py); not in the Settings screen"},
     "liveHandoff": {"scope": "global", "type": "bool", "default": True,
-                    "label": "Trial: live handoff. An agent passes the owner to another session (fleet hand_to), which talks "
-                             "with them itself until it calls hand_back or the owner says \"next\" or \"back to the operator\" "
+                    "label": "Trial: live handoff. An agent passes him to another session (fleet hand_to), which talks "
+                             "with him itself until it calls hand_back or he says \"next\" or \"back to the operator\" "
                              "as the whole utterance; not in the Settings screen (livehandoff.py, web/livehandoff.js)"},
+    "handoffAuto": {"scope": "global", "type": "bool", "default": False,
+                    "label": "Agents can pass me to other agents on their own (live handoff). Off by default: an agent "
+                             "puts me through to another agent only when I ask for it or say yes to its offer "
+                             "(livehandoff.py ask_refusal, web Settings > Agents)"},
+    # The owner, 2026-12-12: [the owner's words, omitted]
+    # (fleet/reviewlists.py; Settings > Agents and you)
+    "somedayReview": {"scope": "global", "type": "enum", "values": ["monthly", "weekly", "never"],
+                      "default": "monthly", "fleet": True,  # read by the fleet only (fleet.py _weekly_lists)
+                      "label": "Someday items come back: how often the things he put off with no date, and the "
+                               "steps waiting on them, are brought back to him in the weekly review (monthly: the "
+                               "first review of the month; weekly; never: they stay listed, just not brought up)"},
+    "feedbackSession": {"scope": "global", "type": "text", "max": 80, "default": "",
+                        "label": "Feedback notes (Dec 7, 2026): the session (its name or session id) that gets the "
+                                 "note he writes or dictates after pressing and holding the agent's name in the app's "
+                                 "header, with what the app showed at that moment; empty (the default): the hold does "
+                                 "nothing (bridge feedback.py, web/feedback.js); not in the Settings screen"},
+    "noticeFreshSec": {"scope": "global", "type": "number", "min": 0, "max": 600, "default": 20,
+                       "label": "Seconds a notice at the top (\"X has something\") with something new in it stays on "
+                                "top of the others whatever their priority, then takes its place in the "
+                                "priority order; 0: off, priority order only (web/noticemotion.js); not in the UI"},
+    "noticeOrder": {"scope": "global", "type": "enum", "values": ["recent", "priority"], "default": "recent",
+                    "label": "Order of the notices at the top (\"X has something\"). recent (default): newest first by each session's newest reply or question, whatever its "
+                             "kind, and only the newest one is shown, the rest behind \"+N more\" in the same order. "
+                             "priority: as before (needs first, a new one on top for noticeFreshSec, two shown) "
+                             "(web/noticeorder.js); not in the UI"},
+    "rapidFire": {"scope": "global", "type": "bool", "default": False,
+                  "label": "Lightning round, first called rapid fire mode (the lightning bolt in the app's header): "
+                           "the app itself takes him to each agent that has something for him (a permission prompt, a "
+                           "hard block, an ask_owner ask, the fleet's blocked verdict, a last reply that asks him "
+                           "something, then a last reply he has not seen, heard or answered, from the last 48 hours, "
+                           "on any Mac), says its name, and he hears why; when that agent starts working on his answer "
+                           "he goes to the next. Nobody waiting: nothing happens. Never while he talks or has unsent "
+                           "text. Off by default (web/rapidfire.js)"},
+    "rapidAgent": {"scope": "global", "type": "text", "max": 80, "default": "off",
+                   "label": "The selected agents' Lightning round (the bolt's second state, {owner}, Dec 8; until then "
+                            "the single-agent round, Dec 6): a session id while it runs over one agent (its loops "
+                            "asked back to back with no wait, each loop's Question: line in its voice; his answers "
+                            "go in the background as [loop L-n]; a reply that needs him comes next), \"pick\" "
+                            "while it runs over more or fewer agents (roundPick), or off. Set by the bolt's second "
+                            "press, the sheet the bolt's hold opens in that state, a row's bolt or the open loops "
+                            "list's Start (one agent, the saved selection untouched); the bolt's bottom left shows "
+                            "how many agents are in. Cleared when the round ends or the mode goes off "
+                            "(web/agentround.js, web/roundpick.js); not in the UI"},
+    "roundPick": {"scope": "global", "type": "text", "max": 2000, "default": "first",
+                  "label": "Who is in the selected agents' Lightning round ({owner}, Dec 8): first (never chosen: "
+                           "the agent on screen alone), all, only:<name>@<mac>|... or except:<name>@<mac>|... "
+                           "(lower case). Fewer than half checked is stored as only (a new agent stays out), "
+                           "else as except (a new agent joins). Set by the sheet the bolt's hold opens in that "
+                           "state. The regular round is always everyone (web/roundpick.js)"},
+    "rapidLoops": {"scope": "global", "type": "enum", "values": ["off", "due", "all"], "default": "all",
+                   "from_bool": {"true": "all", "false": "off"},
+                   "label": "Lightning round also brings the fleet's open loops that wait on him (one agent's loops "
+                            "together; overdue, today, tomorrow, due within dueSoonDays, then priority, then oldest; "
+                            "due ones after asks and replies, the rest (no date or a far one) only when nothing else "
+                            "is left, 5 per round), read "
+                            "as one line after the agent's name; his answer goes to the agent as [loop L-n] and the "
+                            "loop is not offered again for 24 hours unless its text changes. all (default since "
+                            "{owner}, Dec 6, 9:47 AM): every loop waiting on him; due: only loops due within "
+                            "dueSoonDays (overdue included); "
+                            "off: none. Never his to-dos or messages (Kind: to-do or message), never deferred or "
+                            "blocked ones. The bolt counts the agents with a loop on him, on or off. A stored true "
+                            "or false means all or off (bridge loopfeed.py, web/loopround.js)"},
+    "afterthought": {"scope": "global", "type": "bool", "default": True,
+                     "label": "Lightning round afterthoughts: a message he starts right after his send "
+                              "moved him, before the new agent has been speaking for afterthoughtMs (or within 4 s of "
+                              "the move when nothing is spoken there), goes to the agent he just answered and a chip "
+                              "says so; he stays where the round put him. A talk started before the move always goes "
+                              "to the agent he started it with. Off: only that last rule (web/afterthought.js); not "
+                              "in the Settings screen"},
+    "afterthoughtMs": {"scope": "global", "type": "number", "min": 0, "max": 10000, "default": 1000,
+                       "label": "The afterthought buffer in milliseconds: how long after the new agent starts "
+                                "speaking (its name or its opening, whichever sounds first) a message he starts still "
+                                "goes to the agent he just answered (default 1000; web/afterthought.js); not in the "
+                                "Settings screen"},
+    "roundAutoNextAfterNews": {"scope": "global", "type": "bool", "default": True,
+                               "label": "TRIAL: in Lightning round, a stop that only updates him (news, or an "
+                                        "owed answer that asks nothing; no question, prompt, block, ask, loop or "
+                                        "opening) moves on by itself roundAutoNextBeatMs after its last sentence "
+                                        "has played. Never after any action of his there, a pause, a scroll, his "
+                                        "talk or unsent text, with talk-back muted, or twice for the same stop. "
+                                        "Off: every stop waits for his next as before (web/roundautonext.js); not "
+                                        "in the Settings screen"},
+    "roundAutoNextBeatMs": {"scope": "global", "type": "number", "min": 0, "max": 10000, "default": 700,
+                            "label": "The beat in milliseconds between the end of an update's speech and the "
+                                     "round's own move on (default 700; web/roundautonext.js); not in the "
+                                     "Settings screen"},
+    "longAckIsNews": {"scope": "global", "type": "bool", "default": True, "bridge": True,  # read by the bridge only
+                      "label": "TRIAL (watch for false triggers): a reply "
+                               "marked [ack] that runs past two sentences as heard (code left out, a list item one "
+                               "sentence), or that ends by asking him something, is sent on as [news]: spoken, a "
+                               "notice, unseen, a round stop, played on his visit. Each one is logged "
+                               "reply-kind-upgraded. Off: an [ack] of any length is shown only, as before "
+                               "(bridge quietmode.long_ack); not in the Settings screen"},
+    "rapidExcludeOperator": {"scope": "global", "type": "bool", "default": True,
+                             "label": "Lightning round leaves the operator out (on by default; {owner}, Dec 6: \"Operator "
+                                      "should not be in the running for lightning round since it is an aggregator of "
+                                      "other people's needs\"): never a stop, never the next agent, not in the bolt's "
+                                      "number. Its notices, prompt card, owed answers, its loops in the open loops list "
+                                      "and a round for one agent on it stay (web/rapidfire.js withoutOperator)"},
+    "roundCompleteSound": {"scope": "global", "type": "enum", "values": ["a", "b", "c", "d", "e", "f", "g", "h", "off"], "default": "off",
+                           "label": "The sound when Lightning round is complete (back down to zero; he stays on the "
+                                    "session and nothing is spoken, {owner}, Dec 6): off by default (\"not just yet\"), "
+                                    "a a sparkle to a soft bell, b a crackle and a warm two-note resolve, c a zing with a shimmer "
+                                    "tail, d three glittering ticks and a major chord; e to h a small friendly lightning bolt (\"None of them "
+                                    "sound like a lightning bolt\", Dec 6): e a crack and a soft rumble, f a bzzt zap and a "
+                                    "tiny grumble, g a cartoon double crack and an upward flick, h a crack, a rumble and one "
+                                    "soft bell ping. Never when "
+                                    "talk-back is muted (web/roundsound.js); not in the Settings screen"},
+    "roundToggleSound": {"scope": "global", "type": "enum", "values": ["e", "i", "j", "k", "l", "off"], "default": "j",
+                         "label": "The sound when he turns Lightning round on or off himself (the bolt, a button, the "
+                                  "triple press, an agent at his word), never a bell or chime ({owner}, Dec 10: \"just the "
+                                  "thunder clap, but not the chime\"; the round-cleared sound stays roundCompleteSound): "
+                                  "e a crack and a soft rumble, i a clap (one sharp close crack alone), j a crack and a "
+                                  "short roll (the round-cleared sound h without its bell; default), k a distant low roll "
+                                  "of thunder, l a quick double crack and a short grumble; off silent. Never when talk-back "
+                                  "is muted. Settings > Sounds has a Play and a Use button for each (web/roundsound.js)"},
+    "roundToggleExit": {"scope": "global", "type": "enum", "values": ["same", "lower"], "default": "same",
+                        "label": "The Lightning round switch sound on exit: same (default: the same sound both ways) or "
+                                 "lower (the same sound about three semitones lower when leaving). Not asked for; not in "
+                                 "the Settings screen (web/roundsound.js)"},
+    "roundEndSound": {"scope": "global", "type": "enum", "values": ["a", "b", "c", "off"], "default": "a",
+                      "label": "The short soft sound when he presses next in Lightning round while stops are still "
+                               "counted but nobody can be gone to at that instant (no ready opening, no agent to wait "
+                               "at). A next in a round that is truly cleared plays the round-cleared sound "
+                               "(roundCompleteSound) instead, since Dec 10; with that set off, this one. Every press: "
+                               "a a soft low double tap, b a short falling two-note, c a muted thunk; off gives the "
+                               "press's old nothing thud. Silent when talk-back is muted (the thud then, as before); "
+                               "not in the Settings screen (web/roundend.js)"},
+    # Retired Dec 9, 2026, 7:55 PM (no list item is a Lightning round stop; its agent prepares): no
+    # effect; kept so a page that still pushes it is not refused.
+    "roundListWeave": {"scope": "global", "type": "bool", "default": True, "retired": True,
+                       "label": "No effect since Dec 9, 7:55 PM (no list item is a round stop; its agent prepares). "
+                                "Until then: Lightning round brings his lists too (H-047, Dec 8): after every two agent "
+                                "questions one item, the lists alternating, most important first; a skipped item to the "
+                                "bottom of its own list; once the questions are done, three at a time. Each list stop is "
+                                "the list round for that one item (the same words and answers). Off: the round "
+                                "brings agent questions only, as before. Not in the Settings screen (web/listweave.js)"},
+    "listRound": {"scope": "global", "type": "enum", "values": ["off", "todos", "all"],
+                  "default": "all",
+                  "label": "The list round: his own lists (to-dos and any list an extension adds), one item at "
+                           "a time, spoken, one answer each, started from the open loops list (the bolt held); "
+                           "its own count, never on the bolt. all (default), one list by its name, or off; a "
+                           "stored both reads as all (bridge listround.py, web/listround.js)"},
+    "dueSoonDays": {"scope": "global", "type": "number", "min": 0, "max": 60, "default": 7,
+                    "label": "A loop's due date means urgency only as it approaches (a date a year out is not "
+                             "urgent now): overdue, today, tomorrow and within this many days come first and count as due in "
+                             "Lightning round; a date farther out sorts with the loops that have none (by "
+                             "Priority, then oldest). Local calendar days (fleet/loopfeed.py due_tier, "
+                             "web/loopslist.js dueTier); not in the UI"},
+    "contextFilter": {"scope": "global", "type": "bool", "default": True,
+                      "label": "Lightning round and the list round bring only the loop questions he can deal "
+                               "with where he is now (GTD pass 1b, {owner}, Dec 8): a loop whose Context: is voice, "
+                               "screen, desk or shop comes only when that context fits. Where he is: driving mode "
+                               "means voice only; else voice and screen, plus desk and shop inside the saved place "
+                               "named shop, desk inside the one named home, desk when he last used a Mac; his "
+                               "location unknown means every context. Untagged loops always come; counts never "
+                               "change. On by default; off brings every loop as before (bridge herenow.py, "
+                               "web/loopround.js); not in the UI"},
+    "loopsSort": {"scope": "global", "type": "enum", "values": ["priority", "agent", "time"],
+                  "default": "priority",
+                  "label": "The open loops list's order (the bolt held): priority (overdue and due within "
+                           "dueSoonDays first, then "
+                           "priority, then oldest), agent (grouped, the agent with the most urgent item first) or "
+                           "time (shortest estimate first; none last). {owner}, Dec 6 (web/loopslist.js)"},
+    "fastAck": {"scope": "global", "type": "bool", "default": True,
+                "label": "Quick acknowledgement: the moment he sends a message, a small fast model kept warm on the "
+                         "Mac says one short line in the agent's voice that he was heard and what it will look at "
+                         "(no facts, never an answer); skipped for short or yes-type messages and when the agent "
+                         "speaks first. On by default ({owner}, 2026-12-06; bridge fastack.py, web/fastack.js)"},
+    "fastAckDelayMs": {"scope": "global", "type": "number", "min": 0, "max": 5000, "default": 1500,
+                       "label": "Quick acknowledgement: the shortest time in milliseconds from his send to the "
+                                "line being spoken (a long message adds a little, up to 2800 ms); 0 speaks it as "
+                                "soon as it is ready; a floor keeps it from feeling too fast "
+                                "(bridge fastack.py floor_ms); not in the UI"},
     "phoneAlerts": {"scope": "device", "type": "bool", "default": True,
                     "label": "Pop-ups for attention alerts (priority 2 and 3) on this device: who it is from and a short "
                              "line, a tap opens that session. Silent: never a sound or a voice. In quiet hours "
                              "only priority 3; priority 2 waits until 8 AM (phonealerts.py)"},
     "pressSounds": {"scope": "device", "type": "bool", "default": True,
                     "label": "Remote buttons (Bluetooth, Flic): a short sound when a press and its release are taken, a soft thud when nothing came of it"},
-    "doublePressNext": {"scope": "device", "type": "bool", "default": True,
+    # Off by default since 2026-12-06 (the owner, Dec 3: [the owner's words, omitted]
+    # ; his Nov 30 choice, B-053).
+    "doublePressNext": {"scope": "device", "type": "bool", "default": False,
                         "label": "Bluetooth talk button and on-screen mic: while an agent is speaking (playing, not paused), "
                                  "a double press goes to the next message, whatever the double press is set to; paused or "
-                                 "nothing speaking, it does what the double press is set to. Off: always what it is set to"},
+                                 "nothing speaking, it does what the double press is set to. Off (the default): always what it is set to"},
+    "pauseOtherMedia": {"scope": "device", "type": "bool", "default": True,
+                        "label": "Bluetooth talk button outside the app (locked, or in another app): with nothing of ours "
+                                 "speaking or paused, a single tap pauses music, a podcast or a video playing in another app. "
+                                 "It never starts playback and never touches a call. iPhone app (2026-12-03 build and later)"},
     "buttonHoldBackSec": {"scope": "device", "type": "number", "min": 0, "max": 4, "step": 0.5, "default": 0.5,
                           "label": "Remote button: seconds a talk waits after release, so a tap can send it silently or two taps cancel it (0: send at once)"},
+    "slipWindowSec": {"scope": "device", "type": "number", "min": 0, "max": 2, "step": 0.1, "default": 0.5,
+                      "label": "Trial: after a talk of 3 s or more (any talk button, the screen's mic, the lock screen), "
+                               "seconds after the release in which pressing and holding again continues the same message "
+                               "instead of sending it; its end sound waits that long (0: off); not in the Settings screen "
+                               "(web/holdback.js)"},
+    "stuckHoldMin": {"scope": "device", "type": "number", "min": 1, "max": 120, "step": 1, "default": 30,
+                     "label": "Bluetooth talk button: minutes it may stay held before it is taken as stuck and the "
+                              "talk ends (what was said is sent; a hold silent all along is dropped). A hold never "
+                              "ends on silence; his release ends it. Not in the Settings screen (web/stuckguard.js)"},
     "buttonMap": {"scope": "device", "type": "buttonmap", "default": None,
                   "label": "What each Bluetooth button does: per button a press and a hold action, and what 2 or more quick "
                            "presses do (presses; a talk button's default: n presses pick pinned agent n - 1, and while an agent is "
-                           "speaking a double press goes to the next message (doublePressNext); a side button's: nothing; "
+                           "speaking a double press goes to the next message only with doublePressNext on (off by default); a side button's: nothing; "
                            "iPhone app only)"},
     "lockTalkPath": {"scope": "global", "type": "bool", "default": True,
                      "label": "Internal: lock screen talk (Apple Push to Talk) for paired buttons on the phone; false turns "
@@ -131,7 +399,7 @@ SCHEMA: dict[str, dict] = {
                            "in call quality, other apps' music keeps playing at call quality, echo cancelling. callPlain "
                            "(No echo cancelling): lets Maps speak directions; driving mode switches to it and back to the "
                            "mode before when it turns off (noisy places transcribe worse). "
-                           "callSolo (Call mode, app audio only): like Standard, other apps' music stops, AirPods presses talk"},
+                           "callSolo (Call mode, app audio only): like Standard, other apps' music stops"},
     "lockCueMode": {"scope": "global", "type": "enum", "values": ["vp", "standard", "begin"], "default": "standard",
                     "label": "Internal: how a locked Bluetooth press's recording engine plays the listening sound (vp: voice "
                              "processing on; standard: the thirteenth build's engine; begin: vp started at the begin of the "
@@ -145,16 +413,36 @@ SCHEMA: dict[str, dict] = {
                            "label": "Internal: plain gain in dB on the original thinking pad handed to the app while it "
                                     "is away (same pitch and sound, only louder; peak capped at -12 dBFS). 0 matches "
                                     "the in-app level; not shown in the app"},
+    "cueLouderThinkingDb": {"scope": "global", "type": "number", "min": 0, "max": 30, "default": 6,
+                            "label": "Internal: how much louder in dB the thinking sound plays on a loudspeaker (the "
+                                     "phone's speaker, CarPlay, AirPlay) or in driving mode (same sound, peak capped at "
+                                     "-12 dBFS; voice/web/cueplan.js); not shown in the app"},
+    "cueLouderListeningDb": {"scope": "global", "type": "number", "min": 0, "max": 30, "default": 6,
+                             "label": "Internal: how much louder in dB the listening sound plays on a headset in driving "
+                                      "mode (on a loudspeaker it does not play at all; voice/web/cueplan.js); not shown "
+                                      "in the app"},
+    "pauseForNav": {"scope": "global", "type": "enum", "values": ["driving", "always", "off"], "default": "driving",
+                    "label": "Internal: while a navigation app (Apple Maps) says a direction, the agent's spoken reply "
+                             "pauses and, about a second after it ends, starts the interrupted sentence again "
+                             "(the Action button's reply continues from the same spot) (iPhone app, "
+                             "NavPause.swift). driving: only in driving mode; always; off. Any other app's audio "
+                             "that starts during a reply counts; audio already playing when the reply starts "
+                             "(music) is ignored, so a direction over music is not detected; not shown in the app"},
     "lockTalkHoldSec": {"scope": "global", "type": "number", "min": 0, "max": 3600, "default": 600,
                         "label": "Internal: after a lock screen talk transmission the agent stays the channel's speaker "
                                  "this many seconds past the last use, so iOS keeps the audio session and the headset "
                                  "with the phone; 0 turns it off (not shown in the app)"},
-    # Page settings that used to be this device's own (Settings > Listening, Thinking
+    # Page settings that were this device's own until 2026-11-26 (Settings > Listening, Thinking
     # sound, Connection lost sound): now synced like the others, so agents can read and set them.
     "speakHere": {"scope": "device", "type": "bool", "default": False,
-                  "label": "Speak on this device always, even when the owner last used another"},
+                  "label": "Speak on this device always, even when he last used another"},
     "bargeIn": {"scope": "device", "type": "bool", "default": True,
                 "label": "Barge-in: talking over a reply stops it"},
+    "handedness": {"scope": "device", "type": "enum", "values": ["left", "right"], "default": "left",
+                   "label": "Handedness (Dec 6, 2026): the playback row's order on this device, for the thumb of the "
+                            "hand that holds the phone. left (default): speed, then the playback buttons, then the "
+                            "status pill at the right edge; right: the status pill at the left, the speed at the right "
+                            "(web/handedness.js)"},
     "interruptOnSpeak": {"scope": "device", "type": "bool", "default": False,
                          "label": "Barge-in also interrupts the session's turn"},
     "cuesOn": {"scope": "device", "type": "bool", "default": True,
@@ -162,11 +450,30 @@ SCHEMA: dict[str, dict] = {
     "cuesDb": {"scope": "device", "type": "number", "min": -36, "max": -6, "step": 1, "default": -24,
                "label": "Volume of the app's short sounds, in dB"},
     "listenSound": {"scope": "device", "type": "bool", "default": True,
-                    "label": "Soft listening sound while the owner is being recorded"},
-    "backOnlineSay": {"scope": "device", "type": "bool", "default": True,
-                      "label": "After the Mac was out of reach, one short spoken line if something was waiting"},
+                    "label": "Soft listening sound while he is being recorded"},
+    # The owner, 2026-12-08 (labels approved about 12:17 AM): one volume for both loops and a switch
+    # that raises them in noisy places (voice/web/loopvolume.js).
+    "thinkListenDb": {"scope": "device", "type": "number", "min": -30, "max": 12, "step": 1, "default": 0,
+                      "label": "Thinking and listening sounds: their own volume in dB on top of the sound volume "
+                               "(0 is the usual level, -30 is silent, up to +12; peaks stay capped)"},
+    "thinkListenNoise": {"scope": "device", "type": "bool", "default": False,
+                         "label": "Louder in noisy places: the thinking and listening sounds rise with the background "
+                                  "noise heard in his own recent talks (the mic is never opened for it); off by default"},
+    # Off by default since 2026-12-05 (the owner: [the owner's words, omitted]
+    # ); a device that had it on is turned off once
+    # (SettingsStore.migrate_back_online_off, and the page's catchup.js migrateBackOnlineOff).
+    "backOnlineSay": {"scope": "device", "type": "bool", "default": False,
+                      "label": "After the Mac was out of reach, one short spoken line if something was waiting (off by default)"},
     "linkLostSec": {"scope": "device", "type": "number", "min": 5, "max": 60, "step": 5, "default": 10,
                     "label": "Connection lost sound: seconds out of reach before it plays"},
+    # Speech detection: this device's own (localStorage only) until 2026-12-12, when their sliders left
+    # the Settings page (the owner: [the owner's words, omitted]); synced from then
+    # so agents can still read and set them. A device's own earlier value is pushed on its next sync.
+    "speechThreshold": {"scope": "device", "type": "number", "min": 0.4, "max": 0.9, "step": 0.05, "default": 0.6,
+                        "label": "Speech detection threshold: how sure the detector must be that it hears speech "
+                                 "(higher ignores more background noise such as cars or a TV); web/vad.js"},
+    "minSpeechMs": {"scope": "device", "type": "number", "min": 200, "max": 1000, "step": 50, "default": 400,
+                    "label": "Minimum speech in milliseconds: shorter sounds are not taken as speech; web/vad.js"},
     # The iPhone shell's own Connection screen (LinkShell.swift). The phone is the truth: the page
     # reports these (PUT /api/settings/native, voice/web/link.js); an agent's change is kept
     # pending until the page applies it through Capacitor.Plugins.Link and reports back.
@@ -188,12 +495,23 @@ SCHEMA: dict[str, dict] = {
                             "refused, down), route (the last one used), tailscale (answering), line, and macs (the "
                             "paired Macs, the first in use), and from iPhone builds with AppControl.shellSettings: "
                             "keepAwake, lockProbe, bridgeURLSet (iOS Settings app). Pairing and removing a Mac and "
-                            "the bridge URL stay theirs, on the phone"},
+                            "the bridge URL stay his, on the phone"},
     "keepAwake": {"scope": "device", "type": "bool", "default": True, "native": "shell",
                   "label": "iPhone app (iOS Settings > Agent Operator): keep the screen awake while the app is open. "
-                           "Needs an iPhone build with AppControl.setShellSetting (a newer build); an older "
+                           "Needs an iPhone build with AppControl.setShellSetting (after build 2026-11-26); an older "
                            "build does not report it and the bridge refuses the change. Pending until applied"},
 }
+
+
+def fill_owner(schema: dict, owner: str) -> None:
+    """The labels say whose word each setting is (a {owner} placeholder): his name from site.json
+    owner_name, never a name in code. In place; a label with no {owner} is left as it is."""
+    for v in schema.values():
+        if "{owner}" in str(v.get("label") or ""):
+            v["label"] = v["label"].replace("{owner}", owner)
+
+
+fill_owner(SCHEMA, site.owner_name())
 
 # Native keys the page applies (link.js) and reports; their entries may carry pending, applied, error.
 NATIVE_KEYS = {"linkEnabled": "switch", "linkMode": "mode", "keepAwake": "keepAwake"}  # key -> report field
@@ -201,13 +519,13 @@ ROUTE_KEYS = ("linkEnabled", "linkMode")  # the ones that can cut the phone off 
 LINK_UP = ("direct", "relayed")
 LINK_FRESH_SEC = 300  # a "link connected" report older than this does not count
 READONLY_TEXT = ("{key} is read only: the phone reports it. Pairing and removing a paired Mac stay in "
-                 "The owner's hands, on the phone (the Connection screen).")
+                 "{owner}'s hands, on the phone (the Connection screen).")
 
 # The one button catalogue (voice/web/buttonactions.js, the same table as the app's
 # ButtonActionsPure.swift): which action may go on a press or a hold. Read from the page's file
 # between its catalogue markers, so the three never drift (web/tests/buttonactions.test.mjs).
 BUTTON_TARGETS = ("screen", "operator", "last")
-# The multi-press gap floor (buttonmap.js GAP_MIN_MS): the owner's Pryme's presses reach the phone on a
+# The multi-press gap floor (buttonmap.js GAP_MIN_MS): his Pryme's presses reach the phone on a
 # 390 ms grid, so a fast double press measures a 390 ms gap; under 450 it would split in two.
 BUTTON_GAP_MIN = 450
 _CATALOGUE_JS = Path(__file__).resolve().parents[2] / "web" / "buttonactions.js"
@@ -231,15 +549,17 @@ if BUTTON_CATALOGUE:
     SCHEMA["buttonMap"]["targets"] = list(BUTTON_TARGETS)
     # Press counts on a talk button (buttonactions.js defaultPress): the defaults, and what else fits.
     SCHEMA["buttonMap"]["presses"] = {
-        "counts": "2 to 10 quick presses of any button (a talk button's and a side button's defaults differ)",
-        "values": "any press action id, agent:<session id> for one agent, or null for nothing",
+        "counts": "2 to 10 quick presses of any button (a talk button's and a side button's defaults differ); "
+                  "on a talk button also 1, its single press (unset: pause or resume the reply, else play the latest)",
+        "values": "any press action id, agent:<session id> for one agent, or null for nothing; for 1 also "
+                  "\"default\" (back to the built-in single press)",
     }
 
 # Safety gates: never settable through the store, whatever the caller.
 SAFETY = re.compile(r"pair|approv|permission|allow|trust|grant|token|secret|auth|^ble|bluetooth|^devices?$|unlock|"
                     r"skip|danger", re.I)
 SAFETY_TEXT = ("{key} gates safety (pairing, approvals, the Bluetooth allow list, permission modes, "
-               "device trust): only the owner changes it, in the app or on the Mac. It is not a setting here.")
+               "device trust): only {owner} changes it, in the app or on the Mac. It is not a setting here.")
 ELSEWHERE = {"voice": "set_default_voice or set_session_voice (/api/voices/defaults, /api/sessions/{id}/voice)",
              "speed": "set_default_voice or set_session_voice (/api/voices/defaults, /api/sessions/{id}/voice)",
              "systemVoice": "set_default_voice (/api/voices/defaults)",
@@ -281,6 +601,8 @@ def check_value(key: str, value):
             raise bad("true or false.")
         return value
     if t == "enum":
+        if isinstance(value, bool) and spec.get("from_bool"):  # an older on/off form of the same setting
+            value = spec["from_bool"]["true" if value else "false"]
         if value not in spec["values"]:
             raise bad(f"one of {', '.join(spec['values'])}.")
         return value
@@ -291,7 +613,10 @@ def check_value(key: str, value):
             raise bad(f"from {spec['min']} to {spec['max']} (got {value}).")
         v = float(value)
         if spec.get("step"):
-            v = round(round(v / spec["step"]) * spec["step"], 6)  # 0.7, not 0.7000000000000001
+            # 0.7, not 0.7000000000000001. float() again: with a whole step (cuesDb, thinkListenDb,
+            # linkLostSec) round() gives an int, which has no is_integer() before Python 3.12
+            # (Dec 8: every phone save of its device settings failed with a 500).
+            v = float(round(round(v / spec["step"]) * spec["step"], 6))
         return int(v) if isinstance(value, int) and v.is_integer() else v
     if t == "text":
         if not isinstance(value, str) or any(ord(c) < 32 or ord(c) == 127 for c in value):
@@ -327,7 +652,7 @@ MAX_PRESSES = 10
 _AGENT_PICK = re.compile(r"^agent:[A-Za-z0-9_.:-]{1,80}$")
 
 
-# Press count defaults, version 2 (buttonmap.js PRESS_DEFAULTS_V): n >= 2
+# Press count defaults, version 2 (2026-11-19 evening; buttonmap.js PRESS_DEFAULTS_V): n >= 2
 # presses pick pinned agent n - 1. Version 1 (a map without "pv": 2) meant a double press swaps to
 # the previous agent where "2" was not stored; such a map keeps that, written out, as it comes in
 # (check_button_map) or as the bridge starts (SettingsStore.migrate_press_defaults).
@@ -339,7 +664,7 @@ TALK_HOLDS = {"talk", "quiet"}  # buttonactions.js TALK_IDS: a button whose hold
 def default_press(n: int, role: str = "talk"):
     """What n quick presses do by default (buttonactions.js defaultPress): on a talk button n >= 2
     picks pinned agent n - 1 (the catalogue's defaults.presses, then the rule); on a side button
-    (its hold does not talk) every count is nothing until set."""
+    (its hold does not talk) every count is nothing until set (2026-11-19)."""
     if role != "talk":
         return None
     d = ((BUTTON_CATALOGUE or {}).get("defaults") or {}).get("presses") or {}
@@ -363,6 +688,19 @@ def check_presses(value, allowed_press, bad, role: str = "talk"):
         raise bad('presses is {"2": action, "3": action, ...} (2 to 10 quick presses).')
     out = {}
     for k, v in value.items():
+        if str(k) == "1" and role == "talk":
+            # A talk button's single press (B-022, Dec 5: "Sure, might as well make single press be
+            # configurable."; buttonmap.js cleanPresses): stored as chosen, None (Nothing) included;
+            # "default" (the built-in pause, resume or play the latest) is not stored.
+            if v == "default":
+                continue
+            if v in ("", "none"):
+                v = None
+            if v is not None and not (isinstance(v, str) and (v in allowed_press or _AGENT_PICK.match(v))):
+                raise bad(f"'{v}' cannot go on a single press. Allowed: a press action ({', '.join(sorted(allowed_press))}), "
+                          "agent:<session id>, none, or default.")
+            out["1"] = v
+            continue
         if not str(k).isdigit() or not 2 <= int(k) <= MAX_PRESSES or str(int(k)) != str(k):
             raise bad(f"presses: '{k}' is not a press count (2 to {MAX_PRESSES}).")
         if v in ("", "none"):
@@ -485,17 +823,39 @@ def link_refusal(key: str, value, report: dict | None, now_ms: int) -> str | Non
 def check_key(key: str, scope: str) -> None:
     if key in SCHEMA:
         if SCHEMA[key].get("readonly"):
-            raise SettingError(403, "read_only", READONLY_TEXT.format(key=key), key=key)
+            raise SettingError(403, "read_only", READONLY_TEXT.format(key=key, owner=site.owner_name()), key=key)
         want = SCHEMA[key]["scope"]
         if scope_kind(scope) != want:
             raise SettingError(400, "wrong_scope", f"{key} is a {want} setting"
                                + (f" (scope {want}:<id>)." if want != "global" else " (scope global)."), key=key)
         return
     if SAFETY.search(key):
-        raise SettingError(403, "safety", SAFETY_TEXT.format(key=key), key=key)
+        raise SettingError(403, "safety", SAFETY_TEXT.format(key=key, owner=site.owner_name()), key=key)
     if key in ELSEWHERE:
         raise SettingError(400, "elsewhere", f"{key} is not kept here; use {ELSEWHERE[key]}.", key=key)
     raise SettingError(400, "unknown_key", f"No setting '{key}'. Settable: {', '.join(SCHEMA)}.", key=key)
+
+
+def _has_devices(path: Path) -> bool:
+    """devices.json (paired devices) lists at least one: a sign this install was already in use."""
+    try:
+        d = json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return False
+    return bool(d) and isinstance(d, (list, dict))
+
+
+# Settings renamed by an extension (extensions.py setting_alias): old key -> (new key, {old value:
+# new value}). A value stored under the old key is read as the new one; a write to it goes to the new.
+ALIASES: dict[str, tuple] = {}
+
+
+def aliased(key: str, value=None) -> tuple:
+    """(key, value) after any alias: the new key, and the value as the new key spells it."""
+    if key in ALIASES and key not in SCHEMA:
+        new, vals = ALIASES[key]
+        return new, (vals.get(value, value) if isinstance(value, str) else value)
+    return key, value
 
 
 class SettingsStore:
@@ -524,9 +884,15 @@ class SettingsStore:
 
     def value(self, key: str, scope: str = "global"):
         """One key's value now: the stored one, else the schema's default (a reset is the default)."""
-        v = (self._load().get(scope) or {}).get(key)
+        d = self._load().get(scope) or {}
+        v = d.get(key)
         if isinstance(v, dict) and v.get("value") is not None:
             return v["value"]
+        if v is None:  # never stored under this key: a value stored under an old name of it (ALIASES)
+            for o, (new, _) in ALIASES.items():
+                ov = d.get(o)
+                if new == key and isinstance(ov, dict) and ov.get("value") is not None:
+                    return aliased(o, ov["value"])[1]
         return SCHEMA.get(key, {}).get("default")
 
     def get(self, scope: str | None = None) -> dict:
@@ -543,6 +909,7 @@ class SettingsStore:
             raise SettingError(400, "bad_scope", "scope is global, device:<device id> or session:<session id>.")
         if not isinstance(values, dict) or not values:
             raise SettingError(400, "bad_args", "values: {key: value}, at least one.")
+        values = dict(aliased(str(k), v) for k, v in values.items())
         clean = {}
         for k, v in values.items():
             check_key(str(k), scope)
@@ -585,7 +952,7 @@ class SettingsStore:
           - pending (an agent's change) and the phone now has that value: applied
           - pending and the phone says it could not apply it (result {key: {ok: false, error}}):
             the value goes back to what the phone has, with the error and who asked
-          - not pending and the phone has another value: the owner changed it on the phone; taken
+          - not pending and the phone has another value: he changed it on the phone; taken
         Returns {ok, changed, pending: {key: value}} (what the page should apply now)."""
         scope = f"device:{device}"
         if not SCOPE_RE.match(scope):
@@ -668,7 +1035,7 @@ class SettingsStore:
             return changed
 
     def migrate_audio_lock(self) -> list[str]:
-        """The music audio locks (the iPhone's own mic) are gone: a device that saved
+        """The music audio locks (the iPhone's own mic) are gone (2026-11-21): a device that saved
         music or musicSolo comes up as call. Returns the scopes changed."""
         with self._lock:
             d = self._load()
@@ -686,6 +1053,50 @@ class SettingsStore:
                 self._save(d)
                 self._log(lines)
             return changed
+
+    def migrate_back_online_off(self) -> list[str]:
+        """Once: a device that saved backOnlineSay on before it became off by default (2026-12-05)
+        comes up off. Only values saved before BACK_ONLINE_OFF_AT, so turning it on again later
+        stays on. Returns the scopes changed."""
+        with self._lock:
+            d = self._load()
+            ms = int(self.now() * 1000)
+            changed, lines = [], []
+            for scope, keys in d.items():
+                e = keys.get("backOnlineSay")
+                if not isinstance(e, dict) or e.get("value") is not True or int(e.get("updated") or 0) >= BACK_ONLINE_OFF_AT:
+                    continue
+                keys["backOnlineSay"] = {"value": False, "updated": max(ms, BACK_ONLINE_OFF_AT, int(e.get("updated") or 0) + 1),
+                                         "by": "migration:back-online-off"}
+                changed.append(scope)
+                lines.append({"ts": round(self.now(), 3), "scope": scope, "key": "backOnlineSay", "old": True, "new": False,
+                              "by": "migration:back-online-off"})
+            if changed:
+                self._save(d)
+                self._log(lines)
+            return changed
+
+    def migrate_developer_mode(self, existing: bool | None = None) -> bool | None:
+        """Once per install (the owner, 2026-12-08): developerMode is off for a new install, but an
+        install that already existed comes up on, so nothing its owner uses today disappears.
+        Existing: this settings file already holds a scope, or devices.json next to it lists a
+        device (pass existing to decide it in a test). The decision is written (on or off) with
+        by "migration:developer-mode", so it is made only once and later changes stand.
+        Returns the value written, or None when the key was already there."""
+        with self._lock:
+            d = self._load()
+            g = d.get("global") or {}
+            if "developerMode" in g:
+                return None
+            if existing is None:
+                existing = bool(d) or _has_devices(self.path.with_name("devices.json"))
+            ms = int(self.now() * 1000)
+            by = "migration:developer-mode"
+            d.setdefault("global", {})["developerMode"] = {"value": bool(existing), "updated": ms, "by": by}
+            self._save(d)
+            self._log([{"ts": round(self.now(), 3), "scope": "global", "key": "developerMode", "old": None,
+                        "new": bool(existing), "by": by}])
+            return bool(existing)
 
     def _log(self, lines: list[dict]) -> None:
         try:
@@ -715,6 +1126,8 @@ else:
             s = request.app.state.settings = SettingsStore(path)
             s.migrate_press_defaults()  # once per stored map (pv): maps saved before keep their double press
             s.migrate_audio_lock()  # music and musicSolo are gone: a saved one comes up as call
+            s.migrate_back_online_off()  # "Back online" is off by default: a device saved on before comes up off, once
+            s.migrate_developer_mode()  # once: on for an install that existed before, off for a new one
         return s
 
     class PutReq(BaseModel):
@@ -752,6 +1165,10 @@ else:
             out = _store(request).report_native(req.device, req.status, req.result)
         except SettingError as e:
             return JSONResponse(status_code=e.status, content=e.body())
+        # Is the phone directly on this Mac's own network (macplaces.py same_lan)? Read from the raw
+        # report (path_ip, wifi), which clean_link_report does not store; only a yes or no is kept.
+        from . import macplaces
+        macplaces.note_phone_link(request, req.device, req.status)
         announce(request, [k for k in out.get("changed") or [] if k != "linkStatus"])
         return out
 

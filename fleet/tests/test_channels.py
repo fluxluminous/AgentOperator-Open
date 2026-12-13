@@ -89,12 +89,6 @@ def test_create_refuses_a_bad_channel_before_anything_starts(fl, tmp_path, bad):
     assert fl._rec.calls == [] and not fl.PERSONAS.exists()
 
 
-def test_channels_are_for_claude_only(fl, tmp_path):  # noqa: F811
-    res = fl._create_persona("bot", str(tmp_path), "", harness="codex", channels=[TG])
-    assert "claude agent" in res["error"]
-    assert fl._rec.calls == []
-
-
 def test_create_without_channels_passes_no_flag(fl, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setattr(fl, "_wait_session_start", lambda *a, **k: "sid-new")
     res = fl._create_persona("bot", str(tmp_path), "")

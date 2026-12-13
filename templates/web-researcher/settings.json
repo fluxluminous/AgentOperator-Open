@@ -1,0 +1,29 @@
+{
+  "permissions": {
+    "defaultMode": "dontAsk",
+    "allow": [
+      "WebFetch",
+      "WebSearch",
+      "Read(./**)",
+      "Write(./**)",
+      "Edit(./**)",
+      "Glob",
+      "Grep",
+      "Bash(python3 {{FLEET_DIR}}/webresearcher.py transcript:*)",
+      "mcp__fleet__ask_owner"
+    ],
+    "deny": [
+      "mcp__claude-in-chrome",
+      "Agent",
+      "Task",
+      "Read(~/.ssh/**)",
+      "Read(~/.agentoperator/**)",
+      "Read(~/.claude/**)",
+      "Read(~/.aws/**)",
+      "Read(~/.config/**)",
+      "Read(~/Library/**)"
+    ],
+    "disableBypassPermissionsMode": "disable"
+  },
+  "enableAllProjectMcpServers": false
+}

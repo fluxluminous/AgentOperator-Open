@@ -1,5 +1,5 @@
 // Headless check: a long reply's play button stays in reach while you scroll through it.
-// The button lives at the BOTTOM of the bubble's own right strip (notice chips at
+// The button lives at the BOTTOM of the bubble's own right strip (2026-11-11: notice chips at
 // the top kept covering it there). It rests in the bubble's bottom right corner; while a bubble
 // runs past the transcript's bottom edge its button rides just above that edge (only that
 // one), stops at the bubble's top, never covers text, the time or a thumbnail, and pinning
@@ -9,9 +9,8 @@
 // notice chip never covers it. Real taps (CDP touch input). Needs Chrome and node 22.
 //   node web/tests/stickyplay.check.mjs        (SHOTS=/some/dir saves phone screenshots)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -27,7 +26,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const profile = mkdtempSync(join(tmpdir(), "sp-"));
+const profile = checkTemp("sp");
 const chrome = await launchChrome(CHROME, ["--headless=new", "--mute-audio", `--remote-debugging-port=${DBG}`, `--user-data-dir=${profile}`,
   "--autoplay-policy=no-user-gesture-required", "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => {
@@ -63,7 +62,7 @@ const ev = async (expr) => {
   return r.result?.result?.value;
 };
 const frames = (n = 2) => ev(`new Promise((r) => { let k = ${n}; const f = () => (--k ? requestAnimationFrame(f) : r(true)); requestAnimationFrame(f); })`);
-/** A real finger tap at a point (no scrolling first: the point is where the owner sees the button). */
+/** A real finger tap at a point (no scrolling first: the point is where he sees the button). */
 const tapAt = async (p) => {
   await cdp("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: p.x, y: p.y }] });
   await sleep(60);
@@ -82,14 +81,14 @@ await cdp("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints:
 await cdp("Page.navigate", { url: `http://127.0.0.1:${PORT}/?mock=1&quiet=1` });
 await sleep(2500);
 for (let i = 0; i < 40 && !(await ev(`typeof __fv !== "undefined"`)); i++) await sleep(250); // a busy machine loads slower
-const ATLAS = "55555555-aaaa-4bbb-8ccc-000000000005";
-await ev(`(__fv.selectSession(${JSON.stringify(ATLAS)}), true)`);
+const HEALTH = "55555555-aaaa-4bbb-8ccc-000000000005";
+await ev(`(__fv.selectSession(${JSON.stringify(HEALTH)}), true)`);
 await sleep(1500);
 
 // A short reply, a very long one (with a code block, so its copy button is in play), a short
 // one after it (so "next" exists), and enough below to scroll the long one's bottom up.
-const para = (i) => `Paragraph ${i} of the long report. The scan finished for the morning batch and every map checked out. ` +
-  `Nothing was skipped, the counts match the catalogue, and the next scan is queued for tonight at the usual time.`;
+const para = (i) => `Paragraph ${i} of the long report. The export finished for the morning batch and every file checked out. ` +
+  `Nothing was skipped, the totals match the ledger, and the next run is queued for tonight at the usual time.`;
 const LONG = Array.from({ length: 28 }, (_, i) => para(i + 1)).join("\n\n").replace("Paragraph 6 of", "Run this:\n\n```bash\nfleet export --all --since yesterday\n```\n\nParagraph 6 of");
 await ev(`(() => {
   const add = (id, text) => { const m = __fv.addMessage("assistant", text, Date.now()); m.id = id; return m; };
@@ -146,7 +145,7 @@ const atFoot = (g) => Math.abs(g.longBtn.bottom - (g.box.bottom - PIN)) < 1;
 const clearBelow = (g) => clear(g.longBtn, g.jump) && clear(g.longBtn, g.sc.bar) && (!g.controls || g.longBtn.bottom <= g.controls.top);
 const beside = (g) => g.longBtn.left >= g.longText && g.longBtn.right <= g.long.right;
 /** Put frac (0..1) of the long bubble's height at the transcript's BOTTOM edge (0 = its top at
- *  the bottom, 1 = its bottom there), as the owner's own scroll (a finger down while it moves), so
+ *  the bottom, 1 = its bottom there), as his own scroll (a finger down while it moves), so
  *  playback's follow lets it stand. */
 const scrollLong = async (frac, px = 0) => {
   await ev(`(() => { const t = document.getElementById("transcript"), L = document.getElementById("spLong");
@@ -234,9 +233,9 @@ g = await ev(GEO);
 await shot("playing");
 check("pinned play tap plays that reply", g.active && g.playing.includes("spLong"), JSON.stringify({ active: g.active, playing: g.playing }));
 check("pinned play tap is not a message tap", !g.hint && !g.readMode && (await ev(`__reached.length`)) === 0, JSON.stringify({ hint: g.hint, readMode: g.readMode, reached: await ev(`__reached`) }));
-check("playing: its button shows the stop face", await ev(`getComputedStyle(document.querySelector("#spLong .replay-btn .i-stop")).display !== "none"`));
+check("playing: its button shows the pause face", await ev(`getComputedStyle(document.querySelector("#spLong .replay-btn .i-pause")).display !== "none"`));
 
-// 8. While it plays: its own button (a stop face) stays in reach at the middle and the top;
+// 8. While it plays: its own button (a pause face) stays in reach at the middle and the top;
 // no controls beside the bubbles; Stop and Next sit in the transport bar, below the transcript.
 const barOk = (g) => ["stop", "next"].every((k) => g.sc[k] && g.sc[k].hit && g.sc[k].top >= g.box.bottom);
 for (const [name, frac] of [["middle", 0.5], ["top", 0.03]]) {
@@ -257,7 +256,7 @@ await sleep(400);
 g = await ev(GEO);
 check("stop tap stops playback", !g.active && g.playing.length === 0 && !g.sc.stop, JSON.stringify({ active: g.active, playing: g.playing }));
 
-// 9. Back to idle: the long reply's button pins again where the owner is.
+// 9. Back to idle: the long reply's button pins again where he is.
 g = await scrollLong(0.5);
 check("idle again: play button pinned and tappable", inside(g.longBtn, g) && g.longBtn.hit && g.pinned.length === 1 && atFoot(g), JSON.stringify(g.pinned));
 

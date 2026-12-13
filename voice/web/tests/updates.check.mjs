@@ -3,9 +3,8 @@
 // scroll. Needs Chrome and node 22; starts the mock server itself.
 //   node web/tests/updates.check.mjs   (SHOT_DIR=/dir saves updates-phone.png)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -21,16 +20,16 @@ const check = (name, ok, extra = "") => {
 };
 
 const iso = (minAgo) => new Date(Date.now() - minAgo * 60000).toISOString();
-const REPLY = { local: "studiomac", machines: [
-  { machine: "studiomac", display: "studiomac", commit: "abc1234", ok: true, state: "updated", updated_at: iso(3), checked_at: iso(1),
+const REPLY = { local: "redmac", machines: [
+  { machine: "redmac", display: "redmac", commit: "abc1234", ok: true, state: "updated", updated_at: iso(3), checked_at: iso(1),
     voice: { state: "deployed", commit: "abc1234", message: "deployed" } },
-  { machine: "workmac", display: "workmac", commit: "abc1234", ok: true, state: "current", checked_at: iso(1) },
-  { machine: "kitchenmac", display: "kitchenmac", commit: "9f8e7d6", ok: false, state: "refused", checked_at: iso(1),
+  { machine: "bluemac", display: "bluemac", commit: "abc1234", ok: true, state: "current", checked_at: iso(1) },
+  { machine: "graymac", display: "graymac", commit: "9f8e7d6", ok: false, state: "refused", checked_at: iso(1),
     message: "not updated: 1 file(s) changed locally (fleet/fleet.py); main is at abc1234" },
-  { machine: "sparemac", display: "spareMac", unreachable: true },
+  { machine: "silvermac", display: "silvermac", unreachable: true },
 ] };
 
-const profile = mkdtempSync(join(tmpdir(), "updates-"));
+const profile = checkTemp("updates");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", "--mute-audio", `--remote-debugging-port=${DBG}`, `--user-data-dir=${profile}`,
   "--window-size=393,852", "--no-first-run", "about:blank"], { stdio: "ignore" });
@@ -85,16 +84,16 @@ await cdp("Emulation.setDeviceMetricsOverride", { width: 393, height: 852, devic
 await cdp("Page.navigate", { url: `http://127.0.0.1:${PORT}/?mock=1&quiet=1` });
 await until("Boolean(window.__fv) && Boolean(document.getElementById('settingsBtn'))");
 await ev("document.getElementById('settingsBtn').click(), true");
-check("Updates sit in the closed Developer box", await ev("document.getElementById('updatesSection').closest('details')?.id === 'devSection' && !document.getElementById('devSection').open"));
-await ev("(document.getElementById('devSection').open = true, true)");
+check("Updates sit in the closed Phones and Macs section, outside the Developer box (Dec 12)", await ev("document.getElementById('updatesSection').closest('details')?.id === 'sgDevices' && !document.getElementById('sgDevices').open && !document.getElementById('updatesSection').closest('[data-dev]')"));
+await ev("(document.getElementById('sgDevices').open = true, true)");
 const shown = await until("document.querySelectorAll('#updateList .update-row').length === 4");
 check("asked the bridge once", asked >= 1, `asked=${asked}`);
 check("four lines, one per Mac", shown);
 const rows = await ev(`[...document.querySelectorAll('#updateList .update-row')].map((r) => ({ text: r.textContent, level: r.dataset.level }))`);
 console.log(JSON.stringify(rows, null, 1));
-check("studiomac line", /^studiomac up to date at abc1234, updated 3 min ago · voice app abc1234 deployed$/.test(rows?.[0]?.text || ""), rows?.[0]?.text);
-check("kitchenmac says why, in red", rows?.[2]?.level === "bad" && /changed locally/.test(rows?.[2]?.text || ""));
-check("spareMac unreachable, amber", rows?.[3]?.level === "warn" && /can't reach it/.test(rows?.[3]?.text || ""));
+check("redmac line", /^redmac up to date at abc1234, updated 3 min ago · voice app abc1234 deployed$/.test(rows?.[0]?.text || ""), rows?.[0]?.text);
+check("graymac says why, in red", rows?.[2]?.level === "bad" && /changed locally/.test(rows?.[2]?.text || ""));
+check("silvermac unreachable, amber", rows?.[3]?.level === "warn" && /can't reach it/.test(rows?.[3]?.text || ""));
 const layout = await ev(`(() => { const s = document.getElementById('updatesSection').getBoundingClientRect();
   return { fits: s.right <= innerWidth + 0.5 && s.width > 0, scroll: document.documentElement.scrollWidth <= innerWidth,
     sel: getComputedStyle(document.getElementById('updateList')).userSelect }; })()`);

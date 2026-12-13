@@ -74,10 +74,10 @@ async def main():
         await c.ev("document.getElementById('rosterToggle').click(); true")
         await asyncio.sleep(1)
         nd = await c.ev("(()=>{const e=[...document.querySelectorAll('#sessionList .s-need')]; return e.map(x=>[x.textContent, x.closest('button').querySelector('.s-name').textContent])})()")
-        check("blocked session shows its need, truncated near 80 chars", nd and nd[0][0].endswith("\u2026") and len(nd[0][0]) <= 81 and nd[0][0].startswith("Pick the poster size"), nd)
+        check("blocked session shows its need, truncated near 80 chars", nd and nd[0][0].endswith("\u2026") and len(nd[0][0]) <= 81 and nd[0][0].startswith("Pay the $12.40"), nd)
         # A long-press on a row is talk to that session since a614101 (rowhold.js), so it no longer
         # shows the full need; the row carries it in its title (the "..." sheet shows it too).
         full = await c.ev("document.querySelector('#sessionList .s-need').title")
-        check("the full need is on the row (its title)", full.startswith("Pick the poster size") and full.endswith("on the cover page"), full)
+        check("the full need is on the row (its title)", full.startswith("Pay the $12.40") and full.endswith("to fab next"), full)
         print("ALL PASS" if ok else "SOME FAILED", flush=True)
 asyncio.run(main())

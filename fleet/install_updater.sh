@@ -1,7 +1,7 @@
 #!/bin/bash
 # Arm the auto-updater on this Mac (fleet/updater.py every 2 minutes, user LaunchAgent).
 #   fleet/install_updater.sh [--voice] [--mcp-python PATH] [--no-load]
-# --voice        studiomac only: voice changes go out through voice/scripts/deploy.sh
+# --voice        redmac only: voice changes go out through voice/scripts/deploy.sh
 # --mcp-python   the python that runs the fleet MCP shim (health check); default: the one
 #                registered for `fleet` in ~/.claude.json, if it has mcp 1.x
 # --no-load      write the files, do not start the agent

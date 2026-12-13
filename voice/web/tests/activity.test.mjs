@@ -15,7 +15,7 @@ test("an unknown tool is just Working, never its raw name", () => {
   assert.equal(activityText(undefined), "Working");
 });
 
-test("the word count shows from the second step", () => {
+test("the step count shows from the second step", () => {
   assert.equal(activityText("Bash", 1), "Working: running a command");
   assert.equal(activityText("Read", 6), "Working: reading files · 6 steps");
 });

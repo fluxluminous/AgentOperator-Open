@@ -6,9 +6,8 @@
 // the check sets, the way iOS does (the layout viewport keeps its height, the visual viewport and innerHeight shrink).
 //   node web/tests/keyboard.check.mjs        (SHOTS=/some/dir saves screenshots)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,7 +23,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", "--mute-audio", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "kb-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", "--mute-audio", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("kb")}`,
   "--autoplay-policy=no-user-gesture-required", "--window-size=402,874", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
 process.on("exit", cleanup);
@@ -88,6 +87,26 @@ const geo = `(() => {
     bodyH: Math.round(document.body.getBoundingClientRect().height), scrollY };
 })()`;
 
+// The dictionary pop-up (V-166, Casey 2026-12-12 [the owner's words, omitted]): it sits just above
+// the message row, its bottom edge above the field, covering neither the field, + nor Send, and
+// inside the visible screen (above the keyboard line when one is up).
+async function offerAt(label, visibleH) {
+  await ev(`(__fv.offerDictWord({ dictated: "ask CalmSpot to check the logs", overwrites: [] }, "ask DeskBot to check the logs"), true)`);
+  await sleep(150);
+  const g = await ev(`(() => { const b = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; };
+    return { pop: b(document.querySelector('.dict-offer')), field: b(document.getElementById('typeInput')), send: b(document.querySelector('#typeForm button[type=submit]')),
+      plus: b(document.getElementById('attachBtn')), header: b(document.querySelector('.topbar')), w: innerWidth }; })()`);
+  await shot(`${label}-dict-offer`);
+  const p = g.pop;
+  const clear = (o) => !o || p.bottom <= o.top || p.top >= o.bottom || p.right <= o.left || p.left >= o.right;
+  check(`${label}: dictionary pop-up shown`, !!p, JSON.stringify(g));
+  if (!p) return;
+  check(`${label}: pop-up bottom edge just above the field`, p.bottom <= g.field.top && g.field.top - p.bottom <= 24, JSON.stringify({ pop: p, field: g.field }));
+  check(`${label}: pop-up covers neither the field, + nor Send`, clear(g.field) && clear(g.send) && clear(g.plus), JSON.stringify(g));
+  check(`${label}: pop-up inside the visible screen, under the header`, p.top >= g.header.bottom && p.bottom <= visibleH && p.left >= 0 && p.right <= g.w, JSON.stringify(p));
+  await ev(`(document.querySelector('.dict-offer-yes') && document.querySelector('.dict-offer').remove(), true)`);
+}
+
 async function run(label, metrics) {
   await cdp("Emulation.setDeviceMetricsOverride", metrics);
   await cdp("Page.navigate", { url: `http://127.0.0.1:${PORT}/?mock=1&quiet=1` });
@@ -118,6 +137,7 @@ check("phone: header stays at the top", up.header.top === 0 && up.header.bottom 
 check("phone: text field sits just above the keyboard line", up.input.bottom <= VV && up.input.bottom >= VV - 40, JSON.stringify(up.input));
 check("phone: transcript keeps real room (over 200 px)", up.transcript.h > 200, JSON.stringify(up.transcript));
 check("phone: the latest message is in view", up.lastInView);
+await offerAt("phone keyboard up", VV);
 // iOS may still scroll the page up under the keyboard: the page puts itself back.
 await ev("window.scrollTo(0, 120); true");
 await ev(`(window.__kb(${VV}, 120), true)`);
@@ -131,6 +151,15 @@ await shot("phone-kb-closed-again");
 check("phone: keyboard gone, layout as before", !down.kb && down.bodyH === 874 && down.input.bottom === before.input.bottom && down.mic.top === before.mic.top,
   JSON.stringify({ before: before.input, after: down.input }));
 check("phone: still at the latest message", down.lastInView);
+await offerAt("phone no keyboard", 874);
+
+// Landscape phone (874 x 402): the keyboard leaves about 200 px.
+await run("landscape", { width: 874, height: 402, deviceScaleFactor: 2, mobile: true, screenOrientation: { type: "landscapePrimary", angle: 90 } });
+await ev(`(window.__kb(200), true)`);
+await sleep(300);
+await offerAt("landscape keyboard up", 200);
+await ev(`(window.__kb(null), true)`);
+await sleep(300);
 
 // Desktop (1280 x 800): never fitted; a small gap (a URL bar) is not a keyboard either.
 const desk = await run("desktop", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
@@ -138,6 +167,7 @@ await ev(`(window.__kb(760), true)`);
 await sleep(200);
 const deskAfter = await ev(geo);
 check("desktop: a small gap changes nothing", !deskAfter.kb && deskAfter.bodyH === 800 && deskAfter.input.bottom === desk.input.bottom, JSON.stringify(deskAfter.input));
+await offerAt("desktop", 800);
 
 console.log(fails ? `${fails} FAILED` : "ALL PASS");
 cleanup();

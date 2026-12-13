@@ -19,7 +19,7 @@ from test_sessions import client  # noqa: F401  (fixture)
 
 SWIFT = Path(__file__).resolve().parents[2] / "ios" / "native" / "App" / "App" / "BLELabCore.swift"
 RING = "00000000-0000-0000-0000-00000000A001"
-CARKEY = "00000000-0000-0000-0000-00000000B002"
+METER = "00000000-0000-0000-0000-00000000B002"
 
 
 class Clock:
@@ -69,14 +69,14 @@ def test_uuid_hex_and_glob():
 
 
 @pytest.mark.parametrize("name", ["OnCtrl Ring II", "Pryme PTT-Z", "BT-PTT-ZU", "HYSHIKRA", "Shelly BLU Button1",
-                                  "Omi", "Flic 2", "AB Shutter3", "Genki Wave", "Ring R02"])
-def test_common_buttons_and_rings_are_not_blocked(name):
+                                  "Omi", "Flic 2", "AB Shutter3", "Genki Wave", "Colmi R02"])
+def test_owners_test_hardware_is_not_blocked(name):
     assert ble.blocked_reason(name, ["FFE0", "180F", "180A", "1812"]) is None
 
 
-@pytest.mark.parametrize("name,why", [("Glucose Sensor 7", "medical"), ("Smart Lock 3", "lock"), ("Car Key 2", "car"),
-                                      ("S1a2b3c4d5e6f7a8bC", "car"), ("Card Reader", "payment"),
-                                      ("Security Key 5", "security"), ("Insulin Pump 5", "medical")])
+@pytest.mark.parametrize("name,why", [("Dexcom G7", "medical"), ("Nuki Smart Lock", "lock"), ("Tesla Model Y", "car"),
+                                      ("S1a2b3c4d5e6f7a8bC", "car"), ("Square Reader", "payment"),
+                                      ("YubiKey 5", "security"), ("Omnipod 5", "medical")])
 def test_blocked_by_name(name, why):
     assert why in ble.blocked_reason(name)
 
@@ -110,7 +110,7 @@ async def test_no_phone_says_so_plainly(tmp_path):
     with pytest.raises(BleFail) as e:
         await h.command("scan", {}, "operator")
     assert e.value.status == 503 and e.value.code == "no_phone" and "iPhone" in e.value.message
-    assert h.status()["message"] == ble.NO_PHONE
+    assert h.status()["message"] == ble.no_phone()
 
 
 async def test_round_trip_scan_and_what_the_bridge_learns(tmp_path):
@@ -118,12 +118,12 @@ async def test_round_trip_scan_and_what_the_bridge_learns(tmp_path):
     h.hello("dev-phone", "iPhone", {"supported": True})
     scan = {"ok": True, "data": {"devices": [
         {"id": RING, "name": "Test Ring", "rssi": -50, "services": ["FFE0"]},
-        {"id": CARKEY, "name": "Key 7", "rssi": -60, "blocked": "car digital key"}]}}
+        {"id": METER, "name": "Meter 7", "rssi": -60, "blocked": "glucose meter"}]}}
     out, cmds = await run_with_phone(h, "scan", {"seconds": 2, "services": "ffe0"}, lambda c: scan)
     assert out["ok"] and out["data"]["devices"][0]["id"] == RING
     (c,) = cmds
     assert c["op"] == "scan" and c["agent"] == "operator" and c["args"]["services"] == ["FFE0"] and c["args"]["seconds"] == 2
-    assert h.known[CARKEY]["blocked"] == "car digital key"
+    assert h.known[METER]["blocked"] == "glucose meter"
     assert h.recent[-1]["op"] == "scan" and h.recent[-1]["ok"]
     assert h.status()["session"]["agent"] == "operator"
 
@@ -131,10 +131,10 @@ async def test_round_trip_scan_and_what_the_bridge_learns(tmp_path):
 async def test_blocked_device_never_reaches_the_phone(tmp_path):
     h = hub(tmp_path)
     h.hello("dev-phone", "iPhone", {})
-    h.known[CARKEY] = {"name": "Key 7", "services": ["FFF5"]}
+    h.known[METER] = {"name": "Meter 7", "services": ["1808"]}
     h.known["lock"] = {"name": "Front Door Lock"}
-    for op, args in [("connect", {"id": CARKEY}), ("read", {"id": CARKEY, "char": "2A19"}),
-                     ("connect", {"id": "lock"}), ("allow", {"id": CARKEY, "name": "Key 7"})]:
+    for op, args in [("connect", {"id": METER}), ("read", {"id": METER, "char": "2A18"}),
+                     ("connect", {"id": "lock"}), ("allow", {"id": METER, "name": "Meter 7"})]:
         with pytest.raises(BleFail) as e:
             await h.command(op, args, "operator")
         assert e.value.status == 403 and e.value.code == "blocked"
@@ -149,12 +149,12 @@ async def test_writes_are_off_until_owner_allows_on_the_phone(tmp_path):
         await h.command("write", {"id": RING, "char": "FFE1", "hex": "01"}, "operator")
     assert e.value.code == "not_allowed" and "ble_allow" in e.value.message
     assert h.queues.get("dev-phone", []) == []
-    # The owner says no on the phone: nothing is added.
+    # Casey says no on the phone: nothing is added.
     with pytest.raises(BleFail) as e:
         await run_with_phone(h, "allow", {"id": RING, "name": "Test Ring"},
-                             lambda c: {"ok": False, "code": "denied", "message": "The owner said no."})
+                             lambda c: {"ok": False, "code": "denied", "message": "Casey said no."})
     assert e.value.code == "denied" and h.allow.entries() == []
-    # The owner taps Allow: the phone's answer adds it here too.
+    # Casey taps Allow: the phone's answer adds it here too.
     entry = {"name": "Test Ring", "identifier": RING, "note": "button test"}
     out, _ = await run_with_phone(h, "allow", {"id": RING, "name": "Test Ring", "note": "button test"},
                                   lambda c: {"ok": True, "data": {"allowed": True, "entry": entry}})
@@ -175,7 +175,7 @@ async def test_write_and_allow_arguments_are_checked(tmp_path):
         with pytest.raises(BleFail) as e:
             await h.command("write", args, "operator")
         assert e.value.code == "bad_args"
-    for args in [{"name": "x", "namePattern": "*"}, {"name": "Test Ring"}, {"name": "Door Lock 3", "namePattern": "Door Lock*"}]:
+    for args in [{"name": "x", "namePattern": "*"}, {"name": "Test Ring"}, {"name": "Nuki 3", "namePattern": "Nuki*"}]:
         with pytest.raises(BleFail) as e:
             await h.command("allow", args, "operator")
         assert e.value.code in ("bad_args", "blocked")
@@ -204,7 +204,7 @@ async def test_native_refusals_come_back_with_their_code(tmp_path):
     h.known[RING] = {"name": "Plain Tag"}
     with pytest.raises(BleFail) as e:
         await run_with_phone(h, "connect", {"id": RING},
-                             lambda c: {"ok": False, "code": "blocked", "message": "Disconnected: it has a car digital key service."})
+                             lambda c: {"ok": False, "code": "blocked", "message": "Disconnected: it has a heart rate monitor service."})
     assert e.value.status == 403 and h.known[RING]["blocked"]
     with pytest.raises(BleFail):  # and the bridge now refuses it without asking the phone
         await h.command("connect", {"id": RING}, "operator")
@@ -288,7 +288,7 @@ def test_target_prefers_the_active_phone_and_drops_stale_ones(tmp_path):
 def test_log_upload_dedupes_and_filters(tmp_path):
     h = hub(tmp_path)
     e = [{"seq": 1, "t": 10, "kind": "seen", "id": RING}, {"seq": 2, "t": 20, "kind": "notify", "id": RING, "hex": "01"},
-         {"seq": 3, "t": 30, "kind": "seen", "id": CARKEY}]
+         {"seq": 3, "t": 30, "kind": "seen", "id": METER}]
     assert h.add_events("dev-phone", e) == 3
     assert h.add_events("dev-phone", e) == 0
     assert [x["seq"] for x in h.read_log(since_t=10)] == [2, 3]

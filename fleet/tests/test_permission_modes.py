@@ -33,7 +33,7 @@ def modes(fl, monkeypatch):  # noqa: F811
     """This Mac's CLI lists the 2.1.3xx modes; no claude --help is run."""
     monkeypatch.setattr(fl, "_permission_modes", lambda binary="": list(NEW))
     monkeypatch.setattr(fl, "_wait_session_start", lambda *a, **k: "sid-new")
-    monkeypatch.setattr(fl, "_this_machine", lambda: "studiomac")
+    monkeypatch.setattr(fl, "_this_machine", lambda: "redmac")
     return fl
 
 
@@ -111,23 +111,24 @@ def test_suggestion_order_last_created_then_last_started_then_default(modes):
     fl._edit_personas(lambda r: r.__setitem__("s-plain", {"name": "Plain", "started": 500}))
     assert fl._suggested_permission_mode()["source"] == "launcher_default"
     # 1. the last agent made through the New agent flow wins over both
-    fl._record_created_mode("Shelves", "dontAsk", "workmac", "app")
+    fl._record_created_mode("Garden", "dontAsk", "bluemac", "app")
     got = fl._suggested_permission_mode()
-    assert (got["mode"], got["source"], got["name"], got["machine"]) == ("dontAsk", "last_created", "Shelves", "workmac")
+    assert (got["mode"], got["source"], got["name"], got["machine"]) == ("dontAsk", "last_created", "Garden", "bluemac")
     # ... unless this Mac's CLI does not have that mode
-    fl._record_created_mode("Shelves", "futureMode", "workmac", "app")
+    fl._record_created_mode("Garden", "futureMode", "bluemac", "app")
     assert fl._suggested_permission_mode()["source"] == "launcher_default"
-    fl._record_created_mode("Shelves", "default", "workmac", "app")  # made on a Mac with the older name
+    fl._record_created_mode("Garden", "default", "bluemac", "app")  # made on a Mac with the older name
     assert fl._suggested_permission_mode()["mode"] == "manual"
-    fl._record_created_mode("Shelves", "", "workmac", "app")  # no mode: nothing recorded
+    fl._record_created_mode("Garden", "", "bluemac", "app")  # no mode: nothing recorded
     assert json.loads(fl.NEWAGENT_LAST.read_text())["mode"] == "default"
 
 
 def test_permission_modes_command_prints_the_three_things(modes, capsys):
     modes.cmd_permission_modes([])
     out = json.loads(capsys.readouterr().out)
-    assert out == {"machine": "studiomac", "modes": NEW, "default": "manual",
-                   "suggested": {"mode": "manual", "source": "launcher_default"}}
+    assert out == {"machine": "redmac", "modes": NEW, "default": "manual",
+                   "suggested": {"mode": "manual", "source": "launcher_default"},
+                   "outside_text_guard": False}  # the New agent sheet's switch line (F-148)
     assert modes._rec.calls == []  # read only: nothing was run
 
 
@@ -168,13 +169,10 @@ def test_a_mode_the_cli_does_not_have_is_refused_before_anything_starts(modes, t
     assert modes._rec.calls == [] and not modes.PERSONAS.exists()
 
 
-def test_a_mode_is_refused_when_the_list_cannot_be_read_and_for_codex(fl, monkeypatch, tmp_path):  # noqa: F811
+def test_a_mode_is_refused_when_the_list_cannot_be_read(fl, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setattr(fl, "_permission_modes", lambda binary="": [])
     res = fl._create_persona("probe", str(tmp_path), "", permission_mode="manual")
     assert "unknown permission mode" in res["error"]
-    monkeypatch.setattr(fl, "_permission_modes", lambda binary="": list(NEW))
-    res = fl._create_persona("probe", str(tmp_path), "", harness="codex", permission_mode="manual")
-    assert "claude agent" in res["error"]
     assert not any("new-session" in c["argv"] for c in fl._rec.calls)
 
 
@@ -207,18 +205,18 @@ def tool(modes, monkeypatch):
 
     def ask(question, *a, **k):
         asked.append(question)
-        return {"outcome": tool.outcome, "machine": "studiomac", "timeout": 300, "detail": ""}
+        return {"outcome": tool.outcome, "machine": "redmac", "timeout": 300, "detail": ""}
 
     def create(name, cwd, prompt="", **k):
         made.append({"name": name, **k})
         return {"created": name, "session_id": "sid-1", **({"permission_mode": k["permission_mode"]} if k.get("permission_mode") else {})}
     monkeypatch.setattr(modes, "_ask_approval", ask)
     monkeypatch.setattr(modes, "_create_persona", create)
-    hosts = {"workmac": {"ssh": "workmac@workmac"}}
+    hosts = {"bluemac": {"ssh": "bluemac@bluemac"}}
 
     def tool(**kw):
         entry_of = lambda m: (hosts.get(m), None) if not m or m in hosts else (None, {"error": "unknown machine"})  # noqa: E731
-        args = {"name": "Shelves", "cwd": "/x", "prompt": "", "sender": "operator", "machine": "", "permission_mode": ""}
+        args = {"name": "Garden", "cwd": "/x", "prompt": "", "sender": "operator", "machine": "", "permission_mode": ""}
         return modes._mcp_create_persona(remote_entry=entry_of, **{**args, **kw})
     tool.outcome, tool.asked, tool.made, tool.fl = "allow", asked, made, modes
     return tool
@@ -236,7 +234,7 @@ def test_tool_defaults_to_the_last_agents_mode_and_says_it_in_the_approval(tool)
     assert (rec["mode"], rec["name"], rec["via"]) == ("bypassPermissions", "Two", "agent:operator")
     tool(name="Three")
     assert tool.made[-1]["permission_mode"] == "bypassPermissions"
-    assert "permission mode bypassPermissions" in tool.asked[-1]  # the owner is told before the owner allows it
+    assert "permission mode bypassPermissions" in tool.asked[-1]  # he is told before he allows it
 
 
 def test_tool_refuses_an_unknown_mode_without_asking(tool):
@@ -253,28 +251,28 @@ def test_tool_records_nothing_when_he_does_not_allow_it(tool):
 
 def test_tool_on_another_mac_uses_that_macs_list(tool, monkeypatch):
     sent = []
-    there = {"machine": "workmac", "modes": ["acceptEdits", "default", "plan"], "default": "default",
+    there = {"machine": "bluemac", "modes": ["acceptEdits", "default", "plan"], "default": "default",
              "suggested": {"mode": "plan", "source": "last_started", "name": "B", "at": 5}}
 
     def remote(entry, args, timeout=30):
         sent.append(list(args))
         return there if args[0] == "permission-modes" else {"created": args[1], "session_id": "sid-r"}
     monkeypatch.setattr(tool.fl, "_remote", remote)
-    tool(machine="workmac")
-    assert sent[-1] == ["create", "Shelves", "/x", "", "--permission-mode", "plan"]  # that Mac's last
-    out = tool(machine="workmac", permission_mode="auto")  # this Mac has it, that Mac does not
-    assert "unknown permission mode" in out["error"] and "workmac" in out["error"]
+    tool(machine="bluemac")
+    assert sent[-1] == ["create", "Garden", "/x", "", "--permission-mode", "plan"]  # that Mac's last
+    out = tool(machine="bluemac", permission_mode="auto")  # this Mac has it, that Mac does not
+    assert "unknown permission mode" in out["error"] and "bluemac" in out["error"]
     # this Mac's record of the flow wins over that Mac's most recent start, in that Mac's spelling
-    tool.fl._record_created_mode("Mine", "manual", "studiomac", "app")
-    tool(machine="workmac", name="Next")
+    tool.fl._record_created_mode("Mine", "manual", "redmac", "app")
+    tool(machine="bluemac", name="Next")
     assert sent[-1] == ["create", "Next", "/x", "", "--permission-mode", "default"]
     # a Mac whose fleet cannot list modes yet: no flag, and a chosen mode is refused
     there = {"error": "non-JSON reply: usage"}
     monkeypatch.setattr(tool.fl, "_remote", lambda e, a, timeout=30: sent.append(list(a)) or (
         there if a[0] == "permission-modes" else {"created": a[1], "session_id": "sid-r"}))
-    tool(machine="workmac", name="Plain")
+    tool(machine="bluemac", name="Plain")
     assert sent[-1] == ["create", "Plain", "/x", ""]
-    assert "could not list" in tool(machine="workmac", permission_mode="plan")["error"]
+    assert "could not list" in tool(machine="bluemac", permission_mode="plan")["error"]
 
 
 def test_the_mcp_tool_takes_the_mode(monkeypatch):

@@ -8,9 +8,8 @@
 // goes only in the Authorization header. Needs Chrome and node 22.
 //   node web/tests/newagent.check.mjs            (SHOTS=/dir saves PNGs per state and size)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -26,7 +25,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const profile = mkdtempSync(join(tmpdir(), "na-"));
+const profile = checkTemp("na");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", "--mute-audio", `--remote-debugging-port=${DBG}`, `--user-data-dir=${profile}`,
   "--autoplay-policy=no-user-gesture-required", "--window-size=1280,900", "--no-first-run", "about:blank"], { stdio: "ignore" });
@@ -84,7 +83,7 @@ const type = (sel, t) => ev(`(() => { const i = document.querySelector(${JSON.st
 const posts = async () => (await fetch(`http://127.0.0.1:${PORT}/mock/personas`)).json();
 const WATCH = `(() => { window.__sent = []; window.__noModes = false; const real = window.fetch.bind(window);
   window.fetch = (u, init = {}) => { if (/api\\/(dirs|personas)/.test(String(u))) window.__sent.push({ url: String(u), headers: init.headers || {} });
-    if (window.__noModes && /api\\/personas\\/modes/.test(String(u))) return Promise.resolve(new Response(JSON.stringify({ machine: "studiomac", modes: [], default: "", selected: "", source: "launcher_default", note: "x" }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    if (window.__noModes && /api\\/personas\\/modes/.test(String(u))) return Promise.resolve(new Response(JSON.stringify({ machine: "redmac", modes: [], default: "", selected: "", source: "launcher_default", note: "x" }), { status: 200, headers: { "Content-Type": "application/json" } }));
     return real(u, init); }; return true; })()`;
 const pickMode = (id) => ev(`(() => { const s = document.getElementById("newAgentPermission"); s.value = ${JSON.stringify(id)}; s.dispatchEvent(new Event("change", { bubbles: true })); return s.value; })()`);
 const pickMac = (id) => ev(`(() => { const s = document.getElementById("newAgentMachine"); s.value = ${JSON.stringify(id)}; s.dispatchEvent(new Event("change", { bubbles: true })); return s.value; })()`);
@@ -121,7 +120,7 @@ await cdp("Page.enable");
 let round = 0;
 for (const [w, h, mobile] of [[393, 852, true], [1280, 800, false]]) {
   const tag = `${w}x${h}`;
-  const NAME = `Shelf-${++round}`;
+  const NAME = `Garden-${++round}`;
   await cdp("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: mobile ? 3 : 1, mobile });
 
   // ---- unpaired: told to pair, nothing sent
@@ -145,38 +144,38 @@ for (const [w, h, mobile] of [[393, 852, true], [1280, 800, false]]) {
   await modesIn();
   check(`${tag} paired: the form shows`, (await exists("#newAgentName")) && (await exists(".na-create")));
   check(`${tag} Create waits for a name and a folder`, (await ev("document.querySelector('.na-create').disabled")) === true);
-  check(`${tag} this Mac is first and selected`, (await ev("document.getElementById('newAgentMachine').value")) === "studiomac"
+  check(`${tag} this Mac is first and selected`, (await ev("document.getElementById('newAgentMachine').value")) === "redmac"
     && /this Mac/.test(await ev("document.getElementById('newAgentMachine').options[0].textContent")));
   const model = await ev(`(async () => { const m = await (await fetch("api/models")).json(); const all = [...m.top, ...(m.more || [])];
     const newest = all.filter(x => x.created_at).sort((a, b) => b.created_at.localeCompare(a.created_at))[0] || all[0];
     return { want: newest.id, got: document.getElementById("newAgentModel").value, n: document.getElementById("newAgentModel").options.length }; })()`);
   check(`${tag} the newest model is preselected from the live list`, model.got === model.want && model.n > 1, JSON.stringify(model));
   // ---- permission mode: the Mac's own list, opened on the last agent's mode
-  const want = await ev(`(async () => (await (await fetch("api/personas/modes?machine=studiomac", { headers: { Authorization: "Device tok-secret-123" } })).json()))()`);
+  const want = await ev(`(async () => (await (await fetch("api/personas/modes?machine=redmac", { headers: { Authorization: "Device tok-secret-123" } })).json()))()`);
   let pm = await modeState();
   check(`${tag} the permission picker sits beside name and Mac`, (await ev("[...document.querySelectorAll('#newAgentBody .na-label')].map(x => x.textContent).slice(0, 3).join('|')")) === "Name|Mac|Permissions");
   check(`${tag} it offers exactly the modes this Mac sent, careful first`, JSON.stringify(pm.ids) === JSON.stringify(LITTLE), JSON.stringify(pm.ids));
   check(`${tag} in plain words`, pm.labels[0] === "Ask before risky actions" && pm.labels.at(-1) === "Work without asking" && !pm.labels.some((l) => /bypass|manual|dontAsk/.test(l)), pm.labels.join("|"));
   check(`${tag} it opens on the mode the server preselected`, pm.value === want.selected, `${pm.value} vs ${want.selected}`);
   if (round === 1) {
-    check(`${tag} nothing made in the app yet: the last agent started on this Mac`, pm.value === "bypassPermissions" && /Same as the last agent started on studiomac, TrailBot\./.test(pm.real), pm.real);
+    check(`${tag} nothing made in the app yet: the last agent started on this Mac`, pm.value === "bypassPermissions" && /Same as the last agent started on redmac, DeskBot\./.test(pm.real), pm.real);
     check(`${tag} working without asking is marked`, pm.warn === true && /never stops to ask/.test(pm.hint));
   } else {
-    check(`${tag} it opens on the last agent's mode and says whose`, pm.value === "acceptEdits" && /Same as your last agent, Shelf-1\./.test(pm.real), pm.real);
+    check(`${tag} it opens on the last agent's mode and says whose`, pm.value === "acceptEdits" && /Same as your last agent, Garden-1\./.test(pm.real), pm.real);
   }
   check(`${tag} Claude's real name for the mode is shown`, new RegExp(`Claude's name for this mode: ${pm.value}$`).test(pm.real), pm.real);
   check(`${tag} the mode text can be selected`, (await ev("getComputedStyle(document.querySelector('.na-mode-hint')).userSelect")) === "text"
     && (await ev("getComputedStyle(document.querySelector('.na-mode-real')).userSelect")) === "text" && (await ev("getComputedStyle(document.querySelector('.na-mode-id')).userSelect")) === "all");
   await shot(`${tag}-mode-default`);
   // another Mac has another Claude: its list, its name for asking
-  await pickMac("workmac");
+  await pickMac("bluemac");
   check(`${tag} Create waits while the other Mac is asked`, (await ev("document.querySelector('.na-create').disabled")) === true);
   await modesIn();
   pm = await modeState();
   check(`${tag} another Mac shows its own list`, JSON.stringify(pm.ids) === JSON.stringify(["default", "plan", "acceptEdits", "bypassPermissions"]), JSON.stringify(pm.ids));
-  check(`${tag} and its own preselected mode`, round === 1 ? pm.value === "default" && /The default on workmac\./.test(pm.real) : pm.value === "acceptEdits" && /Same as your last agent, Shelf-1 on studiomac\./.test(pm.real), pm.real);
+  check(`${tag} and its own preselected mode`, round === 1 ? pm.value === "default" && /The default on bluemac\./.test(pm.real) : pm.value === "acceptEdits" && /Same as your last agent, Garden-1 on redmac\./.test(pm.real), pm.real);
   await pickMode("plan");
-  await pickMac("studiomac");
+  await pickMac("redmac");
   await modesIn();
   pm = await modeState();
   check(`${tag} a mode he picked is kept when the next Mac has it`, pm.value === "plan" && !/Same as/.test(pm.real), JSON.stringify(pm));
@@ -186,7 +185,7 @@ for (const [w, h, mobile] of [[393, 852, true], [1280, 800, false]]) {
   check(`${tag} choosing a mode shows what it means and its real name`, pm.value === CHOSEN && pm.hint.length > 20 && pm.real === `Claude's name for this mode: ${CHOSEN}` && pm.warn === false, JSON.stringify(pm));
   check(`${tag} the sheet fits the screen width`, (await ev("document.querySelector('.sheet-card.newagent').scrollWidth <= document.querySelector('.sheet-card.newagent').clientWidth + 1")) === true);
   await shot(`${tag}-mode-chosen`);
-  await type("#newAgentName", "Shelf bot!");
+  await type("#newAgentName", "Garden bot!");
   await type("#newAgentName", NAME);
   check(`${tag} the name is kept valid as typed`, (await ev("document.getElementById('newAgentName').value")) === NAME);
   check(`${tag} still waiting for a folder`, (await ev("document.querySelector('.na-create').disabled")) === true && /Choose a folder/.test(await text(".na-why")));
@@ -197,20 +196,20 @@ for (const [w, h, mobile] of [[393, 852, true], [1280, 800, false]]) {
   // folder browser
   await tap(".na-choose");
   await sleep(700);
-  check(`${tag} the browser opens at the code folder with recents first`, (await text(".na-here")) === "/Users/alex/code" && /AgentOperator/.test(await text(".na-recent")));
+  check(`${tag} the browser opens at the code folder with recents first`, (await text(".na-here")) === "/Users/sam/code" && /AgentOperator/.test(await text(".na-recent")));
   await shot(`${tag}-browser`);
   await tap('.na-dir[data-dir="garden"]');
   await sleep(600);
-  check(`${tag} tapping a folder goes into it`, (await text(".na-here")) === "/Users/alex/code/garden" && (await exists('.na-dir[data-dir="beds"]')));
+  check(`${tag} tapping a folder goes into it`, (await text(".na-here")) === "/Users/sam/code/garden" && (await exists('.na-dir[data-dir="beds"]')));
   await tap(".na-up");
   await sleep(600);
-  check(`${tag} Up goes back`, (await text(".na-here")) === "/Users/alex/code");
+  check(`${tag} Up goes back`, (await text(".na-here")) === "/Users/sam/code");
   await tap(".na-mkdir");
   await sleep(200);
   await type(".na-newdir input", `Fresh ${round}`);
   await tap(".na-newdir .btn");
   await sleep(700);
-  check(`${tag} New folder makes it and picks it`, (await text(".na-path")) === `/Users/alex/code/Fresh ${round}` && (await text(".na-choose")) === `Fresh ${round}`);
+  check(`${tag} New folder makes it and picks it`, (await text(".na-path")) === `/Users/sam/code/Fresh ${round}` && (await text(".na-choose")) === `Fresh ${round}`);
   await tap(".na-choose");
   await sleep(600);
   await tap(".na-up");
@@ -219,7 +218,7 @@ for (const [w, h, mobile] of [[393, 852, true], [1280, 800, false]]) {
   await sleep(600);
   await tap(".na-use");
   await sleep(300);
-  check(`${tag} Use picks the open folder`, (await text(".na-path")) === "/Users/alex/code/garden");
+  check(`${tag} Use picks the open folder`, (await text(".na-path")) === "/Users/sam/code/garden");
   await type("#newAgentPrompt", "Say hello");
   check(`${tag} Create is ready`, (await ev("document.querySelector('.na-create').disabled")) === false);
   await ev("document.querySelector('.na-create').scrollIntoView({ block: 'center' })");
@@ -242,7 +241,7 @@ for (const [w, h, mobile] of [[393, 852, true], [1280, 800, false]]) {
   await tap(".na-create");
   await sleep(2500);
   const sent = (await posts()).filter((p) => p.name === NAME);
-  check(`${tag} one create was sent with what he chose`, sent.length === 1 && sent[0].machine === "studiomac" && sent[0].cwd === "/Users/alex/code/garden"
+  check(`${tag} one create was sent with what he chose`, sent.length === 1 && sent[0].machine === "redmac" && sent[0].cwd === "/Users/sam/code/garden"
     && sent[0].model === model.want && sent[0].prompt === "Say hello" && sent[0].permission_mode === CHOSEN && !("permissions" in sent[0]), JSON.stringify(sent));
   const st = await ev(`(() => { const act = document.querySelector('#sessionList .session.active .s-name'); const head = document.getElementById('activeName').firstChild;
     return { n: __fv.state.sessions.length, active: act && act.textContent, header: head && head.textContent, hidden: document.getElementById('newAgentSheet').hidden,

@@ -58,12 +58,12 @@ async def main():
             await c.call("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
         await c.ev("__fv.state.activeId || (()=>{const b=[...document.querySelectorAll('#sessionList button.session')].find(b=>b.getAttribute('aria-disabled')==='false'); b && b.click()})(); true")
         await asyncio.sleep(1.5)
-        await c.ev("__fv.enterHandsFree('test').then(()=>true,()=>true)")  # hands-free only on purpose (a tap no longer enters it)
+        await c.ev("__fv.enterHandsFree('test').then(()=>true,()=>true)")  # hands-free only on purpose since 2026-11-11 (a tap no longer enters it)
         for _ in range(60):  # its "Hands-free on." is spoken first
             if not await c.ev("__fv.queue.isActive"): break
             await asyncio.sleep(0.25)
         # The real detector runs on Chrome's fake microphone, whose beeps start and misfire
-        # segments of their own inside the check's utterance (held_cdp). Mute it;
+        # segments of their own inside the check's utterance (held_cdp, 2026-11-11). Mute it;
         # the check drives the detector's callbacks itself, unmuted just for that call.
         await c.ev("window.__fvNoVad = true; true")
         async def vad(call): await c.ev(f"(()=>{{ window.__fvNoVad=false; try {{ {call} }} finally {{ window.__fvNoVad=true }} return true }})()")
@@ -88,7 +88,7 @@ async def main():
         await net(True)
         await vad("__fv.vad.cb.onSpeechEnd(new Float32Array(16000*2).fill(0.05), {speechMs: 1500, meanProb: 0.95, frames: 60})")
         await asyncio.sleep(3)
-        # The link banner under the header says it (W7; it was the header chip #netPill).
+        # The link banner under the header says it (W7, 2026-11-11; it was the header chip #netPill).
         st = await c.ev("[(()=>{const b=document.getElementById('linkBanner'); return !!b && !b.hidden && /^(Reconnecting|Can't reach the Mac\\. Retrying)$/.test(b.textContent)})(), document.querySelectorAll('.toast').length, __fv.state.utterancePipeline, document.getElementById('linkBanner').textContent]")
         s0 = len(sends())
         await net(False)

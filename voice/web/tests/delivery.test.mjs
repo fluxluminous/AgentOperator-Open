@@ -114,7 +114,7 @@ test("a network error retries with backoff until it goes out, same id, no duplic
   assert.equal(posts.length, 4); // nothing more after it landed
 });
 
-test("offline, in order per session: a newer message waits for the older one, whatever the timers say", async () => {
+test("offline, in order per session: a newer message waits for the older one, whatever the timers say (2026-11-13)", async () => {
   const b = lifecycleBridge();
   b.down = true;
   const order = [];
@@ -176,7 +176,7 @@ test("5xx and 'bridge updating' are retried; retryNow goes at once", async () =>
   assert.equal(d.get("m3").cause, "updating");
   b.updating = false;
   d.retryNow();
-  await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+  for (let i = 0; i < 6; i++) await Promise.resolve(); // each attempt races its own timeout (SEND_TIMEOUT_MS): one tick more
   assert.equal(posts.length, 2);
   assert.equal(d.get("m3").state, "queued");
   assert.ok(retryable(err(500)) && retryable(err(502)) && retryable(err(undefined)) && !retryable(err(404)) && !retryable(err(409)));

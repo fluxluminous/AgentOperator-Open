@@ -5,7 +5,7 @@ import { classifyGesture, describeTarget, holdFor, init, action, state, currentG
 // A fake clock for trace.js (performance.now and setTimeout). With real timers the test raced
 // under load: a gesture is logged one timer hop after it ends, and a "lost" one ends at
 // LOST_MS, so a test waiting LOST_MS + 30 ms read nothing whenever the process was not
-// scheduled for 30 ms (8 parallel runs failed 4 of 32).
+// scheduled for 30 ms (8 parallel runs failed 4 of 32; a deploy at 00:36 on 2026-11-11).
 let clock = 0;
 let timerSeq = 0;
 const timers = [];

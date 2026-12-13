@@ -1,6 +1,6 @@
 """Stop the agent's current task (app/stoptask.py): one Escape, only while it works, never
 into a dialog, confirmed by the pane. A fake tmux shows real pane captures (fleet/tests/
-fixtures/panes; the stop_* ones from a throwaway Claude Code 2.1.322 session)."""
+fixtures/panes; the stop_* ones from a throwaway Claude Code 2.1.322 session, 2026-11-12)."""
 
 import asyncio
 import json
@@ -200,8 +200,8 @@ def test_session_without_a_pane(rig):
 def test_agent_caller_is_logged(rig):
     c, m, pane, _ = rig
     pane.moves = {("stop_busy_tool", "Escape"): "stop_interrupted"}
-    assert stop(c, json={"by": "agent:DevBot"}).json()["stopped"] is True
-    assert log_rows()[-1]["by"] == "agent:DevBot"
+    assert stop(c, json={"by": "agent:OperatorLab"}).json()["stopped"] is True
+    assert log_rows()[-1]["by"] == "agent:OperatorLab"
     assert "Interrupted" not in ppm.ACTION_LOG.read_text()  # never pane text
 
 
@@ -281,7 +281,7 @@ def test_follower_ends_the_turn_on_an_interrupt_without_a_user_bubble():
     assert f.turn is None
 
 
-# -- after a stop: the turn is over everywhere (the pill must not go back to "Thinking") ------
+# -- after a stop: the turn is over everywhere (the pill went back to "Thinking", 2026-11-12) --
 def test_after_a_stop_the_roster_reads_idle_until_a_new_turn(rig, tmp_path, monkeypatch):
     import time as _t
     import app.sessions as sm
@@ -304,7 +304,7 @@ def test_after_a_stop_the_roster_reads_idle_until_a_new_turn(rig, tmp_path, monk
     assert stop(c).json()["stopped"] is True
     assert SID in m.turn_stops
     assert state() == "idle"  # no Stop hook fires on an interrupt; the CLI may still say busy
-    hook("UserPromptSubmit", _t.time() + 1)  # the next message: a new turn
+    hook("UserPromptSubmit", _t.time() + 1)  # his next message: a new turn
     assert state() == "working"
 
 
@@ -336,8 +336,8 @@ class _Sess:
 
 
 def test_a_confirmed_stop_ends_a_turn_the_transcript_never_closes():
-    # An interrupt before the first reply block writes no "[Request interrupted" record:
-    # the follower must still end the turn, or the page keeps "Thinking".
+    # An interrupt before the first reply block writes no "[Request interrupted" record: the
+    # follower kept the turn and the page kept "Thinking" (OperatorLab, 2:55:40 PM).
     from app.relay import Follower, RelaySession, RelayTurn
     s = _Sess()
     s.follower = Follower(s, None)
@@ -361,7 +361,7 @@ def test_a_turn_that_began_after_the_escape_is_left_alone():
     s.follower.feed({"type": "user", "message": {"content": "do the long thing"}})  # the next turn: t1
     RelaySession.end_stopped(s, RelayTurn("t0"), "t0")  # the Escape stopped t0
     assert s.follower.turn is not None and not s.mgr.events
-    # a message typed behind the running turn (Claude Code queues it): its wait goes on
+    # his message typed behind the running turn (Claude Code queues it): its wait goes on
     queued = RelayTurn("t1")
     RelaySession.end_stopped(s, queued, "t-running")
     assert not queued.stopped

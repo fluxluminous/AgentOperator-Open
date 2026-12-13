@@ -16,7 +16,7 @@ assert.equal(routeClass(null), "none");
 
 const H = "headset", S = "builtin";
 {
-  // Headset, then the speaker with no choice of the owner's: hold; headset back: release.
+  // Headset, then the speaker with no choice of his: hold; headset back: release.
   const d = new RouteDecider();
   assert.equal(d.route(H).action, null);
   assert.deepEqual(d.route(S), { action: "hold", from: "headset", to: "builtin" });
@@ -67,7 +67,7 @@ const H = "headset", S = "builtin";
   assert.equal(d.route(S).action, null);
 }
 
-// Rule 3b: only a dictated message that went out ends the hold.
+// Rule 3b (2026-11-25): only a dictated message that went out ends the hold.
 assert.equal(clearsRouteHold({ uid: "u1", text: "hello there", outcome: "sent" }), true, "a dictation sent");
 assert.equal(clearsRouteHold({ uid: "u1", text: "hello there", outcome: "pending" }), true, "a dictation kept to send (offline): accepted");
 assert.equal(clearsRouteHold({ uid: "u1", text: "hello there", outcome: "refused" }), false, "a failed send");

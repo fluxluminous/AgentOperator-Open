@@ -8,23 +8,23 @@ function test(name, fn) {
   passed++;
   console.log(`ok - ${name}`);
 }
-// The row that broke MabelPantry: a local ghost of a relay into workmac.
-const ghost = { session_id: "8b8e", name: "MabelPantry", attachable: false, owner: null, reason: "cwd missing", machine: "studiomac" };
+// The row that broke TideOS: a local ghost of a relay into bluemac.
+const ghost = { session_id: "8b8e", name: "TideOS", attachable: false, owner: null, reason: "cwd missing", machine: "redmac" };
 
 test("attachable rows have no text", () => {
   assert.equal(isAttachable({ attachable: true }), true);
   assert.equal(notAttachableText({ attachable: true, reason: "x" }, "A"), "");
 });
 test("cwd missing is one plain sentence, not 'Name: Not attachable: cwd missing'", () => {
-  const t = notAttachableText(ghost, "MabelPantry");
-  assert.equal(t, "MabelPantry isn't on this Mac.");
+  const t = notAttachableText(ghost, "TideOS");
+  assert.equal(t, "TideOS isn't on this Mac.");
 });
 test("no sentence looks like a URL (Name: at the start) or carries raw reason codes", () => {
   const rows = [
     ghost,
     { ...ghost, reason: "protected path" },
-    { name: "Mabel Pantry", attachable: false, owner: "terminal", machine: "workmac", machine_display: "workmac",
-      reason: "on workmac, open outside tmux; close it there to talk here" },
+    { name: "Tide OS", attachable: false, owner: "terminal", machine: "bluemac", machine_display: "bluemac",
+      reason: "on bluemac, open outside tmux; close it there to talk here" },
     { name: "Local", attachable: false, owner: "terminal", reason: "open in a terminal outside tmux (pid 3); close it there to attach" },
     { name: "Sdk", attachable: false, owner: "bridge-2" },
     { name: "Nowhere", attachable: false },
@@ -34,14 +34,13 @@ test("no sentence looks like a URL (Name: at the start) or carries raw reason co
     assert.ok(!/^[A-Za-z][\w+.-]*:/.test(t), t);
     assert.ok(!/Not attachable|cwd missing|%20/.test(t), t);
     assert.ok(t.startsWith(s.name + " ") && t.endsWith("."), t);
-    assert.ok(!/tmux|terminal/i.test(t), t);
   }
 });
-test("a session open in another window on another Mac names that Mac, with no tmux words", () => {
-  const s = { name: "Mabel Pantry", attachable: false, owner: "terminal", machine: "workmac", machine_emoji: "x",
-              machine_display: "Work Mac", reason: "on workmac, open outside tmux; close it there to talk here" };
-  assert.equal(notAttachableText(s, "Mabel Pantry"),
-    "Mabel Pantry is open in a window on Work Mac that the app can't reach. Ask the operator to bring it in.");
+test("a session outside tmux on another Mac names that Mac", () => {
+  const s = { name: "Tide OS", attachable: false, owner: "terminal", machine: "bluemac", machine_emoji: "x",
+              machine_display: "Blue Mac", reason: "on bluemac, open outside tmux; close it there to talk here" };
+  assert.equal(notAttachableText(s, "Tide OS"),
+    "Tide OS is open outside Agent Operator on Blue Mac.");
 });
 test("roster subtitle reads as a sentence with 'It'", () => {
   assert.equal(notAttachableText(ghost, "It"), "It isn't on this Mac.");

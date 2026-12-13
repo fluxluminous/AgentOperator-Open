@@ -1,9 +1,9 @@
 // Injected by ios/scripts/simtest-oneaudio.sh (build 18, 2026-11-19): one audio owner, one session
 // configuration. The app is armed (always-on mic live), then the brief's sequence: 10 presses in
 // front, the app to the background (the run script opens Settings), 10 presses there, 3 quick taps,
-// back, mute, unmute, a reply spoken and a replay, AirPods presses (remote commands) and an audio
-// lock change. VoiceCore counts every session configuration change and engine rebuild with its
-// reason (status: sessionChanges, configUnexpected, engineRebuilds, rebuildsUnexpected); expected:
+// back, mute, unmute, a reply spoken and a replay, and an audio lock change. VoiceCore counts every
+// session configuration change and engine rebuild with its reason (status: sessionChanges,
+// configUnexpected, engineRebuilds, rebuildsUnexpected); expected:
 // none after arming except mute and unmute (and the lock change, deliberate).
 // Nothing here is heard: the run script mutes the Mac. Output: FVSELFTEST lines, then PASS or FAIL.
 (async () => {
@@ -23,7 +23,7 @@
     check(Boolean(B), "page booted with the ButtonLink and AgentAudio plugins");
     if (!B) throw new Error("no plugin");
     const P = window.Capacitor.Plugins;
-    const BL = P.ButtonLink, PTT = P.PushToTalk, AB = P.ActionButton, AA = P.AgentAudio, LAB = P.BLELab, NP = P.NowPlaying;
+    const BL = P.ButtonLink, PTT = P.PushToTalk, AB = P.ActionButton, AA = P.AgentAudio, LAB = P.BLELab;
     const fv = window.__fv;
     check(window.fvNative?.capture?.oneOwner === true && window.fvNative?.capture?.audioLock === true, "the shell says oneOwner and audioLock");
     const one = atob(window.FV_SPEECH_B64 || "");
@@ -39,7 +39,7 @@
     await until(() => fv.state.sessions?.length, 10000);
     const s1 = fv.state.sessions.filter((s) => s.attachable !== false)[0];
     if (fv.state.activeId !== s1.session_id) await fv.selectSession(s1.session_id);
-    const sc = await LAB.run({ op: "scan", args: { seconds: 1.5 }, agent: "The owner", source: "owner" });
+    const sc = await LAB.run({ op: "scan", args: { seconds: 1.5 }, agent: "the owner", source: "owner" });
     check(sc.ok, "lab scan");
     await until(async () => (await BL.status()).suggested.some((x) => x.id === PRYME), 4000);
     check((await BL.use({ id: PRYME, name: "" })).ok === true, "Use as my button");
@@ -110,24 +110,7 @@
     check(e0.c === d1.c && e0.r === d1.r && e0.u === 0, "E: a reply and a replay: no change (" + fmt(e0) + ")");
     check((await AA.status()).engine === "duplex", "E: they played on the duplex engine (the one that records)");
 
-    // F. AirPods presses (remote commands): one press talks, the next sends; two and three are the button's.
-    mark("F stems");
-    const n0 = (await mock("mock/sends")).length;
-    const r1 = await NP.simulate({ cmd: "toggle", system: true });
-    const capt = await until(async () => ((await AA.status()).capture ? true : null), 2000, 100);
-    await sleep(2500);
-    const r2 = await NP.simulate({ cmd: "toggle", system: true });
-    const stopped = await until(async () => (!(await AA.status()).capture ? true : null), 3000, 100);
-    check(r1.result === "success" && r2.result === "success", "F: the two AirPods presses were taken");
-    check(Boolean(capt) && Boolean(stopped), "F: one press started the button's talk (the page recorded), the next ended it");
-    const sent = await until(async () => ((await mock("mock/sends")).length > n0 ? true : null), 15000);
-    log("F: the toggled talk " + (sent ? "was sent" : "was not sent (the page's own press rules decide; a reply was speaking at the press)"));
-    await NP.simulate({ cmd: "next", system: true });
-    await sleep(2500);
-    await NP.simulate({ cmd: "previous", system: true });
-    await sleep(2500);
-    const f0 = await counts();
-    check(f0.c === d1.c && f0.r === d1.r && f0.u === 0, "F: AirPods presses: no change (" + fmt(f0) + ")");
+    const f0 = e0; // F (AirPods presses) was removed 2026-12-03: G counts from E
 
     // G. An audio lock change: one deliberate change, one rebuild (voice processing off), then back.
     mark("G lock");

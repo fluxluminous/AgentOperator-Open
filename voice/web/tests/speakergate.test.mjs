@@ -1,14 +1,14 @@
-// The one speaker gate on the page (routewatch.js rules 6 and 7: an
-// [attention] reply once played out loud after the AirPods came out, because a swipe
+// The one speaker gate on the page (routewatch.js rules 6 and 7, 2026-11-30: the operator's
+// [attention] reply played out loud in the shower after his AirPods came out, because a swipe
 // on the page told the shell "speaker chosen" and the shell's background voice then spoke).
 //  A. Every sound path in web/*.js passes the gate: each place that makes an audio element, a
 //     Web Audio source or arms the shell's voice is either gated (routeWatch.gate / allows) or
 //     listed below with the reason it cannot sound on its own. A new path fails this test.
-//  B. Only the user's choices say routeOK to the shell: a touch, a key, a send, a listen release the
+//  B. Only his choices say routeOK to the shell: a touch, a key, a send, a listen release the
 //     shell's hold without it; "Play on this phone" and a dictated send post it.
 //  C. The gate: nothing starts while held (speech waits, cues dropped), the shell's voice is not
 //     armed (BgVoiceLink gate), and a hold tells app.js (onHold) to take the shell's voice back.
-//  D. The port names the shell sends on a play-time loss ("BluetoothHFP:Alex's AirPods") count.
+//  D. The port names the shell sends on a play-time loss ("BluetoothHFP:Zest's AirPods") count.
 //   node web/tests/speakergate.test.mjs
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
@@ -90,13 +90,13 @@ const { RouteWatch, routeClass, portType, RouteDecider } = await import("../rout
 const { BgVoiceLink } = await import("../bgvoice.js");
 
 // D. port names
-assert.equal(portType("BluetoothHFP:Alex’s AirPods Pro #2"), "BluetoothHFP");
-assert.equal(routeClass({ outputs: ["BluetoothHFP:Alex’s AirPods Pro #2"] }), "headset");
+assert.equal(portType("BluetoothHFP:Zest’s AirPods Pro #2"), "BluetoothHFP");
+assert.equal(routeClass({ outputs: ["BluetoothHFP:Zest’s AirPods Pro #2"] }), "headset");
 assert.equal(routeClass({ outputs: ["Speaker:Speaker"] }), "builtin");
 {
   const d = new RouteDecider(); // a page loaded after the loss: only the native play-time event
   d.route("builtin");
-  assert.equal(d.lost("BluetoothHFP:Alex’s AirPods Pro #2").action, "hold", "the native play-time loss holds a fresh page");
+  assert.equal(d.lost("BluetoothHFP:Zest’s AirPods Pro #2").action, "hold", "the native play-time loss holds a fresh page");
 }
 
 const logs = [];
@@ -109,15 +109,15 @@ const route = (outputs) => fire({ type: "audioRoute", outputs, headphones: outpu
 
 route(["BluetoothHFP"]);
 assert.equal(rw.allows("speech"), true);
-// First: the AirPods come out ("device gone").
-fire({ type: "audioRouteLost", previous: "BluetoothHFP:Alex’s AirPods Pro #2" });
+// 8:34:28: the AirPods come out ("device gone").
+fire({ type: "audioRouteLost", previous: "BluetoothHFP:Zest’s AirPods Pro #2" });
 fv._emit("audioRouteLost");
 route(["Speaker"]);
 assert.equal(rw.holding, true);
 assert.equal(holds, 1, "app.js is told once");
 for (const k of ["speech", "cue", "shell"]) assert.equal(rw.allows(k), false, `${k} is held`);
 
-// Then: a swipe on the page (app.js releaseNativeHold("tap") and the shell's own tap listener).
+// 8:35:08: a swipe on the page (app.js releaseNativeHold("tap") and the shell's own tap listener).
 fv._release();
 assert.deepEqual(posted, [], "a touch never says routeOK");
 assert.equal(rw.holding, true, "the page still holds");

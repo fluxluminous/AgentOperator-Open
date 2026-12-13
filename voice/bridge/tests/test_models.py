@@ -10,7 +10,7 @@ from app import models as M
 from app.models import ModelCatalog, group, label_for, normalize, parse_model_id
 from app.relay import RelaySession, parse_model_picker
 
-# A GET /v1/models answer (trimmed fields).
+# What GET /v1/models returned on redmac, 2026-11-10 (trimmed fields).
 LIVE = [
     {"id": "claude-fable-5-2", "display_name": "Claude Fable 5.2", "created_at": "2026-11-09T18:30:00Z", "max_input_tokens": 1000000},
     {"id": "claude-haiku-5-5", "display_name": "Claude Haiku 5.5", "created_at": "2026-10-07T18:00:00Z", "max_input_tokens": 1000000},
@@ -148,7 +148,7 @@ def test_resolve_by_id_label_family_and_suffix(tmp_path):
     assert cat.resolve("gpt-4") is None and cat.resolve("") is None
 
 
-OLD_START = 1794119182442  # ms: when an old claude process started (claude agents --json)
+NOV7 = 1794119182442  # ms: when FitBot's old claude process started (claude agents --json)
 NOW = 1794338944491   # ms: a process started today, after Fable 5.2 was released
 
 
@@ -174,7 +174,7 @@ def test_lacking_model_is_per_session_and_per_process(tmp_path):
 
 
 def test_old_global_missing_list_is_dropped(tmp_path):
-    """An older bridge wrote {"missing": ["Fable 5.2"]} after one session's failure, which
+    """The deployed bridge wrote {"missing": ["Fable 5.2"]} after FitBot's failure, which
     hid Fable 5.2 from every session. Loading that file must not hide anything."""
     (tmp_path / "c.json").write_text(json.dumps({"fetched_at": 1.0, "models": LIVE, "missing": ["Fable 5.2"]}))
     cat = ModelCatalog(tmp_path / "c.json", fetcher=lambda: LIVE, clock=Clock())
@@ -183,7 +183,7 @@ def test_old_global_missing_list_is_dropped(tmp_path):
 
 def test_process_older_than_the_model_needs_a_restart(tmp_path):
     cat = ModelCatalog(tmp_path / "c.json", fetcher=lambda: LIVE, clock=Clock())
-    old = _flat(cat.get(session="H", proc={"pid": 1698, "started_at": OLD_START}))
+    old = _flat(cat.get(session="H", proc={"pid": 1698, "started_at": NOV7}))
     assert old["Fable 5.2"]["unavailable"] == {"code": "restart", "note": "Restart this session to use it"}
     assert "unavailable" not in old["Fable 5.1"] and "unavailable" not in old["Opus 5.5"]
     fresh = _flat(cat.get(session="H", proc={"pid": 4242, "started_at": NOW}))
@@ -215,7 +215,7 @@ def test_api_models_endpoint(tmp_path, monkeypatch):
             assert all("unavailable" not in x for x in body["top"] + body["more"])
 
             async def agents():
-                return [{"sessionId": "old", "pid": 1698, "startedAt": OLD_START},
+                return [{"sessionId": "old", "pid": 1698, "startedAt": NOV7},
                         {"sessionId": "new", "pid": 4242, "startedAt": NOW}]
             m.agents_fetcher = agents
             old = c.get("/api/models?session=old").json()
@@ -421,7 +421,7 @@ class OldPickerTmux(PickerTmux):
         await super().send_key(pane, key)
 
 
-OLD_TOP = ["Opus 5.5", "Sonnet 5.5", "Haiku 5.5"]  # loaded before Fable 5.2: no row for it
+OLD_TOP = ["Opus 5.5", "Sonnet 5.5", "Haiku 5.5"]  # loaded Nov 7: no Fable 5.2 row
 
 
 async def test_old_cli_layout_reaches_a_top_row_across_more_models(tmp_path):
@@ -437,11 +437,11 @@ async def test_old_cli_layout_reaches_a_top_row_across_more_models(tmp_path):
 
 
 async def test_old_process_without_the_model_says_restart(tmp_path):
-    """A session on an old process: its picker has no Fable 5.2 row. With the process start
+    """FitBot on Nov 7's process: its picker has no Fable 5.2 row. With the process start
     known, the bridge refuses before typing anything; the menu shows the row disabled."""
     tmux = OldPickerTmux(OLD_TOP, MORE, "Fable 5.1")
     s = _session(tmp_path, tmux)
-    s.proc = {"pid": 1698, "started_at": OLD_START}
+    s.proc = {"pid": 1698, "started_at": NOV7}
     with pytest.raises(RuntimeError, match=r"^This session can't switch to Fable 5\.2 until it restarts\.$"):
         await s.control("model", "fable")
     assert tmux.log == [] and tmux.current == "Fable 5.1"
@@ -499,7 +499,7 @@ def test_parse_picker_more_row_and_two_digit_rows():
 
 # ---------------------------------------------------------------- a short pane on a loaded Mac
 class ShortPaneTmux(PickerTmux):
-    """CLI 2.1.322 in a 24-row pane: only three rows fit, the rest
+    """CLI 2.1.322 in a 24-row pane (OperatorLab, 2026-11-12): only three rows fit, the rest
     stand behind "… +3 models" or above a "↑" row. `lag`: a key shows only after that many
     reads of the pane (a Mac with a load average in the hundreds). `deaf`: keys ignored."""
 
@@ -617,8 +617,8 @@ async def test_a_slow_terminal_gets_one_key_at_a_time(tmp_path):
 
 
 async def test_switch_model_question_is_answered_yes(tmp_path):
-    """After "s" Claude Code may ask "Switch model? ... re-read the full
-    history". Unanswered, the wait ran out, one Escape went back to the picker, and
+    """2:02 PM, OperatorLab: after "s" Claude Code asked "Switch model? ... re-read the full
+    history". Nothing answered it; the wait ran out, one Escape went back to the picker, and
     the picker stayed open until the card answered it. Now: Yes, for the model asked for."""
     tmux = ShortPaneTmux(TOP, MORE, "Fable 5.2", ask=True, lag=3)
     s = _session(tmp_path, tmux)
@@ -660,7 +660,7 @@ async def test_an_unconfirmed_switch_closes_the_picker(tmp_path, monkeypatch):
 
 
 async def test_a_picker_that_will_not_close_is_reported(tmp_path, monkeypatch):
-    """A picker that stays up would swallow the next message: it is reported."""
+    """The 2:02 PM case: the picker stayed up and ate his next message. Now it is said."""
     from app import relay as R
     monkeypatch.setattr(R, "PICK_CONFIRM_S", 0.3)
     monkeypatch.setattr(R, "PICK_CLOSE_S", 0.3)

@@ -1,12 +1,14 @@
-// Headless check: the mic button's three states and the hold gestures.
-// Hands-free stays an option but is harder to reach, since it caused trouble. The hold map:
-// release sends, down to the text field, up "confirm only", left or right cancels. Swapped later
-// (up cancels; left or right sends silently, "confirm only").
+// Headless check: the mic button's three states and the hold gestures (2026-11-11).
+// Casey: [the owner's words, omitted]
+// His hold map: release sends,
+// down to the text field, up "confirm only", left or right cancels. Swapped later that day
+// ([the owner's words, omitted]): up cancels, left or right
+// sends "confirm only".
 // On the real app.js in mock mode, phone size (and a desktop pass for the Space hint):
 //  - a first launch says "Tap to start" and asks for no microphone until the first touch (W6, I15)
 //  - the first tap of a first launch turns the mic on (Waiting for Hey); after that a tap is the
-//    Bluetooth single press: it pauses or resumes the reply, never changes the mic
-//  - Mic off is retired: "voice off" mutes; a stored Mic off loads Waiting for Hey
+//    Bluetooth single press (2026-11-19): it pauses or resumes the reply, never changes the mic
+//  - Mic off is retired (2026-11-19): "voice off" mutes; a stored Mic off loads Waiting for Hey
 //  - each hold gesture does what the map says; a sideways drift does not arm; arm, un-arm;
 //    a sideways swipe that runs into the screen edge never switches session (the hold wins)
 //  - confirm only: the reply is not spoken, the done cue plays, it stays outlined unheard,
@@ -20,9 +22,8 @@
 //   node web/tests/micbutton.check.mjs            (needs Chrome and node 22)
 //   SHOTS=<dir> node web/tests/micbutton.check.mjs (also saves screenshots of each state)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -48,7 +49,7 @@ async function browser({ width = 393, height = 852, mobile = true, fake = "" } =
   const PORT = await freePort();
   const DBG = await freePort();
   const mock = await startMock(root, PORT);
-  const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "mb-"))}`,
+  const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("mb")}`,
     "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required",
     `--window-size=${width},${height}`, "--no-first-run", "about:blank"], { stdio: "ignore" });
   const close = () => { try { mock.kill(); } catch {} try { chrome.kill(); } catch {} };
@@ -123,7 +124,7 @@ async function browser({ width = 393, height = 852, mobile = true, fake = "" } =
       writeFileSync(join(SHOTS, `${name}.png`), Buffer.from(r.result.data, "base64"));
     },
     async ready() {
-      await ev(`(()=>{const b=[...document.querySelectorAll('#sessionList button.session')].find(b=>b.getAttribute('aria-disabled')==='false' && /DesignBot/.test(b.textContent)) || [...document.querySelectorAll('#sessionList button.session')].find(b=>b.getAttribute('aria-disabled')==='false'); b && b.click(); return !!b})()`);
+      await ev(`(()=>{const b=[...document.querySelectorAll('#sessionList button.session')].find(b=>b.getAttribute('aria-disabled')==='false' && /Sketch2CNC/.test(b.textContent)) || [...document.querySelectorAll('#sessionList button.session')].find(b=>b.getAttribute('aria-disabled')==='false'); b && b.click(); return !!b})()`);
       await sleep(1500);
       await ev(`(()=>{ window.__chimes=[]; const f=__fv.cues.chime.bind(__fv.cues); __fv.cues.chime=(n,o)=>{__chimes.push(n); return f(n,o)}; return true })()`);
     },
@@ -154,34 +155,44 @@ const truthful = (b) => b.ev(`(() => { const l = document.getElementById("micLab
   check("Waiting for Hey: never labelled Off while listening (W4 I2 I3 I17)", await truthful(b));
   await b.shot("02-waiting-for-hey");
 
-  // A tap never changes the mic any more. Nothing speaking: it plays the topmost reply on screen
-  // (decision 6), from its start; with no reply on screen, the single press's thud.
+  // A tap never changes the mic any more. Nothing speaking or paused: it plays the latest message
+  // (2026-11-30: unheard replies at the end in order, else the newest reply), from its start, wherever
+  // the view is scrolled; with no reply, the single press's thud.
   await b.ev("(__fv.queue.flush?.(), true)");
-  const top = await b.ev(`(() => { const tr = document.getElementById("transcript"), v = tr.getBoundingClientRect();
-    const el = [...tr.querySelectorAll(".msg")].find((e) => { const r = e.getBoundingClientRect(); return e.classList.contains("assistant") && (e.dataset.text || e.textContent).trim() && Math.min(r.bottom, v.bottom) - Math.max(r.top, v.top) >= Math.min(24, r.height); });
-    return el ? (el.dataset.text || el.textContent).trim().slice(0, 40) : null; })()`);
-  const pt0 = await b.ev("(window.__clogData || []).filter((e) => e.ev === 'play-top').length");
+  await b.ev("(document.getElementById('transcript').scrollTop = 0, true)"); // the newest reply is off screen
+  await sleep(300);
+  const plan = await b.ev(`(() => { const p = __fv.latestPlan(); const els = [...document.querySelectorAll("#transcript .msg.assistant")].filter((e) => (e.dataset.text || e.textContent).trim() && e.getClientRects().length);
+    return p ? { kind: p.kind, n: p.els.length, last: p.els[p.els.length - 1] === els[els.length - 1], first: (p.els[0].dataset.text || p.els[0].textContent).trim().slice(0, 30) } : null; })()`);
+  const pt0 = await b.ev("(window.__clogData || []).filter((e) => e.ev === 'play-latest').length");
   await b.tap();
-  check("nothing speaking, a reply on screen: a tap plays the topmost one", top != null && (await b.waitFor(`(window.__clogData || []).filter((e) => e.ev === 'play-top').length > ${pt0} && __fv.queue.isActive`, 4000)) && (await b.mode()) === "hey",
-    JSON.stringify([top, await b.mode()]));
+  check("nothing speaking or paused: a tap plays the latest message (ending on the newest reply), not the topmost one",
+    plan != null && plan.last && (await b.waitFor(`(window.__clogData || []).filter((e) => e.ev === 'play-latest').length > ${pt0} && __fv.queue.isActive`, 4000)) && (await b.mode()) === "hey",
+    JSON.stringify([plan, await b.mode()]));
+  check("it reads the plan's first reply, from its start (the reply's own bubble)", await b.ev(`(() => { const p = __fv.latestPlan(); const all = [__fv.queue.playing, ...(__fv.queue.items || [])].filter(Boolean);
+    return Boolean(p) && all.some((x) => x.meta?.replay?.el === p.els[0] && x.meta.replay.start === 0); })()`),
+    JSON.stringify(await b.ev("({ playing: __fv.queue.playing?.text, start: __fv.queue.playing?.meta?.replay?.start })")));
+  // Pause on a tap and resume on the next are the same single press rule as above (unchanged).
   await b.ev("(__fv.stopPlayback(), true)");
   await sleep(600);
-  // A reply the app set aside away (a switch, decision 8) counts as paused: a single tap goes on
-  // with it from the sentence where it stopped (before any topmost reply).
+  // A reply the app set aside away (a switch, decision 8) counts as paused: a single tap plays it
+  // (before any topmost reply), from its FIRST sentence since Dec 5, 10:45 PM ([the owner's words, omitted]
+  // ; until then from where it stopped).
   {
     const sid = await b.ev("__fv.state.activeId");
     const P3 = ["Parked one is the first sentence.", "Parked two is where it stopped.", "Parked three comes after it."];
     await b.ev(`(() => { for (let i = 0; i < 3; i++) (__fv.state.turnSentences["tpark"] ||= [])[i] = ${JSON.stringify(P3)}[i]; return true; })()`);
     await b.ev(`(__fv.parkedFromApp({ sid: ${JSON.stringify(sid)}, turn_id: "tpark", index: 1, by: "swap" }), true)`);
     await b.tap();
-    check("a parked reply of this agent: a tap goes on from the sentence where it stopped", await b.waitFor(`__fv.queue.isActive && __fv.queue.playing?.text === ${JSON.stringify(P3[1])}`, 4000),
+    check("a parked reply of this agent: a tap plays it from its first sentence", await b.waitFor(`__fv.queue.isActive && __fv.queue.playing?.text === ${JSON.stringify(P3[0])}`, 4000),
       JSON.stringify(await b.ev("({ text: __fv.queue.playing?.text, parked: (window.__clogData || []).filter((e) => e.ev === 'play-parked') })")));
     await b.ev("(__fv.stopPlayback(), true)");
     await sleep(600);
   }
-  // Away (no screen) the app plays the reply topmost when the view last settled: recorded on a scroll's end.
-  await b.ev("(document.getElementById('transcript').dispatchEvent(new Event('scroll')), true)");
-  check("the topmost reply is recorded when the view settles (for the app, away)", await b.waitFor("(window.__clogData || []).some((e) => e.ev === 'top-reply' && e.sentences > 0)", 3000));
+  // Away (no screen) the app plays the same latest message: recorded for it, ending where the newest reply starts.
+  await b.ev("(__fv.recordTopReply('check'), true)");
+  const rec = await b.ev("__fv.topReplyNow()");
+  check("the latest message is recorded for the app (away): its sentences, a page turn id, where the newest starts",
+    rec && rec.texts.length > 0 && /^latest-/.test(rec.turn_id) && rec.latest_from >= 0 && rec.latest_from < rec.texts.length, JSON.stringify(rec)?.slice(0, 300));
   await b.ev("(document.querySelectorAll('#transcript .msg.assistant').forEach((e) => (e.style.display = 'none')), true)");
   const modes = [];
   const nothing0 = await b.ev("(window.__clogData || []).filter((e) => e.ev === 'press-sound' && e.nothing === 'single press').length");
@@ -196,7 +207,7 @@ const truthful = (b) => b.ev(`(() => { const l = document.getElementById("micLab
   check("no reply on screen: each tap is the single press's thud", (await b.ev("(window.__clogData || []).filter((e) => e.ev === 'press-sound' && e.nothing === 'single press').length")) - nothing0 === 3);
   check("taps: no tap watchdog reset", !(await b.ev("(window.__clog || []).includes('tap-no-reaction')")));
   // A hold records and sends.
-  await b.stt("What is the newsletter status?");
+  await b.stt("What is the board status?");
   let n0 = b.sends().length;
   const seen = await b.hold({ ms: 1300, probe: async () => (await b.shot("04-holding-from-mic-off"), b.label()) });
   check("holding: four options on the button", seen && seen[0] === "Holding" && /Down: text/.test(seen[1]) && /Up: cancel/.test(seen[1]) && /Sideways: confirm only/.test(seen[1]), JSON.stringify(seen));
@@ -287,16 +298,12 @@ const truthful = (b) => b.ev(`(() => { const l = document.getElementById("micLab
   await b.ev("(() => { const h = [...document.querySelectorAll('#settingsSheet h3')].find((x) => x.textContent === 'Listening'); h.scrollIntoView(); return true })()");
   await sleep(300);
   await b.shot("08b-settings-listening");
-  check("Settings: \"Hands-free for now\" and one pause slider for hands-free and Hey messages",
-    await b.ev("!!document.querySelector('#handsFreeSettings .ctl-btn') && /^Send after a pause/.test(document.querySelector('label[for=pauseRange]').textContent) && !document.getElementById('wakeSendPause')"));
-  check("Settings: \"Hands-free for now\" is enabled with a session open", await b.ev("!document.querySelector('#handsFreeSettings .ctl-btn').disabled && !/Pick a session first/.test(document.getElementById('handsFreeSettings').textContent)"));
+  // "Hands-free for now" left Settings on Dec 12 (the owner: [the owner's words, omitted]); it is in the session menu (below).
+  check("Settings: one pause slider for hands-free and Hey messages, no \"Hands-free for now\" button",
+    await b.ev("!document.getElementById('handsFreeSettings') && ![...document.querySelectorAll('#settingsSheet button')].some((x) => /Hands-free for now/.test(x.textContent)) && /^Send after a pause/.test(document.querySelector('label[for=pauseRange]').textContent) && !document.getElementById('wakeSendPause')"));
   await b.ev("document.getElementById('settingsClose').click(), true");
   await sleep(300);
-  // No session open: hands-free (which sends to the open session) waits for one (F3).
-  await b.ev("(window.__sidKeep = __fv.state.activeId, __fv.state.activeId = null, document.getElementById('settingsBtn').click(), true)");
-  await sleep(500);
-  check("Settings: no session, \"Hands-free for now\" disabled with one plain line", await b.ev("document.querySelector('#handsFreeSettings .ctl-btn').disabled && document.querySelector('#handsFreeSettings .ctl-note').textContent === 'Pick a session first.'"),
-    await b.ev("document.getElementById('handsFreeSettings').textContent"));
+  await b.ev("(window.__sidKeep = __fv.state.activeId, true)");
   // Back to the session; drawn again, or "..." stays disabled from a roster drawn meanwhile
   // (the session list refreshes on its own) and the click below opens nothing.
   await b.ev("(document.getElementById('settingsClose').click(), __fv.state.activeId = window.__sidKeep, __fv.renderRoster(), true)");
@@ -374,13 +381,13 @@ const truthful = (b) => b.ev(`(() => { const l = document.getElementById("micLab
   // The follow-up window after a Hey message closes with a soft cue when unused.
   await b.waitFor("__fv.state.micOn && __fv.state.standby", 8000);
   await sleep(1000);
-  await b.stt("Hey atlas bot, check the export");
+  await b.stt("Hey fit bot, check the export");
   await b.ev("window.__fvNoVad = true; true"); // the fake mic's beeps must not open a follow-up
   await b.ev("__fv.inject(1.5); true");
   check("Hey message opens", await b.waitFor("!!__fv.state.dict", 8000));
   await b.stt(null);
   await sleep(600);
-  await b.shot("09-message-to-atlasbot");
+  await b.shot("09-message-to-fitbot");
   check("the message is sent after the pause, the follow-up window opens", await b.waitFor("!__fv.state.dict && !!__fv.state.followUp", 12000));
   await b.ev("window.__chimes.length=0; true");
   await b.shot("10-follow-up-window");
@@ -391,10 +398,11 @@ const truthful = (b) => b.ev(`(() => { const l = document.getElementById("micLab
 }
 
 // ---------- a tap is the Bluetooth talk key's press: one tap, and press counts ----------
-// A mic tap no longer turns the mic off (mute does that now), and the tap matches the Bluetooth
-// single press: the reply speaking pauses, a paused one resumes where it stopped, otherwise the
-// soft thud. Two or more quick taps are the talk key's press counts from the one map (each
-// count is a custom action set in Settings).
+// Casey, 2026-11-19: [the owner's words, omitted]
+// , and the tap matches the Bluetooth single press: the reply speaking
+// pauses, a paused one resumes where it stopped, otherwise the soft thud. Two or more quick taps
+// are the talk key's press counts from the one map ("Double, triple, quadruple, et cetera, taps
+// should be custom actions that are defined in settings").
 {
   const b = await browser();
   await b.ready();
@@ -423,7 +431,7 @@ const truthful = (b) => b.ev(`(() => { const l = document.getElementById("micLab
   await sleep(900);
 
   // A reply speaking: a tap pauses it where it is, a second tap (later) resumes it there.
-  const LONG = "The flour supplier moved the order up to this morning, before the oven schedule. The rye starter is fed and resting by the back kitchen door. Loaves bake Friday.";
+  const LONG = "The boards ship Friday after the fixtures invoice clears. FABCO moved the order to production this morning. The stencil is in the same box.";
   await b.ev(`(__fv.speak(${JSON.stringify(LONG)}, __fv.state.activeId, { force: true }), true)`);
   check("a reply is speaking", await b.waitFor("__fv.queue.isActive && !__fv.queue.paused && __fv.queue.audible", 10000));
   await sleep(400);
@@ -457,19 +465,19 @@ const truthful = (b) => b.ev(`(() => { const l = document.getElementById("micLab
     JSON.stringify([await tapActs(n0), await b.ev("document.getElementById('statusFlash').textContent")]));
   check("double tap: counted as one run of 2 (no single tap acted)", (await b.ev("(window.__clogData || []).filter((e) => e.ev === 'mic-run').map((e) => e.n)")).slice(-1)[0] === 2);
   // The map changed in Settings (or by an agent): the mic's taps follow it, the same as the talk key.
-  const RB = await b.ev("__fv.state.sessions.find((s) => /AtlasBot/.test(s.name) && s.session_id !== __fv.state.activeId)?.session_id || __fv.state.sessions.find((s) => s.session_id !== __fv.state.activeId).session_id");
+  const HB = await b.ev("__fv.state.sessions.find((s) => /FitBot/.test(s.name) && s.session_id !== __fv.state.activeId)?.session_id || __fv.state.sessions.find((s) => s.session_id !== __fv.state.activeId).session_id");
   const before = await b.ev("__fv.state.activeId");
-  await b.ev(`(localStorage.setItem("fleetvoice.buttonMap", JSON.stringify({ target: "screen", gapMs: 450, pv: 2, devices: { dev1: { name: "PTT", buttons: { ptt: { press: null, hold: "talk", presses: { 2: "agent:" + ${JSON.stringify(RB)} } } } } } })), __fv.buttonMap.reload(), true)`);
+  await b.ev(`(localStorage.setItem("fleetvoice.buttonMap", JSON.stringify({ target: "screen", gapMs: 450, pv: 2, devices: { dev1: { name: "PTT", buttons: { ptt: { press: null, hold: "talk", presses: { 2: "agent:" + ${JSON.stringify(HB)} } } } } } })), __fv.buttonMap.reload(), true)`);
   const t0 = (await b.tts()).length;
   await sleep(1800);
   await taps(2);
-  check("double tap set to one agent: switched to it", await b.waitFor(`__fv.state.activeId === ${JSON.stringify(RB)}`, 5000), JSON.stringify([before, await b.ev("__fv.state.activeId")]));
+  check("double tap set to one agent: switched to it", await b.waitFor(`__fv.state.activeId === ${JSON.stringify(HB)}`, 5000), JSON.stringify([before, await b.ev("__fv.state.activeId")]));
   check("double tap: its name said", await b.waitFor(`(async () => (await (await fetch('/mock/tts-log')).json()).length > ${t0})()`, 5000));
   await b.shot("16-double-tap-agent");
   await b.ev(`(__fv.selectSession(${JSON.stringify(before)}, { by: "row" }), true)`);
   await sleep(1500);
 
-  // Two fingers: hands-free on, the same again off. Two synthetic touch points:
+  // Two fingers (2026-11-19): hands-free on, the same again off. Two synthetic touch points:
   // both on the button, then one on it and one beside it; never a tap, a count or a hold.
   const two = async ({ dx = 0, holdMs = 90, gap = 40 } = {}) => {
     const p = await b.center();
@@ -549,8 +557,8 @@ const truthful = (b) => b.ev(`(() => { const l = document.getElementById("micLab
   b.close();
 }
 
-// ---------- a short hold ended by a swipe is not an ignored tap ----------
-// Every "tap-ignored" outage seen in client.log was holds under 1 s ended by a
+// ---------- a short hold ended by a swipe is not an ignored tap (2026-11-11) ----------
+// All three "tap-ignored" outages on Nov 11 (client.log) were holds under 1 s ended by a
 // swipe (two cancels on the Mac, one on the phone): the 1 s tap watchdog found the hold gone,
 // called it a tap with no reaction, reset the audio and went to Waiting for Hey (from Mic off
 // it turned the mic on).

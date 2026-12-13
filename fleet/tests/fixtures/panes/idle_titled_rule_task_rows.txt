@@ -1,0 +1,28 @@
+[38;5;220m∷[39m [3m[38;5;246mClaude can't use thinking from another organization[0m
+  [3m[38;5;246mClaude's earlier thinking was written while you were signed in to another organization, so Claude [0m
+  [3m[38;5;246mcan't use it now. It isn't deleted: resume this session signed in to that organization to use it [0m
+  [3m[38;5;246magain. Claude's next responses may be slower and use more tokens because it has to reread this session[0m
+  [3m[38;5;246mand generate new thinking. See docs for more: [0m
+  [3m[38;5;246mhttps://platform.claude.com/docs/en/build-with-claude/preserved-thinking[0m
+
+  [38;5;246mCalled fleet [1m5[0m[38;5;246m times, ran [1m2[0m[38;5;246m shell commands [39m
+
+[38;5;114m⏺[39m [1m3[0m background agents launched [38;5;246m(↓ to manage)[39m
+   [38;5;246m├[39m [1mRename the export button, add a test[0m
+   [38;5;246m├[39m [1mCheck cache headers on the staging site[0m
+   [38;5;246m└[39m [1mTidy the docs index and fix links[0m
+
+[38;5;174m✢[39m [38;5;174mS[38;5;216mhim[38;5;174mmying… [38;5;246m(1m 30s · ↓[39m [38;5;246m6.8k tokens)[39m
+                                                                        [38;5;114m✔ Update installed · /restart to apply[39m
+[38;5;244m─ [fleet] You have 1 unread fleet inbox message; they arrive with this prompt. Please read and act on (Branch) ─
+[38;5;246m❯ [39m
+[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m  [2m[38;5;246matlas-web  main  Fable 5.2  ctx: 12%  7d used: 2% 6d22h[0m
+  [38;5;211m⏵⏵ bypass permissions on[38;5;246m · [38;5;44m7 background tasks[38;5;246m · esc to interrupt · ↓ to manage[39m
+
+  [1m⏺ main[0m
+  [38;5;246m◯ general-purpose[39m  [38;5;246mwaiting on 2 shells · Draft the release notes · since Saturday 7:29 PM[39m
+  [38;5;246m◯ general-purpose[39m  [38;5;246mwaiting on 2 shells · Merge the search branch and verify · since Sunday 4:29 PM[39m
+  [38;5;246m◯ general-purpose[39m  [38;5;246mListing colours.json entries[39m                                         [38;5;246m42s · ↓ 98.8k tokens[39m
+  [38;5;246m◯ general-purpose[39m  [38;5;246mCheck cache headers on the staging site[39m                              [38;5;246m21s · ↓ 94.0k tokens[39m
+  [38;5;246m◯ general-purpose[39m  [38;5;246mTidy the docs index and fix links[39m                                    [38;5;246m7s · ↓ 111.2k tokens[39m

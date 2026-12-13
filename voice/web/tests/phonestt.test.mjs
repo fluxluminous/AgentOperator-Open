@@ -75,11 +75,11 @@ test("pcm16Base64 handles a long clip (60 s) without a stack overflow", () => {
 });
 
 test("textsMatch compares like the wake matcher (case, spaces, punctuation)", () => {
-  assert.equal(textsMatch("Hey AtlasBot, shelve the returns.", "hey atlas bot shelve the returns").same, true);
-  const m = textsMatch("Hey Atlas Bot, shelve the returns", "K AtlasBot shelve the returns");
+  assert.equal(textsMatch("Hey FitBot, log my walk.", "hey fit bot log my walk").same, true);
+  const m = textsMatch("Hey Fit Bot, log my walk", "K FitBot log my walk");
   assert.equal(m.same, false);
   assert.deepEqual(m.words, [6, 5]);
-  assert.equal(m.common, 3); // shelve, the, returns
+  assert.equal(m.common, 3); // log, my, run
   assert.equal(textsMatch("", "").same, true);
 });
 
@@ -87,17 +87,17 @@ test("phone timeout: 8 s, longer for long clips (0.2 s per second of audio)", ()
   assert.equal(phoneTimeoutMs(0), 8000);
   assert.equal(phoneTimeoutMs(3), 8000);
   assert.equal(phoneTimeoutMs(40), 8000);
-  assert.equal(phoneTimeoutMs(63.9), 12780); // a clip this long timed out at 8 s
-  assert.equal(phoneTimeoutMs(79.5), 15900); // took 7.8 s on a real phone
+  assert.equal(phoneTimeoutMs(63.9), 12780); // Nov 11: timed out at 8 s
+  assert.equal(phoneTimeoutMs(79.5), 15900); // took 7.8 s on his phone
   assert.equal(phoneTimeoutMs(undefined), 8000);
 });
 
 test("contextWords: session names first, his words, no repeats, at most 100", () => {
-  const w = contextWords(["AtlasBot", "atlasbot", "Operator", "", null, "x".repeat(50)]);
-  assert.equal(w[0], "AtlasBot");
+  const w = contextWords(["FitBot", "fitbot", "Operator", "", null, "x".repeat(50)]);
+  assert.equal(w[0], "FitBot");
   assert.equal(w[1], "Operator");
-  assert.equal(w.filter((x) => x.toLowerCase() === "atlasbot").length, 1);
-  assert.ok(w.includes("Tailscale") && w.includes("DevBot"));
+  assert.equal(w.filter((x) => x.toLowerCase() === "fitbot").length, 1);
+  assert.ok(w.includes("Tailscale") && w.includes("AgentOperator"));
   assert.ok(!w.some((x) => x.length > 40));
   assert.equal(contextWords(Array.from({ length: 300 }, (_, i) => "name" + i)).length, 100);
 });
@@ -105,7 +105,7 @@ test("contextWords: session names first, his words, no repeats, at most 100", ()
 // ---------- the page's fallback contract, with a fake shell (async) ----------
 // A failed, timed-out or empty phone transcription gives null or no words, so the caller
 // sends the audio to the Mac; empty words never go to the bridge (a 400 there used to turn
-// the text path off for the rest of the day).
+// the text path off for the rest of the day, Nov 11).
 async function atest(name, fn) {
   await fn();
   passed++;
@@ -175,6 +175,39 @@ async function atest(name, fn) {
     api.sttText = async () => ({ text: "words" });
     assert.equal(await matchText({ text: "words", engine: "apple" }), null); // remembered
     api.sttText = keep;
+  });
+
+  // Casey, 2026-12-05: [the owner's words, omitted]
+  // 
+  await atest("a fresh install starts on the phone's Parakeet and downloads it; a device that ran before keeps the Mac", async () => {
+    const { _setFresh, sttMode } = await import("../phonestt.js");
+    const prepares = [];
+    window.Capacitor.Plugins.AgentSTT.prepare = async (o) => (prepares.push(o), {});
+    store.delete("fleetvoice.sttMode");
+    _setFresh(true);
+    const ev = [];
+    initPhoneStt({ log: (e, d) => ev.push({ e, ...d }) });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(sttMode(), "parakeet");
+    assert.deepEqual(prepares, [{ engine: "parakeet", download: true }]);
+    assert.ok(ev.some((x) => x.e === "stt-mode-default" && x.mode === "parakeet" && x.download === true));
+    // A device that ran the app before, with nothing chosen: the Mac it used, written down.
+    store.delete("fleetvoice.sttMode");
+    prepares.length = 0;
+    _setFresh(false);
+    initPhoneStt({});
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(sttMode(), "mac");
+    assert.equal(store.get("fleetvoice.sttMode"), '"mac"');
+    assert.deepEqual(prepares, []);
+    // A stored choice on a fresh install stays.
+    store.set("fleetvoice.sttMode", '"apple"');
+    _setFresh(true);
+    initPhoneStt({});
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(sttMode(), "apple");
+    assert.deepEqual(prepares, [{ engine: "apple", download: false }]);
+    _setFresh(null);
   });
 }
 

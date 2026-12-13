@@ -1,6 +1,6 @@
 // Run: node web/tests/native-resume.test.mjs
 // Native audio after a return from another app (web/native-engine.js with a fake AgentAudio
-// plugin). The incident: the user switched apps while the agent was thinking;
+// plugin). The 2026-11-09 15:14 incident: Casey switched apps while the agent was thinking;
 // in the background the mic start was refused twice ("app in background"), and on return
 // the shell's audio never answered: play() pending for 135 s, the mic start timed out.
 import assert from "node:assert/strict";
@@ -100,8 +100,9 @@ const fake = {
   load() {
     return Promise.resolve({ duration: 1 });
   },
-  play({ id }) {
+  play({ id, at }) {
     this.calls.push("play");
+    this.lastAt = at;
     if (this.playMode === "hang") return never();
     if (this.playMode === "hung") return Promise.reject(Object.assign(new Error("native audio is not responding (setOwner)"), { code: "EHUNG" }));
     this.lastPlayId = id;
@@ -160,7 +161,7 @@ test("15:13-15:14 sequence: refused in the background, one start on return, mic 
   const owners = fake.count("setOwner:true");
   setVisible(true);
   await tick(20);
-  // Visible but not active yet: nothing native is touched (the shell froze when it was).
+  // Visible but not active yet: nothing native is touched (15:14, 15:48: the shell froze).
   assert.equal(fake.count("setOwner:true"), owners, "no owner switch before the app is active");
   assert.equal(fake.count("captureStart") - before, 0, "no start before the app is active");
   shellActive();
@@ -286,7 +287,7 @@ test("hung shell: slow, not failed; a play it refuses (EHUNG) goes to WebKit; un
   const running = ne.nativeMic.running;
   fake.fire("state", { type: "hung", op: "captureStart", ms: 4000 });
   assert.equal(logged("native-audio-hung").length, 1);
-  // Seen once: a 4.2 s Bluetooth start reported hung at 4 s set the mic failed and moved
+  // 2026-11-10: a 4.2 s Bluetooth start reported hung at 4 s set the mic failed and moved
   // playback to WebKit, which switched the session and made the shell rebuild again.
   assert.equal(ne.nativeMic.failed, null, "hung is not failed");
   assert.equal(ne.nativeMic.running, running, "hung does not stop the mic");
@@ -306,7 +307,7 @@ test("hung shell: slow, not failed; a play it refuses (EHUNG) goes to WebKit; un
   assert.equal(fake.count("play"), plays + 2, "native again after unhung");
 });
 
-// ---------- the rebuild funnel ----------
+// ---------- the rebuild funnel (2026-11-10) ----------
 const frame = (v = 0.1) => {
   // one 512-sample frame of Int16 PCM, base64 (v = 0: digital silence)
   const b = new Uint8Array(1024);
@@ -433,9 +434,9 @@ test("funnel: a playback kick right after a mic rebuild waits (one funnel for bo
   fake.playMode = "ok";
 });
 
-// Seen once: a resume failed ("no microphone input available") while a clip
+// 2026-11-10 23:31:50: a resume failed ("no microphone input available") while a clip
 // played. The shell drops the engine before scheduling playing slots and sends no "ended":
-// the clip said playing, nothing sounded, and the pill pulsed "speaking" until the user tapped
+// the clip said playing, nothing sounded, and the pill pulsed "speaking" until Casey tapped
 // stop. HybridAudio.audible is what SpeechQueue.audible (the pill) reads.
 test("a clip on a native engine that is down is not audible; back when an engine runs", async () => {
   clock += 60000;
@@ -463,6 +464,31 @@ test("a clip on a native engine that is down is not audible; back when an engine
   await b.p;
   b.a.pause();
   assert.equal(b.a.audible, false, "paused");
+});
+
+test("a paused clip set back to 0 (the Maps pause's sentence rewind) resumes from its start, native and WebKit", async () => {
+  clock += 60000;
+  fake.playMode = "ok";
+  fake.resumeMode = "ok";
+  const { a, p } = await hybridPlay("blob:rewind-native");
+  await p;
+  clock += 2500; // 2.5 s into the sentence
+  a.pause();
+  a.currentTime = 0;
+  await a.play();
+  assert.equal(fake.lastAt, 0, "native: played again from 0");
+  a.pause();
+  ne.nativeFallback(true, "test");
+  const b = await hybridPlay("blob:rewind-webkit");
+  await b.p;
+  b.a._el.currentTime = 2.5; // the element moved on while it played
+  b.a.pause();
+  b.a.currentTime = 0;
+  await b.a.play();
+  assert.equal(webkitPlays.at(-1), "blob:rewind-webkit");
+  assert.equal(b.a._el.currentTime, 0, "WebKit: the element went back to 0 too");
+  b.a.pause();
+  ne.nativeFallback(false, "test reset");
 });
 
 for (const [name, fn] of tests) {

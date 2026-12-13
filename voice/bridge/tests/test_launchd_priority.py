@@ -1,5 +1,5 @@
-"""The voice launchd jobs run as ProcessType Interactive, so heavy work
-elsewhere on the Mac never starves the bridge and the phone never shows Reconnecting. Templates and voice/scripts/apply-priority.sh,
+"""The voice launchd jobs run as ProcessType Interactive (2026-11-28: other projects pushed
+load above 40 and the phone showed Reconnecting). Templates and voice/scripts/apply-priority.sh,
 run against a temp LaunchAgents folder with a fake launchctl that must never be called."""
 
 import os

@@ -8,9 +8,7 @@
 // Needs Chrome and node 22; starts the mock server itself. Muted, no microphone.
 //   node web/tests/chatter.check.mjs
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -26,7 +24,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", "--mute-audio", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "chatter-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", "--mute-audio", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("chatter")}`,
   "--autoplay-policy=no-user-gesture-required", "--window-size=393,852", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
 process.on("exit", cleanup);
@@ -61,8 +59,8 @@ await cdp("Page.enable");
 await cdp("Emulation.setDeviceMetricsOverride", { width: 393, height: 852, deviceScaleFactor: 2, mobile: true });
 await cdp("Page.navigate", { url: `http://127.0.0.1:${PORT}/?mock=1&quiet=1` });
 await sleep(2500);
-const ATLAS = "55555555-aaaa-4bbb-8ccc-000000000005";
-await ev(`(__fv.selectSession(${JSON.stringify(ATLAS)}), true)`);
+const HEALTH = "55555555-aaaa-4bbb-8ccc-000000000005";
+await ev(`(__fv.selectSession(${JSON.stringify(HEALTH)}), true)`);
 await sleep(1500);
 await ev("__fv.state.stream.notifySend = () => {}; window.__fvNoVad = true; true");
 
@@ -90,7 +88,7 @@ const after = await lines();
 check("none of them entered the transcript", JSON.stringify(after) === JSON.stringify(before), JSON.stringify(after));
 
 // 2. Compaction: in progress, then finished in place.
-await ev(`__fv.runControl(${JSON.stringify(ATLAS)}, "compact")`);
+await ev(`__fv.runControl(${JSON.stringify(HEALTH)}, "compact")`);
 await sleep(300);
 const ing = await ev(`(() => { const l = document.querySelector('#transcript .line[data-key="compact"]'); return l ? [l.textContent, [...l.parentNode.children].indexOf(l)] : null; })()`);
 check("'Compacting context...' while it runs", ing?.[0] === "Compacting context...", JSON.stringify(ing));

@@ -49,7 +49,7 @@ test("the sending sound has no voice at all (no say hook)", () => {
 
 test("a fast delivery plays nothing", () => {
   const { c, s, log } = rig();
-  s.start("m1", { who: "AtlasBot" });
+  s.start("m1", { who: "FitBot" });
   c.advance(350);
   s.stop("m1");
   c.advance(10000);
@@ -58,7 +58,7 @@ test("a fast delivery plays nothing", () => {
 
 test("one chime at 0.4 s, a second at 4.9 s, then one every 8 s from 13 s; nothing else", () => {
   const { c, s, ticks, log } = rig();
-  s.start("m1", { who: "AtlasBot" });
+  s.start("m1", { who: "FitBot" });
   c.advance(30000);
   assert.deepEqual(ticks(), [400, 4900, 13000, 21000, 29000]);
   assert.equal(log.length, ticks().length);
@@ -66,12 +66,12 @@ test("one chime at 0.4 s, a second at 4.9 s, then one every 8 s from 13 s; nothi
 
 test("a wait that needs him (menu) plays the needs-you cue once, at 5 s", () => {
   const { c, s, needs } = rig();
-  s.start("m1", { who: "AtlasBot" });
+  s.start("m1", { who: "FitBot" });
   c.advance(800);
   s.update("m1", { code: "menu" });
   c.advance(60000);
   s.update("m1", { code: "menu" });
-  assert.deepEqual(needs(), [["needs", 5000, "AtlasBot", "menu"]]);
+  assert.deepEqual(needs(), [["needs", 5000, "FitBot", "menu"]]);
 });
 
 test("a needs-you reason that comes after 5 s plays at once, still only once", () => {
@@ -84,9 +84,9 @@ test("a needs-you reason that comes after 5 s plays at once, still only once", (
   assert.deepEqual(needs(), [["needs", 6000, "X", "unsent_text"]]);
 });
 
-test("his own words typed but not taken yet are still sending: no needs-you bell", () => {
+test("his own words typed but not taken yet are still sending: no needs-you bell (2026-11-19)", () => {
   const { c, s, needs } = rig();
-  s.start("m1", { who: "DevBot" });
+  s.start("m1", { who: "OperatorLab" });
   c.advance(4000);
   s.update("m1", { code: "not_submitted" });
   c.advance(20000);

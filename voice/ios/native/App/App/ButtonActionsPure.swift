@@ -101,6 +101,14 @@ enum ButtonActions {
          "note": "Needs the app open: mute turns the mic and the voice off together (the same as holding the mute button)."},
         {"id": "stopTask", "label": "Stop the agent's task", "group": "Voice", "press": true, "hold": true, "slot": null, "locked": "no",
          "note": "Needs the app open. Stops the turn the talk target is working on (one Escape, as at its keyboard); a question it asks is left alone."},
+        {"id": "rapidFire", "label": "Lightning round: enter, or exit when in one", "group": "Who to talk to", "press": true, "hold": true, "slot": null, "locked": "no",
+         "note": "Needs the app open: Lightning round runs inside the app. With the phone locked nobody is moved. In a round a triple press always exits it."},
+        {"id": "nextUrgent", "label": "Next most urgent agent", "group": "Who to talk to", "press": true, "hold": true, "slot": null, "locked": "no",
+         "note": "Needs the app open: goes to the agent first in Lightning round's order (on or off), past the one on screen; again: the next one. Nobody waiting: nothing."},
+        {"id": "agentNext", "label": "Next agent", "group": "Who to talk to", "press": true, "hold": true, "slot": null, "locked": "no",
+         "note": "Needs the app open. Lightning round on: its next agent. Off: the next agent down the side list, in its order (none past the last). On Left or Right, a reply speaking skips a sentence instead."},
+        {"id": "agentPrev", "label": "Previous agent", "group": "Who to talk to", "press": true, "hold": true, "slot": null, "locked": "no",
+         "note": "Needs the app open. Lightning round on: the agent you were with before. Off: the agent above in the side list, in its order (none before the first). On Left or Right, a reply speaking skips a sentence instead."},
         {"id": "flashlight", "label": "Flashlight", "group": "Other", "press": false, "hold": false, "slot": "flashlight", "slotLabel": "Flashlight", "word": "Flashlight", "shortcutOnly": true, "locked": "no",
          "note": "Action button only, through the Agent Operator Shortcut: iOS lets no app switch the torch from the background. Not in a pocket (iOS ignores it when covered)."}
       ],
@@ -149,14 +157,14 @@ enum ButtonActions {
         return out
     }
 
-    // Press counts on a talk button (buttonactions.js defaultPress, pressFor):
-    // n >= 2 presses pick pinned agent n - 1 (before this, a double press
+    // Press counts on a talk button (the owner, 2026-11-19; buttonactions.js defaultPress, pressFor):
+    // n >= 2 presses pick pinned agent n - 1 (since 2026-11-19 evening; before, a double press
     // swapped to the previous agent, and maps saved then keep that, written out), unless
     // the button's map says otherwise (its "presses": {"2": id, ...}; null is Nothing; an id may be
     // "agent:<session id>").
 
     /// The default action of n quick presses (nil: nothing). role "talk" (a button whose hold
-    /// talks) or "side" (any other: every count from 2 up is Nothing until the user sets it).
+    /// talks) or "side" (any other: every count from 2 up is Nothing until he sets it, 2026-11-19).
     static func defaultPress(_ n: Int, role: String = "talk") -> String? {
         guard role == "talk" else { return nil }
         if let d = parsed?.defaults.presses, let v = d[String(n)] { return v }

@@ -1,6 +1,6 @@
 // FleetVoiceShell.swift: the native side of the Agent Operator iPhone app.
 // The app is a Capacitor shell around the web client that the bridge serves at
-// https://studiomac.your-tailnet.ts.net:8444 (web/ in the repo), so a web deploy reaches
+// https://redmac.tail-example.ts.net:8444 (web/ in the repo), so a web deploy reaches
 // the phone on the next load with no reinstall. This file only adds what a browser
 // tab cannot do:
 //  - audio session: one category and mode for the app's lifetime (playAndRecord,
@@ -19,6 +19,7 @@
 
 import AVFoundation
 import Capacitor
+import MetricKit
 import UIKit
 import WebKit
 
@@ -48,6 +49,10 @@ enum ShellSettings {
     }
 
     static var keepAwake: Bool { UserDefaults.standard.bool(forKey: "keep_awake") }
+
+    /// A TestFlight or App Store copy (Info.plist AOStoreBuild, set by patch-native.py with
+    /// AO_STORE_BUILD=1): TestFlight updates it, so the page never offers an over-the-air install.
+    static let storeBuild: Bool = Bundle.main.infoDictionary?["AOStoreBuild"] as? Bool ?? false
 
     static func applyKeepAwake() {
         UIApplication.shared.isIdleTimerDisabled = keepAwake
@@ -173,7 +178,7 @@ final class AudioSessionGuard {
     }
 
     /// AVAudioSession calls block (an IPC to the media server) and, back from another app,
-    /// one never returned on the main thread (a freeze on return). They run on the
+    /// one never returned on the main thread (2026-11-09 15:14 freeze). They run on the
     /// native audio queue, in order with the engine's own calls, under its hang watchdog.
     private func sessionWork(_ op: String, _ body: @escaping () -> Void) {
         NativeAudio.shared.async("session: \(op)", body)
@@ -332,7 +337,13 @@ final class AudioSessionGuard {
     // (audio-config, with its reason and whether it was expected) and counted (ledger, status()).
     // Every call site that used to pick a configuration (resume, claim, the own mic, the Action
     // button, a category WebKit changed) now only asks for this one: no change when it is in place.
+    // shapeLock guards only the ledger, lastInputs and mediaResetPending: its sections never call a
+    // property or function that locks (NSLock is not recursive) and never an audio session call
+    // (2026-12-12: pauseOtherMedia read `wanted` inside it, `wanted` reads `role`, which took it again,
+    // and the shell froze). muted, pttFallback and front have their own stateLock, so `wanted` and
+    // `role` take no shapeLock and the main thread (front) never waits behind audio work.
     private let shapeLock = NSLock()
+    private let stateLock = NSLock()
     private var ledgerValue = SessionLedger()
     private var lastInputs: (role: SessionRole, lock: AudioLock, outside: OutsideCapture)?
     private var mutedValue = false
@@ -341,21 +352,21 @@ final class AudioSessionGuard {
     var ledger: SessionLedger { shapeLock.lock(); defer { shapeLock.unlock() }; return ledgerValue }
     /// Muted (mic and voice off): the plain playback session. NativeAudio sets it on its queue.
     var muted: Bool {
-        get { shapeLock.lock(); defer { shapeLock.unlock() }; return mutedValue }
-        set { shapeLock.lock(); mutedValue = newValue; shapeLock.unlock() }
+        get { stateLock.lock(); defer { stateLock.unlock() }; return mutedValue }
+        set { stateLock.lock(); mutedValue = newValue; stateLock.unlock() }
     }
     /// A press went to Push to Talk with the armed mic not alive (OwnMicLink); cleared at the next
     /// return to the app with no transmission open.
     var pttFallback: Bool {
-        get { shapeLock.lock(); defer { shapeLock.unlock() }; return fallbackValue }
-        set { shapeLock.lock(); fallbackValue = newValue; shapeLock.unlock() }
+        get { stateLock.lock(); defer { stateLock.unlock() }; return fallbackValue }
+        set { stateLock.lock(); fallbackValue = newValue; stateLock.unlock() }
     }
     var role: SessionRole { muted ? .muted : pttFallback ? .fallback : .armed }
     private var frontValue = false
     /// The app is active (any thread; set on main from UIKit's notifications).
     var front: Bool {
-        get { shapeLock.lock(); defer { shapeLock.unlock() }; return frontValue }
-        set { shapeLock.lock(); frontValue = newValue; shapeLock.unlock() }
+        get { stateLock.lock(); defer { stateLock.unlock() }; return frontValue }
+        set { stateLock.lock(); frontValue = newValue; stateLock.unlock() }
     }
     var lock: AudioLock { AudioLock.parse(UserDefaults.standard.string(forKey: AudioLock.key)) }
     /// The configuration wanted now (any thread).
@@ -449,6 +460,71 @@ final class AudioSessionGuard {
                                 "outside": out.rawValue, "ms": ms]
         if let err { d["err"] = err }
         DispatchQueue.main.async { NativeEventLog.shared.send("audio-config", d) }
+    }
+
+    /// A talk button's single tap with another app's media playing (2026-12-03, loop L-114: "a
+    /// single tap pauses a song or movie ... never plays"). iOS lets an app stop another app's
+    /// audio only by interrupting it: the session goes active without mixWithOthers (the shape now,
+    /// minus that one option; category, mode, Bluetooth and speaker options unchanged, so the
+    /// AirPods stay in their profile), and a moment later the one configuration comes back. The
+    /// session is never deactivated here, and never with notifyOthersOnDeactivation, so the other
+    /// app gets no "interruption ended, resume" and stays paused. A non-mixable lock (callSolo,
+    /// musicSolo, the Push to Talk fallback) only activates. Counted in the ledger as "pause
+    /// others" (deliberate). done (main thread): true when it was playing and the activation went
+    /// through (iOS may refuse a non-mixable activation in the background: cannotInterruptOthers).
+    ///
+    /// atDown (2026-12-12, [the owner's words, omitted]): every press's first
+    /// down. Nothing playing: nothing changes and nothing is logged. Push to Talk owning the session
+    /// (or about to: the fallback) is left alone; its own activation interrupts other audio.
+    func pauseOtherMedia(why: String, atDown: Bool = false, done: @escaping (Bool) -> Void) {
+        let fallback = atDown && pttFallback
+        sessionWork("pause others") { [self] in
+            let s = AVAudioSession.sharedInstance()
+            if atDown && (fallback || NativeAudio.shared.systemOwnsSession) {
+                DispatchQueue.main.async { done(false) }
+                return
+            }
+            guard s.isOtherAudioPlaying else {
+                DispatchQueue.main.async {
+                    if !atDown { NativeEventLog.shared.send("pause-others", ["why": why, "act": "nothing playing"]) }
+                    done(false)
+                }
+                return
+            }
+            let cat = s.category, mode = s.mode, opts = s.categoryOptions
+            let plan = OtherMediaPause.plan(category: cat == .ambient ? "ambient" : cat == .soloAmbient ? "soloAmbient" : "other",
+                                            mixes: opts.contains(.mixWithOthers))
+            var err: String?
+            do {
+                if plan.change {
+                    let tmp: AVAudioSession.Category = cat == .ambient ? .soloAmbient : cat
+                    try SessionTrace.run("setCategory(\(tmp.rawValue), no mix)", who: "guard.pauseOthers", ["why": why]) {
+                        try s.setCategory(tmp, mode: mode, options: opts.subtracting(.mixWithOthers))
+                    }
+                }
+                try SessionTrace.run("setActive(true)", who: "guard.pauseOthers", ["why": why]) { try s.setActive(true) }
+            } catch {
+                err = (error as NSError).code.description
+            }
+            if plan.change {
+                // Read before the lock: `wanted` locks (role) and current() calls the audio server.
+                let have = Self.current(), want = wanted
+                shapeLock.lock()
+                ledgerValue.change(from: have, to: want, reason: "pause others")
+                shapeLock.unlock()
+                // Back to the one configuration once the interruption has reached the other app.
+                NativeAudio.shared.queue.asyncAfter(deadline: .now() + OtherMediaPause.restoreSec) {
+                    NativeAudio.shared.async("session: pause others restore") {
+                        try? SessionTrace.run("setCategory(\(cat.rawValue), restore)", who: "guard.pauseOthers", ["why": why]) {
+                            try s.setCategory(cat, mode: mode, options: opts)
+                        }
+                    }
+                }
+            }
+            let d: [String: Any] = ["why": why, "act": err == nil ? "paused" : "refused", "changed": plan.change, "err": err ?? "",
+                                    "lock": lock.rawValue, "category": cat.rawValue]
+            DispatchQueue.main.async { NativeEventLog.shared.send("pause-others", d); done(err == nil) }
+        }
     }
 
     /// The app is armed: from now on every change must have a deliberate reason.
@@ -612,8 +688,8 @@ enum SessionTrace {
         for (k, v) in extra { d[k] = v }
         let fixed = d
         // Never on the caller's thread (build 18): every AVAudioSession getter is a call to the audio
-        // server and can block for seconds while the headset changes profile (QA1715; once
-        // a Push to Talk callback waited 17 s here before it reached the app). The caller goes on at
+        // server and can block for seconds while the headset changes profile (QA1715; 2026-11-19 11:02
+        // AM, a Push to Talk callback waited 17 s here before it reached the app). The caller goes on at
         // once; the category, mode, options and route are read on this low-priority queue, in order.
         queue.async {
             let s = AVAudioSession.sharedInstance()
@@ -678,6 +754,48 @@ enum SessionTrace {
     }
 }
 
+/// Why earlier runs ended, as iOS counts it (2026-12-12, after the shell froze and was killed:
+/// app-prev-exit names only the last lifecycle stamp). MetricKit hands over the exit counts of
+/// the past day (memory limit, watchdog, abnormal, and the rest) and each hang or crash report;
+/// both go out as one "app-exit-metrics" event: those already waiting at launch, new ones as they come.
+final class ExitMetricsLog: NSObject, MXMetricManagerSubscriber {
+    static let shared = ExitMetricsLog()
+    private var started = false
+
+    func start() {
+        guard !started else { return }
+        started = true
+        let m = MXMetricManager.shared
+        m.add(self)
+        send(m.pastPayloads, m.pastDiagnosticPayloads, why: "launch")
+    }
+
+    func didReceive(_ payloads: [MXMetricPayload]) { send(payloads, [], why: "metrics") }
+    func didReceive(_ payloads: [MXDiagnosticPayload]) { send([], payloads, why: "diagnostics") }
+
+    private func send(_ metrics: [MXMetricPayload], _ diags: [MXDiagnosticPayload], why: String) {
+        guard !metrics.isEmpty || !diags.isEmpty else { return }
+        var d: [String: Any] = ["why": why, "payloads": metrics.count]
+        if let p = metrics.last, let x = p.applicationExitMetrics {
+            let f = x.foregroundExitData, b = x.backgroundExitData
+            d["from"] = Int(p.timeStampBegin.timeIntervalSince1970 * 1000)
+            d["to"] = Int(p.timeStampEnd.timeIntervalSince1970 * 1000)
+            d["fg"] = ["normal": f.cumulativeNormalAppExitCount, "memory": f.cumulativeMemoryResourceLimitExitCount,
+                       "watchdog": f.cumulativeAppWatchdogExitCount, "abnormal": f.cumulativeAbnormalExitCount,
+                       "badAccess": f.cumulativeBadAccessExitCount, "illegal": f.cumulativeIllegalInstructionExitCount]
+            d["bg"] = ["normal": b.cumulativeNormalAppExitCount, "memory": b.cumulativeMemoryResourceLimitExitCount,
+                       "memoryPressure": b.cumulativeMemoryPressureExitCount, "watchdog": b.cumulativeAppWatchdogExitCount,
+                       "abnormal": b.cumulativeAbnormalExitCount, "badAccess": b.cumulativeBadAccessExitCount,
+                       "cpu": b.cumulativeCPUResourceLimitExitCount, "lockedFile": b.cumulativeSuspendedWithLockedFileExitCount,
+                       "taskTimeout": b.cumulativeBackgroundTaskAssertionTimeoutExitCount]
+        }
+        let hangs = diags.flatMap { $0.hangDiagnostics ?? [] }, crashes = diags.flatMap { $0.crashDiagnostics ?? [] }
+        d["hangs"] = hangs.map { Int($0.hangDuration.converted(to: .milliseconds).value) }
+        d["crashes"] = crashes.map { "\($0.exceptionType ?? 0)/\($0.signal ?? 0) \($0.terminationReason ?? "")" }
+        NativeEventLog.shared.send("app-exit-metrics", d)
+    }
+}
+
 /// App lifecycle as "app-lifecycle" events with a state field: active, resign, background,
 /// foreground, terminate, locked, unlocked. awayMs on foreground/active = time since the
 /// app went to the background.
@@ -703,7 +821,56 @@ final class AppLifecycleLogger {
         // Lock proxy: protected data goes away shortly after the screen locks.
         watch(UIApplication.protectedDataWillBecomeUnavailableNotification, "locked")
         watch(UIApplication.protectedDataDidBecomeAvailableNotification, "unlocked")
+        observers.append(nc.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.memoryWarnings += 1
+            self.stamp(self.lastState)
+        })
+        sendPrevExit()
+        ExitMetricsLog.shared.start()
         note("launch")
+    }
+
+    // Who ended the previous run (2026-12-06, voice/scripts/restarts.py). The owner: [the owner's words, omitted]
+    // Every lifecycle state is
+    // stamped in UserDefaults (state, time, build, uptime, memory warnings); at launch the previous
+    // run's stamp goes out as "app-prev-exit". iOS never says "he swiped it away": willTerminate
+    // reaches an app still running in the background (ours, with the always-on mic) when he swipes
+    // it away or the phone shuts down, and never when iOS kills it for memory or kills it while
+    // suspended. So a last stamp of "terminate" is a swipe (or a shutdown: "rebooted" tells); a
+    // last stamp of "background" is a swipe of a suspended app or an iOS kill, told apart only by
+    // timing in the report. Memory warnings in the previous run point at a memory kill.
+    private static let stampKey = "ao.lifecycle.last"
+    private var memoryWarnings = 0
+    private var lastState = "launch"
+
+    private static var build: String { Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?" }
+
+    private func stamp(_ state: String) {
+        lastState = state
+        let d: [String: Any] = ["state": state, "t": Date().timeIntervalSince1970, "build": Self.build,
+                                "uptime": ProcessInfo.processInfo.systemUptime, "mem": memoryWarnings]
+        UserDefaults.standard.set(d, forKey: Self.stampKey)
+        if state == "terminate" { UserDefaults.standard.synchronize() } // the process ends right after
+    }
+
+    private func sendPrevExit() {
+        let now = Date().timeIntervalSince1970
+        var d: [String: Any] = ["build": Self.build]
+        if let p = UserDefaults.standard.dictionary(forKey: Self.stampKey), let t = p["t"] as? Double {
+            let since = max(0, now - t)
+            d["prevState"] = p["state"] as? String ?? "?"
+            d["sinceMs"] = Int(since * 1000)
+            d["prevBuild"] = p["build"] as? String ?? "?"
+            d["buildChanged"] = (p["build"] as? String) != Self.build
+            d["prevMemWarnings"] = p["mem"] as? Int ?? 0
+            // The phone restarted since: its uptime is shorter than the time since the last stamp.
+            d["rebooted"] = ProcessInfo.processInfo.systemUptime < since
+        } else {
+            d["prevState"] = "none"
+        }
+        NativeEventLog.shared.send("app-prev-exit", d)
+        stamp("launch")
     }
 
     private var lastActiveNote = Date.distantPast
@@ -720,6 +887,7 @@ final class AppLifecycleLogger {
             lastActiveNote = Date()
         }
         var d: [String: Any] = ["state": state, "appState": Self.appStateName()]
+        stamp(state)
         if state == "background" { backgroundAt = Date() }
         if (state == "foreground" || state == "active"), let t = backgroundAt {
             d["awayMs"] = Int(Date().timeIntervalSince(t) * 1000)
@@ -738,7 +906,7 @@ final class AppLifecycleLogger {
     }
 
     /// Back in the foreground: the page's JS must answer, and its bridge link must be open
-    /// within 10 s (once the page answered but its WebSocket never reconnected,
+    /// within 10 s (2026-11-09 14:27: the page answered but its WebSocket never reconnected,
     /// so the app looked dead). Otherwise the page is reloaded. Logged as foreground-probe.
     private func probeWebView() {
         guard let wv = webView else { return }
@@ -939,6 +1107,8 @@ class FleetVoiceViewController: CAPBridgeViewController {
           shellVersion: \(jsString(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")),
           // Native build number (CFBundleVersion YYMMDD.HHMM from publish-ota.sh, as YYMMDDHHMM); the web
           // client compares it with /native/latest.json to offer an over-the-air update.
+          // storeBuild: a TestFlight or App Store copy; native-update.js stays silent (no check, banner or row).
+          storeBuild: \(ShellSettings.storeBuild ? "true" : "false"),
           shellBuild: \(Int((Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "").replacingOccurrences(of: ".", with: "")) ?? 0),
           // Native microphone capture and playback (AgentAudio.swift, Capacitor.Plugins.AgentAudio):
           // when present the page never calls getUserMedia and plays no <audio> in the foreground.
@@ -950,8 +1120,7 @@ class FleetVoiceViewController: CAPBridgeViewController {
           // keyboard's dictation (2026-11-11).
           // oneOwner (build 18): native owns all audio in the background too: the page never hands
           // playback to <audio> and never falls back to WebKit audio. audioLock: alwaysOn({lock}).
-          // stemPresses: AirPods presses talk (NowPlaying.swift, StemPress).
-          capture: { native: true, version: 3, background: true, core: true, typing: true, oneOwner: true, audioLock: true, stemPresses: true, frameSamples: 512, sampleRate: 16000 },
+          capture: { native: true, version: 3, background: true, core: true, typing: true, oneOwner: true, audioLock: true, frameSamples: 512, sampleRate: 16000 },
           // kind: "send" | "typed" | "cancel" | "hold" | "swipe"
           haptic(kind) {
             const H = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Haptics;
@@ -994,10 +1163,9 @@ class FleetVoiceViewController: CAPBridgeViewController {
           _release(why) {
             const h = window.__fvHold;
             if (!h.on) return;
-            // A tap (not the headset coming back) after a headset loss: the speaker is the user's choice.
-            if (this._routeHold && why !== "headset back") {
-              try { window.webkit.messageHandlers.fvaudio.postMessage({ op: "routeOK" }); } catch (e) {}
-            }
+            // A tap is not his choice of the speaker (2026-11-30, SpeakerGate.swift): this only
+            // ends the hold of WebKit audio; the page's routewatch.js posts routeOK itself for
+            // "Play on this phone" and a dictated send.
             this._routeHold = false;
             h.on = false;
             this.interrupted = false;
@@ -1054,7 +1222,7 @@ class FleetVoiceViewController: CAPBridgeViewController {
         ucc.addUserScript(AgentTTSPlugin.pageScript)
         bridge?.registerPluginInstance(PushToTalkPlugin()) // Capacitor.Plugins.PushToTalk (PushToTalkLink.swift)
         bridge?.registerPluginInstance(BLELabPlugin()) // Capacitor.Plugins.BLELab: the Bluetooth lab (BLELab.swift)
-        bridge?.registerPluginInstance(ButtonLinkPlugin()) // Capacitor.Plugins.ButtonLink: the user's talk button (ButtonLink.swift)
+        bridge?.registerPluginInstance(ButtonLinkPlugin()) // Capacitor.Plugins.ButtonLink: his talk button (ButtonLink.swift)
         bridge?.registerPluginInstance(BgVoicePlugin()) // Capacitor.Plugins.BgVoice: replies while the page is away (BgVoice.swift)
         bridge?.registerPluginInstance(NowPlayingPlugin()) // Capacitor.Plugins.NowPlaying: Control Center / lock screen / headset controls (NowPlaying.swift)
         bridge?.registerPluginInstance(ActionButtonPlugin()) // Capacitor.Plugins.ActionButton: the Action button (ActionTalk.swift)
@@ -1081,8 +1249,8 @@ class FleetVoiceViewController: CAPBridgeViewController {
         AppLifecycleLogger.shared.webView = webView
         AppLifecycleLogger.shared.start()
         webView.scrollView.contentInsetAdjustmentBehavior = .never
-        // Never zoom (a two-finger touch while holding the mic zoomed the page to 2x):
-        // no pinch on the scroll view, scale pinned at 1. The page's
+        // Never zoom (a two-finger touch while holding the mic zoomed the page to 2x,
+        // 2026-11-08 23:17): no pinch on the scroll view, scale pinned at 1. The page's
         // viewport (user-scalable=no) also turns off double-tap zoom.
         webView.scrollView.pinchGestureRecognizer?.isEnabled = false
         webView.scrollView.minimumZoomScale = 1
@@ -1241,7 +1409,7 @@ public class AppControlPlugin: CAPPlugin, CAPBridgedPlugin {
 
     /// The iOS Settings app values (Settings.bundle) the page reports to the bridge, so agents can
     /// read them (voice/web/link.js, bridge settings.py keepAwake). The bridge URL is reported as
-    /// set or not only: changing it could cut the phone off, so it stays the user's, in iOS Settings.
+    /// set or not only: changing it could cut the phone off, so it stays his, in iOS Settings.
     private func shellValues() -> [String: Any] {
         ["keepAwake": ShellSettings.keepAwake, "lockProbe": UserDefaults.standard.bool(forKey: "lock_probe"),
          "bridgeURLSet": ShellSettings.bridgeURLOverride != nil]

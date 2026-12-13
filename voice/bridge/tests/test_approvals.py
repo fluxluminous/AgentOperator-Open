@@ -23,7 +23,7 @@ NONCE = "n" * 64
 
 def reg(c, aid="appr-0001", timeout=60, **kw):
     body = {"id": aid, "nonce": NONCE, "kind": "create_persona", "title": "create persona X",
-            "question": "Create persona 'X' on studiomac?", "machine": "studiomac",
+            "question": "Create persona 'X' on redmac?", "machine": "redmac",
             "requested_by": "operator", "timeout": timeout, **kw}
     return c.post("/api/approvals/register", json=body)
 
@@ -96,7 +96,7 @@ def test_expired_request_refuses_answers(client):  # noqa: F811
     assert r.status_code == 409
     evs = [e for e in drain(q) if e["type"] == "approval_resolved"]
     assert evs == [{"type": "approval_resolved", "id": "appr-0001", "outcome": "no_answer",
-                    "via": "expired", "device": None, "machine": "studiomac"}]
+                    "via": "expired", "device": None, "machine": "redmac"}]
     # After fleet resolves (dialog click), an answer is also refused.
     reg(c, aid="appr-0002")
     assert c.post("/api/approvals/appr-0002/resolved", json={"outcome": "deny", "via": "dialog"},
@@ -203,10 +203,10 @@ def test_pairing_issues_the_token_once_and_stores_only_a_hash(client):  # noqa: 
     c, m = client
     calls = []
     _set_ask(c, "allow", calls)
-    r = c.post("/api/devices/pair", json={"name": "Alex's iPhone"})
+    r = c.post("/api/devices/pair", json={"name": "Casey's iPhone"})
     assert r.status_code == 202
     p = r.json()
-    assert len(p["code"]) == 4 and p["claim"] and p["name"] == "Alex's iPhone"
+    assert len(p["code"]) == 4 and p["claim"] and p["name"] == "Casey's iPhone"
     assert p["first"] is True and p["machine"] == m.machine  # the phone says which Mac to walk to
     assert c.get(f"/api/devices/pair/{p['pair_id']}").status_code == 404  # no claim
     assert c.get(f"/api/devices/pair/{p['pair_id']}", headers={"X-Pair-Claim": "wrong"}).status_code == 404
@@ -215,15 +215,15 @@ def test_pairing_issues_the_token_once_and_stores_only_a_hash(client):  # noqa: 
     token = r.json()["token"]
     assert token and len(token) >= 40
     assert calls[0]["kind"] == "pair_device" and p["code"] in calls[0]["question"]
-    assert calls[0]["question"].startswith(f"Pair Alex's iPhone with code {p['code']}?")
-    assert p["code"] in calls[0]["title"] and calls[0]["requested_by"] == "device:Alex's iPhone"
+    assert calls[0]["question"].startswith(f"Pair Casey's iPhone with code {p['code']}?")
+    assert p["code"] in calls[0]["title"] and calls[0]["requested_by"] == "device:Casey's iPhone"
     again = c.get(f"/api/devices/pair/{p['pair_id']}", headers={"X-Pair-Claim": p["claim"]})
     assert again.json() == {"state": "paired", "code": p["code"]}  # no second token
     raw = (m.config_dir / "devices.json").read_text()
     assert token not in raw and hashlib.sha256(token.encode()).hexdigest() in raw
     assert (m.config_dir / "devices.json").stat().st_mode & 0o077 == 0
     r = c.get("/api/devices", headers={"Authorization": f"Device {token}"})
-    assert r.status_code == 200 and [d["name"] for d in r.json()["devices"]] == ["Alex's iPhone"]
+    assert r.status_code == 200 and [d["name"] for d in r.json()["devices"]] == ["Casey's iPhone"]
     assert "token_sha256" not in r.text
     # The new token answers approvals.
     reg(c)
@@ -296,7 +296,7 @@ def test_devices_file_changed_outside_pairing_alerts_owner(tmp_path):
 def test_book_wait_wakes_on_answer():
     async def run():
         book = ApprovalBook()
-        book.register("appr-1234", NONCE, "grant", "", "q?", "studiomac", "a", 60)
+        book.register("appr-1234", NONCE, "grant", "", "q?", "redmac", "a", 60)
         w = asyncio.create_task(book.wait("appr-1234", NONCE, 10))
         await asyncio.sleep(0.05)
         t0 = time.monotonic()
@@ -332,7 +332,7 @@ def test_a_phone_that_gives_up_cancels_its_pairing_everywhere(client):  # noqa: 
 
     async def ask(kind, title, question, requested_by, timeout):
         # What fleet does: register the request so paired devices see a card, then wait.
-        c.app.state.approvals.register("pair-appr-01", NONCE, kind, title, question, "studiomac",
+        c.app.state.approvals.register("pair-appr-01", NONCE, kind, title, question, "redmac",
                                        requested_by, timeout)
         asked.append(title)
         try:
@@ -342,13 +342,13 @@ def test_a_phone_that_gives_up_cancels_its_pairing_everywhere(client):  # noqa: 
             raise
         return {"outcome": "allow"}
     p0 = c.app.state.pairing
-    c.app.state.pairing = type(p0)(c.app.state.devices, ask, machine="studiomac",
-                                   macs=lambda: ["studiomac", "workmac"],
+    c.app.state.pairing = type(p0)(c.app.state.devices, ask, machine="redmac",
+                                   macs=lambda: ["redmac", "bluemac"],
                                    on_cancel=lambda rec: c.app.state.approvals.cancel(
                                        lambda r: r["kind"] == "pair_device" and f"code {rec['code']}" in r["title"]))
     try:
         p = c.post("/api/devices/pair", json={"name": "iPhone"}).json()
-        assert p["macs"] == ["studiomac", "workmac"]
+        assert p["macs"] == ["redmac", "bluemac"]
         hdr = {"X-Pair-Claim": p["claim"]}
         for _ in range(50):
             if c.get("/api/approvals").json()["approvals"]:
@@ -392,3 +392,37 @@ def test_every_request_expires_by_itself(client):  # noqa: F811
         assert c.post("/api/approvals/appr-exp-01/answer", json={"decision": "allow"}, headers=h).status_code == 409
     finally:
         book.clock = old
+
+
+def test_an_app_only_request_says_no_dialog_and_older_fleets_mean_one(client):  # noqa: F811
+    """2026-11-30: a self clear card said [the owner's words, omitted] though no dialog was open."""
+    c, m = client
+    reg(c, aid="appr-0101", screen=False)
+    reg(c, aid="appr-0102")  # an older fleet sends no "screen": it did open a dialog
+    by = {a["id"]: a for a in c.get("/api/approvals").json()["approvals"]}
+    assert by["appr-0101"]["screen"] is False and by["appr-0102"]["screen"] is True
+
+
+def test_a_voice_answer_resolves_the_card_everywhere(client):  # noqa: F811
+    c, m = client
+    q = m.subscribe("s1")
+    reg(c, aid="appr-0103", screen=False)
+    drain(q)
+    r = c.post("/api/approvals/appr-0103/resolved", json={"outcome": "deny", "via": "voice"},
+               headers={"X-Approval-Nonce": NONCE})
+    assert r.status_code == 200
+    (ev,) = drain(q)
+    assert ev["type"] == "approval_resolved" and ev["via"] == "voice" and ev["outcome"] == "deny"
+    assert c.get("/api/approvals").json()["approvals"] == []
+
+
+def test_after_a_restart_the_same_request_can_be_registered_again(client):  # noqa: F811
+    """Fleet re-registers (same id and nonce, the time left) when /wait says 404."""
+    c, m = client
+    reg(c, aid="appr-0104", timeout=1800)
+    c.app.state.approvals.records.clear()  # what a bridge restart does to the book
+    assert c.get("/api/approvals/appr-0104/wait?timeout=0",
+                 headers={"X-Approval-Nonce": NONCE}).status_code == 404
+    assert reg(c, aid="appr-0104", timeout=200).status_code == 201
+    (a,) = c.get("/api/approvals").json()["approvals"]
+    assert a["id"] == "appr-0104" and a["remaining"] <= 200

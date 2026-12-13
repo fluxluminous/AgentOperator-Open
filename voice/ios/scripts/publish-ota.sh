@@ -14,6 +14,8 @@
 # The build number is the publish time: CFBundleVersion "YYMMDD.HHMM" (each part a small
 # integer; one 10-digit number overflows 32 bits), and latest.json "build" YYMMDDHHMM.
 #   AO_OTA_METHOD=debugging   export development-signed instead of ad hoc
+#   AO_OTA_SERVE=user@host:path/voice/ios/ota   also copy the build (over SSH, latest.json last) to the
+#                             ota folder of the Mac whose bridge serves /native, when that is not this Mac
 set -euo pipefail
 IOS="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD="$IOS/build/ota"
@@ -22,16 +24,17 @@ WS="$IOS/native/App/App.xcworkspace"
 NOTES="${1:-}"
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
-# Never touch the owner's keychain: if a build ever fetches a package over https, git stays
-# anonymous (no osxkeychain credential helper, no prompt). See LESSONS 2026-11-11 keychain.
-export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/usr/bin/true
-export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0=
+# Never touch the owner's keychain or raise any dialog: git pods come from SSH-fetched mirrors,
+# git and SwiftPM cannot prompt. See scripts/noprompt.sh and LESSONS 2026-11-30.
+. "$(dirname "$0")/noprompt.sh"
 
 cd "$IOS"
 [ -d node_modules/@capacitor/ios ] || npm ci --no-audit --no-fund
 python3 scripts/patch-native.py --no-icon >/dev/null
+ao_pod_mirrors "$IOS"
 scripts/fetch-iroh.sh                # iroh's Swift binding for the link (pinned, checksummed; a no-op once fetched)
 npx cap sync ios >/dev/null
+ao_no_swiftpm "$IOS"
 
 cfg() { python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); print(eval(sys.argv[2]))' "$IOS/capacitor.config.json" "$1"; }
 BUNDLE_ID="$(cfg 'c["appId"]')"
@@ -48,8 +51,8 @@ COMMIT="$(git -C "$IOS" rev-parse --short HEAD 2>/dev/null || echo unknown)"
 rm -rf "$BUILD"
 mkdir -p "$BUILD" "$OUT"
 echo "publish-ota: archiving $TITLE $VERSION ($BUILD_NUM) for team $TEAM"
-xcodebuild -workspace "$WS" -scheme App -configuration Release -destination 'generic/platform=iOS' \
-    -archivePath "$BUILD/App.xcarchive" -allowProvisioningUpdates -quiet \
+xcodebuild "${NOPROMPT_XCODE[@]}" -workspace "$WS" -scheme App -configuration Release -destination 'generic/platform=iOS' \
+    -archivePath "$BUILD/App.xcarchive" -allowProvisioningUpdates -quiet -jobs "${AO_JOBS:-3}" \
     CURRENT_PROJECT_VERSION="$BUILD_NUM" archive
 
 # Ad hoc ("release-testing", Xcode 15+'s name for ad-hoc): signed with the team's Apple
@@ -73,7 +76,7 @@ IPA="$(ls "$BUILD"/export/*.ipa | head -1)"
 
 # Which devices can install it: the UDIDs in the embedded profile.
 mkdir -p "$BUILD/check" && (cd "$BUILD/check" && unzip -qo "$IPA" 'Payload/*/embedded.mobileprovision')
-DEVICES="$(security cms -D -i "$BUILD"/check/Payload/*/embedded.mobileprovision 2>/dev/null | python3 -c '
+DEVICES="$(openssl smime -verify -noverify -inform der -in "$BUILD"/check/Payload/*/embedded.mobileprovision 2>/dev/null | python3 -c '
 import plistlib, sys
 p = plistlib.loads(sys.stdin.buffer.read())
 print(" ".join(p.get("ProvisionedDevices", [])) or "none", "|", p.get("Name", "?"), "expires", p["ExpirationDate"].date(),
@@ -113,11 +116,25 @@ for old in ipas[:-3]:
     os.remove(os.path.join(out, old))
 PY
 
+# Build on one Mac, serve from another: copy to the serving Mac's ota folder, latest.json last so
+# the phone is never offered a build whose .ipa is not there yet.
+if [ -n "${AO_OTA_SERVE:-}" ]; then
+    for f in "$NAME" icon-57.png icon-512.png manifest.xml latest.json; do
+        [ -f "$OUT/$f" ] || continue
+        scp -q -p -o BatchMode=yes -o ConnectTimeout=8 "$OUT/$f" "$AO_OTA_SERVE/" \
+            || { echo "publish-ota: FAILED to copy $f to $AO_OTA_SERVE" >&2; exit 1; }
+    done
+    echo "publish-ota: copied to $AO_OTA_SERVE"
+fi
+
 MANIFEST="$BASE_URL/native/manifest.xml"
 ENC="$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$MANIFEST")"
 echo "publish-ota: published build $BUILD_NUM ($METHOD, $COMMIT) to $OUT"
-if curl -fsS -m 10 -o /dev/null "$BASE_URL/native/latest.json"; then
+SERVED="$(curl -fsS -m 10 "$BASE_URL/native/latest.json" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("build",""))' 2>/dev/null || true)"
+if [ "$SERVED" = "$STAMP" ]; then
     echo "publish-ota: live at $BASE_URL/native/latest.json"
+elif [ -n "$SERVED" ]; then
+    echo "publish-ota: WARNING $BASE_URL/native/latest.json still offers $SERVED, not $STAMP: the bridge serves another Mac's ota folder (set AO_OTA_SERVE)" >&2
 else
     echo "publish-ota: WARNING $BASE_URL/native/ is not answering (bridge not restarted with the /native mount?)" >&2
 fi

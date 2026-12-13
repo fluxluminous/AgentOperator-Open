@@ -10,7 +10,7 @@ Optional overrides live in config/policy.json (see policy.example.json):
   orchestrator_yaml      path to launch-orchestrator.yaml (its `cwd` fields are protected)
   idle_detach_minutes    number, 0 disables (env IDLE_DETACH_MINUTES wins)
   relay_reply_timeout    seconds before a relay turn says "no reply yet" (env FLEETVOICE_RELAY_TIMEOUT)
-  relay_busy_wait        unused: a message waits for the terminal until it is ready (env FLEETVOICE_RELAY_BUSY_WAIT)
+  relay_busy_wait        unused since 2026-11-11: a message waits for the terminal until it is ready (env FLEETVOICE_RELAY_BUSY_WAIT)
 
 The bridge's own scratch folder is carved out (Policy.allow): it lives inside the
 repo (voice/scratch, under the protected ~/code/AgentOperator) but holds only the
@@ -34,8 +34,9 @@ DEFAULT_PROTECTED = [
     "~/.agentoperator",
     "~/.superorchestrator",
     "~/code/AgentOperator",
+    "~/code/The Orchestrator",
 ]
-DEFAULT_ORCH_YAML = None  # an external launcher's yaml, if you use one (config orchestrator_yaml)
+DEFAULT_ORCH_YAML = "~/code/The Orchestrator/launch-orchestrator.yaml"
 DEFAULT_IDLE_DETACH_MINUTES = 30.0
 
 DEFAULT_RELAY_TIMEOUT = 120.0   # seconds with no reply before "no reply yet"

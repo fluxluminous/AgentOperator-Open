@@ -4,9 +4,8 @@
 // Needs Chrome and node 22; starts the mock server itself.
 //   node web/tests/claudeapp.check.mjs        (NOTE_SHOT=/path.png saves a screenshot)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -23,7 +22,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const profile = mkdtempSync(join(tmpdir(), "claudeapp-"));
+const profile = checkTemp("claudeapp");
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${profile}`,
   "--autoplay-policy=no-user-gesture-required", "--mute-audio", "--window-size=393,852", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); try { rmSync(profile, { recursive: true, force: true }); } catch {} };
@@ -75,7 +74,7 @@ await sleep(2500);
 await ev(`document.body.classList.add('roster-open')`);
 await sleep(300);
 
-await openSheet("AtlasBot");
+await openSheet("FitBot");
 const txt = await ev(`document.getElementById('ctlClaudeApp')?.textContent || ""`);
 check("note shown in the session's menu", txt === NOTE, JSON.stringify(txt));
 check("note sits in the Name group", await ev(`Boolean(document.querySelector('#ctlName #ctlClaudeApp'))`));
@@ -87,7 +86,7 @@ if (process.env.NOTE_SHOT) {
 }
 await closeSheet();
 await sleep(200);
-await openSheet("TrailBot");
+await openSheet("DeskBot");
 check("a session in the Claude app: no note", !(await ev(`Boolean(document.getElementById('ctlClaudeApp'))`)));
 
 console.log(fails ? `${fails} FAILED` : "all ok");

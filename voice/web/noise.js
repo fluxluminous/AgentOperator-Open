@@ -1,4 +1,4 @@
-// noise.js: is a hands-free utterance noise rather than the user talking? (pure, node tested)
+// noise.js: is a hands-free utterance noise rather than the owner talking? (pure, node tested)
 
 // What speech-to-text tends to produce from noise or silence, as whole utterances.
 const HALLUCINATIONS = [
@@ -66,12 +66,12 @@ export function speechLevelDb(acc) {
 
 /**
  * {noise: bool, why} for a transcript and the detector's stats {speechMs, meanProb,
- * nearPlayback}. Short (3 words or fewer; the road noise that sent "Not a big" made 3) and
+ * nearPlayback}. Short (3 words or fewer; the car that sent "Not a huge" made 3) and
  * not clearly speech, or a known hallucination: noise. Also noise: a segment that began
  * while a reply was playing (or just after), weak, with more words than its voiced time
- * allows (over 5 per second; people manage about 3). Sample: with the
- * phone locked and a reply playing, "I'm waiting for the bread to cool." from 832 ms
- * voiced at mean 0.77 (7 words a second); the user had said nothing, and it barged in on
+ * allows (over 5 per second; people manage about 3). Sample, 2026-11-08 22:20: with the
+ * phone locked and a reply playing, [the owner's words, omitted] from 832 ms
+ * voiced at mean 0.77 (7 words a second); the owner had said nothing, and it barged in on
  * the reply.
  */
 export function judgeUtterance(text, stats = {}, { minMean = 0.8, minSpeechMs = 450, maxWordsPerSec = 5, minMarginDb = NOISE_CONFIG.minMarginDb } = {}) {
@@ -89,8 +89,8 @@ export function judgeUtterance(text, stats = {}, { minMean = 0.8, minSpeechMs = 
   const words = c.split(" ").length;
   const weak = (stats.meanProb ?? 1) < minMean || (stats.speechMs ?? 1e9) < minSpeechMs;
   if (words <= 3 && weak) return { noise: true, why: `short and weak (${words} words, mean ${stats.meanProb}, ${stats.speechMs} ms)` };
-  // Near playback, every false trigger so far (6 samples) was under 0.8 mean
-  // and 0.9 s voiced, or under 0.6 mean ("Okay. I thought it would be not thicker.",
+  // Near playback, every false trigger so far (6 samples, 2026-11-08) was under 0.8 mean
+  // and 0.9 s voiced, or under 0.6 mean ([the owner's words, omitted],
   // 1.5 s at 0.50); every real remark there was 0.98 mean or seconds long at 0.8.
   if (stats.nearPlayback && (stats.meanProb ?? 1) < 0.6) {
     return { noise: true, why: `barely speech near playback (${words} words, mean ${stats.meanProb}, ${stats.speechMs} ms)` };

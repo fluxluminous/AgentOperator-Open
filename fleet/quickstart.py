@@ -47,6 +47,22 @@ DASHBOARD_URL = "http://127.0.0.1:8878/"
 APP_NAME = "Agent Operator.app"  # the Mac window app (voice/desktop/install.sh)
 REVIVE_LABEL = "com.superorchestrator.fleet-revive"
 
+
+
+def _job_label(folder: str, fallback: str) -> str:
+    """The launchd label of a voice job, read from the plist template its installer uses
+    (voice/<folder>/*.plist), so this file never spells a label of its own."""
+    for f in sorted((REPO / "voice" / folder).glob("*.plist")):
+        try:
+            with f.open("rb") as fh:
+                label = plistlib.load(fh).get("Label")
+            if isinstance(label, str) and label:
+                return label
+        except Exception:  # noqa: BLE001  an unreadable template: try the next, else the fallback
+            continue
+    return fallback
+
+
 # (launchd label, plain name, kind, required). keepalive: should always be running.
 # interval: runs on a timer, so "loaded" is all it needs. Required ones come from
 # fleet/install.sh; the voice ones from voice/bridge/install-launchd.sh,
@@ -55,9 +71,9 @@ REVIVE_LABEL = "com.superorchestrator.fleet-revive"
 SERVICES = (
     ("com.superorchestrator.fleet-dashboard", "the dashboard", "keepalive", True),
     (REVIVE_LABEL, "the agent reviver", "interval", True),
-    ("com.agentoperator.bridge", "the voice bridge", "keepalive", False),
-    ("com.agentoperator.voice", "the speech service", "keepalive", False),
-    ("com.agentoperator.link", "the phone link", "keepalive", False),
+    (_job_label("bridge", "com.agentoperator.bridge"), "the voice bridge", "keepalive", False),
+    (_job_label("voice-service", "com.agentoperator.voice"), "the speech service", "keepalive", False),
+    (_job_label("link", "com.agentoperator.link"), "the phone link", "keepalive", False),
 )
 
 ITEM_NAME = "Agent Operator Start.app"  # not "Agent Operator.app": that name is the real app's
@@ -323,8 +339,8 @@ if [ -z "$PY" ] && xcode-select -p >/dev/null 2>&1; then PY=/usr/bin/python3; fi
 if [ -n "$PY" ] && [ -f "$Q" ]; then
   exec "$PY" "$Q" </dev/null >/dev/null 2>>"$LOG"
 fi
-echo "$(date) quick start: $Q or python3 not found; run fleet/install.sh again" >> "$LOG"
-/usr/bin/osascript -e 'display notification "Agent Operator could not start: its files are not where they were. Run fleet/install.sh again." with title "Agent Operator"' >/dev/null 2>&1
+echo "$(date) quick start: $Q or python3 not found; the install needs repairing (fleet/install.sh)" >> "$LOG"
+/usr/bin/osascript -e 'display notification "Agent Operator could not start: its files are not where they were. Ask your operator to repair the install." with title "Agent Operator"' >/dev/null 2>&1
 exit 1
 """
 

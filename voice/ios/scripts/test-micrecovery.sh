@@ -1,7 +1,9 @@
 #!/bin/bash
 # Unit test of VoiceCore's mic recovery decisions (MicRecoveryPure.swift), compiled alone for
-# macOS: a silent (all-zero) input climbs restart, rebuild, phone mic, give up, once per
-# episode; sound or a press ends it; a muted input is reported, never repaired.
+# macOS: a silent (all-zero) input climbs restart, rebuild, then on the phone's own mic gives
+# up; on a headset it is lost (cue once) and retried with a backoff, never the phone's mic
+# (V-068); sound or a press ends an episode; a muted input is reported, never repaired; a
+# headset that left the route lets the phone's mic record (HeadsetRoute).
 #   ios/scripts/test-micrecovery.sh
 set -euo pipefail
 IOS="$(cd "$(dirname "$0")/.." && pwd)"
@@ -16,13 +18,14 @@ var n = 0
 func check(_ ok: Bool, _ what: String) { n += 1; print((ok ? "ok   " : "FAIL ") + what); if !ok { fails += 1 } }
 
 // Run the ladder once a second from `from` to `to` (inclusive), all silent; the actions seen.
-func run(_ l: inout SilentInputLadder, _ from: Int, _ to: Int, capturing: Bool = true, headset: Bool = true, muted: Bool = false) -> [(Int, SilentInputLadder.Action)] {
+func run(_ l: inout SilentInputLadder, _ from: Int, _ to: Int, capturing: Bool = true, headset: Bool = true, muted: Bool = false,
+         canRebuild: Bool = true) -> [(Int, SilentInputLadder.Action)] {
     var out: [(Int, SilentInputLadder.Action)] = []
     for t in from...to {
-        let a = l.tick(Double(t), capturing: capturing, headsetInput: headset, muted: muted)
+        let a = l.tick(Double(t), capturing: capturing, headsetInput: headset, muted: muted, canRebuild: canRebuild)
         if a != .none { out.append((t, a)) }
         // What NativeAudio does after a step: the input starts again.
-        switch a { case .restart, .rebuild, .phoneMic: l.inputStarted(Double(t)); default: break }
+        switch a { case .restart, .rebuild, .retry: l.inputStarted(Double(t)); default: break }
     }
     return out
 }
@@ -31,7 +34,9 @@ func kinds(_ a: [(Int, SilentInputLadder.Action)]) -> [String] {
         switch x {
         case .restart: return "restart@\(t)"
         case .rebuild: return "rebuild@\(t)"
-        case .phoneMic: return "phone@\(t)"
+        case .lost(_, let cue): return (cue ? "lost+cue@" : "lost@") + "\(t)"
+        case .retry(let n, let rb, _): return "retry\(n)\(rb ? "rebuild" : "")@\(t)"
+        case .headsetGone: return "gone@\(t)"
         case .giveUp: return "giveup@\(t)"
         case .muted: return "muted@\(t)"
         case .recovered(let s, _): return "recovered(\(s))@\(t)"
@@ -46,19 +51,47 @@ var acts: [String] = []
 for t in 0...60 { l.sound(Double(t)); acts += kinds([(t, l.tick(Double(t), capturing: true, headsetInput: true, muted: false))]).filter { $0 != "none" } }
 check(acts.isEmpty, "sound every second for 60 s: no action")
 
-// 2. Silent from the start: grace 1.5 s, then 2.5 s: first restart at 4 s.
+// 2. Silent from the start: grace 1.5 s, then 2.5 s: first restart at 4 s. A headset is
+// never given up for the phone's mic: lost (cue once), then the headset again with a backoff.
 l = SilentInputLadder(now: 0)
 var a = run(&l, 1, 60)
-check(kinds(a) == ["restart@4", "rebuild@9", "phone@14", "giveup@19"], "dead headset mic: restart, rebuild, phone mic, give up, each once (\(kinds(a)))")
+check(kinds(a) == ["restart@4", "rebuild@9", "lost+cue@14", "retry1@19", "retry2@29", "retry3@49"],
+      "dead headset mic: restart, rebuild, lost with the cue, retries at 5, 10, 20 s (\(kinds(a)))")
+check(!kinds(a).contains { $0.hasPrefix("phone") || $0.hasPrefix("giveup") }, "dead headset mic: never the phone's mic, never given up")
 if case .restart(let ms) = a.first?.1 { check(ms == 2500, "restart says how long it was silent (\(ms) ms)") }
-check(l.step == .gaveUp, "after giving up the ladder stays put (no loop)")
-a = run(&l, 61, 300)
-check(a.isEmpty, "4 more minutes of silence: nothing more (no rebuild loop)")
+check(l.step == .lost && l.outage, "lost: the outage is open (frames held back)")
+a = run(&l, 61, 200)
+check(kinds(a) == ["retry4rebuild@79", "retry5@109", "retry6rebuild@139", "retry7@169", "retry8rebuild@199"],
+      "then every 30 s, a rebuild at most once a minute (\(kinds(a)))")
+check(kinds(a).filter { $0.hasPrefix("lost") }.isEmpty, "the cue is given once per outage, not per retry")
+// In the background: no rebuild for a headset (a new engine's start can be refused there).
+l = SilentInputLadder(now: 0)
+a = run(&l, 1, 100, canRebuild: false)
+check(kinds(a) == ["restart@4", "lost+cue@9", "retry1@14", "retry2@24", "retry3@44", "retry4@74"],
+      "background: restart, lost, retries by restart only (\(kinds(a)))")
+// The headset mic comes back (its own sound) during the retries: recovered, outage over.
+l = SilentInputLadder(now: 0)
+_ = run(&l, 1, 30) // ... lost@14, retry1@19, retry2@29
+l.sound(30.4)
+let rr = l.tick(31, capturing: true, headsetInput: true, muted: false)
+if case .recovered(let s, _) = rr { check(s == .lost && !l.outage && l.step == .none, "headset mic sounds after a retry: recovered, the outage ends") } else { check(false, "headset mic sounds: recovered (\(rr))") }
+// Our own playback during the outage is no proof of a live mic: no recovery, no retry while it plays.
+l = SilentInputLadder(now: 0)
+_ = run(&l, 1, 14) // lost@14
+var playQuiet = true
+for t in 15...25 { l.sound(Double(t), mic: false); if l.tick(Double(t), capturing: true, headsetInput: true, muted: false) != .none { playQuiet = false } }
+check(playQuiet, "playback for 10 s during the outage: no false recovery, no retry over it")
+check(l.step == .lost && l.outage, "after the playback: still lost")
+a = run(&l, 26, 27)
+check(kinds(a) == ["retry1@26"], "the retry waits for the playback to end (\(kinds(a)))")
 
 // 3. Not a headset (already the phone's mic): no phone-mic step.
 l = SilentInputLadder(now: 0)
 a = run(&l, 1, 40, headset: false)
 check(kinds(a) == ["restart@4", "rebuild@9", "giveup@14"], "dead built-in mic: restart, rebuild, give up (\(kinds(a)))")
+check(l.step == .gaveUp && !l.outage, "after giving up the ladder stays put (no loop), no outage on the phone's mic")
+a = run(&l, 41, 300, headset: false)
+check(a.isEmpty, "4 more minutes of silence on the phone's mic: nothing more (no rebuild loop)")
 
 // 4. Sound comes back after the restart: recovered, no rebuild.
 l = SilentInputLadder(now: 0)
@@ -70,17 +103,40 @@ check(l.step == .none, "episode over")
 a = run(&l, 7, 8)
 check(kinds(a) == ["restart@8"], "zeros after the recovery (sound at 5.5 s) start a new episode only after a full 2.5 s (\(kinds(a)))")
 
-// 5. A second episode within 60 s: no second rebuild (straight to the phone mic).
+// 5. A second episode within 60 s: no second rebuild (straight to lost, never the phone mic).
 l = SilentInputLadder(now: 0)
 _ = run(&l, 1, 10) // restart@4, rebuild@9
 l.sound(10.5)
 _ = l.tick(11, capturing: true, headsetInput: true, muted: false) // recovered
 a = run(&l, 12, 40)
-check(kinds(a) == ["restart@13", "phone@18", "giveup@23"], "second episode within a minute skips the rebuild (\(kinds(a)))")
-// After the gap, a rebuild is allowed again.
+check(kinds(a) == ["restart@13", "lost+cue@18", "retry1@23", "retry2@33"], "second episode within a minute skips the rebuild (\(kinds(a)))")
+// After the gap, a rebuild is allowed again; the outage is still open: no second cue.
 l.reset(100)
 a = run(&l, 101, 130)
-check(kinds(a).contains("rebuild@109"), "an episode a minute later may rebuild again (\(kinds(a)))")
+check(kinds(a).contains("rebuild@109") && kinds(a).contains("lost@114"), "an episode a minute later may rebuild again, lost without a second cue (\(kinds(a)))")
+
+// 5b. A press during an outage: the headset again at once, not 10 s of recorded silence.
+l = SilentInputLadder(now: 0)
+_ = run(&l, 1, 20) // lost@14, retry1@19
+let pr = l.press(40)
+if case .retry(let n, let rb, let ms) = pr { check(n == 2 && !rb && ms == 38500, "press in an outage: retry 2 now, by restart (\(n), \(rb), \(ms) ms since it went silent)") } else { check(false, "press in an outage: retry now (\(pr))") }
+check(l.step == .lost && l.outage, "the outage stays open across the press (frames held back until the mic sounds)")
+l.inputStarted(40)
+l.sound(41.2)
+if case .recovered(.lost, _) = l.tick(42, capturing: true, headsetInput: true, muted: false) { check(!l.outage, "the headset mic sounds after the press's retry: recovered") } else { check(false, "the headset mic sounds after the press's retry: recovered") }
+var lp = SilentInputLadder(now: 0)
+check(lp.press(5) == .none, "a press with no outage: just a fresh try (nothing extra)")
+
+// 5c. A silent headset is not a missing headset; a headset that leaves is.
+l = SilentInputLadder(now: 0)
+_ = run(&l, 1, 20) // lost@14, retry1@19
+let gone = l.tick(21, capturing: true, headsetInput: false, muted: false)
+check(gone == .headsetGone && !l.outage && l.step == .none, "headset gone mid-recording (case closed): the outage ends, the phone's mic may record")
+a = run(&l, 22, 40, headset: false)
+check(kinds(a) == ["restart@23", "giveup@28"], "then the phone's own mic is judged as the phone's mic (\(kinds(a)))")
+l = SilentInputLadder(now: 0)
+a = run(&l, 1, 3, headset: false)
+check(a.isEmpty, "no headset at all and no outage: nothing to end (\(kinds(a)))")
 
 // 6. Not capturing (gate closed between turns): nothing, however long.
 l = SilentInputLadder(now: 0)
@@ -129,7 +185,7 @@ func runHFP(_ l: inout SilentInputLadder, _ from: Int, _ to: Int) -> [(Int, Sile
     for t in from...to {
         let a = l.tick(Double(t), capturing: true, headsetInput: true, muted: false, hfp: true)
         if a != .none { out.append((t, a)) }
-        switch a { case .restart, .rebuild, .phoneMic: l.inputStarted(Double(t)); default: break }
+        switch a { case .restart, .rebuild, .retry: l.inputStarted(Double(t)); default: break }
     }
     return out
 }
@@ -159,7 +215,7 @@ check(kinds(a) == ["restart@4"], "built-in mic keeps the 2.5 s restart (\(kinds(
 // A real dead headset mic (Nov 11: 10 to 15 s): still repaired, the ladder climbs as before.
 l = SilentInputLadder(now: 0)
 a = runHFP(&l, 1, 60)
-check(kinds(a) == ["restart@12", "rebuild@17", "phone@22", "giveup@27"], "HFP dead for a minute: restart at 12 s, then the same ladder (\(kinds(a)))")
+check(kinds(a) == ["restart@12", "rebuild@17", "lost+cue@22", "retry1@27", "retry2@37", "retry3@57"], "HFP dead for a minute: restart at 12 s, then the same ladder (\(kinds(a)))")
 // The page's request on HFP waits for the same 10 s.
 l = SilentInputLadder(now: 0)
 check(l.pageAsked(6, headsetInput: true, muted: false, hfp: true) == .none, "HFP: page asks 4.5 s in: nothing")
@@ -173,6 +229,58 @@ l.sound(5.4)
 check(l.tick(6, capturing: true, headsetInput: true, muted: false) == .none, "sound 0.6 s ago, capture live: no restart even with a zero threshold")
 check(l.pageAsked(6, headsetInput: true, muted: false) == .none, "sound 0.6 s ago: the page's request does nothing either")
 if case .restart = l.tick(6.5, capturing: true, headsetInput: true, muted: false) { check(true, "1.1 s after the sound: the step may come") } else { check(false, "1.1 s after the sound: the step may come") }
+
+// 11c. Which mic may record (HeadsetRoute, V-068): a silent headset is not a missing one.
+typealias HP = HeadsetRoute.Port
+let podsOut = HP(type: "BluetoothA2DPOutput", uid: "AC:3C:0B:11:22:33-tacl", name: "Flex’s AirPods Prooo")
+let podsHFPOut = HP(type: "BluetoothHFP", uid: "AC:3C:0B:11:22:33-tsco", name: "Flex’s AirPods Prooo")
+let podsMic = HP(type: "BluetoothHFP", uid: "AC:3C:0B:11:22:33-tsco", name: "Flex’s AirPods Prooo")
+let phoneMic = HP(type: "MicrophoneBuiltIn", uid: "Built-In Microphone", name: "iPhone Microphone")
+let speaker = HP(type: "Speaker", uid: "Speaker", name: "Speaker")
+let speakerA2DP = HP(type: "BluetoothA2DPOutput", uid: "00:11:22:33:44:55-tacl", name: "Kitchen speaker")
+var hr = HeadsetRoute()
+check(hr.choose(outputs: [podsHFPOut], current: [podsMic], available: [phoneMic, podsMic], hfpAllowed: true) == .headset,
+      "AirPods in call mode, their mic the input: keep it (silence is the ladder's, never the phone's mic)")
+check(hr.choose(outputs: [speaker], current: [phoneMic], available: [phoneMic], hfpAllowed: true) == .phone,
+      "no headset at all: the phone's mic is right")
+check(hr.choose(outputs: [podsOut], current: [phoneMic], available: [phoneMic, podsMic], hfpAllowed: true) == .select(uid: podsMic.uid),
+      "AirPods playing, their mic offered, the input on the phone's mic (the 5:05 PM case): select the AirPods mic")
+check(hr.choose(outputs: [podsOut], current: [phoneMic], available: [phoneMic], hfpAllowed: true) == .wait,
+      "AirPods playing, known to have a mic, none offered now: wait, never the phone's mic")
+check(hr.choose(outputs: [speaker], current: [phoneMic], available: [phoneMic, podsMic], hfpAllowed: true) == .phone,
+      "AirPods connected but out of the ears (sound on the phone): the phone's mic is right")
+check(hr.choose(outputs: [speaker], current: [phoneMic], available: [phoneMic], hfpAllowed: true) == .phone,
+      "case closed (no AirPods on the route at all): the phone's mic")
+var hr2 = HeadsetRoute()
+check(hr2.choose(outputs: [speakerA2DP], current: [phoneMic], available: [phoneMic], hfpAllowed: true) == .phone,
+      "a Bluetooth speaker that never offered a mic: the phone's mic is the only one")
+check(hr2.choose(outputs: [podsOut], current: [phoneMic], available: [phoneMic], hfpAllowed: true) == .phone,
+      "AirPods never seen with a mic since launch: the phone's mic (nothing to wait for)")
+_ = hr2.choose(outputs: [podsHFPOut], current: [podsMic], available: [phoneMic, podsMic], hfpAllowed: true)
+check(hr2.choose(outputs: [podsOut], current: [phoneMic], available: [phoneMic], hfpAllowed: true) == .wait,
+      "once seen with a mic, an A2DP-only moment waits for it")
+check(hr2.choose(outputs: [podsOut], current: [phoneMic], available: [phoneMic, podsMic], hfpAllowed: false) == .phone,
+      "a session that does not let the hands-free mic in (old music modes): left as it is")
+check(hr2.choose(outputs: [podsOut], current: [], available: [phoneMic, podsMic], hfpAllowed: true) == .select(uid: podsMic.uid),
+      "no input yet with the AirPods playing: select their mic")
+check(HeadsetRoute.sameDevice(podsOut, HP(type: "BluetoothHFP", uid: "AC:3C:0B:11:22:33-tsco", name: "")), "same device by Bluetooth address (A2DP -tacl, hands-free -tsco)")
+check(HeadsetRoute.sameDevice(HP(type: "BluetoothA2DPOutput", uid: "x", name: "Pods"), HP(type: "BluetoothHFP", uid: "y", name: "Pods")), "same device by port name")
+check(!HeadsetRoute.sameDevice(podsOut, speakerA2DP), "another device is not the same")
+check(HeadsetRoute.Choice.wait.headsetPresent && HeadsetRoute.Choice.select(uid: "u").headsetPresent && HeadsetRoute.Choice.headset.headsetPresent && !HeadsetRoute.Choice.phone.headsetPresent,
+      "wait, select and headset are a headset on the route (the ladder never offers the phone's mic); phone is not")
+
+// 11d. A recording asked for while the headset mic is not known to work: held until it
+// sounds, or failed with the existing start failure, before StartLimit answers.
+check(HeadsetWait.hold(outage: true, choice: .headset), "outage open, headset mic the input: hold the start until it sounds")
+check(!HeadsetWait.hold(outage: false, choice: .headset), "a working headset: answered at once (no delay added)")
+check(HeadsetWait.hold(outage: false, choice: .wait) && HeadsetWait.hold(outage: false, choice: .select(uid: "u")), "headset in use, input on the phone's mic: hold")
+check(!HeadsetWait.hold(outage: true, choice: .phone), "no headset: the phone's mic records at once")
+check(HeadsetWait.seconds < StartLimit.seconds, "the headset wait fails the start before StartLimit's \(StartLimit.seconds) s")
+check(HeadsetWait.failure.code == "ENOINPUT" && HeadsetWait.failure.message.contains("no microphone input"), "and in the page's existing words (no microphone input available)")
+
+// 11e. The engine gone with the mic still wanted: tried again on a backoff (the 163 s case).
+check((0..<7).map { MicRetry.delay($0) } == [2, 5, 10, 20, 30, 30, 30], "mic retry backoff: 2, 5, 10, 20, then every 30 s")
+check((0..<MicRetry.maxTries).map { MicRetry.delay($0) }.reduce(0, +) <= 600, "mic retries stop within 10 minutes (no endless background builds)")
 
 // 12. Interruption with no end.
 typealias IC = InterruptionCheck
@@ -308,7 +416,7 @@ if let x = reps.first {
     check(x.start == nil && x.end == nil && x.volMin == -1 && x.fields["startVolume"] == nil && (x.fields["volMax"] as? Double) == -1, "no snapshot: no start/end fields, volume -1")
 } else { check(false, "snapshot-less reply reported") }
 
-// System session lapse (a phone report): Push to Talk's session gone with no
+// System session lapse (2026-11-23 10:18 AM): Push to Talk's session gone with no
 // didDeactivate, the app in front waiting for an input that never comes.
 func lapseAt(_ ticks: [(Double, Bool, Bool, Bool)]) -> [Double] { // (t, systemOwns, appActive, inputReady)
     var l = SystemSessionLapse()

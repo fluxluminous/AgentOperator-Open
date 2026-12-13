@@ -12,7 +12,7 @@
 //  F. the one speech owner (SpeechOwner.swift) with phone-made clips: one producer sounding at a
 //     time, the page holds the floor, the Action button's speaker is refused the same reply (said
 //     at most once), lock screen Pause / Play / Previous / Stop and the bar's Pause act on it
-//  G. fallbacks while the phone is chosen, the same reply finished by the Mac in one voice:
+//  G. fallbacks while he chose the phone, the same reply finished by the Mac in one voice:
 //     G1 an engine error, G2 slower than the page's 12 s limit (the late phone clip never sounds)
 //  D2. BgVoice with an engine error: the shell asks the bridge for those sentences
 //  E. memory before, loaded, after unload
@@ -117,7 +117,7 @@
       lastPct = pct;
     });
     const t0 = Date.now();
-    mode("phone"); // the user's choice: downloads if needed
+    mode("phone"); // his choice: downloads if needed
     const st = await until(async () => { const e = (await T.status()).engine; return ["ready", "failed", "unsupported"].includes(e.state) ? e : null; }, 20 * 60 * 1000, 1000);
     log(`engine ${st?.state} after ${Math.round((Date.now() - t0) / 1000)} s ${JSON.stringify(st)}`);
     check(st?.state === "ready", "A: downloaded and loaded: ready");

@@ -116,7 +116,7 @@ enum PTTSpeech {
 }
 
 /// The lines to speak, in order, once each, with the bridge's sentence indices so the heard
-/// receipts match the page's (nothing said twice when the owner opens the app).
+/// receipts match the page's (nothing said twice when he opens the app).
 struct PTTReplyPlan {
     struct Line: Equatable {
         let index: Int // the bridge's sentence index; -1 for text split here (not reported)
@@ -126,7 +126,7 @@ struct PTTReplyPlan {
     private(set) var lines: [Line] = []
     private(set) var pos = 0
     private(set) var heard: [Int] = []
-    private(set) var cut = 0 // lines left out by the caps (heard when the owner opens the app)
+    private(set) var cut = 0 // lines left out by the caps (heard when he opens the app)
 
     init(lines: [Line]) { self.lines = lines }
 

@@ -1,13 +1,12 @@
-// Headless check (system media controls): with a shell that has the NowPlaying
+// Headless check (2026-11-11, system media controls): with a shell that has the NowPlaying
 // plugin (faked here), the page reports its reply state (playing, paused, none) with the agent's
 // name and never the words; remote commands from the shell (Control Center, lock screen,
 // headset) run the transport bar's own functions and the bar follows; the switch off sends
 // nothing. Real app.js in mock mode, muted.
 //   node web/tests/nowplaying.check.mjs        (needs Chrome and node 22)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -22,7 +21,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const profile = mkdtempSync(join(tmpdir(), "nowplaying-"));
+const profile = checkTemp("nowplaying");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${profile}`,
   "--autoplay-policy=no-user-gesture-required", "--mute-audio", "--window-size=393,852", "--no-first-run", "about:blank"], { stdio: "ignore" });
@@ -143,7 +142,7 @@ async function open(extra = "") {
   await sleep2(800);
 }
 const last = () => ev(`(() => { const u = __np.updates; return u.length ? u[u.length - 1] : null; })()`);
-const remote = (cmd, act) => ev(`(__np.remote({ cmd: ${JSON.stringify(cmd)}, act: ${JSON.stringify(act)}, id: 1, appActive: false }), true)`);
+const remote = (cmd, act, by = "") => ev(`(__np.remote({ cmd: ${JSON.stringify(cmd)}, act: ${JSON.stringify(act)}, id: 1, appActive: false${by ? `, by: ${JSON.stringify(by)}` : ""} }), true)`);
 const q = () => ev(`({ active: __fv.queue.isActive, paused: __fv.queue.paused, item: __fv.queue.playing ? __fv.queue.playing.text.slice(0, 40) : null, t: __fv.queue.audio ? __fv.queue.audio.currentTime : 0, bar: document.getElementById('transport').dataset.playing, label: document.querySelector('#transport .tp-play').getAttribute('aria-label') })`);
 
 await open();
@@ -172,6 +171,19 @@ await sleep2(600);
 a = await q();
 u = await last();
 check("remote play: the same sentence goes on, card playing", !a.paused && a.item === before.item && a.t > t1 && u.state === "playing", JSON.stringify({ a, u }));
+// The Maps pause (NavPause.swift, by "nav"): its resume starts the interrupted sentence again
+// (Casey, 2026-12-01); his own resume above went on from the spot.
+await sleep2(400);
+await remote("pause", "pause", "nav");
+await sleep2(300);
+a = await q();
+const t2 = a.t;
+await remote("play", "resume", "nav");
+await sleep2(200);
+a = await q();
+check("nav resume: the same sentence again from its start", !a.paused && a.item === before.item && t2 > 0.8 && a.t < t2 - 0.4, JSON.stringify({ t2, a }));
+const rw = await ev(`JSON.stringify((window.__clogData || []).filter((x) => x.ev === "nav-pause").pop() || null)`);
+check("nav resume: one line logged, how far back", /"act":"rewind".*"owner":"page".*"ms":\d+/.test(rw || "") && JSON.parse(rw).ms >= 600, rw);
 const idxNow = () => ev(`[...document.querySelectorAll('#transcript .msg.assistant')].findIndex((x) => x.classList.contains('playing'))`);
 const i0 = await idxNow();
 await remote("previousTrack", "previous");

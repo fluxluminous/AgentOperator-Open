@@ -1,4 +1,4 @@
-"""The test session cannot touch live fleet state (conftest + live_guard.py)."""
+"""The test session cannot touch live fleet state (conftest + live_guard.py, 2026-11-25)."""
 import os
 import subprocess
 import sys

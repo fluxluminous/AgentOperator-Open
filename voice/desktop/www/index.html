@@ -10,28 +10,32 @@
   #off{display:none} .spin{color:#94a3b8}
 </style></head>
 <body>
-  <p class="spin" id="wait">Connecting to Agent Operator...</p>
+  <p class="spin" id="wait">Connecting to the bridge...</p>
   <div id="off">
-    <h1>Cannot reach Agent Operator</h1>
-    <p>Agent Operator loads from <code id="u"></code><span id="where"></span>.</p>
-    <p id="hint"></p>
-    <p>The address is in the settings file (menu bar icon, Open Settings File); quit and reopen after changing it.</p>
+    <h1>Cannot reach the bridge</h1>
+    <p id="from">Agent Operator loads from <code id="u"></code> on <span class="host">the bridge Mac</span> over Tailscale.</p>
+    <p><span id="hint">Check that Tailscale is on for this Mac and that <span class="host">the bridge Mac</span> is awake.</span> The bridge URL is in the settings file (menu bar icon, Open Settings File); quit and reopen after changing it.</p>
     <p id="s"></p>
     <button id="b">Try again</button>
   </div>
 <script>
   // Loader and offline page for the macOS shell. window.FV_BRIDGE_URL comes from the shell's
-  // initialization script (desktop/src-tauri/src/fvnative.js); the default is this Mac's own
-  // Agent Operator service (DEFAULT_URL in lib.rs).
-  const url = window.FV_BRIDGE_URL || "http://127.0.0.1:8010/";
+  // initialization script (desktop/src-tauri/src/fvnative.js), which the shell injects into
+  // every page from its config (bridgeUrl, never empty; the built-in default is DEFAULT_URL in
+  // lib.rs, this Mac's own service unless a build bakes in another). The Mac's name is the URL's
+  // first label; a bridge on this same Mac gets its own plain words, with nothing about Tailscale.
+  const url = window.FV_BRIDGE_URL || "";
   document.getElementById("u").textContent = url;
   let host = "";
   try { host = new URL(url).hostname; } catch {}
-  const local = host === "127.0.0.1" || host === "localhost" || host === "[::1]";
-  document.getElementById("where").textContent = local ? ", the Agent Operator service on this Mac" : ", another Mac";
-  document.getElementById("hint").textContent = local
-    ? "The Agent Operator service on this Mac is not answering. Ask Claude to start it again (it is the bridge from the install steps), or restart the Mac; this page keeps trying."
-    : "Check that this Mac can reach that Mac (for example that Tailscale is on for both) and that the other Mac is awake.";
+  if (["127.0.0.1", "localhost", "[::1]"].includes(host)) {
+    document.getElementById("from").innerHTML = 'Agent Operator loads from <code id="u"></code>, the Agent Operator service on this Mac.';
+    document.getElementById("u").textContent = url;
+    document.getElementById("hint").textContent = "The Agent Operator service on this Mac is not answering. Ask Claude to start it again, or restart the Mac; this page keeps trying.";
+  } else if (host) {
+    host = host.split(".")[0];
+    document.querySelectorAll(".host").forEach((e) => { e.textContent = host; });
+  }
   const reachable = async () => {
     const ctl = new AbortController();
     const t = setTimeout(() => ctl.abort(), 6000);

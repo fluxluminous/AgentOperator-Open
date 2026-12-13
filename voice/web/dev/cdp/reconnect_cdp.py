@@ -1,4 +1,4 @@
-"""Reconnect after the app returns from the background (a phone incident).
+"""Reconnect after the app returns from the background (2026-11-09 14:27 phone incident).
 
 The page uses the real BridgeStream (api.js), pointed at a WebSocket server in this script
 (answers ping with pong) by wrapping window.WebSocket. A second port accepts TCP and never
@@ -6,10 +6,10 @@ answers the upgrade, so a socket made while window.__wsHang is true sits in CONN
 forever, like the iPhone's after a return. Scenarios:
   1. hidden -> server drops the socket (1006) -> reconnect hangs -> visible: ws-open within 2 s.
   2. visible, then the socket drops right after and the first reconnect hangs: ws-open
-     within 14 s (the attempt's own 12 s timeout: a relayed path needs it), never stuck.
+     within 14 s (the attempt's own 12 s timeout, 2026-11-19: a relayed path needs it), never stuck.
   3. visible with a socket that looks open but the server stopped answering: no pong in
      3 s opens a replacement beside it, ws-open again within 6 s, one socket at the end.
-  4. a stall (a Tailscale relay): pongs held 9 s, then all arrive. Ridden out:
+  4. a stall (2026-11-19, a Tailscale relay): pongs held 9 s, then all arrive. Ridden out:
      the same socket, no ws-closed, no new connection, one ws-stall-ridden.
 Run: voice/web/dev/cdp/run.sh reconnect_cdp (it starts its own mock).
 """
@@ -148,7 +148,7 @@ async def main():
         check("visible: ws-open within 2 s", dt is not None, [dt, await evs()])
         check("ws-reconnect logged", "ws-reconnect" in await c.ev("window.__clog"), await evs())
 
-        # 2) back, then the socket drops and the first reconnect hangs (the incident's order)
+        # 2) back, then the socket drops and the first reconnect hangs (the 14:27:59 order)
         await asyncio.sleep(1.5)
         await c.ev("__setVis('hidden')"); await asyncio.sleep(1.2)
         n = await opens()

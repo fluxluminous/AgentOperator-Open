@@ -9,9 +9,9 @@ DOMAIN="gui/$(id -u)"
 VOICE_DIR="$(cd .. && pwd)"
 
 mkdir -p logs "$HOME/Library/LaunchAgents"
-# The checked-in plist uses the owner's paths; point them at this checkout and $HOME.
-sed -e "s#/Users/alex/code/AgentOperator/voice#$VOICE_DIR#g" \
-    -e "s#/Users/alex#$HOME#g" "$LABEL.plist" > "$DEST"
+# The checked-in plist is a template with /Users/you paths; point them at this checkout and $HOME.
+sed -e "s#/Users/you/code/AgentOperator/voice#$VOICE_DIR#g" \
+    -e "s#/Users/you#$HOME#g" "$LABEL.plist" > "$DEST"
 plutil -lint "$DEST"
 
 # Unload any previous copy so the new plist takes effect.

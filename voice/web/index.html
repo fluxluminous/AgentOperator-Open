@@ -32,8 +32,65 @@
         broke = true;
         toast("Something went wrong. Reload if the app acts oddly.");
       }
+      var NOT_STARTED = "The app did not start. Pull down to reload; if it persists, tell the operator.";
+      // A module of the app that could not be fetched (the Mac answered an error, or the link
+      // dropped mid-load) leaves a page that never starts (Dec 9, 7:26 PM: 24 modules answered 500
+      // right after a bridge restart; that page sat dead). Show "reconnecting" and load the page
+      // again, a little later each time, a few times; then the plain line above.
+      var RETRY_KEY = "fleetvoice.bootRetry";
+      var RETRY_DELAYS = [1500, 3000, 6000, 12000];
+      var RETRY_WINDOW_MS = 180000;
+      var retrying = false;
+      // A line that could not be sent waits in the app's log backlog (app.js sends it once it runs
+      // and the link is back), so a stall is never lost from client.log.
+      function keepLog(ev) {
+        try {
+          var k = "fleetvoice.logBacklog", a = JSON.parse(localStorage.getItem(k) || "[]");
+          if (!Array.isArray(a)) a = [];
+          a.push(ev);
+          localStorage.setItem(k, JSON.stringify(a.slice(-200)));
+        } catch (_) {}
+      }
+      function bootLog(ev) {
+        try {
+          fetch("api/clientlog", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ events: [ev] }), signal: timeout(8000) }).then(function (r) { if (!r || r.ok === false) keepLog(ev); }, function () { keepLog(ev); });
+        } catch (_) { keepLog(ev); }
+      }
+      function timeout(ms) {
+        try {
+          var c = new AbortController();
+          setTimeout(function () { c.abort(); }, ms);
+          return c.signal;
+        } catch (_) { return undefined; }
+      }
+      function moduleFailed(src) {
+        if (window.__fvBooted || retrying) return;
+        var now = Date.now(), r = null;
+        try { r = JSON.parse(sessionStorage.getItem(RETRY_KEY) || "null"); } catch (_) {}
+        if (!r || typeof r.n !== "number" || now - r.first > RETRY_WINDOW_MS) r = { first: now, n: 0 };
+        var giveUp = r.n >= RETRY_DELAYS.length;
+        bootLog({ t: now, ev: "boot-module-failed", src: String(src || "").split("/").pop(), tries: r.n, giveUp: giveUp });
+        if (giveUp) {
+          toast(NOT_STARTED);
+          return stallLater(STALL_MS, "module"); // never gives up for good: the stall watch goes on, once a minute or slower
+        }
+        retrying = true;
+        var delay = RETRY_DELAYS[r.n];
+        r.n += 1;
+        try { sessionStorage.setItem(RETRY_KEY, JSON.stringify(r)); } catch (_) {}
+        (function showPill() {
+          var pill = document.getElementById("netPill");
+          if (!pill) return setTimeout(showPill, 50);
+          pill.hidden = false;
+        })();
+        setTimeout(function () { location.reload(); }, delay);
+      }
+      window.fvModuleFailed = moduleFailed;
       window.addEventListener("error", function (e) {
-        if (e.target && e.target.tagName === "IMG") return; // an image that would not load shows its own placeholder
+        var el = e.target;
+        if (el && el.tagName === "SCRIPT" && el.type === "module") return moduleFailed(el.src); // app.js or a module it imports
+        if (el && el.tagName === "IMG") return; // an image that would not load shows its own placeholder
         var where = e.filename ? " (" + String(e.filename).split("/").pop() + ":" + e.lineno + ")" : "";
         oops((e.message || "script failed to load") + where);
       }, true);
@@ -41,8 +98,85 @@
         oops((e.reason && e.reason.message) || e.reason);
       });
       setTimeout(function () {
-        if (!window.__fvBooted) toast("The app did not start. Pull down to reload; if it persists, tell the operator.");
+        if (window.__fvBooted) {
+          try { sessionStorage.removeItem(RETRY_KEY); } catch (_) {}
+        }
       }, 5000);
+      // STALL WATCH (Dec 10, 11:15 AM, I-071): bluemac's Mac app sat on "Starting..." with no
+      // sessions for 16 hours: its page reloaded into a bridge restart at 7:26 PM the day before,
+      // app.js never ran, and closing and reopening the window only hides and shows it. A page
+      // whose app has not started 12 s after load (a module that failed or hangs on a dead
+      // connection) says "Reconnecting to the Mac", asks the Mac for an answer, and loads itself
+      // again (in the Mac app: a fresh network process and page, fvNative.recoverNetwork). It never
+      // gives up; reloads in a row are spaced 1, 2, 4, then 5 minutes (stallwatch.js stallGapMs, the
+      // same sessionStorage count), never with text in the message field, and it looks again at
+      // once on an online event, a return to the window or a wake from sleep.
+      var STALL_MS = 12000, STALL_KEY = "fleetvoice.stallReload", loadAt = Date.now();
+      var stallTimer = null, checking = false;
+      function gapMs(n) { return n > 0 ? Math.min(300000, 60000 * Math.pow(2, n - 1)) : 0; }
+      function streak() {
+        try {
+          var r = JSON.parse(sessionStorage.getItem(STALL_KEY) || "null");
+          if (r && typeof r.n === "number" && typeof r.at === "number") return r;
+        } catch (_) {}
+        return { n: 0, at: 0 };
+      }
+      function banner(on) {
+        var b = document.getElementById("linkBanner");
+        if (!b) return;
+        b.textContent = on ? "Reconnecting to the Mac" : "";
+        b.hidden = !on;
+      }
+      function stallLater(ms, why) {
+        clearTimeout(stallTimer);
+        stallTimer = setTimeout(function () { stallCheck(why); }, ms);
+      }
+      function stallCheck(why) {
+        if (window.__fvBooted || retrying || checking) return;
+        if (Date.now() - loadAt < STALL_MS) return stallLater(STALL_MS - (Date.now() - loadAt), why);
+        if (document.visibilityState === "hidden") return; // a return to the window looks again
+        var s = streak(), left = s.at + gapMs(s.n) - Date.now();
+        if (left > 0) return stallLater(left + 50, why);
+        var f = document.getElementById("typeInput");
+        if (f && f.value && String(f.value).trim()) return stallLater(5000, why);
+        var nat = Boolean(window.fvNative && typeof window.fvNative.recoverNetwork === "function");
+        checking = true;
+        banner(true);
+        var done = function (ok) {
+          if (!checking) return;
+          checking = false;
+          if (window.__fvBooted) return banner(false);
+          bootLog({ t: Date.now(), ev: "boot-stall", why: why, reachable: ok, native: nat, n: s.n, sinceLoadMs: Date.now() - loadAt });
+          // No answer and no Mac app to start fresh: a reload would land on an error page with
+          // nothing left to retry, so look again in 15 s.
+          if (!ok && !nat) return stallLater(15000, why);
+          retrying = true;
+          try { sessionStorage.setItem(STALL_KEY, JSON.stringify({ n: s.n + 1, at: Date.now() })); } catch (_) {}
+          if (nat) {
+            Promise.resolve(window.fvNative.recoverNetwork("boot-stall")).then(function (started) {
+              if (!started) location.reload();
+            }, function () { location.reload(); });
+            return;
+          }
+          location.reload();
+        };
+        try {
+          fetch("api/health", { cache: "no-store", signal: timeout(6000) }).then(function () { done(true); }, function () { done(false); });
+        } catch (_) { done(false); }
+      }
+      stallLater(STALL_MS, "load");
+      window.addEventListener("online", function () { stallCheck("online"); });
+      window.addEventListener("focus", function () { stallCheck("focus"); });
+      document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "visible") stallCheck("visible");
+      });
+      var tick = Date.now();
+      setInterval(function () {
+        var now = Date.now();
+        if (now - tick > 20000) stallCheck("wake"); // a 5 s timer that ran this late: the Mac slept
+        tick = now;
+      }, 5000);
+      window.fvStallCheck = stallCheck; // tests, and the Mac app on reopen
     })();
   </script>
   <script type="module" src="app.js"></script>
@@ -53,6 +187,20 @@
     <div class="sheet-card" role="dialog" aria-label="Plan usage">
       <div class="sheet-head"><h2>Plan usage</h2><button id="quotaClose" class="btn ghost small" type="button">Done</button></div>
       <div id="quotaBody"></div>
+      <button id="tokenPageBtn" class="btn ghost small token-page-btn" type="button" hidden>Where the usage went</button>
+    </div>
+  </div>
+  <div id="tokenPageSheet" class="sheet token-page" hidden>
+    <div class="sheet-card" role="dialog" aria-label="Where the usage went">
+      <div class="sheet-head"><h2>Where the usage went</h2><button id="tokenPageClose" class="btn ghost small" type="button">Done</button></div>
+      <iframe id="tokenPageFrame" class="token-page-frame" title="Where the usage went" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
+    </div>
+  </div>
+  <div id="roundPickSheet" class="sheet" hidden>
+    <div class="sheet-card round-pick" role="dialog" aria-label="Lightning round">
+      <div class="sheet-head"><h2>Lightning round</h2><button id="roundPickClose" class="btn ghost small" type="button">Done</button></div>
+      <div class="round-pick-top"><button id="roundPickAll" class="btn ghost small" type="button">Select all</button></div>
+      <div id="roundPickList" class="round-pick-list"></div>
     </div>
   </div>
   <div id="newAgentSheet" class="sheet" hidden>
@@ -78,137 +226,160 @@
   <div id="settingsSheet" class="sheet" hidden>
     <div class="sheet-card settings" role="dialog" aria-label="Settings">
       <div class="sheet-head"><h2>Settings</h2><button id="settingsClose" class="btn ghost small" type="button">Done</button></div>
-      <section id="placesSection" hidden></section>
-      <section id="pairSection"><h3>Approvals</h3></section>
-      <section id="linkPairSection" hidden></section>
-      <section>
-        <h3>Machines</h3>
-        <p class="hint">Shown in the roster and the header, on every device.</p>
-        <div id="machineList" class="machine-list"></div>
-      </section>
-      <section>
-        <h3>Listening</h3>
-        <div id="handsFreeSettings"></div>
-        <div class="voice-row">
-          <label for="pauseRange">Send after a pause of <output id="pauseOut">2.5 s</output></label>
-          <div class="speed-ctl">
-            <input id="pauseRange" type="range" min="1" max="5" step="0.5" value="2.5">
-          </div>
-        </div>
-        <p class="hint">In hands-free and after "Hey" and a name.</p>
-        <div class="voice-row"><label for="deviceName">Device name</label>
-          <input id="deviceName" type="text" maxlength="20" placeholder="iPhone" autocomplete="off"></div>
-        <div class="toggles">
-          <label class="check"><input id="speakHereToggle" type="checkbox"> Speak on this device (always, even when I last used another)</label>
-          <label class="check"><input id="bargeInToggle" type="checkbox" checked> Barge-in (talking over a reply stops it)</label>
-          <label class="check"><input id="interruptToggle" type="checkbox"> Also interrupt the session's turn</label>
-          <label class="check"><input id="dictInButtonToggle" type="checkbox" checked> Show dictation in the button</label>
-        </div>
-      </section>
-      <section id="alwaysOnSection" hidden>
-        <h3>Button outside the app</h3>
-        <div class="voice-row"><label for="outsideCaptureSel">Records with</label>
-          <select id="outsideCaptureSel"><option value="always">Always-on mic</option><option value="ptt">Push to Talk</option></select></div>
-        <div class="voice-row" id="alwaysOnMicRow"><label for="alwaysOnMicSel">Always-on mic uses</label>
-          <select id="alwaysOnMicSel"><option value="phone">iPhone mic (AirPods music stays high quality)</option><option value="headset">Headset mic</option></select></div>
-        <div class="voice-row" id="audioLockRow" hidden><label for="audioLockSel">Audio mode</label>
-          <select id="audioLockSel"><option value="call">Standard</option><option value="callPlain">No echo cancelling</option><option value="callSolo">Call mode, app audio only</option></select></div>
-        <p class="hint" id="audioLockDetail"></p>
-        <p class="hint">Always-on mic: once you have opened the app, your Bluetooth button records at once with the phone locked or another app in front, with no Apple chimes. Its sound stays on the phone and is dropped unless you press or turn on a listening mode. The orange mic dot stays on and it uses some battery. Mute turns it off.</p>
-        <p class="hint" id="alwaysOnState"></p>
-      </section>
-      <section>
-        <h3>Wake words</h3>
-        <p class="hint">Wake phrases: <span id="wakePhraseList"></span></p>
-        <p class="hint" id="quietWakeHint">Say "Quietly" or "Silently" instead of "Hey" for no spoken reply: the agent says "Received."</p>
-        <div class="voice-row"><label for="endPhrases">End phrases</label>
-          <input id="endPhrases" class="phrase-input" type="text" autocomplete="off" placeholder="send it, over, that's all, end message"></div>
-        <div class="voice-row"><label for="leavePhrases">Leave hands-free</label>
-          <input id="leavePhrases" class="phrase-input" type="text" autocomplete="off" placeholder="standby, that's all for now"></div>
-        <div class="voice-row"><label for="userName">Your name (spoken greeting)</label>
-          <input id="userName" type="text" placeholder="The owner" autocomplete="off" maxlength="40"></div>
-        <p class="hint">After "Hey AtlasBot", what you say is one message, sent when you pause. The wake tone confirms the switch; AtlasBot says its name only if you pause after it.</p>
-        <details class="more-help"><summary>More</summary><p class="hint">After "Hey AtlasBot", everything you say is one message to AtlasBot until you pause for the time above: then it is sent whole, with a soft tick. Shorter pauses never split it. Start talking again within 5 s of the tick to send AtlasBot a follow-up; after that you are back to normal. An end phrase or a tap on the mic sends at once (the phrase is never sent); "cancel that" or "never mind" drops it. "Hey AtlasBot, let's talk" (or "open a conversation", "go hands-free") turns on hands-free with that session until you say a leave phrase.</p></details>
-      </section>
-      <section>
-        <h3>Alerts</h3>
-        <label class="check"><input id="phoneAlertsToggle" type="checkbox" checked> Pop-ups for attention alerts on this device</label>
-        <p class="hint">When an agent asks for your attention, a short pop-up says who and why; tap it to open that session. Silent: no sound, no voice. In quiet hours (11 PM to 8 AM) only urgent ones show; the others wait until 8 AM. With the app in the background the iPhone shows it as a silent notification.</p>
-        <p class="hint">When an agent's terminal is waiting on a question only you can answer (a permission, a choice), its card pops up whatever session you are in, with the choices as buttons. Close puts it away without answering; its line in the Sessions list opens it again.</p>
-      </section>
-      <section>
-        <h3>Thinking sound</h3>
-        <label class="check"><input id="cuesToggle" type="checkbox" checked> Play sounds while waiting (tick, chime and the thinking sound)</label>
-        <label class="check"><input id="listenSoundToggle" type="checkbox" checked> Soft listening sound while you are being recorded</label>
-        <div class="voice-row"><label for="cuesSound">Sound</label>
-          <div class="speed-ctl"><select id="cuesSound"></select><button id="cuesPreview" class="btn small" type="button">Preview</button></div></div>
-      </section>
-      <section id="soundsSection">
-        <h3>Sounds</h3>
+      <section id="settingsTop">
         <div class="voice-row">
           <label for="cuesRange">Volume of every sound <output id="cuesOut">-24 dB</output></label>
           <div class="speed-ctl"><input id="cuesRange" type="range" min="-36" max="-6" step="1" value="-24"></div>
         </div>
-        <p class="hint">Relative to the voice: -24 dB is quiet, -6 dB is nearly as loud as speech. Tap Play to hear each one at this volume.</p>
-        <div id="soundList" class="sound-list"></div>
-        <label class="check"><input id="backOnlineToggle" type="checkbox" checked> Say what happened when the Mac is back</label>
-        <p class="hint">After the Mac was out of reach, one short line, only if something was waiting: "Back online, 2 messages sent, 1 reply." Then the reply that was cut off, from where it stopped, and the replies that came meanwhile.</p>
-      </section>
-      <section>
         <h3>Default voice</h3>
         <p class="hint">For sessions without a voice of their own.</p>
         <div class="voice-row"><label for="defVoice">Voice</label><select id="defVoice"></select></div>
         <div class="voice-row"><label for="defSpeed">Speed <output id="defSpeedOut">1.00</output></label>
           <div class="speed-ctl"><input id="defSpeed" type="range" min="0.5" max="4" step="0.05" value="1"></div></div>
+        <div class="voice-row"><label for="attentionVoiceSel">Spoken requests</label>
+          <select id="attentionVoiceSel"><option value="on">On</option><option value="urgent">Urgent only</option><option value="off">Off</option></select></div>
+        <details class="more-help"><summary>More</summary><p class="hint">When an agent asks for you, the operator's voice says "FitBot would like to talk about the daily check-in." Routine requests are said once, only when nothing else is going on; urgent ones (time-sensitive) right after the reply that is playing, and at most twice more. Say "Hey FitBot" or tap the notice to go there; the X puts it away for good.</p></details>
       </section>
-      <section>
-        <h3>System voice</h3>
-        <p class="hint">The app's own lines use this voice, so they never sound like an agent.</p>
-        <div class="voice-row"><label for="sysVoice">Voice</label>
-          <div class="speed-ctl"><select id="sysVoice"></select><button id="sysVoicePreview" class="btn small" type="button">Preview</button></div></div>
-      </section>
-      <p class="hint">Send pause, barge-in and wait sounds are saved on this device.</p>
-      <details id="devSection" class="dev-box">
-        <summary>Developer</summary>
-        <p class="hint">Tuning and test tools. Nothing here is needed day to day.</p>
-        <section id="seenStateSection">
-          <label class="check"><input id="seenStateToggle" type="checkbox"> Tell agents what I've seen</label>
-          <p class="hint">Off: agents are never told whether you saw or heard their replies. It has not been reliable.</p>
+      <details id="sgTalking" class="dev-box settings-fold">
+        <summary><span class="sg-name">Talking</span><span class="sg-attn" hidden></span><span class="hint sg-note">wake words, send pause, your name, dictionary, speech to text</span></summary>
+        <section id="wakeSection">
+          <h3>Wake words</h3>
+          <p class="hint">Wake phrases: <span id="wakePhraseList"></span></p>
+          <p class="hint" id="quietWakeHint">Say "Quietly" or "Silently" instead of "Hey" for no spoken reply: the agent says "Received." Say "Briefly" or "Quickly" for a one-line spoken answer. Neither switches you to that agent. Say "Go to" or "Show" and the agent's name to only switch to it, without opening the mic.</p>
+          <div class="voice-row"><label for="endPhrases">End phrases</label>
+            <input id="endPhrases" class="phrase-input" type="text" autocomplete="off" placeholder="send it, over, that's all, end message"></div>
+          <div class="voice-row"><label for="leavePhrases">Leave hands-free</label>
+            <input id="leavePhrases" class="phrase-input" type="text" autocomplete="off" placeholder="standby, that's all for now"></div>
+          <div class="voice-row"><label for="userName">Your name (spoken greeting)</label>
+            <input id="userName" type="text" placeholder="Your name" autocomplete="off" maxlength="40"></div>
+          <p class="hint">After "Hey FitBot", what you say is one message, sent when you pause. The wake tone confirms the switch; FitBot says its name only if you pause after it.</p>
+          <details class="more-help"><summary>More</summary><p class="hint">After "Hey FitBot", everything you say is one message to FitBot until you pause for the time above: then it is sent whole, with a soft tick. Shorter pauses never split it. Start talking again within 5 s of the tick to send FitBot a follow-up; after that you are back to normal. An end phrase or a tap on the mic sends at once (the phrase is never sent); "cancel that" or "never mind" drops it. "Hey FitBot, let's talk" (or "open a conversation", "go hands-free") turns on hands-free with that session until you say a leave phrase.</p></details>
         </section>
-        <section id="testSessionsSection">
-          <label class="check"><input id="showTestToggle" type="checkbox"> Show test sessions</label>
-          <p class="hint">Closed or finished scratch sessions stay in the sessions list.</p>
-        </section>
-        <section id="speechTuningSection">
-          <h3>Speech detection</h3>
-          <div class="voice-row"><label for="sensRange">Speech threshold <output id="sensOut">0.60</output></label>
-            <div class="speed-ctl"><input id="sensRange" type="range" min="0.4" max="0.9" step="0.05" value="0.6"></div></div>
-          <div class="voice-row"><label for="minSpeechRange">Minimum speech <output id="minSpeechOut">400 ms</output></label>
-            <div class="speed-ctl"><input id="minSpeechRange" type="range" min="200" max="1000" step="50" value="400"></div></div>
-          <p class="hint">Raise these two to ignore more background noise.</p>
-          <details class="more-help"><summary>More</summary><p class="hint">Higher threshold and longer minimum ignore more background noise (cars, TV). Anything dropped as noise shows faintly with a Send button.</p></details>
-        </section>
-        <section id="wakeTimingSection">
-          <h3>Wake word timing</h3>
-          <div class="voice-row"><label for="wakeSilence">Ask "send or cancel?" after <output id="wakeSilenceOut">20 s</output></label>
-            <div class="speed-ctl"><input id="wakeSilence" type="range" min="5" max="60" step="5" value="20"></div></div>
-          <div class="voice-row"><label for="wakeNamePause">Agent says its name after a pause of <output id="wakeNamePauseOut">1 s</output></label>
-            <div class="speed-ctl"><input id="wakeNamePause" type="range" min="0.5" max="2.5" step="0.1" value="1"></div></div>
-        </section>
-        <section>
-          <h3>Reading along</h3>
+        <section id="listenSection">
+          <h3>Listening</h3>
           <div class="voice-row">
-            <label for="viewReturnRange">After I scroll away, back to the spoken words in <output id="viewReturnOut">20 s</output></label>
+            <label for="pauseRange">Send after a pause of <output id="pauseOut">2.5 s</output></label>
             <div class="speed-ctl">
-              <input id="viewReturnRange" type="range" min="5" max="60" step="5" value="20">
+              <input id="pauseRange" type="range" min="1" max="5" step="0.5" value="2.5">
             </div>
           </div>
+          <p class="hint">In hands-free and after "Hey" and a name.</p>
+          <div class="toggles">
+            <label class="check"><input id="dictInButtonToggle" type="checkbox" checked> Show dictation in the button</label>
+          </div>
         </section>
-        <section id="linkLostSection">
-          <h3>Connection lost sound</h3>
-          <div class="voice-row"><label for="linkLost">"Connection lost" after the Mac is unreachable for <output id="linkLostOut">10 s</output></label>
-            <div class="speed-ctl"><input id="linkLost" type="range" min="5" max="60" step="5" value="10"></div></div>
-          <p class="hint">Only while you are recording, sending or hearing a reply (or were in the last minute). Never for a short blip or an update restart; the banner shows it either way.</p>
+        <section id="dictSection">
+          <h3>Dictionary</h3>
+          <p class="hint">Names and words spelled your way when you dictate. When you fix a dictated word before sending, the app offers to add it.</p>
+          <button id="dictOpenBtn" class="btn small" type="button">Open the dictionary</button>
+        </section>
+      </details>
+      <details id="sgHearing" class="dev-box settings-fold">
+        <summary><span class="sg-name">Hearing replies</span><span class="sg-attn" hidden></span><span class="hint sg-note">voices, where speech is made, barge-in, this device speaks, sliding</span></summary>
+        <section id="hearSection">
+          <div class="toggles">
+            <label class="check"><input id="speakHereToggle" type="checkbox"> Speak on this device (always, even when I last used another)</label>
+            <label class="check"><input id="bargeInToggle" type="checkbox" checked> Barge-in (talking over a reply stops it)</label>
+          </div>
+        </section>
+        <section id="sysVoiceSection">
+          <h3>System voice</h3>
+          <p class="hint">The app's own lines use this voice, so they never sound like an agent.</p>
+          <div class="voice-row"><label for="sysVoice">Voice</label>
+            <div class="speed-ctl"><select id="sysVoice"></select><button id="sysVoicePreview" class="btn small" type="button">Preview</button></div></div>
+        </section>
+        <section id="scrubSection">
+          <div class="voice-row"><label for="handednessSel">Handedness</label>
+            <select id="handednessSel"><option value="left">Left</option><option value="right">Right</option></select></div>
+          <div class="voice-row">
+            <label for="scrubHoldRange">Hold before sliding between sentences: <output id="scrubHoldOut">250 ms</output></label>
+            <div class="speed-ctl">
+              <input id="scrubHoldRange" type="range" min="0" max="600" step="50" value="250">
+            </div>
+          </div>
+          <div class="voice-row"><label for="scrubBuzzSel">Buzz per sentence</label>
+            <select id="scrubBuzzSel"><option value="strong">Strong</option><option value="medium">Medium</option><option value="light">Light</option></select></div>
+          <p class="hint">While a reply plays, hold a finger on its text until it buzzes, then slide left or right: one buzz per sentence, a double one into the next or previous message. Below 250 ms a quick sideways swipe works too, if it is a clear one.</p>
+        </section>
+      </details>
+      <details id="sgSounds" class="dev-box settings-fold">
+        <summary><span class="sg-name">Sounds</span><span class="sg-attn" hidden></span><span class="hint sg-note">wait sounds, listening sound, thinking sound, every sound to hear</span></summary>
+        <section id="thinkSection">
+          <h3>Thinking sound</h3>
+          <label class="check"><input id="cuesToggle" type="checkbox" checked> Play sounds while waiting (tick, chime and the thinking sound)</label>
+          <label class="check"><input id="listenSoundToggle" type="checkbox" checked> Soft listening sound while you are being recorded</label>
+          <div class="voice-row"><label for="cuesSound">Sound</label>
+            <div class="speed-ctl"><select id="cuesSound"></select><button id="cuesPreview" class="btn small" type="button">Preview</button></div></div>
+          <div class="voice-row">
+            <label for="thinkListenRange">Thinking and listening sounds <output id="thinkListenOut">0 dB</output></label>
+            <div class="speed-ctl"><input id="thinkListenRange" type="range" min="-30" max="12" step="1" value="0"></div>
+          </div>
+          <label class="check"><input id="thinkListenNoiseToggle" type="checkbox"> Louder in noisy places</label>
+        </section>
+        <section id="soundsSection">
+          <h3>Sounds</h3>
+          <details id="soundListFold" class="dev-box">
+            <summary>Hear every sound</summary>
+            <p class="hint">Relative to the voice: -24 dB is quiet, -6 dB is nearly as loud as speech. Tap Play to hear each one at this volume.</p>
+            <div id="soundList" class="sound-list"></div>
+          </details>
+          <h4 class="sound-sub">Lightning round on or off</h4>
+          <p class="hint">Plays when you turn Lightning round on or off yourself. Clearing the round keeps its own sound.</p>
+          <div id="roundToggleList" class="sound-list"></div>
+        </section>
+      </details>
+      <details id="sgAgents" class="dev-box settings-fold">
+        <summary><span class="sg-name">Agents and you</span><span class="sg-attn" hidden></span><span class="hint sg-note">pop-ups, permission help, hand-offs, names, someday items</span></summary>
+        <section id="alertsSection">
+          <h3>Alerts</h3>
+          <label class="check"><input id="phoneAlertsToggle" type="checkbox" checked> Pop-ups for attention alerts on this device</label>
+          <p class="hint">When an agent asks for your attention, a short pop-up says who and why; tap it to open that session. Silent: no sound, no voice. In quiet hours (11 PM to 8 AM) only urgent ones show; the others wait until 8 AM. With the app in the background the iPhone shows it as a silent notification.</p>
+          <p class="hint">When an agent's terminal is waiting on a question only you can answer (a permission, a choice), its card pops up whatever session you are in, with the choices as buttons. Close puts it away without answering; its line in the Sessions list opens it again.</p>
+        </section>
+        <section id="agentsSection">
+          <h3>Agents</h3>
+          <label class="check"><input id="handoffAutoToggle" type="checkbox"> Agents can pass me to other agents on their own</label>
+          <p class="hint">Off: an agent puts you through to another agent only when you ask for one, or say yes when it offers.</p>
+          <label class="check"><input id="touchSwitchNameToggle" type="checkbox" checked> Say the agent's name when I switch</label>
+          <p class="hint">Trial: a tap on a row or notice, a swipe or a banner says the agent's name before anything is read there.</p>
+          <label class="check"><input id="explainPromptsToggle" type="checkbox" checked> Explain permission requests in plain words</label>
+          <p class="hint">A helper says what the agent wants to do, why, and what could go wrong. Advice only: the command is always there to check.</p>
+          <div class="voice-row"><label for="somedayReviewSel">Someday items come back</label>
+            <select id="somedayReviewSel"><option value="monthly">Once a month</option><option value="weekly">Every week</option><option value="never">Never</option></select></div>
+          <p class="hint">Things you put off with no date, brought back in the weekly review.</p>
+        </section>
+      </details>
+      <details id="sgButtons" class="dev-box settings-fold">
+        <summary><span class="sg-name">Buttons</span><span class="sg-attn" hidden></span><span class="hint sg-note">Bluetooth buttons, connect a button, Action button, outside the app</span></summary>
+        <section id="alwaysOnSection" hidden>
+          <h3>Button outside the app</h3>
+          <div class="voice-row"><label for="outsideCaptureSel">Records with</label>
+            <select id="outsideCaptureSel"><option value="always">Always-on mic</option><option value="ptt">Push to Talk</option></select></div>
+          <div class="voice-row" id="alwaysOnMicRow"><label for="alwaysOnMicSel">Always-on mic uses</label>
+            <select id="alwaysOnMicSel"><option value="phone">iPhone mic (AirPods music stays high quality)</option><option value="headset">Headset mic</option></select></div>
+          <div class="voice-row" id="audioLockRow" hidden><label for="audioLockSel">Audio mode</label>
+            <select id="audioLockSel"><option value="call">Standard</option><option value="callPlain">No echo cancelling</option><option value="callSolo">Call mode, app audio only</option></select></div>
+          <p class="hint" id="audioLockDetail"></p>
+          <p class="hint">Always-on mic: once you have opened the app, your Bluetooth button records at once with the phone locked or another app in front, with no Apple chimes. Its sound stays on the phone and is dropped unless you press or turn on a listening mode. The orange mic dot stays on and it uses some battery. Mute turns it off.</p>
+          <p class="hint" id="alwaysOnState"></p>
+        </section>
+      </details>
+      <details id="sgPlaces" class="dev-box settings-fold">
+        <summary><span class="sg-name">Places</span><span class="sg-attn" hidden></span><span class="hint sg-note">watch places, notes per place, kinds of work, who may know</span></summary>
+        <section id="placesSection" hidden></section>
+      </details>
+      <details id="sgDevices" class="dev-box settings-fold">
+        <summary><span class="sg-name">Phones and Macs</span><span class="sg-attn" hidden></span><span class="hint sg-note">this device, pairing, connect an iPhone, Mac names, updates</span></summary>
+        <section id="deviceSection">
+          <div class="voice-row"><label for="deviceName">Device name</label>
+            <input id="deviceName" type="text" maxlength="20" placeholder="iPhone" autocomplete="off"></div>
+        </section>
+        <section id="pairSection"><h3>Approvals</h3></section>
+        <section id="linkPairSection" hidden></section>
+        <section id="machinesSection">
+          <h3>Machines</h3>
+          <p class="hint">Shown in the roster and the header, on every device.</p>
+          <div id="machineList" class="machine-list"></div>
         </section>
         <section id="buildSection">
           <h3>Web build</h3>
@@ -221,14 +392,35 @@
           <div id="updateList" class="update-list"></div>
         </section>
       </details>
+      <details id="sgAdvanced" class="dev-box settings-fold">
+        <summary><span class="sg-name">Advanced</span><span class="sg-attn" hidden></span><span class="hint sg-note">test sessions, Flic buttons, timing and test tools</span></summary>
+        <section id="reviewSection">
+          <p class="hint">Send pause, barge-in and wait sounds are saved on this device.</p>
+        </section>
+        <section id="testSessionsSection">
+          <label class="check"><input id="showTestToggle" type="checkbox"> Show test sessions</label>
+          <p class="hint">Closed or finished scratch sessions stay in the sessions list.</p>
+        </section>
+        <section id="devModeSection">
+          <label class="check"><input id="devModeToggle" type="checkbox"> Developer mode</label>
+          <p class="hint">Shows the Bluetooth lab and the connection tests.</p>
+        </section>
+        <details id="devSection" class="dev-box" data-dev>
+          <summary>Developer</summary>
+          <p class="hint">Lab and test tools. Nothing here is needed day to day.</p>
+        </details>
+      </details>
     </div>
   </div>
   <header class="topbar">
     <button id="rosterToggle" class="btn ghost" aria-controls="roster" aria-expanded="false">Sessions</button>
     <div class="active-name" id="activeName">Agent Operator</div>
     <button id="activeCtl" class="btn ghost ctl-open" type="button" aria-label="Session controls: voice, speed, compact, clear, model, effort"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
+    <button id="rapidFireBtn" class="btn ghost rapid-btn" type="button" aria-pressed="false" aria-label="Lightning round: off" title="Lightning round: off"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 2 4.5 13.5h6.2L9.8 22l9.7-12.3h-6.4z"/></svg><span class="rapid-badges" aria-hidden="true"><span id="rapidCount" class="rapid-count" hidden></span><span id="rapidAgentCount" class="rapid-count rapid-agent" hidden></span></span><span id="rapidOne" class="rapid-count rapid-one" aria-hidden="true" hidden>1&thinsp;<span class="rapid-bot">&#x1F916;</span></span></button>
+    <button id="mirrorBtn" class="btn ghost mirror-btn" type="button" aria-pressed="false" aria-label="Mirror iPhone: off" title="Mirror iPhone: off" hidden></button>
     <span id="drivingPill" class="driving-pill" title="Driving mode: short spoken replies" hidden>Driving</span>
     <span id="netPill" class="net-pill" hidden>reconnecting</span>
+    <button id="updatePill" class="net-pill" type="button" title="A new build is waiting for a pause" hidden>Update now</button>
     <button id="quotaPill" class="quota-pill" type="button" data-level="ok" title="Plan usage">usage ?</button>
     <span id="health" class="health" data-ok="unknown" title="Voice service health" hidden></span>
     <span id="mockBadge" class="mock-badge" hidden>MOCK</span>
@@ -239,8 +431,14 @@
     <aside id="roster" class="roster" aria-label="Sessions">
       <div class="roster-head">
         <h2>Sessions</h2>
+        <button id="rosterSearchBtn" class="btn ghost small icon-btn" type="button" aria-label="Search" title="Search agents (/ or Cmd-K)" aria-controls="rosterSearch" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M10 3a7 7 0 0 1 5.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1 1 10 3zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10z"/></svg></button>
         <button id="refreshRoster" class="btn ghost small" type="button">Refresh</button>
         <button id="settingsBtn" class="btn ghost small icon-btn" type="button" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1L11 21h4l.4-2.9a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5A3.5 3.5 0 1 1 13 8.5a3.5 3.5 0 0 1 0 7z"/></svg></button>
+        <!-- The search field opens in the head (sticky), on a line of its own (V-152). -->
+        <div id="rosterSearch" class="roster-search" role="search" hidden>
+          <input id="rosterSearchInput" type="search" placeholder="Search agents" aria-label="Search agents" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go">
+          <button id="rosterSearchClear" class="btn ghost small" type="button" aria-label="Clear search" hidden>Clear</button>
+        </div>
       </div>
       <label class="sort-row">Sort
         <select id="rosterSort" aria-label="Sort sessions">
@@ -249,6 +447,7 @@
           <option value="mine" hidden>My latest interaction</option>
           <option value="name">Name</option>
           <option value="machine">Machine</option>
+          <option value="loops">Open loops</option>
         </select>
       </label>
       <div class="new-session"><button id="newAgentBtn" class="btn" type="button">New agent</button><button id="addMacBtn" class="btn ghost" type="button">Add a Mac</button></div>
@@ -335,13 +534,15 @@
           <button id="attachBtn" class="btn attach-btn" type="button" aria-label="Attach a photo or file" aria-expanded="false">+</button>
           <textarea id="typeInput" rows="1" placeholder="Or type a message" autocomplete="off"></textarea>
           <button class="btn" type="submit">Send</button>
+          <!-- The dictionary pop-up (V-166): just above this row, so it rides on the keyboard with the field. -->
+          <div id="dictOfferSpot" class="dict-offer-spot"></div>
           <div id="attachMenu" class="attach-menu" hidden>
             <button type="button" data-pick="camera">Camera</button>
             <button type="button" data-pick="library">Photo Library</button>
             <button type="button" data-pick="files">Files</button>
           </div>
           <input id="pickCamera" type="file" accept="image/*" capture="environment" hidden>
-          <input id="pickLibrary" type="file" accept="image/*" multiple hidden>
+          <input id="pickLibrary" type="file" accept="image/*,video/*" multiple hidden>
           <input id="pickFiles" type="file" multiple hidden>
         </form>
       </section>

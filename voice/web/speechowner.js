@@ -1,6 +1,7 @@
-// speechowner.js: the one speech owner, page side.
+// speechowner.js: the one speech owner, page side (2026-11-12).
 //
-// Two voices at once must be structurally impossible, not just unlikely. The cause (a phone
+// The owner, 2026-11-11, four reports in one hour of two voices at once: [the owner's words, omitted]
+// The cause (his phone's
 // log): the page, kept awake behind the lock screen by the live microphone, spoke each reply as
 // it streamed in while the app's own reply speaker (after an Action button or Lock Screen talk)
 // spoke the same reply again; nothing tied the two together.
@@ -12,7 +13,7 @@
 //    The shell also refuses a page speech clip without the current grant at the player itself.
 //  - In a browser (no shell) the same rules run here, with the page as the only speaker.
 // Rules (the same in SpeechOwnerPure.swift): an automatic reply is said at most once per device;
-// something the owner asks for (replay, previous, resume, a spoken cue) takes the floor after the
+// something he asks for (replay, previous, resume, a spoken cue) takes the floor after the
 // holder is silent; an automatic start waits while the floor is held (also while paused);
 // a holder silent and quiet for staleAfter seconds can be taken over. SpeechOwnerPure.swift's
 // rules 7 and 8 (a reply counts as started once its player is heard; away, a page not heard

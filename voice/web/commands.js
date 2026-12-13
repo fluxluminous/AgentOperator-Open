@@ -1,5 +1,6 @@
 // commands.js: client-side voice commands ("switch to <name>", "talk to <name>").
 // Pure functions, testable in node.
+import { parseRedirect } from "./wrongagent.js";
 
 const NUMBER_WORDS = {
   zero: "0", one: "1", two: "2", to: "2", too: "2", three: "3", four: "4", for: "4",
@@ -22,7 +23,8 @@ function squashLiteral(s) {
 }
 
 /**
- * The command wake word (system actions need a wake word). Only a message that starts with it is parsed as a command
+ * The command wake word (the owner 2026-11-22: [the owner's words, omitted]
+ ). Only a message that starts with it is parsed as a command
  * (switch, tell, voice and speed, driving mode, ...); every other message goes to the agent
  * verbatim. The live value is the global setting commandWake (bridge settings.py); this is
  * its default. The bridge mirrors the matcher (wake.py command_wake_rest).
@@ -39,7 +41,7 @@ const WAKE_WORD_VARIANTS = {
 /**
  * The words after the command wake word, or null when the text does not start with it.
  * "Hey Command, mute" -> "mute"; "Hey, command." -> ""; "hey commander" -> null;
- * "I said hey command" -> null. Case and punctuation around the words do not matter.
+ * [the owner's words, omitted] -> null. Case and punctuation around the words do not matter.
  */
 export function commandWakeRest(text, wake = DEFAULT_COMMAND_WAKE) {
   const words = String(wake || "").trim().toLowerCase().split(/[^a-z0-9']+/).filter(Boolean);
@@ -139,7 +141,7 @@ export function matchSession(spoken, sessions, threshold = 0.6) {
 
 /**
  * All sessions that plausibly match a spoken name, best first, one entry per session:
- * [{session, score}]. "atlasbot on mac mini" also narrows by machine.
+ * [{session, score}]. "fitbot on mac mini" also narrows by machine.
  */
 export function matchSessions(spoken, sessions, threshold = 0.6) {
   let name = spoken;
@@ -200,6 +202,10 @@ export function looksLikeEcho(heard, recentSpoken) {
 export function parseVoiceCommand(text) {
   let t = String(text || "").trim().toLowerCase().replace(/[\s.!?,]+$/g, "");
   t = t.replace(/^(?:(?:ok(?:ay)?|hey|please|now|can you|could you)[,\s]+)+/, "").replace(/\s+please$/, "");
+  // His last message to the agent it was meant for: "that was for X", "send that to X", "wrong agent"
+  // (wrongagent.js, Dec 10). {kind: "redirect", name} (name null: the agent he talked to before).
+  const rd = parseRedirect(t);
+  if (rd) return rd;
   // Plan usage: "usage", "how much usage is left", "plan usage"
   if (/^(?:(?:how much|what(?:'s| is)(?: my)?)\s+)?(?:plan\s+)?usage(?:\s+(?:is\s+)?left)?(?:\s+do i have(?:\s+left)?)?$/.test(t) ||
       /^how much (?:of (?:my|the) plan|quota) is left$/.test(t)) {
@@ -213,7 +219,7 @@ export function parseVoiceCommand(text) {
       "my latest interaction": "mine", "my latest": "mine", "my interaction": "mine", mine: "mine" }[sortm[1]];
     return { kind: "sort", by };
   }
-  // Pins: "pin writerbot", "pin atlasbot to the top", "unpin the operator" (pins.js)
+  // Pins: "pin sproutbot", "pin fitbot to the top", "unpin the operator" (pins.js)
   const pinm = t.match(/^(un)?pin\s+(?:the\s+)?(.+?)(?:\s+(?:to\s+the\s+top|at\s+the\s+top|on\s+top))?$/);
   if (pinm && pinm[2].split(/\s+/).length <= 3 && !/^(?:it|this|that|them|this one|that one)$/.test(pinm[2])) {
     return { kind: "pin", name: pinm[2], on: !pinm[1] };
@@ -229,13 +235,23 @@ export function parseVoiceCommand(text) {
   // "stop hands-free", "hands-free off", "standby", "go to standby".
   if (/^(?:(?:stop|end|leave|exit)\s+hands[\s-]?free(?:\s+mode)?|hands[\s-]?free\s+off|(?:go\s+(?:to|on)\s+)?stand\s*by(?:\s+mode)?)$/.test(t)) return { kind: "idle" };
   // Driving mode (driving.js): "driving mode on", "turn off driving mode", "stop driving mode".
-  // It also follows the phone's motion; a spoken one is a hand set (bridge driving.py).
+  // It also follows the phone's motion (2026-11-29); a spoken one is a hand set (bridge driving.py).
   const drv = t.match(/^(?:(?:turn|switch|put)\s+(on|off)\s+driving\s+mode|(?:(?:turn|put)\s+)?driving\s+mode(?:\s+(on|off))?|(start|stop|end|exit|leave|enter)\s+driving\s+mode|(?:switch|go)\s+(?:in)?to\s+driving\s+mode)$/);
   if (drv) {
     const w = drv[1] || drv[2] || drv[3] || "on";
     return { kind: "driving", on: ["on", "start", "enter"].includes(w) };
   }
-  // "voice off", "turn the voice off", "mic off", "turn the mic off": mute (the old Mic off state is retired)
+  // Errands (L-254, Dec 12, 2026; the owner, Dec 10: [the owner's words, omitted]):
+  // "errands", "errands on", "start errands", "doing errands", "I'm doing errands", "errands mode";
+  // "errands off", "end errands", "done with errands", "back from errands". The bridge keeps the run
+  // (errands.py); it also ends when his phone arrives at the shop or home.
+  const err = t.match(/^(?:(?:i'?m|i am|we'?re)\s+)?(?:(start|starting|begin|end|ending|stop|stopping|finish|finished|done with|back from)\s+)?(?:(?:doing|running|going on|on)\s+)?(?:an?\s+|the\s+|my\s+)?errands?(?:\s+(?:run|mode|day))?(?:\s+(on|off|done|over))?$/);
+  if (err) {
+    const w = err[1] || "";
+    const off = /^(?:end|ending|stop|stopping|finish|finished|done with|back from)$/.test(w) || ["off", "done", "over"].includes(err[2] || "");
+    return { kind: "errands", on: !off };
+  }
+  // "voice off", "turn the voice off", "mic off", "turn the mic off": mute (Mic off is retired, 2026-11-19)
   if (/^(?:turn\s+)?(?:the\s+)?(?:voice|mic|microphone)\s+off$/.test(t)) return { kind: "micoff" };
   // Talk-back mute: "mute", "unmute", "mute talk back", "unmute the talkback"
   const mute = t.match(/^(un)?mute(?:\s+(?:the\s+)?(?:talk[\s-]?back|voice|speech))?$/);

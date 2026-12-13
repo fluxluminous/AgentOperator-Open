@@ -1,5 +1,5 @@
 // Run: node web/tests/mutemic.test.mjs
-// Mute mutes both mic and speech (mutemic.js), and the always-on mic's settings.
+// Mute mutes both mic and speech (mutemic.js, 2026-11-19), and the always-on mic's settings.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { MUTED_BANNER, MUTED_PRESS_RECORDS, MUTED_PRESS_TEXT, MUTE_LABEL, alwaysOnLine, micStateOf, mutedRefusesPress, muteLabel, restoreTarget, muteAction, muteKeepsSentence, muteHoldAtUnmute } from "../mutemic.js";
@@ -32,7 +32,7 @@ await test("the mic state remembered at mute, and what unmute brings back", () =
   assert.equal(micStateOf({ voiceOff: false, standby: true }), "standby");
   assert.equal(micStateOf({ voiceOff: false, standby: false }), "handsfree");
   for (const s of ["standby", "handsfree"]) assert.equal(restoreTarget(s), s);
-  assert.equal(restoreTarget("off"), "standby"); // a tap no longer leaves Mic off: unmute never strands the user there
+  assert.equal(restoreTarget("off"), "standby"); // a tap no longer leaves Mic off: unmute never strands him there
   assert.equal(restoreTarget(null), "standby"); // muted before this build: the app's default
   assert.equal(restoreTarget("weird"), "standby");
 });
@@ -72,10 +72,17 @@ await test("app.js: every mute goes through one path that closes the mic, and li
   assert.match(fn, /shareAlwaysOn\(why\)/, "the shell's always-on mic follows");
   assert.match(fn, /restoreTarget\(prefs\.get\("mutedMicWas"/, "unmute restores");
   assert.match(app, /function startHandsFree\(\) \{\n\s*\/\/[^\n]*\n\s*if \(state\.talkMuted\) return/, "no listening mode starts while muted");
-  assert.match(app, /function micPress\([^)]*\) \{\n[^\n]*\n[^\n]*\n[^\n]*\n\s*if \(mutedRefusesPress\(state\.talkMuted\)\)/, "a press while muted is refused first");
+  // Before the refusal only the trace, the list round's cancel of an armed action (records
+  // nothing) and comments may run: nothing that could open the mic.
+  const press = app.slice(app.indexOf("function micPress("));
+  const head = press.slice(press.indexOf(") {\n") + 3, press.indexOf("if (mutedRefusesPress(state.talkMuted))"));
+  assert.ok(head.length > 0 && head.length < 1200, "a press while muted is refused first");
+  for (const line of head.split("\n").map((l) => l.trim()).filter(Boolean))
+    assert.match(line, /^(?:\/\/|trace\.action\("mic-press"|listRoundPress\(\);)/, `only harmless lines before the muted refusal: ${line}`);
 });
 
-// Mute keeps the reply's place (mute, unmute, then play picks up right where it left off).
+// Mute keeps the reply's place (Casey, 2026-11-19: [the owner's words, omitted]
+// ).
 await test("at mute: an agent's reply or a replay is held where it is; anything else stops", () => {
   assert.equal(muteAction({ turn_id: "T", index: 2, sid: "S" }), "hold");
   assert.equal(muteAction({ replay: true, turn_id: null }), "hold");
@@ -174,7 +181,7 @@ await test("mute, unmute, Play: the same reply goes on from the sentence and spo
 
 await test("muted, a Play would not sound the held clip (app.js tpResume asks first)", () => {
   const app = readFileSync(new URL("../app.js", import.meta.url), "utf8");
-  assert.match(app, /function tpResume\(\) \{\n(?:\s*\/\/[^\n]*\n)*\s*if \(mutedBlocks\(state\.talkMuted\)\)/, "tpResume refuses while muted");
+  assert.match(app, /function tpResume\([^)]*\) \{\n(?:\s*\/\/[^\n]*\n)*\s*if \(mutedBlocks\(state\.talkMuted\)\)/, "tpResume refuses while muted");
   assert.match(app, /const hold = muteAction\(queue\.playing\?\.meta\) === "hold";/, "setTalkMuted asks muteAction");
   assert.match(app, /if \(!hold\) \{\n\s*dropMuteHold\("mute"\);\n\s*state\.replay = null;\n\s*queue\.flush\(\);/, "only what is not held is flushed");
 });

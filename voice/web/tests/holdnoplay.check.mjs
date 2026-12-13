@@ -1,12 +1,13 @@
 // Headless check: while a talk is open on this device, no reply or message from any session
-// starts to play (while the button is held outside the app, new messages from sessions are not
-// played). The bug: a Bluetooth hold begun locked (the app's own recording); 6 s in, an
+// starts to play (Casey, 2026-11-28: [the owner's words, omitted]
+// ).
+// 2026-11-28 7:24:43 PM: a Bluetooth hold begun locked (the app's own recording); 6 s in, an
 // agent's reply to the operator arrived and the hidden page started it, then handed it to the
-// app's background voice, which spoke over the dictation; opened, the page went on with it.
+// app's background voice, which spoke over his dictation; opened, the page went on with it.
 // The real app.js in mock mode; the iPhone shell, ButtonLink and the app's recordings faked:
 //  0. control: hidden, no talk open, a reply plays at once
 //  1. hidden, a button talk the app records: a reply, an agent's reply and an app line arrive;
-//     nothing is said (no clip asked for, nothing queued); released, the user's message goes first and
+//     nothing is said (no clip asked for, nothing queued); released, his message goes first and
 //     then all of them play, in the order they came, none dropped
 //  2. begun hidden, opened with the button still down: still nothing said, before or after the
 //     opening; released, it plays in order
@@ -16,9 +17,8 @@
 // Muted, fake media devices only (no real microphone), closes what it starts.
 //   node web/tests/holdnoplay.check.mjs        (needs Chrome and node 22)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -34,7 +34,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const PROFILE = mkdtempSync(join(tmpdir(), "holdnoplay-"));
+const PROFILE = checkTemp("holdnoplay");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${PROFILE}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
@@ -76,7 +76,7 @@ const waitFor = async (expr, ms = 20000) => {
 
 // The fake shell, visibility and network, installed before app.js runs (and on a reload).
 const FAKE = `(() => {
-  // A phone that has used the mic before (a first launch starts in Mic off and asks
+  // A phone that has used the mic before (2026-11-11: a first launch starts in Mic off and asks
   // for no mic until a touch; these checks are about the warm mic of a phone in use).
   try { localStorage.setItem("fleetvoice.micGranted", "true"); } catch {}
   let vis = "visible";
@@ -233,7 +233,7 @@ const reply = async (texts) => {
   for (let i = 0; i < texts.length; i++) await inject({ type: "sentence", turn_id: tid, index: i, text: texts[i] });
   return tid;
 };
-/** An agent's turn in the session on screen (not the user's), as in the bug. */
+/** An agent's turn in the session on screen (not his), as at 7:24:49 PM. */
 const agentReply = async (texts) => {
   const tid = `ext-hnp${++turnN}`;
   await inject({ external: true, type: "turn_start", turn_id: tid, origin: "agent", attention: true });

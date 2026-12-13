@@ -1,18 +1,19 @@
-// Headless check: a reply's play button, tap versus hold (a press and hold on a
-// message's play button keeps playing all the following messages; a quick tap plays only that one).
+// Headless check: a reply's play button, tap versus hold (Casey, 2026-11-18: [the owner's words, omitted]
+//
+// ).
 // Real touches (CDP touch input) at iPhone size, every reply already heard (the usual case; the
 // old run took only unplayed replies, so a hold there played one reply, the same as a tap).
 //   1. A quick tap plays only that reply and stops.
 //   2. A hold plays that reply, then every later reply in order; the hold gives a haptic, a
 //      "Playing on" note and a ring and badge on the playing reply's button (also on later ones);
 //      the release after the hold is not a tap.
-//   3. A tap on the playing button during the run stops it all.
+//   3. A tap on the playing button during the run pauses it (2026-12-06: pause, not stop); the
+//      transport's Stop then stops it all.
 //   4. Muted: a hold says nothing, says "Muted. Unmute to hear it." and gives no haptic.
 // Muted Chrome, mock server. Needs Chrome and node 22.
 //   node web/tests/holdplay.check.mjs
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -27,7 +28,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const profile = mkdtempSync(join(tmpdir(), "holdplay-"));
+const profile = checkTemp("holdplay");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${profile}`, "--mute-audio",
   "--autoplay-policy=no-user-gesture-required", "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
@@ -66,7 +67,7 @@ const ev = async (expr) => {
 
 const BASE = `http://127.0.0.1:${PORT}`;
 const SID = "22222222-aaaa-4bbb-8ccc-000000000002";
-const REPLIES = { hpA: "Alpha report is done.", hpB: "Bravo checked the posters.", hpC: "Charlie shelved the returns.", hpD: "Delta is the last one." };
+const REPLIES = { hpA: "Alpha report is done.", hpB: "Bravo checked the boards.", hpC: "Charlie shipped the fixtures.", hpD: "Delta is the last one." };
 const WORD = { hpA: /Alpha/, hpB: /Bravo/, hpC: /Charlie/, hpD: /Delta/ };
 const tts = async () => (await (await fetch(`${BASE}/mock/tts-log`)).json()).map((x) => x.text);
 /** Which replies were spoken in the tts log since index t0, in the order they were first asked for. */
@@ -78,7 +79,7 @@ const spokenSince = async (t0) => {
 const idle = () => ev(`!__fv.queue.isActive && !__fv.state.replay`);
 const waitIdle = async (ms = 20000) => { for (let t = 0; t < ms && !(await idle()); t += 150) await sleep(150); return idle(); };
 
-/** Where a reply's play button is on screen now (brought into view first, as a user would see it),
+/** Where a reply's play button is on screen now (brought into view first, as he would see it),
  *  once the transcript has stopped moving (the view glides after speech ends). */
 const btnAt = async (msgId) => {
   let last = null;
@@ -106,7 +107,7 @@ await cdp("Page.navigate", { url: `${BASE}/?mock=1&quiet=1` });
 for (let i = 0; i < 60 && !(await ev(`typeof __fv !== 'undefined' && Boolean(__fv.state)`)); i++) await sleep(250);
 await ev(`(__fv.selectSession(${JSON.stringify(SID)}), true)`);
 await sleep(2000);
-// Four replies, the user's messages between them, all already heard. A haptic bridge stand-in records.
+// Four replies, his messages between them, all already heard. A haptic bridge stand-in records.
 await ev(`(() => { localStorage.setItem('fleetvoice.lastTouchAt', String(Date.now()));
   __fv.state.quiet = false; __fv.state.voiceOff = false; __fv.state.talkMuted = false;
   window.__haptics = [];
@@ -165,7 +166,7 @@ for (let t = 0; t < 20000 && !(await idle()); t += 100) {
 }
 check("hold: the playing reply's button shows the run (ring and badge)", seen.ring, JSON.stringify(seen));
 check("hold: a later reply in the run shows it too", seen.laterRing, JSON.stringify(seen));
-check("hold: its label says a tap stops the run", seen.label === "Stop playing on", JSON.stringify(seen));
+check("hold: its label says a tap pauses the run", seen.label === "Pause playing on", JSON.stringify(seen));
 said = await spokenSince(t0);
 check("hold: Alpha, Bravo, Charlie, Delta spoken in order", said.join() === "hpA,hpB,hpC,hpD", JSON.stringify(said));
 check("hold: the ring goes when the run ends", !(await ev(`document.querySelector('#transcript .msg.run')`)));
@@ -182,7 +183,10 @@ for (let t = 0; t < 8000 && !playing; t += 100) { playing = await ev(`document.q
 check("a hold on Bravo starts a run from Bravo", runB === "hpB,hpC,hpD" && !!playing, JSON.stringify({ runB, playing }));
 t0 = (await tts()).length;
 await tap(await btnAt(playing));
-check("a tap on the playing button stops the run", await waitIdle(3000));
+await sleep(400);
+check("a tap on the playing button pauses the run (as the transport's Pause)", await ev(`__fv.queue.isActive && __fv.queue.paused && (__fv.state.replay?.group || []).length === 3`));
+await ev(`(document.querySelector('#transport .tp-stop').click(), true)`);
+check("the transport's Stop stops the run", await waitIdle(3000));
 await sleep(1500);
 check("nothing more is spoken after the stop", (await idle()) && (await spokenSince(t0)).filter((k) => k !== playing).length === 0, JSON.stringify(await spokenSince(t0)));
 

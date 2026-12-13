@@ -1,6 +1,6 @@
 // Injected by ios/scripts/simtest-native-audio.sh --resume: a real background and foreground
 // of the app in the simulator (another app opened, then this one again) with hands-free on,
-// as in the report where the app froze on return. The shell script switches apps
+// as on 2026-11-09 15:13 to 15:14 (the app froze on return). The shell script switches apps
 // when this logs BACKGROUND-NOW. Checks: the app answers after the return, the mic frames
 // come back, a reply queued on return plays natively to the end, no play-stalled.
 (async () => {

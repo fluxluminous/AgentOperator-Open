@@ -1,7 +1,7 @@
 #!/bin/bash
 # Give the installed voice launchd jobs ProcessType Interactive (scheduled like an app, never
-# throttled as background work), matching the repo templates (heavy builds of other projects can starve a throttled
-# job and the phone shows "Reconnecting to the Mac").
+# throttled as background work), matching the repo templates (2026-11-28: other projects
+# pushed load above 40 and the phone showed "Reconnecting to the Mac").
 #   voice/scripts/apply-priority.sh --dry-run            print what would change, touch nothing
 #   voice/scripts/apply-priority.sh                      edit the installed plists (backup first)
 #   voice/scripts/apply-priority.sh --reload             edit, then bootout + bootstrap each changed job

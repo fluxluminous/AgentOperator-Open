@@ -1,13 +1,16 @@
 // talkpause.js: a talk press pauses the reply; a press that says nothing gives it back
-// (a hold and release over a speaking reply with nothing said lets the reply continue).
+// (the owner, 2026-11-18: [the owner's words, omitted]
 //
-// Before: once the user took the mic by holding, the reply it cut stayed stopped
+//
+// ).
+//
+// Before: once he took the mic by holding (2026-11-11), the reply it cut stayed stopped
 // whichever way the hold ended, and a Bluetooth button's hold also ran Stop on top of it
-// (a client.log: every b1 hold over a reply logged barge-pause, then "stop" about
+// (client.log 2026-11-18: every b1 hold over a reply logged barge-pause, then "stop" about
 // 350 ms later, and never barge-resume). Now a talk that comes to nothing (empty, too short,
 // near silence, noise, cancelled, the mic not ready) resumes the reply from the sentence that
 // was cut, a hold-play run included. What stays stopped: a message that is sent, words moved
-// to the text field, a reply the user had paused before the press, an
+// to the text field (his 2026-11-11 rule), a reply he had paused himself before the press, an
 // explicit stop or mute meanwhile (they clear the pause).
 //
 // A talk the app starts itself (the Action button, Siri, the Lock Screen control, Push to
@@ -36,8 +39,9 @@ export function talkRevoke(by) {
 
 // A reply paused at (or before) the press that started the talk: the Bluetooth button's single
 // tap pauses it at its down, and with the app away that same down opens the always-on mic.
-// With the phone locked, a second single press must resume where the pause left off (it once
-// jumped back to a previous message). client.log: the press paused the reply (remote-command
+// The owner, 2026-11-19 (locked): [the owner's words, omitted]
+//
+// client.log 13:53:23: the press paused the reply (remote-command
 // pause), the mic's barge took the floor ("ownmic", not known here then), the reply was
 // stopped for good (barge-stop), and the second press found nothing paused, so its Play went to
 // the newest unheard reply from its start. Now such a reply stays paused where it is (the clip
@@ -49,7 +53,7 @@ export function talkKeepsPause({ by, active, paused }) {
 }
 
 /** What a talk's verdict (nativeTalkVerdict) does to a reply kept paused: null (nothing yet),
- * "keep" (it stays paused, resumable from where it was) or "stop" (the user's words went out). */
+ * "keep" (it stays paused, resumable from where it was) or "stop" (his words went out). */
 export function heldTalkOutcome(v) {
   if (!v || v.act === "wait") return null;
   return v.act === "stop" && v.why !== "too old" ? "stop" : "keep";
@@ -77,7 +81,7 @@ export function nativeTalkVerdict(ev, pend, now) {
   if (t === "failed") {
     if (ev.op === "stt" && ev.reason === "empty") return { act: "resume", why: "empty" };
     if (!uid && !pend.kept && (ev.op === "begin" || ev.op === "capture")) return { act: "resume", why: "not recorded" };
-    return uid ? { act: "stop", why: "failed" } : null; // a send that failed: something was said
+    return uid ? { act: "stop", why: "failed" } : null; // a send that failed: he said something
   }
   return null;
 }

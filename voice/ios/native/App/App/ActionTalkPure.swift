@@ -129,7 +129,7 @@ struct EndOfSpeech {
     }
 }
 
-/// How a recording ends. In the first phone test the App Shortcut "Start talking" on the
+/// How a recording ends. First phone test (2026-11-11): the App Shortcut "Start talking" on the
 /// Action button had no end at all (auto send off by default, a second press ignored, the app
 /// coming to the front changed nothing): it ran to the 5 min cap. Now every recording has a
 /// guaranteed end, and each end is logged as action-end {why, ms, sent}.
@@ -177,8 +177,8 @@ enum ActionEndPolicy {
     }
 }
 
-/// The page's three state sounds, played natively while the page is away (the listening sound
-/// while the user speaks, then after the send the thinking sound).
+/// The page's three state sounds, played natively while the page is away (the owner, 2026-11-11:
+/// [the owner's words, omitted]).
 /// One loop at a time, as the page's arbiter (statesound.js): listening > sending > thinking;
 /// nothing over a spoken reply, with talk-back muted, or with the app in front (the page plays
 /// its own). Listening has its own off switch (fleetvoice.listenSound); sending and thinking
@@ -207,11 +207,11 @@ struct ActionSoundState: Equatable {
     static func chimeAt(_ i: Int) -> Double { i == 0 ? 0.4 : 4.9 + 8 * Double(i - 1) }
 }
 
-/// The target's name said at the start, so the user knows which agent is listening. Capture
-/// starts at once (no delay for the first word). Through headphones or AirPods the name cannot
-/// reach the microphone: nothing is muted, the first word is kept even over the name. On the
-/// phone's speaker the recording is muted (zeros, not cut) for the clip plus a short tail, so the
-/// name never lands in the message and never counts as speech for
+/// The target's name said at the start (the owner: [the owner's words, omitted]
+/// ). Capture starts at once (no delay for his first word). Through headphones or
+/// AirPods the name cannot reach the microphone: nothing is muted, his first word is kept even
+/// over the name. On the phone's speaker the recording is muted (zeros, not cut) for the clip
+/// plus a short tail, so the name never lands in his message and never counts as speech for
 /// the end of speech; words over the name itself are muted too.
 enum ActionAnnounce {
     static let tailMs: Double = 150
@@ -223,7 +223,7 @@ enum ActionAnnounce {
     /// The listening sound starts once the name is over, muted or not.
     static func listenAfterMs(clipMs: Double) -> Double { clipMs > 0 ? min(clipMs + tailMs, maxMs) : 0 }
 
-    /// Output only the user hears (AVAudioSession port type names): wired or Bluetooth headphones.
+    /// Output only he hears (AVAudioSession port type names): wired or Bluetooth headphones.
     /// The phone's speaker, its receiver, AirPlay, a car or anything unknown is not.
     static func privateOutput(_ ports: [String]) -> Bool {
         let own: Set<String> = ["Headphones", "BluetoothA2DPOutput", "BluetoothHFP", "BluetoothLE", "USBAudio"]
@@ -240,13 +240,14 @@ enum ActionPageSend {
 
 // MARK: - a message's status sounds while the page is away (StatusCues, ActionTalk.swift)
 
-/// Sending, received and failed messages sound the same whether the app is in front, the phone is
-/// locked or another app is open. The page's sound is the
+/// The owner (2026-11-18 to 19): [the owner's words, omitted]
+///
+/// The page's sound is the
 /// canonical one. Away from the page the app plays the same file (ios/www/cues, rendered from the
 /// page's own code: make-action-sounds.mjs, soundmeaning.test.mjs) under the page's own rules:
 ///   sending    the soft ting-ting from release until delivered (sendcues.js: 0.4 s, 4.9 s, then
 ///              every 8 s, none after 2 min; statesound.js: wait sounds on, talk-back not muted,
-///              never into a recording or over speech). A confirm-only send has none.
+///              never into his recording or over speech). A confirm-only send has none.
 ///   shh        a confirm-only send, at its send (app.js sendText: wait sounds on)
 ///   retry      the first failed post of a message, once (send_retry: wait sounds on, not muted)
 ///   delivered  the terminal has it (app.js onDelivered "received": wait sounds on; talk-back
@@ -276,7 +277,7 @@ enum StatusMeaning: String, CaseIterable {
     static func of(file: String) -> StatusMeaning? { allCases.first { $0.file == file } }
 
     /// Would the page play it now? waitOn: the wait sounds switch; muted: talk-back muted;
-    /// busy: the user is being recorded or a reply is being said (only the ticks and the retry wait for that).
+    /// busy: he is being recorded or a reply is being said (only the ticks and the retry wait for that).
     func allowed(waitOn: Bool, muted: Bool, busy: Bool = false) -> Bool {
         switch self {
         case .sending, .retry: return waitOn && !muted && !busy
@@ -319,7 +320,7 @@ enum StatusPlan {
     /// A sound may start only on an output that is already live: VoiceCore's engine, Push to
     /// Talk's session (a transmission, or the agent kept as the speaker), or the Action button's
     /// own session. Never an activation of our own from the background: the session is not
-    /// mixable, so that would stop the user's music or podcast.
+    /// mixable, so that would stop his music or podcast.
     static func canSound(engine: Bool, pttSession: Bool, actionSession: Bool) -> Bool { engine || pttSession || actionSession }
     /// The delivery poll while a message waits, by its age (s): every 1 s for the ticks' 2 min
     /// (iOS's background time covers about that); after that only while the app is kept running
@@ -359,15 +360,15 @@ struct StatusLedger {
     }
 }
 
-/// Is there a voice in the recording? (An accidental press in a noisy room can record machine noise,
-/// which is transcribed into nonsense and sent.) Loudness cannot tell: a
-/// busy room is loud. A voice is periodic at a pitch that moves: each 30 ms frame (every 15 ms, at
+/// Is there a voice in the recording? (the owner, 2026-11-11: an accidental press in his workshop
+/// recorded shop noise, which was transcribed into nonsense and sent.) Loudness cannot tell: a
+/// shop is loud. A voice is periodic at a pitch that moves: each 30 ms frame (every 15 ms, at
 /// 8 kHz: every other sample pair averaged) is "voiced" when its normalized autocorrelation has
 /// a peak of 0.5 or more at a lag of 80 to 400 Hz, after a pre-emphasis that takes the rumble
 /// out. Not a voice: a tone above that range (it repeats inside the lag too), and a run of 200 ms
 /// or more whose pitch stays within 1 sample, or a whole recording whose pitch stays within 10%
 /// (a hum, a motor, a saw, a beep: a voice moves more, even in one word). speechMs = the voiced time. Measured with macOS voices:
-/// a 2.5 s sentence 1.7 s (1.1 s at -46 dBFS peak, 1.2 s in kitchen noise), "Yes." 150 ms; pink
+/// a 2.5 s sentence 1.7 s (1.1 s at -46 dBFS peak, 1.2 s in shop noise), "Yes." 150 ms; pink
 /// and white noise at -20 dBFS, a hum with a whine and bangs, a wobbling saw tone, noise and
 /// tone blips: 0 ms. No model, no download: about 1.5% of one core while recording.
 struct SpeechGate {
@@ -475,7 +476,7 @@ struct SpeechGate {
     }
 }
 
-/// Accidental presses (they are expected to be common). What happens to
+/// Accidental presses (the owner: "that's something that's going to happen a lot"). What happens to
 /// a recording that ended and would be sent:
 ///  - discard: no voice in it (SpeechGate under gateMinSpeechMs, or under 2.5% of the clip):
 ///    never transcribed, the cancel cue.
@@ -512,8 +513,9 @@ enum ActionGuard {
 struct ActionSettings: Equatable {
     var windowMs: Double = 1500
     // A talk started by a press (the Action button, the Lock Screen control) stays open and
-    // listening until the next press (the default: a talk started by a physical press is ended
-    // by a physical press). Settings > Action button > "Sends by itself after a pause" turns autoSend on:
+    // listening until the next press (default since 2026-11-12, the owner: [the owner's words, omitted]
+    //
+    // ). Settings > Action button > "Sends by itself after a pause" turns autoSend on:
     // it then also ends at the end of speech (pressSilenceMs of quiet). The page sends endTalk
     // ("press" | "pause"), and autoSendPress for older shells.
     var autoSend = false
@@ -529,6 +531,11 @@ struct ActionSettings: Equatable {
     var waitSounds = true    // the page's wait sounds switch (sending, thinking)
     var talkBack = true      // talk-back not muted
     var cueLevelDb: Double = -24 // the page's cue level (the bundled sounds are made at -24)
+    // The loops by route and driving mode (CueLoud, SpeakerGatePure.swift; the page's cueplan.js).
+    var driving = false               // driving mode as the page last knew it
+    var cueLouderThinkingDb: Double?  // hidden tunables; nil: CueLoud's defaults
+    var cueLouderListeningDb: Double?
+    var pauseForNav: String?          // the pause for navigation directions (NavPause.swift): driving, always, off; nil: driving
     // Accidental presses (ActionGuard): Settings > Action button > Ignore accidental presses.
     var ignoreAccidental = true
     var gateMinSpeechMs: Double = 75  // less voiced time than this: no one spoke (one short word has 75 to 200)
@@ -561,6 +568,11 @@ struct ActionSettings: Equatable {
         if let b = d["waitSounds"] as? Bool { waitSounds = b }
         if let b = d["talkBack"] as? Bool { talkBack = b }
         if let l = (d["cueLevelDb"] as? NSNumber)?.doubleValue { cueLevelDb = min(max(l, -60), 0) }
+        if let b = d["driving"] as? Bool { driving = b }
+        // Sent as a number or null (unset: CueLoud's default; CueLoud.plan clamps).
+        if let raw = d["cueLouderThinkingDb"] { cueLouderThinkingDb = (raw as? NSNumber)?.doubleValue }
+        if let raw = d["cueLouderListeningDb"] { cueLouderListeningDb = (raw as? NSNumber)?.doubleValue }
+        if let raw = d["pauseForNav"] { pauseForNav = raw as? String } // a string, or null (unset: driving)
         if let b = d["ignoreAccidental"] as? Bool { ignoreAccidental = b }
         if let m = (d["gateMinSpeechMs"] as? NSNumber)?.doubleValue { gateMinSpeechMs = min(max(m, 30), 3000) }
         if let m = (d["undoMs"] as? NSNumber)?.doubleValue { undoMs = min(max(m, 0), 10000) }
@@ -573,7 +585,10 @@ struct ActionSettings: Equatable {
                                 "maxSeconds": maxSeconds, "autoCapSeconds": autoCapSeconds, "replyAloud": replyAloud,
                                 "listenSound": listenSound, "waitSounds": waitSounds, "talkBack": talkBack, "cueLevelDb": cueLevelDb,
                                 "ignoreAccidental": ignoreAccidental, "gateMinSpeechMs": gateMinSpeechMs, "undoMs": undoMs,
-                                "doubtSpeechMs": doubtSpeechMs, "doubtClipMs": doubtClipMs]
+                                "doubtSpeechMs": doubtSpeechMs, "doubtClipMs": doubtClipMs, "driving": driving]
+        if let v = cueLouderThinkingDb { d["cueLouderThinkingDb"] = v }
+        if let v = cueLouderListeningDb { d["cueLouderListeningDb"] = v }
+        if let v = pauseForNav { d["pauseForNav"] = v }
         if let sid { d["sid"] = sid }
         if let name { d["name"] = name }
         return d

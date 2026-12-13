@@ -1,4 +1,4 @@
-// Headless check: an end phrase sends at once. The detector used to wait its whole
+// Headless check: an end phrase sends at once (2026-11-11). The detector used to wait its whole
 // pause (2.5 s) before a clip ended, and only then was "send it" seen. The real app.js in mock
 // mode with the iPhone shell faked (frames of silence from the check; the real detector is
 // muted, __fvNoVad, and the clip is fed by the check: openSeg / segFrames / closeSeg):
@@ -12,9 +12,7 @@
 // Muted, fake media devices only (no real microphone), closes what it starts.
 //   node web/tests/endphrase.check.mjs        (needs Chrome and node 22)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -31,7 +29,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "endp-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("endp")}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
   "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
@@ -71,7 +69,7 @@ const waitFor = async (expr, ms = 20000) => {
 
 // The fake shell, visibility and network, installed before app.js runs (and on a reload).
 const FAKE = `(() => {
-  // A phone that has used the mic before (a first launch starts in Mic off and asks
+  // A phone that has used the mic before (2026-11-11: a first launch starts in Mic off and asks
   // for no mic until a touch; these checks are about the warm mic of a phone in use).
   try { localStorage.setItem("fleetvoice.micGranted", "true"); } catch {}
   let vis = "visible";

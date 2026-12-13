@@ -1,8 +1,8 @@
 // Run: node web/tests/native-livesync.test.mjs
-// Background audio: the shell says "conversation" only when the state changes, so
+// 2026-11-11, background audio: the shell says "conversation" only when the state changes, so
 // a page reloaded by a web deploy during a live conversation never heard it; hidden, it handed
 // the audio to WebKit, native stopped, iOS froze the page and the thinking sound and the reply
-// stopped (seen several times in one afternoon). The page now adopts the shell's state at
+// stopped (his phone, 14:23, 14:53, 15:00, 15:02). The page now adopts the shell's state at
 // load (status().live), on every return, and from every conversation() answer; a page loaded
 // while hidden waits for that answer before it decides.
 import assert from "node:assert/strict";

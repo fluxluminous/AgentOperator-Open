@@ -1,7 +1,7 @@
 // NativeTranscriber.swift: speech to text on the phone, so only text has to leave it.
 //
-// Why: a setting transcribes on the phone instead of the Mac, so only text ever crosses the
-// network. Two engines:
+// Why (2026-11-11): the owner asked for a setting to transcribe on the phone instead of the Mac
+// ([the owner's words, omitted]). Two engines:
 //  - "parakeet": NVIDIA parakeet-tdt-0.6b-v2 in Core ML through FluidAudio (CocoaPods, pinned
 //    in the Podfile), the same model the Mac's voice service runs. About 460 MB, downloaded
 //    from Hugging Face only when the page asks (prepare({engine: "parakeet", download: true}),
@@ -69,7 +69,7 @@ public class AgentSTTPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     /// Get an engine ready: load it if it is on the phone; download it first only with
-    /// download: true (the user's choice in Settings). Resolves at once; progress comes as events.
+    /// download: true (his choice in Settings). Resolves at once; progress comes as events.
     @objc func prepare(_ call: CAPPluginCall) {
         let engine = call.getString("engine") ?? ""
         let download = call.getBool("download") ?? false
@@ -97,7 +97,7 @@ public class AgentSTTPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    /// Free the engine's memory (tests, and the page when the user goes back to the Mac).
+    /// Free the engine's memory (tests, and the page when he goes back to the Mac).
     @objc func unload(_ call: CAPPluginCall) {
         Task {
             await NativeTranscriber.shared.unloadParakeet(why: call.getString("why") ?? "page")

@@ -1,5 +1,5 @@
 """Approval dialogs: only a click on Allow approves; a give-up is "no answer",
-never "user denied"; the owner is told through the alert channel that a prompt is
+never "user denied"; Casey is told through the alert channel that a prompt is
 waiting and on which machine; every dialog is logged with how it ended.
 
 Run: voice/bridge/.venv/bin/python -m pytest fleet/tests -q
@@ -55,15 +55,15 @@ def ap(tmp_path, monkeypatch):
     d.mkdir()
     monkeypatch.setattr(fleet, "FLEET_DIR", d)
     monkeypatch.setattr(fleet, "APPROVALS_LOG", d / "approvals.jsonl")
-    monkeypatch.setattr(fleet, "_this_machine", lambda: "studiomac")
+    monkeypatch.setattr(fleet, "_this_machine", lambda: "redmac")
     monkeypatch.setattr(fleet, "_operator_sid", lambda: "op-sid")
     monkeypatch.delenv("FLEET_GRANT_TIMEOUT", raising=False)
     monkeypatch.setenv("FLEET_APPROVALS_URL", "off")  # no bridge unless a test sets one up
     state = {"alerts": [], "argv": None, "stdout": "", "stderr": "", "rc": 0, "raise": None,
              "block": False, "delay": 0, "procs": [], "kw": {}}
 
-    def fake_alert(msg, urgent=False, sid="", priority=None):
-        state["alerts"].append({"msg": msg, "sid": sid, "priority": priority})
+    def fake_alert(msg, urgent=False, sid="", priority=None, approval=""):
+        state["alerts"].append({"msg": msg, "sid": sid, "priority": priority, "approval": approval})
         return {"alerted": True}
 
     def fake_popen(args, **kw):
@@ -111,7 +111,7 @@ def test_give_up_is_no_answer_not_denied(ap):
     err = fleet._approval_error("persona creation", res)
     assert err["outcome"] == "no_answer"
     assert "denied" not in err["error"]
-    assert "no answer" in err["error"] and "300 s" in err["error"] and "studiomac" in err["error"]
+    assert "no answer" in err["error"] and "300 s" in err["error"] and "redmac" in err["error"]
     assert "not a denial" in err["error"]
     assert fleet._confirm("q", 300) is False
 
@@ -141,10 +141,10 @@ def test_nothing_but_a_clean_allow_approves(ap):
 
 def test_owner_is_alerted_with_machine_before_dialog(ap):
     ap["stdout"] = "button returned:, gave up:true\n"
-    fleet._ask_approval("Create persona 'DevBot'?", 300)
+    fleet._ask_approval("Create persona 'OperatorLab'?", 300)
     assert len(ap["alerts"]) == 1
     a = ap["alerts"][0]
-    assert "studiomac" in a["msg"] and "DevBot" in a["msg"] and "5 min" in a["msg"]
+    assert "redmac" in a["msg"] and "OperatorLab" in a["msg"] and "5 min" in a["msg"]
     assert a["priority"] == 2 and a["sid"] == "op-sid"
 
 
@@ -182,12 +182,12 @@ def test_default_timeout_is_five_minutes_and_env_overrides(ap, monkeypatch):
 
 def test_every_dialog_is_logged(ap):
     ap["stdout"] = "button returned:, gave up:true\n"
-    fleet._ask_approval("Create persona 'DevBot'?", 300, kind="create_persona")
+    fleet._ask_approval("Create persona 'OperatorLab'?", 300, kind="create_persona")
     ap["stdout"] = "button returned:Allow, gave up:false\n"
     fleet._ask_approval("Allow 'a' to message 'b'?", 300, kind="grant")
     rows = [json.loads(l) for l in ap["log"].read_text().splitlines()]
     assert [r["outcome"] for r in rows] == ["no_answer", "allow"]
-    assert rows[0]["kind"] == "create_persona" and rows[0]["machine"] == "studiomac"
+    assert rows[0]["kind"] == "create_persona" and rows[0]["machine"] == "redmac"
     assert rows[1]["kind"] == "grant"
 
 
@@ -200,26 +200,28 @@ def test_mcp_create_persona_reports_no_answer(ap, monkeypatch):
     created = []
     monkeypatch.setattr(fleet, "_create_persona", lambda *a, **k: created.append(a) or {"created": a[0]})
     monkeypatch.setattr(fleet, "_permission_modes", lambda binary="": ["manual", "bypassPermissions"])  # no claude --help
+    monkeypatch.setattr(fleet, "_calling_sender", lambda claimed="": {  # no ps walk from a test
+        "trust": "unverified", "claimed": claimed, "machine": "redmac"})
     monkeypatch.delenv("FLEET_MCP_ONLY", raising=False)
     servers.append(fleet.build_mcp())  # the tools the shim serves
     tools = {t.name: t for t in servers[0]._tool_manager.list_tools()}
     fn = tools["create_persona"].fn
 
     ap["stdout"] = "button returned:, gave up:true\n"
-    out = json.loads(fn(name="DevBot", cwd="/tmp/x", sender="operator"))
+    out = json.loads(fn(name="OperatorLab", cwd="/tmp/x", sender="operator"))
     assert out["outcome"] == "no_answer" and "denied" not in out["error"]
     assert created == []
 
     ap["stdout"] = "button returned:Deny, gave up:false\n"
-    out = json.loads(fn(name="DevBot", cwd="/tmp/x", sender="operator"))
+    out = json.loads(fn(name="OperatorLab", cwd="/tmp/x", sender="operator"))
     assert out == {"error": "user denied persona creation", "outcome": "deny"}
     assert created == []
 
     ap["stdout"] = "button returned:Allow, gave up:false\n"
-    out = json.loads(fn(name="DevBot", cwd="/tmp/x", sender="operator"))
-    assert out == {"created": "DevBot"} and len(created) == 1
+    out = json.loads(fn(name="OperatorLab", cwd="/tmp/x", sender="operator"))
+    assert out == {"created": "OperatorLab"} and len(created) == 1
 
-    # request_grant asks only when the owner has switched messaging back to per-pair grants.
+    # request_grant asks only when Casey has switched messaging back to per-pair grants.
     grant = tools["request_grant"].fn
     monkeypatch.setattr(fleet, "_fleet_messaging", lambda: "grants")
     ap["stdout"] = "button returned:, gave up:true\n"
@@ -301,7 +303,7 @@ def test_app_answer_resolves_and_closes_the_dialog(ap, br, decision):
     assert br.resolved == {"outcome": decision, "via": "app", "device": {"id": "d1", "name": "iPhone"}}
     reg = br.calls[0]["body"]
     assert reg["kind"] == "create_persona" and reg["title"] == "create persona X"
-    assert reg["machine"] == "studiomac" and reg["requested_by"] == "operator" and reg["timeout"] == 60
+    assert reg["machine"] == "redmac" and reg["requested_by"] == "operator" and reg["timeout"] == 60
     assert fleet._confirm  # unchanged wrapper still present
 
 
@@ -365,17 +367,18 @@ def test_app_answer_while_dialog_cannot_show(ap, br):
 def test_bridge_down_is_dialog_only_as_before(ap, br):
     br.down = True
     ap["stdout"] = "button returned:Allow, gave up:false\n"
-    res = fleet._ask_approval("Create persona 'DevBot'?", 300)
+    res = fleet._ask_approval("Create persona 'OperatorLab'?", 300)
     assert res["outcome"] == "allow" and res["via"] == "dialog" and res["app"] is False
     assert [c["path"] for c in br.calls] == ["/api/approvals/register"]  # no wait, no resolved
-    assert ap["alerts"][0]["msg"].startswith("Approval needed on studiomac's screen (5 min to answer)")
+    assert ap["alerts"][0]["msg"].startswith("Approval needed on redmac's screen (5 min to answer)")
     ap["stdout"] = "button returned:, gave up:true\n"
     err = fleet._approval_error("persona creation", fleet._ask_approval("q", 300))
-    assert "dialog on studiomac's screen" in err["error"]
+    assert "dialog on redmac's screen" in err["error"]
 
 
 def test_bridge_restart_mid_request_leaves_the_dialog(ap, br, monkeypatch):
-    """The bridge forgot the request (restart): fleet stops polling and the dialog decides."""
+    """The bridge forgot the request (restart): fleet registers it again (same id and nonce,
+    the time left) and keeps polling; the dialog still decides when clicked."""
     import urllib.error
     real = br.__call__
 
@@ -388,14 +391,100 @@ def test_bridge_restart_mid_request_leaves_the_dialog(ap, br, monkeypatch):
     ap["stdout"], ap["delay"] = "button returned:Allow, gave up:false\n", 0.6
     res = fleet._ask_approval("q", 60)
     assert res["outcome"] == "allow" and res["via"] == "dialog"
-    assert sum("/wait" in c["path"] for c in br.calls) == 1
+    regs = [c["body"] for c in br.calls if c["path"] == "/api/approvals/register"]
+    assert len(regs) >= 2 and len({r["id"] for r in regs}) == 1 and len({r["nonce"] for r in regs}) == 1
+    assert 10 <= regs[1]["timeout"] <= 60 and regs[0]["screen"] is True
+
+
+def test_a_bridge_restart_brings_the_app_only_card_back_and_a_tap_still_counts(ap, br, monkeypatch):
+    """2026-11-30: an auto-deploy restarted the bridge 27 minutes into the operator's clear card;
+    fleet gave up at once and logged "no answer". Now the card is registered again and a tap on
+    it after the restart decides."""
+    import urllib.error
+    real, forgot = br.__call__, {"n": 0}
+
+    def restart_once(base, method, path, body=None, nonce="", timeout=5):
+        if "/wait" in path and forgot["n"] == 0:
+            forgot["n"] += 1
+            raise urllib.error.HTTPError(base + path, 404, "Not Found", {}, None)
+        return real(base, method, path, body, nonce, timeout)
+    monkeypatch.setattr(fleet, "_approval_http", restart_once)
+    t, out = _ask_in_thread("q", 60, kind="self_clear", screen_dialog=False)
+    assert _wait_for(lambda: sum(c["path"] == "/api/approvals/register" for c in br.calls) == 2)
+    br.tap("deny")
+    t.join(5)
+    assert out["outcome"] == "deny" and out["via"] == "app"
+    assert br.calls[0]["body"]["screen"] is False, "the card must not claim a dialog on the Mac"
+    assert ap["procs"] == [], "no dialog on any screen"
+    row = json.loads(ap["log"].read_text().splitlines()[-1])
+    assert row["reregistered"] == 1
+
+
+def test_an_answer_given_by_voice_settles_it_and_closes_the_card(ap, br):
+    box = {}
+    t, out = _ask_in_thread("q", 60, kind="self_clear", screen_dialog=False,
+                            external=lambda: box.get("v"))
+    assert _wait_for(lambda: br.id)
+    box["v"] = {"decision": "allow", "by": "Casey by voice"}
+    t.join(5)
+    assert out["outcome"] == "allow" and out["via"] == "voice" and out["device"] is None
+    assert br.resolved == {"outcome": "allow", "via": "voice", "device": None}
+    assert json.loads(ap["log"].read_text().splitlines()[-1])["answered_via"] == "voice"
+
+
+def test_a_card_that_ends_early_does_not_claim_the_full_wait(ap, br, monkeypatch):
+    real = br.__call__
+
+    def expired(base, method, path, body=None, nonce="", timeout=5):
+        if "/wait" in path:
+            return {"state": "expired"}
+        return real(base, method, path, body, nonce, timeout)
+    monkeypatch.setattr(fleet, "_approval_http", expired)
+    res = fleet._ask_approval("q", 600, screen_dialog=False)
+    assert res["outcome"] == "no_answer" and "ended after" in res["detail"] and "600 s" in res["detail"]
 
 
 def test_alert_says_open_the_app_when_the_bridge_has_it(ap, br):
     ap["stdout"] = "button returned:Deny, gave up:false\n"
-    fleet._ask_approval("Create persona 'DevBot'?", 300)
+    fleet._ask_approval("Create persona 'OperatorLab'?", 300)
     m = ap["alerts"][0]["msg"]
-    assert "Open Agent Operator to answer" in m and "studiomac" in m and "5 min" in m
+    assert "Open Agent Operator to answer" in m and "redmac" in m and "5 min" in m
+    # the alert names the app's card, so the phone raises that card instead of a text banner
+    assert ap["alerts"][0]["approval"] == br.id and br.id
+
+
+def test_alert_names_no_card_when_the_bridge_is_down(ap):
+    ap["stdout"] = "button returned:Deny, gave up:false\n"
+    fleet._ask_approval("q", 60)
+    assert ap["alerts"][0]["approval"] == ""
+
+
+def test_create_persona_names_the_calling_session_not_unknown(ap, monkeypatch):
+    """2026-12-03: the operator called create_persona without `sender` and the approval said
+    "(requested by 'unknown')". The fleet knows the calling session: it names it; with nobody
+    known the clause is left out."""
+    fastmcp = pytest.importorskip("mcp.server.fastmcp")
+    servers = []
+    monkeypatch.setattr(fastmcp.FastMCP, "run", lambda self, *a, **k: servers.append(self))
+    monkeypatch.setattr(fleet, "_permission_modes", lambda binary="": ["manual", "bypassPermissions"])
+    monkeypatch.delenv("FLEET_MCP_ONLY", raising=False)
+    asked = []
+    monkeypatch.setattr(fleet, "_ask_approval", lambda q, *a, **k: asked.append((q, k)) or
+                        {"outcome": "deny", "machine": "redmac", "timeout": 300, "detail": ""})
+    servers.append(fleet.build_mcp())
+    fn = {t.name: t for t in servers[0]._tool_manager.list_tools()}["create_persona"].fn
+
+    monkeypatch.setattr(fleet, "_calling_sender", lambda claimed="": {
+        "trust": "verified", "session_id": "op-sid", "name": "operator", "machine": "redmac"})
+    fn(name="ZestStuff", cwd="/tmp/x")
+    assert "(requested by 'operator')" in asked[-1][0] and asked[-1][1]["requested_by"] == "operator"
+
+    monkeypatch.setattr(fleet, "_calling_sender", lambda claimed="": {
+        "trust": "unverified", "claimed": claimed, "machine": "redmac"})
+    fn(name="ZestStuff", cwd="/tmp/x")
+    assert "requested by" not in asked[-1][0] and "unknown" not in asked[-1][0]
+    fn(name="ZestStuff", cwd="/tmp/x", sender="cron")
+    assert "(requested by 'cron (unverified)')" in asked[-1][0]
 
 
 def test_log_fields_and_the_nonce_stays_secret(ap, br):
@@ -422,9 +511,9 @@ def test_log_fields_and_the_nonce_stays_secret(ap, br):
 def test_approvals_url_defaults(ap, monkeypatch, tmp_path):
     monkeypatch.delenv("FLEET_APPROVALS_URL")
     monkeypatch.setattr(fleet, "_fleet_config", lambda: {})
-    monkeypatch.setattr(fleet, "_operator_cfg", lambda: {"machine": "studiomac"})
+    monkeypatch.setattr(fleet, "_operator_cfg", lambda: {"machine": "redmac"})
     assert fleet._approvals_url() == "http://127.0.0.1:8010"
-    monkeypatch.setattr(fleet, "_operator_cfg", lambda: {"machine": "workmac"})
+    monkeypatch.setattr(fleet, "_operator_cfg", lambda: {"machine": "bluemac"})
     monkeypatch.setattr(fleet, "_json_file", lambda p: {"bridge_url": "https://op.example:8444/"})
     assert fleet._approvals_url() == "https://op.example:8444"
     monkeypatch.setattr(fleet, "_fleet_config", lambda: {"approvals_url": "off"})
@@ -491,11 +580,11 @@ def test_end_to_end_with_the_real_bridge(ap, real_bridge):
     base, app = real_bridge["base"], real_bridge["app"]
     _, token = app.state.devices.add("iPhone")
     ap["block"] = True
-    t, out = _ask_in_thread("Create persona 'DevBot'?", 60, kind="create_persona",
-                            title="create persona DevBot")
+    t, out = _ask_in_thread("Create persona 'OperatorLab'?", 60, kind="create_persona",
+                            title="create persona OperatorLab")
     assert _wait_for(lambda: _http(base, "GET", "/api/approvals")[1]["approvals"])
     pend = _http(base, "GET", "/api/approvals")[1]["approvals"][0]
-    assert pend["title"] == "create persona DevBot" and "nonce" not in json.dumps(pend)
+    assert pend["title"] == "create persona OperatorLab" and "nonce" not in json.dumps(pend)
     # A forged answer: no token, then a wrong one. Neither decides anything.
     assert _http(base, "POST", f"/api/approvals/{pend['id']}/answer", {"decision": "allow"})[0] == 401
     assert _http(base, "POST", f"/api/approvals/{pend['id']}/answer", {"decision": "allow"},
@@ -542,11 +631,11 @@ def test_first_pairing_end_to_end_then_the_phone_answers(ap, real_bridge):
 
     async def ask(kind, title, question, requested_by, timeout):
         return await asyncio.to_thread(fleet._ask_approval, question, timeout, kind, title, requested_by)
-    app.state.pairing = devices.Pairing(app.state.devices, ask, machine="studiomac")
+    app.state.pairing = devices.Pairing(app.state.devices, ask, machine="redmac")
     # The dialog stays open for a moment (someone walks to the Mac), then Allow is clicked.
     ap["delay"], ap["stdout"] = 0.6, "button returned:Allow, gave up:false\n"
     code, p = _http(base, "POST", "/api/devices/pair", {"name": "iPhone"})
-    assert code == 202 and p["first"] is True and p["machine"] == "studiomac" and len(p["code"]) == 4
+    assert code == 202 and p["first"] is True and p["machine"] == "redmac" and len(p["code"]) == 4
     hdr = {"X-Pair-Claim": p["claim"]}
     assert _wait_for(lambda: ap["procs"])
     script = ap["procs"][0].args[-1]
@@ -565,7 +654,7 @@ def test_first_pairing_end_to_end_then_the_phone_answers(ap, real_bridge):
     assert token not in ap["log"].read_text() and token not in (ap["log"].parent.parent / "devices.json").read_text()
     # Now a fleet approval: the paired phone answers it and the Mac's dialog is closed.
     ap["delay"], ap["block"], ap["stdout"] = 0, True, ""
-    t, out = _ask_in_thread("Create persona 'TrailBot'?", 60, kind="create_persona", title="create persona TrailBot")
+    t, out = _ask_in_thread("Create persona 'Garden'?", 60, kind="create_persona", title="create persona Garden")
     assert _wait_for(lambda: _http(base, "GET", "/api/approvals")[1]["approvals"])
     (pend,) = _http(base, "GET", "/api/approvals")[1]["approvals"]
     assert _http(base, "POST", f"/api/approvals/{pend['id']}/answer", {"decision": "deny"},
@@ -589,7 +678,7 @@ def test_first_pairing_end_to_end_then_the_phone_answers(ap, real_bridge):
 
 
 def test_a_python_without_ca_certs_still_verifies_with_the_system_bundle(monkeypatch, tmp_path):
-    """workmac's fleet MCP runs on a Python with no CA bundle: its HTTPS call to the bridge
+    """bluemac's fleet MCP runs on a Python with no CA bundle: its HTTPS call to the bridge
     failed verification and approvals there stayed dialog-only. It now retries with macOS's
     bundle, and only for a certificate failure; other errors pass through untouched."""
     import ssl
@@ -689,28 +778,28 @@ def _all_macs_popen(monkeypatch, remote_reply, remote_delay=0.2):
 
 
 def test_pairing_dialog_opens_on_every_mac_and_any_screen_can_allow(ap, monkeypatch):
-    """The user is rarely at the Mac that runs the bridge. With all_macs the same dialog opens on
+    """He is rarely at the Mac that runs the bridge. With all_macs the same dialog opens on
     every Mac in hosts.json over ssh; a click on any screen answers and the others close."""
-    monkeypatch.setattr(fleet, "_hosts", lambda: {"workmac": {"ssh": "workmac@workmac"},
-                                                  "studiomac": {"ssh": "self"}})
-    made = _all_macs_popen(monkeypatch, json.dumps({"outcome": "allow", "machine": "workmac"}))
+    monkeypatch.setattr(fleet, "_hosts", lambda: {"bluemac": {"ssh": "bluemac@bluemac"},
+                                                  "redmac": {"ssh": "self"}})
+    made = _all_macs_popen(monkeypatch, json.dumps({"outcome": "allow", "machine": "bluemac"}))
     res = fleet._ask_approval("Pair iPhone with code 4821? It's \"his\".", 60, kind="pair_device",
                               title="pair device iPhone, code 4821", all_macs=True)
     assert res["outcome"] == "allow" and res["via"] == "dialog"
-    assert res["detail"] == "allowed on workmac's screen"
+    assert res["detail"] == "allowed on bluemac's screen"
     (ssh,) = made["ssh"]  # this Mac is not asked over ssh
-    assert ssh.args[:1] == ["ssh"] and "workmac@workmac" in ssh.args
+    assert ssh.args[:1] == ["ssh"] and "bluemac@bluemac" in ssh.args
     assert "gui-dialog 60 " in ssh.args[-1] and "4821" in ssh.args[-1]
     assert made["local"][0].killed.is_set()  # this Mac's own dialog is closed
     assert ssh.stdin.closed
-    assert "any of your Macs' screens (studiomac, workmac)" in ap["alerts"][0]["msg"]
+    assert "any of your Macs' screens (redmac, bluemac)" in ap["alerts"][0]["msg"]
     row = json.loads(ap["log"].read_text().splitlines()[-1])
-    assert row["outcome"] == "allow" and row["answered_via"] == "dialog" and "workmac" in row["detail"]
+    assert row["outcome"] == "allow" and row["answered_via"] == "dialog" and "bluemac" in row["detail"]
 
 
 def test_other_macs_are_asked_only_for_pairing_and_a_dead_mac_changes_nothing(ap, monkeypatch):
-    monkeypatch.setattr(fleet, "_hosts", lambda: {"workmac": {"ssh": "workmac@workmac"}})
-    made = _all_macs_popen(monkeypatch, "ssh: connect to host workmac: Operation timed out")
+    monkeypatch.setattr(fleet, "_hosts", lambda: {"bluemac": {"ssh": "bluemac@bluemac"}})
+    made = _all_macs_popen(monkeypatch, "ssh: connect to host bluemac: Operation timed out")
     ap_local = {"n": 0}
     orig = made  # a normal approval: no ssh at all
     t = threading.Thread(target=lambda: ap_local.update(r=fleet._ask_approval("Create persona 'X'?", 10)), daemon=True)
@@ -753,7 +842,7 @@ def test_gui_dialog_runs_in_the_screen_session_and_cleans_up(ap, monkeypatch, ca
     monkeypatch.setattr(fleet.sys.stdin, "isatty", lambda: True, raising=False)
     fleet.cmd_gui_dialog(["30", "Pair iPhone with code 4821?"])
     out = json.loads(capsys.readouterr().out)
-    assert out["outcome"] == "allow" and out["machine"] == "studiomac"
+    assert out["outcome"] == "allow" and out["machine"] == "redmac"
     assert calls[0][:2] == ["launchctl", "bootstrap"] and calls[0][2].startswith("gui/")
     assert calls[-1][:2] == ["launchctl", "bootout"]
     assert list((ap["log"].parent / "dialogs").iterdir()) == []

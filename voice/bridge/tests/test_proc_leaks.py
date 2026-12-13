@@ -1,7 +1,7 @@
 """A child we stop waiting for (a timeout, a cancel) never leaves open files behind.
 
-Leaked pipes add up: under a soft limit of 256 open files, a run of timeouts on an overloaded Mac
-would leave /api/sessions answering 500 until a restart. Each case here runs a slow
+2026-11-26: the bridge ran out of open files (soft limit 256) after a night of timeouts on an
+overloaded redmac; /api/sessions answered 500 until a restart. Each case here runs a slow
 command 50 times with a short timeout (or a cancel) and counts this process's open files
 before and after. Real processes, no ssh: the ssh and tmux paths run `sleep` in their place."""
 
@@ -58,11 +58,11 @@ def test_ssh_timeout_and_cancel_leave_nothing_open(factory, monkeypatch):
     async def main():
         before = _fds()
         for _ in range(N):
-            assert await remote_mod.ssh("workmac", "x", timeout=0.05) == (124, "ssh timeout")
+            assert await remote_mod.ssh("bluemac", "x", timeout=0.05) == (124, "ssh timeout")
         for _ in range(N):
-            await _cancel_after(remote_mod.ssh("workmac", "x", timeout=10))
+            await _cancel_after(remote_mod.ssh("bluemac", "x", timeout=10))
         for _ in range(N):
-            assert await remote_mod.ssh_bytes("workmac", "x", timeout=0.05, tries=1) is None
+            assert await remote_mod.ssh_bytes("bluemac", "x", timeout=0.05, tries=1) is None
         return _fds() - before
     assert _run(factory, main()) <= SLACK
     assert _children() == 0

@@ -44,7 +44,7 @@ def client(tmp_path, monkeypatch):
 
 def test_large_png_is_downscaled_and_served(client):
     c, _, tmp = client
-    r = c.post("/api/upload?session_id=sess-1", files={"file": ("shelf.png", png(3000, 1500), "image/png")})
+    r = c.post("/api/upload?session_id=sess-1", files={"file": ("board.png", png(3000, 1500), "image/png")})
     assert r.status_code == 200, r.text
     info = r.json()
     assert info["path"].startswith(str((tmp / "uploads" / "sess-1").resolve())) or "/sess-1/" in info["path"]
@@ -80,12 +80,29 @@ def test_send_puts_absolute_paths_in_the_text(client):
     c, sent, _ = client
     a = c.post("/api/upload?session_id=s", files={"file": ("a.png", png(50, 50), "image/png")}).json()
     b = c.post("/api/upload?session_id=s", files={"file": ("notes.txt", b"hello", "text/plain")}).json()
-    r = c.post("/api/sessions/s/send", json={"text": "what is on this shelf label?", "attachments": [a["path"], b["path"]]})
+    r = c.post("/api/sessions/s/send", json={"text": "what is on this board?", "attachments": [a["path"], b["path"]]})
     assert r.status_code == 202
     text = sent[-1][1]
-    assert text.startswith("what is on this shelf label?\n(the owner attached 2 files; read with the Read tool: ")
+    assert text.startswith("what is on this board?\n(Casey attached 2 files; read with the Read tool: ")
     assert a["path"] in text and b["path"] in text
     r = c.post("/api/sessions/s/send", json={"text": "", "attachments": [a["path"]]})  # photo only
-    assert r.status_code == 202 and sent[-1][1].startswith("(the owner attached 1 file;")
+    assert r.status_code == 202 and sent[-1][1].startswith("(Casey attached 1 file;")
     r = c.post("/api/sessions/s/send", json={"text": "x", "attachments": ["/etc/passwd"]})
     assert r.status_code == 400  # only files we stored
+
+
+def test_send_records_which_session_each_upload_went_to(client, tmp_path, monkeypatch):
+    """The fleet's consult tool lets an agent pass on only files the owner sent to it (Dec 8)."""
+    import json
+    import os
+    import stat
+    log = tmp_path / "fleet" / "upload-sends.jsonl"
+    monkeypatch.setenv("FLEETVOICE_UPLOAD_SENDS", str(log))
+    c, sent, _ = client
+    a = c.post("/api/upload?session_id=other", files={"file": ("n.txt", b"hello", "text/plain")}).json()
+    assert c.post("/api/sessions/s/send", json={"text": "look", "attachments": [a["path"]]}).status_code == 202
+    rows = [json.loads(x) for x in log.read_text().splitlines()]
+    assert rows == [{"at": rows[0]["at"], "session": "s", "path": os.path.realpath(a["path"]), "size": 5}]
+    assert stat.S_IMODE(log.stat().st_mode) == 0o600
+    c.post("/api/sessions/s/send", json={"text": "no files"})
+    assert len(log.read_text().splitlines()) == 1  # a send without files writes nothing

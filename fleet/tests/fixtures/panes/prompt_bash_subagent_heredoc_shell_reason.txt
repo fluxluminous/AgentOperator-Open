@@ -1,0 +1,50 @@
+  (async () => {
+    const browser = await chromium.launch({ timeout: 60000, executablePath: "/Us
+ers/sam/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headles
+s-shell-mac-arm64/chrome-headless-shell" });
+    await signIn(browser);
+    for (const [name, c] of Object.entries(CONF)) {
+      const ctx = await browser.newContext(Object.assign({ storageState: STATE }
+, c));
+      await ctx.route("**/api/v1/native/app-events", (r) => r.abort());   // kee
+p Casey's interaction log clean
+      await ctx.route("**/api/person-priority", (r) => r.abort());
+      for (const f of ["app.css", "app.js"]) await ctx.route(new RegExp("/" + f.
+replace(".", "\\.") + "(\\?.*)?$"), (r) => r.fulfill({ status: 200,
+        contentType: f.endsWith(".css") ? "text/css" : "application/javascript",
+ body: fs.readFileSync("/Users/sam/code/DemoBot/app/static/" + f) }));
+      const p = await ctx.newPage();
+      const cdp = await ctx.newCDPSession(p);
+      try {
+        await p.goto(BASE + "/", { waitUntil: "domcontentloaded" });
+        await p.waitForSelector("#list .row", { timeout: 20000 });
+        await p.waitForTimeout(1500);
+        const row = await p.$("#list .row");
+        await row.click();
+        await p.waitForSelector("[data-ctx-pid]", { timeout: 15000 });
+        await p.waitForTimeout(2000);
+        await longPress(p, cdp, await p.$("[data-ctx-pid]"));
+        console.log(name, "header", JSON.stringify(await check(p)));
+        await p.screenshot({ path: path.join(OUT, name + "-header.png") });
+        await p.keyboard.press("Escape"); await p.waitForTimeout(300);
+        const rows = await p.$$("#list .row");
+        await longPress(p, cdp, rows[Math.min(4, rows.length - 1)]);
+        console.log(name, "row", JSON.stringify(await check(p)));
+        await p.screenshot({ path: path.join(OUT, name + "-row.png") });
+      } catch (e) { console.log(name, "ERROR", String(e).slice(0, 300)); }
+      await ctx.close();
+    }
+    await browser.close();
+  })();
+  EOF
+  cp ../ipad-layout-1207/revoke.js . && nice -n 19 node lp.js 2>&1 | tail -20
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+  Claude Code can't be sure it read this command the way the shell will, so it
+  can't rule out a dangerous removal. Read the command, and don't go ahead if
+  you can't tell what it does.
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
+
+ Esc to cancel

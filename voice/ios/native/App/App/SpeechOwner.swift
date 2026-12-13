@@ -7,7 +7,7 @@
 //    not the current one (ENOTOWNER), so a page that missed a revoke cannot sound;
 //  - BgVoice, ActionReply, PTTReplyWatcher and the spoken name cue ask through claim() and check
 //    mayStart() right before each player starts.
-// A start the user asked for stops the holder first (its stop handler), and is told to go only once
+// A start he asked for stops the holder first (its stop handler), and is told to go only once
 // that producer confirmed it is silent (or after a short deadline: a frozen page cannot sound).
 // The native side is the authority whenever the shell runs; the page defers to it.
 //
@@ -96,9 +96,15 @@ final class SpeechOwner {
 
     /// Ask for the floor. done (main thread): go(token), wait(why) or deny(why).
     func claim(_ c: SpeechClaim, done: @escaping (SpeechAnswer) -> Void) {
-        // The own mic is open (OwnMic.swift): an automatic reply waits for the release (asked
-        // again, as for a held floor); what the user asks for still goes.
+        // The own mic is open (OwnMic.swift): an automatic reply waits for his release (asked
+        // again, as for a held floor); what he asks for himself still goes.
         if c.kind == .reply, OwnMicLink.micOpenNow { return DispatchQueue.main.async { done(.wait("own mic open")) } }
+        // The speaker gate (SpeakerGate.swift): his headset went away and he has not chosen the
+        // speaker. The page and BgVoice play through VoiceCore, whose player holds them and tells
+        // the page (audioRouteLost); the other producers (AVAudioPlayer speakers) wait here.
+        if c.who != "page", c.who != "bgvoice", !SpeakerGuard.shared.allows("floor:" + c.who) {
+            return DispatchQueue.main.async { done(.wait("headset gone")) }
+        }
         let v = with { $0.request(c, now: Self.now()) }
         var e: [String: Any] = ["who": c.who, "kind": c.kind.rawValue, "sid": c.sid, "turn": c.turn]
         switch v {
@@ -132,7 +138,7 @@ final class SpeechOwner {
     /// Rule 8 (SpeechOwnerPure.swift): with the app in the background or locked, the holder of an
     /// automatic reply must be heard within mustSoundWithin seconds of its grant, else it loses
     /// the floor: it is stopped (the page is told "revoked" by "silent" and hands the reply to the
-    /// shell's background voice) and refused that reply while away. Once the page
+    /// shell's background voice) and refused that reply while away. 2026-11-12 10:42: the page
     /// held the floor for a reply 40 s behind the lock screen and nothing was heard.
     private func watchSilence(_ token: Int) {
         let wait = with { $0.mustSoundWithin }

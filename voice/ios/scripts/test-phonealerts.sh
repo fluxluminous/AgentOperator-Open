@@ -58,6 +58,39 @@ check(u?.absoluteString == "http://mac.example:8010/api/alerts?since=12.500000",
 check(P.merge(cursor: 10, page: 20) == 20 && P.merge(cursor: 10, page: 5) == 10 && P.merge(cursor: 10, page: nil) == 10
       && P.merge(cursor: 10, page: .nan) == 10, "merge: the cursor only moves forward")
 
+// MARK: Allow and Deny on a permission prompt (2026-12-01)
+let pa = P.parse(["alerts": [["id": "p", "ts": now, "text": "2DBot needs your permission. Tap to answer.", "sid": "s/3", "kind": "prompt"],
+                             ["id": "q", "ts": now, "text": "x", "sid": "", "kind": "prompt"]]])
+check(pa[0].kind == "prompt" && P.wantsPrompt(pa[0]), "prompt: kind parsed, wants the screen")
+check(!P.wantsPrompt(pa[1]) && !P.wantsPrompt(a("x", 1)), "prompt: no session or no kind, the plain alert")
+check(P.sessionPath("s/3", "screen") == "api/sessions/s%2F3/screen", "prompt: session id is one path segment")
+let screen: [String: Any] = ["fingerprint": "fp1", "notice": ["title": "2DBot needs your permission", "body": "Wants to run tests (npm test ...)\nnpm test",
+                                                            "allow": 1, "deny": 3, "fingerprint": "fp1"]]
+let nt = P.notice(screen: screen, sid: "s3")
+check(nt == PromptNotice(sid: "s3", title: "2DBot needs your permission", body: "Wants to run tests (npm test ...)\nnpm test",
+                         allow: 1, deny: 3, fingerprint: "fp1"), "notice: read from the screen")
+check(P.notice(screen: ["fingerprint": "fp1"], sid: "s3") == nil, "notice: none offered, no buttons")
+var stale = screen; stale["fingerprint"] = "fp2"
+check(P.notice(screen: stale, sid: "s3") == nil, "notice: for another prompt than the screen's, no buttons")
+var same = screen; same["notice"] = ["title": "t", "allow": 2, "deny": 2, "fingerprint": "fp1"]
+check(P.notice(screen: same, sid: "s3") == nil, "notice: one option for both buttons, no buttons")
+check(P.notice(screen: nil, sid: "s3") == nil && P.notice(screen: "x", sid: "s3") == nil, "notice: bad screen, no buttons")
+let info = P.userInfo(nt!, alert: "p") as [AnyHashable: Any]
+let pAllow = P.pressed(action: P.allowAction, info: info)
+let pDeny = P.pressed(action: P.denyAction, info: info)
+check(pAllow == P.Pressed(sid: "s3", fingerprint: "fp1", choice: 1, allow: true, who: "2DBot"), "pressed: Allow is the Yes option")
+check(pDeny?.choice == 3 && pDeny?.allow == false, "pressed: Deny is the No option")
+check(P.pressed(action: "com.apple.UNNotificationDefaultActionIdentifier", info: info) == nil, "pressed: a plain tap answers nothing")
+check(P.pressed(action: P.allowAction, info: ["sid": "s3", "allow": 1]) == nil, "pressed: no fingerprint, nothing sent")
+let body = P.answerBody(pAllow!)
+check(body["fingerprint"] as? String == "fp1" && body["choice"] as? Int == 1 && body["via"] as? String == "notification", "answer: the card's request")
+check(P.outcome(pAllow!, status: 200, json: ["taken": true]) == ("2DBot: allowed", "Allowed from the notification.", true), "outcome: allowed")
+check(P.outcome(pDeny!, status: 200, json: ["taken": true]).title == "2DBot: denied", "outcome: denied")
+check(P.outcome(pAllow!, status: 409, json: ["code": "changed"]).body.contains("no longer on the screen") &&
+      !P.outcome(pAllow!, status: 409, json: ["code": "changed"]).sent, "outcome: a stale prompt says nothing was sent")
+check(!P.outcome(pAllow!, status: 0, json: nil).sent && !P.outcome(pAllow!, status: 403, json: nil).sent, "outcome: no Mac or needs the Mac: nothing sent")
+check(P.outcome(pAllow!, status: 200, json: ["taken": false]).sent, "outcome: not taken says to check")
+
 print(fails == 0 ? "PASS (\(n) checks)" : "FAIL \(fails) of \(n)")
 exit(fails == 0 ? 0 : 1)
 SWIFT

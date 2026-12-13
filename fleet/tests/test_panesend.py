@@ -1,6 +1,6 @@
 """panesend: reading a Claude Code pane and the submit policy shared by fleet.py and the
-voice bridge. Pane fixtures are captures (Claude Code 2.1.322, a throwaway session) with ANSI
-codes kept and invented words; nothing private in them."""
+voice bridge. Pane fixtures are real captures (Claude Code 2.1.322, a throwaway session,
+2026-11-11) with ANSI codes kept; nothing private in them."""
 import json
 import sys
 from pathlib import Path
@@ -16,8 +16,8 @@ def pane(name):
 
 
 RULE = "─" * 40
-OURS = "Reply with only the word ok. fixture typed text"
-QUEUED = "Reply with only the word ok. fixture queued while busy"
+OURS = "Answer with just the word yes. sample typed text"
+QUEUED = "Answer with just the word yes. sample queued during work"
 MENU = "\n".join([RULE, " Do you want to proceed?", " ❯ 1. Yes", "   2. No", "", " Esc to cancel"])
 
 
@@ -33,7 +33,7 @@ def test_real_typed_box_is_ours_and_only_ours():
     assert ps.prompt_state(s) == "typed"
     assert ps.box_text(s) == OURS
     assert ps.view(s, OURS).box == "ours"
-    assert ps.view(s, "Something else entirely, typed by the owner").box == "other"
+    assert ps.view(s, "Something else entirely, typed by Casey").box == "other"
 
 
 def test_real_paste_placeholder_counts_as_ours():
@@ -43,8 +43,8 @@ def test_real_paste_placeholder_counts_as_ours():
 
 
 def test_real_auto_mode_pane_with_a_prompt_suggestion_is_empty():
-    # An 80-column pane (auto mode, a titled rule), invented words:
-    # the dim suggestion in the box and the "auto mode on" row under it are not the user's text.
+    # HouseKit on graymac (80 columns, auto mode, a titled rule), 2026-11-11, words scrubbed:
+    # the dim suggestion in the box and the "auto mode on" row under it are not his text.
     s = pane("idle_auto_mode_suggestion")
     assert ps.prompt_state(s) == "empty" and not ps.session_busy(s)
     assert ps.box_text(s) == ""
@@ -153,8 +153,8 @@ def test_transcript_is_enough():
 
 
 def test_lagging_screen_is_never_read_as_delivered():
-    """A slow terminal may not draw our words 1 s after Enter; an older relay called that
-    delivered. Now an empty box we never saw holding our words is no evidence."""
+    """2026-11-11 11:08: the slow terminal had not drawn our words 1 s after Enter; the old
+    relay said delivered. Now an empty box we never saw holding our words is no evidence."""
     seq = [(t / 10, V("empty"), False) for t in range(3, 300, 3)]  # 0.3 .. 29.7 s
     _, acts = run(seq)
     assert set(acts) == {ps.WAIT}
@@ -167,7 +167,7 @@ def test_eaten_enter_is_retried_then_stuck_then_watched():
     assert acts.count(ps.NOT_SUBMITTED) == 1 and acts.count(ps.STUCK) == 1
     assert acts.index(ps.NOT_SUBMITTED) < acts.index(ps.STUCK)
     assert ps.DELIVERED not in acts and sub.stuck and sub.why == "ours"
-    # The owner presses Enter at the Mac: the transcript shows it
+    # Casey presses Enter at the Mac: the transcript shows it
     assert sub.step(60, V("empty"), True) == ps.DELIVERED
 
 
@@ -211,12 +211,12 @@ def test_failed_captures_change_nothing():
     assert set(acts) == {ps.WAIT}
 
 
-# -- exactly ours, and the patient sender (the voice bridge) --------------------------------
+# -- exactly ours, and the patient sender (the voice bridge), 2026-11-19 --------------------
 def test_is_exactly_ignores_case_punctuation_and_wrapping_only():
-    t = "Anything else on the bake list right now? I'm about to close the shop."
-    assert ps.is_exactly("anything else on the bake list right now  I m about to close the shop", t)
-    assert ps.is_exactly("Anything else on the ba ke list right now? I'm about to close the shop.", t)  # wrapped mid-word
-    assert not ps.is_exactly("Anything else on the bake list right now?", t)  # partly drawn
+    t = "Anything we should be doing right now? I'm about to go to bed."
+    assert ps.is_exactly("anything we should be doing right now  I m about to go to bed", t)
+    assert ps.is_exactly("Anything we should be doi ng right now? I'm about to go to bed.", t)  # wrapped mid-word
+    assert not ps.is_exactly("Anything we should be doing right now?", t)  # partly drawn
     assert not ps.is_exactly(t + " and delete the branch", t)  # someone added to it
     assert ps.is_exactly("[Pasted text #1 +3 lines]", t)
     assert not ps.is_exactly("[Pasted text #1 +3 lines] and more", t)

@@ -2,7 +2,7 @@
 
 Why: a hosted session lives only as long as the bridge process. A restart (a deploy) ended
 every one of them, and unless a page was open on it and reattached, it then showed as
-"closed" with no reason ("Spring Issue"). With this file:
+"closed" with no reason (2026-11-11, "Hire Nora"). With this file:
 
   - after a restart the bridge starts again the sessions it was hosting (resume by
     conversation id; nothing is sent into them);

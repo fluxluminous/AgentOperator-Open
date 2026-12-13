@@ -1,10 +1,11 @@
-"""Automatic wakes of the operator are held while the owner is mid-conversation.
+"""Automatic wakes of the operator are held while Casey is mid-conversation (2026-11-25).
 
-The operator must not flood the owner or respond faster than the owner can reply. Each fleet
-message or waiting-on-owner notice used to wake the operator as a new turn while the owner was
-still answering its last question. Now those wakes are held (the messages stay in the inbox)
-while the owner talks to the voice app, just after the owner's own turn with it, or while its
-last question is unanswered, and one wake delivers them all at the next pause. Priority 3 is never
+Casey, to the operator: [the owner's words, omitted]
+
+Each fleet message or waiting-on-Casey notice woke the operator as a new turn while
+he was still answering its last question. Now those wakes are held (the messages stay in the
+inbox) while he talks to the voice app, just after his own turn with it, or while its last
+question is unanswered, and one wake delivers them all when he pauses. Priority 3 is never
 held. Everything here is fake: a fake pane, fake hook log, fake bridge, temp folders."""
 import json
 import time
@@ -19,10 +20,11 @@ REAL_OWNER_RECORDING = fleet._owner_recording
 
 @pytest.fixture()
 def op(rig, monkeypatch):
+    monkeypatch.setenv("FLEET_OWNER_NAME", "Casey")  # the owner's name comes from settings
     fleet._personas()["sid-op"] = {"name": "operator", "pane": "%2", "external": True,
-                                   "cwd": "/w/atlas"}  # the rig's %2 folder (pane guard)
+                                   "cwd": "/w/biz"}  # the rig's %2 folder (pane guard)
     hold_cfg = {}
-    monkeypatch.setattr(fleet, "_operator_cfg", lambda: {"machine": "studiomac",
+    monkeypatch.setattr(fleet, "_operator_cfg", lambda: {"machine": "redmac",
                                                          "persona": "operator",
                                                          "wake_hold": hold_cfg})
     monkeypatch.setattr(fleet, "_operator_sid", lambda: "sid-op")
@@ -39,7 +41,7 @@ def msg(r, age=60.0, pri=1, n=1, sid="sid-op"):
     p.mkdir(exist_ok=True)
     with (p / f"{sid}.jsonl").open("a") as f:
         for i in range(n):
-            f.write(json.dumps({"ts": time.time() - age, "from": "MabelBot", "text": f"m{i}",
+            f.write(json.dumps({"ts": time.time() - age, "from": "ZestFX", "text": f"m{i}",
                                 "priority": pri}) + "\n")
 
 
@@ -72,7 +74,7 @@ def test_dictating_holds_and_one_wake_delivers_everything_when_he_stops(op):
     msg(op, n=2)
     r = fleet._auto_wake("sid-op")
     assert r["status"] == "queued_held" and op["typed"] == []
-    assert r["why"].startswith("The owner is mid-conversation with the operator (the owner is talking")
+    assert r["why"].startswith("Casey is mid-conversation with the operator (he is talking")
     assert "at most 9 minutes" in r["why"] or "at most 10 minutes" in r["why"]
     assert state(op, "sid-op")["hold"]["kind"] == "recording"
     assert state(op, "sid-op")["pending_stop"] is True
@@ -116,7 +118,7 @@ def test_unanswered_question_holds_until_its_cap(op):
     owner_turn(op, ended_ago=120, question=True)  # past after_reply, inside question_max
     msg(op)
     r = fleet._auto_wake("sid-op")
-    assert r["status"] == "queued_held" and "asked them something" in r["why"]
+    assert r["status"] == "queued_held" and "asked him something" in r["why"]
     _release(op)
     (op["d"] / "status.jsonl").unlink()
     owner_turn(op, ended_ago=301, question=True)
@@ -234,7 +236,7 @@ def test_his_prompt_releases_the_hold_and_the_watcher_stops(op, monkeypatch):
     assert "hold" not in s and s["pending_stop"] is False
     rel = holds(op)[-1]
     assert rel["event"] == "release" and rel["n"] == 2 and rel["outcome"] == "delivered with a prompt"
-    (op["d"] / "inbox" / "sid-op.jsonl").unlink()  # the hook delivered them with the owner's prompt
+    (op["d"] / "inbox" / "sid-op.jsonl").unlink()  # the hook delivered them with his prompt
     _release(op)
     sleeps = []
     monkeypatch.setattr(fleet.time, "sleep", lambda x: sleeps.append(x))
@@ -324,7 +326,7 @@ def test_bad_config_values_keep_the_defaults(op):
 def test_other_sessions_are_never_held(op):
     op["rec"]["on"] = True
     owner_turn(op, ended_ago=10, question=True, sid="sid-v")
-    inbox(op)  # designbot, a fresh message
+    inbox(op)  # sketch2cnc, a fresh message
     assert fleet._auto_wake("sid-v") == {"status": "woken"}
     assert fleet._wake_hold("sid-v") == {}
 
@@ -343,9 +345,9 @@ def test_status_value_and_sender_text(op):
     msg(op)
     w = fleet._auto_wake("sid-op")
     text = fleet._wake_status_text(w)
-    assert text.startswith("delivered to inbox, queued (held): The owner is mid-conversation "
+    assert text.startswith("delivered to inbox, queued (held): Casey is mid-conversation "
                            "with the operator")
-    assert "delivered when the owner pauses, at most" in text
+    assert "delivered when he pauses, at most" in text
 
 
 def test_held_messages_are_visible(op):

@@ -78,13 +78,13 @@ async def main():
         last = await c.ev("document.getElementById('statusFlash').textContent")  # momentary, never a transcript line
         check("swipe up: red 'Release to cancel', nothing sent, cancel sound", mid[0] == "Release to cancel" and mid[2] == "cancel" and len(reqs('/send')) == s0 and len(reqs('/api/stt')) == n0 and (await c.ev("__chimes.slice(-1)[0]")) == "cancel" and "Cancelled" in last, [mid[:3], last])
         # 3) swipe down puts the words into the text field
-        await c.ev("window.__sttText='Ask AtlasBot about the overdue list'; document.getElementById('typeInput').value=''; true")
+        await c.ev("window.__sttText='Ask FitBot about the photo timer'; document.getElementById('typeInput').value=''; true")
         s0 = len(reqs('/send'))
         mid = await hold(900, dy=+90, mid=5, during=LBL)
         f = await c.ev("[document.getElementById('typeInput').value, document.activeElement && document.activeElement.id, document.getElementById('typeForm').classList.contains('drop-target')]")
-        check("swipe down: field highlighted, text placed in field and focused, nothing sent", mid[0] == "Release for text" and mid[3] and f == ["Ask AtlasBot about the overdue list", "typeInput", False] and len(reqs('/send')) == s0, [mid[:4], f])
+        check("swipe down: field highlighted, text placed in field and focused, nothing sent", mid[0] == "Release for text" and mid[3] and f == ["Ask FitBot about the photo timer", "typeInput", False] and len(reqs('/send')) == s0, [mid[:4], f])
         # 4) spoken cancel phrase at the end drops the utterance
-        await c.ev("window.__sttText='Tell TrailBot the quote is fine. Scratch that.'; true")
+        await c.ev("window.__sttText='Tell DeskBot the quote is fine. Scratch that.'; true")
         s0 = len(reqs('/send')); await c.ev("__chimes.length=0; true")
         await hold(900)
         last = await c.ev("document.getElementById('statusFlash').textContent")  # momentary, never a transcript line
@@ -102,7 +102,7 @@ async def main():
         msgs = await c.ev("[...document.querySelectorAll('#transcript .msg.user')].map(e=>e.textContent).join('|')")
         check("Cancel button during a hold drops it", vis and len(reqs('/send')) == s0 and "never be sent" not in msgs and await c.ev("!document.getElementById('cancelBtn').classList.contains('show')"), vis)
         # 6) without a swipe it still sends
-        await c.ev("window.__sttText='What is on the bake list'; true")
+        await c.ev("window.__sttText='What is the board status'; true")
         s0 = len(reqs('/send'))
         await hold(900, dy=20)
         check("small movement, release: sends as before", len(reqs('/send')) == s0 + 1, len(reqs('/send')) - s0)

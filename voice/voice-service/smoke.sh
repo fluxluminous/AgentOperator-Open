@@ -20,7 +20,7 @@ tts() { # voice speed format outfile text
 echo "== TTS: 20 calls"
 VOICES=(am_michael af_heart am_adam af_bella am_echo af_nicole am_michael af_sky am_puck am_michael)
 SPEEDS=(1.0 1.5)
-TEXT="Hello, this is a quick voice check. Everything looks good on the floor."
+TEXT="Hello there, this is a quick voice check. Everything looks good on the floor."
 pass=0; n=0; michael1_ok=0; michael1_n=0
 for v in "${VOICES[@]}"; do
   for s in "${SPEEDS[@]}"; do
@@ -42,7 +42,7 @@ done
 echo "  TTS passed $pass/$n (am_michael speed 1.0: $michael1_ok/$michael1_n)"
 
 echo "== STT round trip"
-SENT="The quick brown fox jumps over the lazy dog near the river loop."
+SENT="The quick brown fox jumps over the lazy dog near the river bank."
 read -r code t < <(tts af_heart 1.0 wav "$TMP/stt.wav" "$SENT")
 if [ "$code" != "200" ]; then echo "  FAIL: could not synthesize wav (http $code)"; FAIL=1; fi
 resp=$(curl -s -w '\n%{http_code} %{time_total}' -X POST "$BASE/v1/audio/transcriptions" \

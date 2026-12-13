@@ -67,12 +67,13 @@ export function wavBlob(samples, sampleRate = 16000) {
   return new Blob([encodeWav(samples, sampleRate)], { type: "audio/wav" });
 }
 
-// The time a clip at the head of the queue may take to arrive (an overloaded Mac once left the
-// status stuck on "getting audio" while each clip took 7 to 60 s). slowMs: past it the wait is reported (onSlow
+// The time a clip at the head of the queue may take to arrive (2026-11-12, the owner: [the owner's words, omitted]
+// ; the Mac
+// was overloaded and each clip took 7 to 60 s). slowMs: past it the wait is reported (onSlow
 // "slow"). retryMs: ask once more alongside the first ask (a stalled request is rescued; the
 // bridge joins a second ask for the same words to the synthesis already running, so the slow
 // Mac gets no extra work). skipMs: give up on the clip (both asks aborted), the sentence stays
-// unheard and the next one plays. Time paused by the user does not count.
+// unheard and the next one plays. Time paused by him does not count.
 export const CLIP_BUDGET = { slowMs: 3000, retryMs: 8000, skipMs: 16000 };
 // After this many clips in a row given up as slow, the rest of what is queued is dropped
 // unheard too (the replies stay outlined to replay), so a Mac that has stopped making audio
@@ -95,7 +96,20 @@ export function stalledReason() {
  * {again: true} for the budget's second ask of a clip still being made.
  */
 export class SpeechQueue {
-  constructor({ fetchAudio, prefetch = 2, prefetchChars = Infinity, onChange = () => {}, onError = () => {}, onPlay = () => {}, onDone = () => {}, onStall = () => {}, onSlow = () => {}, budget = CLIP_BUDGET, tickMs = 250, shouldPlay = () => true, gate = null, createAudio = () => new Audio(), rateFor = null }) {
+  constructor({ fetchAudio, prefetch = 2, prefetchChars = Infinity, onChange = () => {}, onError = () => {}, onPlay = () => {}, onDone = () => {}, onStall = () => {}, onSlow = () => {}, budget = CLIP_BUDGET, tickMs = 250, shouldPlay = () => true, skipEarly = null, gate = null, createAudio = () => new Audio(), rateFor = null, onEvent = null, pathNow = null }) {
+    // The spoken log (spokenlog.js; the owner, Dec 10): (stage, item, extra) for every item, as it is
+    // queued, starts to sound and ends (finished, cut, dropped). pathNow(): the code path that is
+    // calling right now (heardagain.js speakPath), asked at a flush or a skip, whose caller is
+    // the reason a clip was cut. Both optional; never allowed to break playback.
+    this.onEvent = onEvent;
+    this.pathNow = pathNow;
+    this.enqueued = 0; // items queued so far (speak() tells "queued" from "refused" by it)
+    // (item) => true when shouldPlay is sure to refuse it (a pure check, no side effects): it is
+    // never synthesized and never waited for. Dec 6, 3:58 PM (OperatorLab, Lightning round): 30
+    // sentences of two older kept replies were each made on the phone, then refused by the forward
+    // gate as they came up, 12.5 s of silence after the name before the reply he came for.
+    this.skipEarly = skipEarly;
+    this.skippedEarly = 0; // count, for the arrival-gap log
     this.budget = budget; // CLIP_BUDGET, or null for no time limit
     this.tickMs = tickMs;
     this.onSlow = onSlow; // (item, stage "slow" | "retry" | "skip" | "drop", ms)
@@ -138,7 +152,7 @@ export class SpeechQueue {
   /** True only while a clip is really sounding: play() went through for the clip the queue is
    * on, the element is not paused or ended, and (HybridAudio) its backend can sound. Busy is
    * not sounding: a clip being fetched, retried, waiting on play(), paused by the lock screen,
-   * paused by the system under us, or on a native engine that is down (the pill
+   * paused by the system under us, or on a native engine that is down (2026-11-10: the pill
    * said "speaking" for all of these). */
   get audible() {
     const a = this.audio;
@@ -158,7 +172,7 @@ export class SpeechQueue {
   /** Call from a user gesture once so mobile browsers allow later playback. */
   unlock() {
     // Never while a clip plays or waits to start: the silent clip replaces its src and the
-    // reply is cut and marked unheard (back from another app, the mic resume
+    // reply is cut and marked unheard (2026-11-09: back from another app, the mic resume
     // ran startHandsFree -> unlockAudio while the pending reply was starting). An element
     // that is playing is unlocked already.
     if (this.playing) return;
@@ -174,7 +188,10 @@ export class SpeechQueue {
 
   enqueue(text, opts = {}, meta = {}) {
     if (!text || !text.trim()) return;
-    this.items.push({ text, opts, meta, promise: null, controller: null });
+    const item = { text, opts, meta, promise: null, controller: null, queuedAt: Date.now() }; // queuedAt: the Lightning round's entering sound holds only words queued after it (roundsound.js roundSoundGapMs)
+    this.items.push(item);
+    this.enqueued++;
+    this._ev("queued", item);
     this._fillPrefetch();
     this.onChange();
     this._pump();
@@ -208,25 +225,37 @@ export class SpeechQueue {
     // fetched while it plays. A reply that starts after the queue went quiet is a fresh start
     // too (_pump clears _warm when the queue runs dry): the phone voice makes clips side by side,
     // so its next sentences asked at once took two to three times longer to make the first one
-    // (client.log over three days: median first audio 1.1 s alone, 3.4 s shared, on a slow day).
-    const limit = Math.min(this.items.length, this._warm ? this.prefetch : 1);
+    // (client.log 2026-11-26 to 28: median first audio 1.1 s alone, 3.4 s shared, on a slow day).
+    const want = this._warm ? this.prefetch : 1;
     let chars = 0;
-    for (let i = 0; i < limit; i++) {
+    for (let i = 0, k = 0; i < this.items.length && k < want; i++) {
       const item = this.items[i];
+      if (this._doomed(item)) continue; // refused when its turn comes: never made, not counted
+      k++;
       // Past the first two, ahead only within a small budget of words (prefetchChars): a reply's
-      // next sentences are already on the phone when the link drops, without
+      // next sentences are already on the phone when the link drops (2026-11-13), without
       // making the Mac's one-at-a-time voice service work far ahead of a scrub.
       chars += String(item.text || "").length;
-      if (i >= 2 && chars > this.prefetchChars) break;
+      if (k > 2 && chars > this.prefetchChars) break;
       if (!item.promise) {
         item.controller = new AbortController();
         item.askedAt = performance.now(); // phonetts.js clipSounded: asked to audible
         // The first clip of a run: nothing was sounding before it. (Not the next sentence asked
         // while the first starts: its wait includes the first one playing.)
-        item.cold = !this.playing && i === 0;
-        item.promise = this.fetchAudio(item.text, item.opts, item.controller.signal);
+        item.cold = !this.playing && k === 1;
+        item.promise = this.fetchAudio(item.text, item.opts, item.controller.signal, undefined, item);
         item.promise.catch(() => {}); // handled when played
       }
+    }
+  }
+
+  /** Will shouldPlay refuse this item (skipEarly)? Never for one it already allowed. */
+  _doomed(item) {
+    if (!this.skipEarly || !item || item.notDoomed) return false;
+    try {
+      return this.skipEarly(item) === true;
+    } catch {
+      return false;
     }
   }
 
@@ -237,6 +266,23 @@ export class SpeechQueue {
     try {
       while (this.items.length && gen === this.generation) {
         const item = this.items[0];
+        if (this._doomed(item)) {
+          // Refused before its clip is made: shouldPlay is asked now (it logs why), not after a
+          // synthesis nobody will hear. Should it allow it after all, it goes on as usual.
+          let ok = true;
+          try {
+            ok = this.shouldPlay(item) !== false;
+          } catch {}
+          if (!ok) {
+            item.controller?.abort();
+            this.items.shift();
+            this.skippedEarly++;
+            item.endWhy ||= "refused-early";
+            this._done(item, false);
+            continue;
+          }
+          item.notDoomed = true;
+        }
         this._fillPrefetch();
         this.playing = item;
         this.onChange();
@@ -246,8 +292,9 @@ export class SpeechQueue {
         } catch (err) {
           if (gen !== this.generation) break;
           // Its audio never came (a failed or stalled fetch): onDone can tell it from a sentence
-          // the owner stopped or skipped (app.js keeps these to resume when the link comes back).
+          // he stopped or skipped (app.js keeps these to resume when the link comes back).
           item.failed = true;
+          item.endWhy ||= err?.code === "ESLOW" ? "slow" : err?.name === "AbortError" ? "aborted" : "no-audio";
           if (err?.name !== "AbortError") this.onError(err, item);
           this.items.shift();
           this._done(item, false);
@@ -263,6 +310,7 @@ export class SpeechQueue {
         } catch {}
         if (!ok) {
           this.items.shift();
+          item.endWhy ||= "refused-at-play";
           this._done(item, false);
           continue;
         }
@@ -275,6 +323,7 @@ export class SpeechQueue {
           if (gen !== this.generation) break;
           if (!allowed) {
             this.items.shift();
+            item.endWhy ||= "no-floor";
             this._done(item, false);
             continue;
           }
@@ -351,7 +400,7 @@ export class SpeechQueue {
           this.onSlow(item, "retry", waited);
           this._setSlow(true);
           const controller = new AbortController();
-          const ask = { controller, promise: this.fetchAudio(item.text, item.opts, controller.signal, { again: true }) };
+          const ask = { controller, promise: this.fetchAudio(item.text, item.opts, controller.signal, { again: true }, item) };
           ask.promise.catch(() => {});
           asks.push(ask);
           watch(ask);
@@ -384,6 +433,7 @@ export class SpeechQueue {
     for (const it of rest) {
       it.controller?.abort(stalledReason());
       it.failed = true; // given up with the slow one, never tried: its audio did not come either
+      it.endWhy ||= "slow-rest";
       this._done(it, false);
     }
     this.onChange();
@@ -392,9 +442,36 @@ export class SpeechQueue {
   _done(item, heard) {
     if (item._doneReported) return;
     item._doneReported = true;
+    // finished: heard to its end; cut: it sounded and stopped early; dropped: it never sounded.
+    this._ev(heard ? "finished" : item.sounded ? "cut" : "dropped", item, heard ? null : { why: item.endWhy || null, path: item.endPath || null });
     try {
       this.onDone(item, heard);
     } catch {}
+  }
+
+  /** One spoken-log event; never breaks playback. */
+  _ev(stage, item, extra = null) {
+    if (!this.onEvent || !item) return;
+    try {
+      this.onEvent(stage, item, extra || {});
+    } catch {}
+  }
+
+  /** The items ending now were ended by this caller (a flush or a skip): why, and the code path
+   * (asked once, only when there is something to mark). */
+  _mark(items, why, explicit) {
+    const todo = items.filter((it) => it && !it._doneReported && !it.endWhy);
+    if (!todo.length) return;
+    let path = null;
+    if (this.pathNow) {
+      try {
+        path = this.pathNow();
+      } catch {}
+    }
+    for (const it of todo) {
+      it.endWhy = explicit ? `${why}:${explicit}` : why;
+      if (path) it.endPath = path;
+    }
   }
 
   _playBlob(blob, gen, item = null) {
@@ -408,6 +485,13 @@ export class SpeechQueue {
       const finish = (natural = false) => {
         if (done) return;
         done = true;
+        if (item) {
+          // How far it got (the spoken log's seconds played), and its length when known.
+          try {
+            item.playedSec = Math.round((Number(a.currentTime) || 0) * 10) / 10;
+            if (Number.isFinite(a.duration)) item.durSec = Math.round(a.duration * 10) / 10;
+          } catch {}
+        }
         if (a._fvOwner === token) a.onended = a.onerror = null;
         if (this.started === item) this.started = null;
         clearInterval(guard);
@@ -422,6 +506,7 @@ export class SpeechQueue {
       a.onended = () => finish(true);
       a.onerror = () => {
         if (gen === this.generation) this.onError(new Error("audio playback failed"), null);
+        if (item) item.endWhy ||= "play-error";
         finish();
       };
       a.src = url;
@@ -450,6 +535,10 @@ export class SpeechQueue {
           started = true;
           if (gen === this.generation) {
             if (!done) this.started = item;
+            if (item && !done) {
+              item.sounded = true;
+              this._ev("started", item);
+            }
             if (!this._warm) {
               this._warm = true;
               this._fillPrefetch();
@@ -460,6 +549,7 @@ export class SpeechQueue {
           started = true;
           // AbortError just means a flush or new src interrupted this clip.
           if (err?.name !== "AbortError" && gen === this.generation) this.onError(err, null);
+          if (item) item.endWhy ||= err?.name === "AbortError" ? "play-aborted" : "play-failed";
           finish();
         });
       };
@@ -496,9 +586,11 @@ export class SpeechQueue {
     if (this.audio && this.playing) this.audio.play().catch(() => {});
   }
 
-  /** Skip the clip that is playing (it counts as not heard); the next one starts. */
-  skip() {
+  /** Skip the clip that is playing (it counts as not heard); the next one starts. why: for the
+   * spoken log (the caller's code path is noted too). */
+  skip(why = null) {
     if (this.playing && this._finishCurrent) {
+      this._mark([this.playing], "skip", why);
       try {
         this.audio.pause();
       } catch {}
@@ -512,9 +604,12 @@ export class SpeechQueue {
     const i = cur ? this.history.lastIndexOf(cur) : this.history.length;
     const prev = this.history[i - 1];
     if (!prev) return false;
-    const copy = (it) => ({ text: it.text, opts: it.opts, meta: { ...it.meta }, promise: null, controller: null });
-    this.items.unshift(copy(prev), ...(cur ? [copy(cur)] : []));
-    if (cur) this.skip();
+    // His press (pressed): never held back as playback going backwards (forwardgate.js).
+    const copy = (it) => ({ text: it.text, opts: it.opts, meta: { ...it.meta, pressed: true }, promise: null, controller: null });
+    const again = [copy(prev), ...(cur ? [copy(cur)] : [])];
+    this.items.unshift(...again);
+    for (const it of again) this._ev("queued", it, { why: "previous" });
+    if (cur) this.skip("previous");
     else this._pump();
     this._fillPrefetch();
     return true;
@@ -527,8 +622,17 @@ export class SpeechQueue {
     return [...(this.playing ? [this.playing] : []), ...rest].map(copy);
   }
 
-  /** Stop playback immediately and drop everything queued. */
-  flush() {
+  /** Stop playback immediately and drop everything queued. why: for the spoken log (the
+   * caller's code path is noted too). */
+  flush(why = null) {
+    this._mark([this.playing, ...this.items], "flush", why);
+    if (this.playing?.sounded && this.audio) {
+      // How far it got, before the element is reset below (the spoken log's seconds played).
+      try {
+        this.playing.playedSec = Math.round((Number(this.audio.currentTime) || 0) * 10) / 10;
+        if (Number.isFinite(this.audio.duration)) this.playing.durSec = Math.round(this.audio.duration * 10) / 10;
+      } catch {}
+    }
     this.generation++;
     this._warm = false;
     this._slowSkips = 0;

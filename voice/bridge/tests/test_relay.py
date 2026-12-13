@@ -28,23 +28,23 @@ MENU = "\n".join([RULE, " Accessing workspace:", "", " ❯ No, exit", "   Yes, I
                   "", " Enter to confirm"])
 
 
-# Shaped like the operator pane: titled rule, no-break space after the
+# Captured from the operator pane (2026-11-08): titled rule, no-break space after the
 # prompt, a spinner above the box, status line and background agent rows below it.
 OPERATOR_TAIL = [
     "\x1b[38;5;244m" + "─" * 63 + " Agent Operator ─",
-    "\x1b[39m❯\xa0\x1b[2mETA on the poster draft\x1b[0m",
+    "\x1b[39m❯\xa0\x1b[2mETA on the router build\x1b[0m",
     "\x1b[38;5;244m" + "─" * 80,
     "\x1b[39m  \x1b[2m\x1b[38;5;246moperator  Fable 5.1  ctx: 12%\x1b[0m",
     "  \x1b[38;5;220m⏵⏵ auto mode on\x1b[38;5;246m · \x1b[38;5;44m2 shells, 1 monitor\x1b[39m",
     "",
     "\x1b[1m  ⏺ main\x1b[0m",
-    "\x1b[38;5;246m  ◯ general-purpose\x1b[39m  \x1b[38;5;246mWaiting for poster render to c…\x1b[39m",
+    "\x1b[38;5;246m  ◯ general-purpose\x1b[39m  \x1b[38;5;246mWaiting for router replay to c…\x1b[39m",
 ]
 OPERATOR_IDLE = "\n".join(["\x1b[38;5;231m⏺\x1b[39m Fix is underway.", ""] + OPERATOR_TAIL)
 OPERATOR_BUSY = "\n".join(["\x1b[38;5;231m⏺\x1b[39m Fix is underway.", "",
                             "\x1b[38;5;246m✻\x1b[39m \x1b[38;5;246mWaiting for 2 background "
                             "agents to finish…\x1b[39m", ""] + OPERATOR_TAIL)
-OPERATOR_TYPED = OPERATOR_IDLE.replace("\x1b[2mETA on the poster draft", "relay te")
+OPERATOR_TYPED = OPERATOR_IDLE.replace("\x1b[2mETA on the router build", "relay te")
 
 
 def test_operator_pane_layout():
@@ -91,26 +91,26 @@ def tool_turn(prompt):
         _u(prompt, promptSource="typed", origin={"kind": "human"}),
         {"type": "attachment"},
         _a("m1", [{"type": "thinking", "thinking": "hm"}], "tool_use"),
-        _a("m1", [{"type": "text", "text": "Let me check the layout."}], "tool_use"),
+        _a("m1", [{"type": "text", "text": "Let me check the board."}], "tool_use"),
         _a("m1", [{"type": "tool_use", "name": "Bash", "input": {}}], "tool_use"),
         _u([{"type": "tool_result", "content": "ok"}]),
         {"type": "assistant", "isSidechain": True,
          "message": {"id": "s1", "stop_reason": "end_turn",
                      "content": [{"type": "text", "text": "subagent chatter"}]}},
-        _a("m2", [{"type": "text", "text": "The layout passed. Two images moved."}], "end_turn"),
+        _a("m2", [{"type": "text", "text": "The board passed. Two vias moved."}], "end_turn"),
         {"type": "system", "subtype": "stop_hook_summary"},
         {"type": "system", "subtype": "turn_duration", "durationMs": 900},
     ]
 
 
 def test_parser_tool_turn_speaks_every_prose_block():
-    p = RelayTurnParser("what is the build status")
+    p = RelayTurnParser("what is the board status")
     acts = []
     for rec in [_u("an older prompt", promptSource="typed", origin={"kind": "human"})] \
-            + tool_turn("what is the build status"):
+            + tool_turn("what is the board status"):
         acts += p.feed(rec)
-    assert acts == [("start",), ("text", "Let me check the layout."), ("tool", "Bash"),
-                    ("text", "The layout passed. Two images moved."), ("end", "done")]
+    assert acts == [("start",), ("text", "Let me check the board."), ("tool", "Bash"),
+                    ("text", "The board passed. Two vias moved."), ("end", "done")]
 
 
 def test_parser_interrupt_ends_turn():
@@ -137,8 +137,8 @@ def test_jsonl_tail_starts_at_end_and_handles_partials(tmp_path):
 AGENTS = [
     {"pid": 887, "cwd": "/h/.agentoperator/operator", "kind": "interactive", "startedAt": 2000,
      "sessionId": "op-live", "name": "Agent Operator", "status": "idle"},
-    {"pid": 1836, "cwd": "/h/code/Design-Bot", "kind": "interactive", "startedAt": 1000,
-     "sessionId": "v2", "name": "DesignBot", "status": "idle"},
+    {"pid": 1836, "cwd": "/h/code/Sketch-to-CNC", "kind": "interactive", "startedAt": 1000,
+     "sessionId": "v2", "name": "Sketch2CNC", "status": "idle"},
 ]
 INFOS = [
     {"session_id": "op-old", "custom_title": "Agent Operator", "cwd": "/h/.agentoperator/operator",
@@ -168,8 +168,8 @@ def test_dedupe_prefers_live_then_attached_then_newest():
         {"session_id": "c", "cwd": "/p", "name": "Other", "live": False, "last_active": 1},
     ]
     assert [r["session_id"] for r in dedupe_rows(rows)] == ["b", "c"]
-    # A relay still attached under the id /clear ended must not hide the live session that
-    # replaced it.
+    # Sketch2CNC, 2026-11-28: a relay still attached under the id /clear ended must not
+    # hide the live session that replaced it.
     rows[0]["attached"] = True
     assert [r["session_id"] for r in dedupe_rows(rows)] == ["b", "c"]
     rows[1]["live"] = False  # neither live: the attached one
@@ -286,7 +286,7 @@ async def test_relay_send_streams_sentences(tmp_path):
     row = next(r for r in roster if r["session_id"] == "relay-1")
     assert row["mode"] == "relay" and row["attachable"]  # protected path ignored for relay
 
-    tid = await m.send("relay-1", "what is the build status\nplease")
+    tid = await m.send("relay-1", "what is the board status\nplease")
     evs = await collect(q, lambda ev, _: ev["type"] == "turn_end")
     delivery = [e["state"] for e in evs if e["type"] == "delivery"]
     assert delivery == ["queued", "typing", "delivered"]
@@ -296,11 +296,11 @@ async def test_relay_send_streams_sentences(tmp_path):
     assert all(e.get("turn_id") == tid for e in evs if "turn_id" in e)
     assert ("tool", "Bash") in [(e["type"], e.get("name")) for e in evs]
     sents = [e["text"] for e in evs if e["type"] == "sentence"]
-    assert sents == ["Let me check the layout.", "The layout passed.", "Two images moved."]
+    assert sents == ["Let me check the board.", "The board passed.", "Two vias moved."]
     assert [e["index"] for e in evs if e["type"] == "sentence"] == [0, 1, 2]
-    assert evs[-1]["text"] == "Let me check the layout.\n\nThe layout passed. Two images moved."
+    assert evs[-1]["text"] == "Let me check the board.\n\nThe board passed. Two vias moved."
     # newline flattened, typed once, then Enter
-    assert tmux.log[0][:3] == ("text", "%9", "what is the build status please")
+    assert tmux.log[0][:3] == ("text", "%9", "what is the board status please")
     assert tmux.log[1] == ("key", "%9", "Enter")
     assert m.sessions["relay-1"].attached
     roster = await m.roster()
@@ -315,7 +315,7 @@ async def test_relay_waits_only_for_typed_text_not_busy(tmp_path):
     tmux = FakeTmux(jsonl, tool_turn, screen=TYPED)
     m = make_mgr(tmp_path, tmux, status="busy")
     q = m.subscribe("relay-1")
-    await m.send("relay-1", "what is the build status")
+    await m.send("relay-1", "what is the board status")
     await asyncio.sleep(1.2)
     assert tmux.log == []  # human text in the box: nothing typed
     tmux.screen = OPERATOR_BUSY  # box empty, session mid-turn: type now, CLI queues it
@@ -325,8 +325,8 @@ async def test_relay_waits_only_for_typed_text_not_busy(tmp_path):
               if e["type"] in ("status", "typed")]
     assert states == [("status", "waiting", None), ("typed", None, True),
                       ("status", "queued", None), ("status", "thinking", None)]
-    assert [e["text"] for e in evs if e["type"] == "sentence"] == ["Let me check the layout.", "The layout passed.",
-                                                                   "Two images moved."]
+    assert [e["text"] for e in evs if e["type"] == "sentence"] == ["Let me check the board.", "The board passed.",
+                                                                   "Two vias moved."]
     await m.shutdown()
 
 
@@ -352,9 +352,9 @@ async def test_relay_queues_sends_one_at_a_time(tmp_path):
 
 
 async def test_next_message_is_typed_while_a_relay_turn_runs(tmp_path):
-    """A phone message sent while the reply to the owner's previous one is still running must not
-    sit in "Sending" until that turn ends. The terminal queues a prompt typed mid-turn, so it
-    is typed at once; both replies still reach the page in order
+    """HouseKit, 2026-11-11: a phone message sent while the reply to his previous one was
+    still running sat in "Sending" until that turn ended (144 s, 79 s). The terminal queues a
+    prompt typed mid-turn, so it is typed at once; both replies still reach the page in order
     under their own turn ids, with their own tools."""
     jsonl = tmp_path / "relay-1.jsonl"
     jsonl.write_text("")
@@ -442,14 +442,14 @@ async def test_relay_times_out_then_reads_late_reply(tmp_path):
     m = make_mgr(tmp_path, tmux, reply_timeout=0.6)
     q = m.subscribe("relay-1")
     tid = await m.send("relay-1", "slow question")
-    # past the timeout nothing is spoken (no "No reply yet" turn); the owner's turn stays open
+    # past the timeout nothing is spoken (no "No reply yet" turn); Casey's turn stays open
     with pytest.raises(asyncio.TimeoutError):
         await collect(q, lambda ev, _: ev["type"] in ("turn_end", "sentence"), timeout=1.5)
     with open(jsonl, "a") as fh:
         fh.write(json.dumps(_a("late", [{"type": "text", "text": "Finally done."}], "end_turn")) + "\n")
         fh.write(json.dumps({"type": "system", "subtype": "turn_duration"}) + "\n")
     late = await collect(q, lambda ev, _: ev["type"] == "turn_end")
-    assert late[-1]["turn_id"] == tid  # the late reply arrives under the owner's turn
+    assert late[-1]["turn_id"] == tid  # the late reply arrives under Casey's turn
     assert [e["text"] for e in late if e["type"] == "sentence"] == ["Finally done."]
     await m.shutdown()
 
@@ -478,9 +478,9 @@ async def test_relay_pane_gone_reports_error(tmp_path):
 
 
 async def test_relay_pane_missed_once_is_not_gone(tmp_path):
-    """One failed pane check (an ssh timeout) must not read as "pane %0 is gone" and fail
-    the message while the session never moved. tmux not listing the pane asks the roster
-    first; the roster still has it there, so the message is typed."""
+    """TideOS, 2026-11-18: one failed pane check (an ssh timeout) read as "pane %0 is gone"
+    failed the message although the session never moved. tmux not listing the pane now
+    asks the roster first; the roster still has it there, so the message is typed."""
     jsonl = tmp_path / "relay-1.jsonl"
     jsonl.write_text("")
     tmux = FakeTmux(jsonl, tool_turn)
@@ -568,7 +568,7 @@ async def test_drain_waits_for_in_flight_relay_turn(tmp_path):
     tmux = FakeTmux(jsonl, tool_turn, delay=0.15)
     m = make_mgr(tmp_path, tmux)
     q = m.subscribe("relay-1")
-    await m.send("relay-1", "what is the build status")
+    await m.send("relay-1", "what is the board status")
     await asyncio.sleep(0.3)
     assert m.busy_sessions() == ["relay-1"]
     res = await m.drain(timeout=10)
@@ -591,30 +591,30 @@ def test_display_names_rule():
     as shown before; else the old default. "source" says which. Everything else is an alias."""
     from app.sessions import display_names, name_collisions
     agents = [
-        {"sessionId": "g", "pid": 1, "cwd": "/h/code/WriterBot", "name": "writerbot-b4"},
+        {"sessionId": "g", "pid": 1, "cwd": "/h/code/SproutBot", "name": "sproutbot-b4"},
         {"sessionId": "o", "pid": 2, "cwd": "/h/.agentoperator/operator", "name": "Agent Operator"},
-        {"sessionId": "f", "pid": 3, "cwd": "/h/code/BakeHQ", "name": "bakehq-69"},
-        {"sessionId": "k", "pid": 4, "cwd": "/h/code/Notes", "name": "notes-7f"},
+        {"sessionId": "f", "pid": 3, "cwd": "/h/code/ZestFX", "name": "zestfx-69"},
+        {"sessionId": "k", "pid": 4, "cwd": "/h/code/Kynk", "name": "kynk-7f"},
         {"sessionId": "d", "pid": 5, "cwd": "/h/code/AgentOperator", "name": "agentoperator-2a",
          "nameSource": "derived"},
     ]
     panes = {"g": "%6", "o": "%0", "f": "%1", "d": "%2"}
-    windows = {"%6": "WriterBot", "%1": "BakeHQ"}  # %0 auto-renamed to "2.1.319": skipped
-    plist = [{"session_id": "old-id", "name": "writerbot", "pane": "%6", "cwd": "/h/code/WriterBot"},
+    windows = {"%6": "SproutBot", "%1": "ZestFX"}  # %0 auto-renamed to "2.1.319": skipped
+    plist = [{"session_id": "old-id", "name": "sproutbot", "pane": "%6", "cwd": "/h/code/SproutBot"},
              {"session_id": "o", "name": "operator", "pane": "%0", "cwd": "/h/.agentoperator/operator"},
-             {"session_id": "d", "name": "DevBot", "pane": "%2", "cwd": "/h/code/AgentOperator"}]
+             {"session_id": "d", "name": "OperatorLab", "pane": "%2", "cwd": "/h/code/AgentOperator"}]
     d = display_names(agents, panes, windows, plist)
     src = {k: (v["name"], v["source"]) for k, v in d.items()}
     # Personas with only Claude's auto name: the persona name, never the auto one.
-    assert src["g"] == ("WriterBot", "persona") and {"writerbot-b4", "writerbot"} <= set(d["g"]["aliases"])
-    assert src["d"] == ("DevBot", "persona") and "agentoperator-2a" in d["d"]["aliases"]
+    assert src["g"] == ("SproutBot", "persona") and {"sproutbot-b4", "sproutbot"} <= set(d["g"]["aliases"])
+    assert src["d"] == ("OperatorLab", "persona") and "agentoperator-2a" in d["d"]["aliases"]
     # A human-set name in Claude wins, persona or not.
     assert src["o"] == ("Agent Operator", "claude") and "operator" in d["o"]["aliases"]
     # Not personas, auto names: what the app showed before (window, else the folder).
-    assert src["f"] == ("BakeHQ", "default") and "bakehq-69" in d["f"]["aliases"]
-    assert src["k"] == ("Notes", "default") and "notes-7f" in d["k"]["aliases"]
+    assert src["f"] == ("ZestFX", "default") and "zestfx-69" in d["f"]["aliases"]
+    assert src["k"] == ("Kynk", "default") and "kynk-7f" in d["k"]["aliases"]
 
-    def one(name, source=None, persona="DevBot", cwd="/h/code/AgentOperator"):
+    def one(name, source=None, persona="OperatorLab", cwd="/h/code/AgentOperator"):
         a = {"sessionId": "d", "pid": 5, "cwd": cwd, "name": name}
         if source:
             a["nameSource"] = source
@@ -623,20 +623,20 @@ def test_display_names_rule():
         return r["name"], r["source"]
     # /rename (or fleet passing --name) flips nameSource to "user": Claude's name wins at once,
     # even one that looks like an auto name or equals the persona name.
-    assert one("DevBot", "user") == ("DevBot", "claude")
+    assert one("OperatorLab", "user") == ("OperatorLab", "claude")
     assert one("Dev Two", "user") == ("Dev Two", "claude")
     assert one("agentoperator-2a", "user") == ("agentoperator-2a", "claude")
     # "derived" is never shown for a persona, whatever it looks like.
-    assert one("some-odd-auto-name", "derived") == ("DevBot", "persona")
-    assert one("", None) == ("DevBot", "persona")
+    assert one("some-odd-auto-name", "derived") == ("OperatorLab", "persona")
+    assert one("", None) == ("OperatorLab", "persona")
     # nameSource not known (an older CLI, an unread file): the pattern decides. Auto =
     # folder or persona name, lowercased, plus "-" and 2 to 4 letters or digits.
-    assert one("agentoperator-2a") == ("DevBot", "persona")
-    assert one("devbot-9c") == ("DevBot", "persona")
+    assert one("agentoperator-2a") == ("OperatorLab", "persona")
+    assert one("operatorlab-9c") == ("OperatorLab", "persona")
     # Not a persona: exactly as before nicknames, even where the folder is spelled differently.
-    assert one("designbot-1f", cwd="/h/code/Design-Bot", persona=None) == ("designbot-1f", "default")
-    assert one("hike-notes-86", "derived", cwd="/h/code/Hike_Notes", persona=None) == ("hike-notes-86", "default")
-    assert one("hike-notes-86", cwd="/h/code/Hike_Notes", persona="Hike") == ("Hike", "persona")
+    assert one("sketchtocnc-1f", cwd="/h/code/Sketch-to-CNC", persona=None) == ("sketchtocnc-1f", "default")
+    assert one("lantern-brain-86", "derived", cwd="/h/code/Lantern_Brain", persona=None) == ("lantern-brain-86", "default")
+    assert one("lantern-brain-86", cwd="/h/code/Lantern_Brain", persona="Lantern") == ("Lantern", "persona")
     assert one("Dev Two") == ("Dev Two", "claude")
     assert one("release-v2") == ("release-v2", "claude")  # not the folder's stem: a human name
     # Not a persona, auto name: the old default (stem with the folder's casing).
@@ -660,32 +660,33 @@ def test_add_name_sources(tmp_path):
 def test_display_names_fallbacks():
     from app.sessions import display_names, name_collisions
     # No name from Claude (an older CLI): the old fallbacks, auto suffix dropped, folder casing.
-    d = display_names([{"sessionId": "k", "pid": 4, "cwd": "/h/code/Notes"}], {}, {}, [])
-    assert d["k"]["name"] == "Notes"
-    rows = [{"session_id": "aaaa1111", "name": "WriterBot", "live": True, "cwd": "/g"},
-            {"session_id": "bbbb2222", "name": "WriterBot", "live": True, "cwd": "/g"},
-            {"session_id": "cccc3333", "name": "WriterBot", "live": False, "cwd": "/g"}]
+    d = display_names([{"sessionId": "k", "pid": 4, "cwd": "/h/code/Kynk"}], {}, {}, [])
+    assert d["k"]["name"] == "Kynk"
+    rows = [{"session_id": "aaaa1111", "name": "SproutBot", "live": True, "cwd": "/g"},
+            {"session_id": "bbbb2222", "name": "SproutBot", "live": True, "cwd": "/g"},
+            {"session_id": "cccc3333", "name": "SproutBot", "live": False, "cwd": "/g"}]
     names = [r["name"] for r in name_collisions(rows)]
-    assert names == ["WriterBot aaaa", "WriterBot bbbb", "WriterBot"]
+    assert names == ["SproutBot aaaa", "SproutBot bbbb", "SproutBot"]
 
 
 def test_roster_uses_display_names_and_keeps_two_live_sessions():
     rows = merge_roster(
-        [{"pid": 1, "cwd": "/h/code/WriterBot", "sessionId": "g1", "name": "writerbot-b4", "startedAt": 2},
-         {"pid": 2, "cwd": "/h/code/WriterBot", "sessionId": "g2", "name": "writerbot-c9", "startedAt": 1}],
+        [{"pid": 1, "cwd": "/h/code/SproutBot", "sessionId": "g1", "name": "sproutbot-b4", "startedAt": 2},
+         {"pid": 2, "cwd": "/h/code/SproutBot", "sessionId": "g2", "name": "sproutbot-c9", "startedAt": 1}],
         [], {}, lambda sid, cwd=None: {"voice": "af_heart", "speed": 1.0}, set(),
         alive_check=lambda p: True, relay_panes={"g1": "%6", "g2": "%9"},
-        display={"g1": {"name": "WriterBot", "aliases": ["WriterBot", "writerbot"]},
-                 "g2": {"name": "WriterBot", "aliases": ["writerbot"]}})
-    assert sorted(r["name"] for r in rows) == ["WriterBot g1", "WriterBot g2"]
-    assert all("WriterBot" in r["aliases"] for r in rows)
+        display={"g1": {"name": "SproutBot", "aliases": ["SproutBot", "sproutbot"]},
+                 "g2": {"name": "SproutBot", "aliases": ["sproutbot"]}})
+    assert sorted(r["name"] for r in rows) == ["SproutBot g1", "SproutBot g2"]
+    assert all("SproutBot" in r["aliases"] for r in rows)
 
 
 async def test_spoken_equals_displayed_for_multi_block_turn(tmp_path):
-    """A reply with prose before a tool call must be spoken whole, not only its last block. Spoken sentences must equal the displayed text."""
+    """Bug 2026-11-08: a reply with prose before a tool call was shown in the transcript
+    but only its last block was spoken. Spoken sentences must equal the displayed text."""
     from app.transcript import read_transcript
-    prompt = "relay the shelf label question to AtlasBot"
-    blocks = ["Good example. Give me the answer and I will pass it to AtlasBot.",
+    prompt = "relay the photo note question to FitBot"
+    blocks = ["Good example. Give me the answer and I will pass it to FitBot.",
               "The grant I can try now.",
               "The grant dialog timed out since you are on your phone. I will default to text."]
 
@@ -720,19 +721,19 @@ async def test_spoken_equals_displayed_for_multi_block_turn(tmp_path):
 
 
 async def test_same_utterance_sent_twice_is_typed_once(tmp_path):
-    """One dictation sent twice (a retry) reaches the terminal once."""
+    """Bug 2026-11-08: one dictation to SproutBot reached the terminal twice."""
     jsonl = tmp_path / "relay-1.jsonl"
     jsonl.write_text("")
     tmux = FakeTmux(jsonl, tool_turn, delay=0.01)
     m = make_mgr(tmp_path, tmux)
     q = m.subscribe("relay-1")
-    t1, t2 = await asyncio.gather(m.send("relay-1", "what is the build status", "utt-1"),
-                                  m.send("relay-1", "what is the build status", "utt-1"))
+    t1, t2 = await asyncio.gather(m.send("relay-1", "what is the board status", "utt-1"),
+                                  m.send("relay-1", "what is the board status", "utt-1"))
     assert t1 == t2
     await collect(q, lambda ev, _: ev["type"] == "turn_end")
     await asyncio.sleep(0.3)
-    assert [x[2] for x in tmux.log if x[0] == "text"] == ["what is the build status"]
-    t3 = await m.send("relay-1", "what is the build status", "utt-2")  # a new recording is fine
+    assert [x[2] for x in tmux.log if x[0] == "text"] == ["what is the board status"]
+    t3 = await m.send("relay-1", "what is the board status", "utt-2")  # a new recording is fine
     assert t3 != t1
     await m.shutdown()
 
@@ -750,22 +751,22 @@ async def test_follower_streams_turns_from_other_sources(tmp_path):
         with open(jsonl, "a") as fh:
             for r in recs:
                 fh.write(json.dumps(r) + "\n")
-    # The owner types through Claude's remote control (a queued human prompt)
-    append(_u("how is the build?", promptSource="queued", origin={"kind": "human"}),
+    # Casey types through Claude's remote control (a queued human prompt)
+    append(_u("how is the board?", promptSource="queued", origin={"kind": "human"}),
            _a("x1", [{"type": "text", "text": "Checking now."}], "tool_use"),
            _a("x1", [{"type": "tool_use", "name": "Bash", "input": {}}], "tool_use"),
            _u([{"type": "tool_result", "content": "ok"}]),
-           _a("x2", [{"type": "text", "text": "The build is fine. Nothing to do."}], "end_turn"),
+           _a("x2", [{"type": "text", "text": "The board is fine. Nothing to do."}], "end_turn"),
            {"type": "system", "subtype": "turn_duration"})
     evs = await collect(q, lambda ev, _: ev["type"] == "turn_end", timeout=5)
     um = [e for e in evs if e["type"] == "user_message"]
-    assert um == [{"type": "user_message", "text": "how is the build?", "source": "remote control", "ts": None}]
+    assert um == [{"type": "user_message", "text": "how is the board?", "source": "remote control", "ts": None}]
     ts = next(e for e in evs if e["type"] == "turn_start")
     assert ts["external"] and ts["source"] == "remote control" and ts["turn_id"].startswith("ext-")
-    assert [e["text"] for e in evs if e["type"] == "sentence"] == ["Checking now.", "The build is fine.", "Nothing to do."]
-    assert evs[-1]["text"] == "Checking now.\n\nThe build is fine. Nothing to do." and evs[-1]["external"]
+    assert [e["text"] for e in evs if e["type"] == "sentence"] == ["Checking now.", "The board is fine.", "Nothing to do."]
+    assert evs[-1]["text"] == "Checking now.\n\nThe board is fine. Nothing to do." and evs[-1]["external"]
     # our own relay turn is reported once, by the relay, not again by the follower
-    await m.send("relay-1", "what is the build status")
+    await m.send("relay-1", "what is the board status")
     evs = await collect(q, lambda ev, _: ev["type"] == "turn_end", timeout=8)
     await asyncio.sleep(1.0)
     extra = []
@@ -776,20 +777,20 @@ async def test_follower_streams_turns_from_other_sources(tmp_path):
     # sources
     assert classify_user({"type": "user", "origin": {"kind": "channel", "server": "plugin:telegram:telegram"},
                           "isMeta": True, "message": {"content": '<channel source="x">hi there</channel>'}}) == ("hi there", "telegram")
-    assert classify_user(_u("[fleet · from WriterBot] status?", promptSource="typed", origin={"kind": "human"}))[1] == "routed"
+    assert classify_user(_u("[fleet · from SproutBot] status?", promptSource="typed", origin={"kind": "human"}))[1] == "routed"
     assert classify_user(_u("hello", promptSource="typed", origin={"kind": "human"}))[1] == "terminal"
     assert classify_user(_u([{"type": "tool_result", "content": "x"}])) == (None, None)
     await m.shutdown()
 
 
 async def test_background_reply_after_a_voice_message_is_a_followup(tmp_path):
-    """The operator's answer to a voice question that comes back as a background turn (a
-    delegated job reporting in) is a follow-up and is spoken."""
+    """Bug 2026-11-08: the operator's answer to Casey's spoken question came back as a
+    background turn (a delegated job reporting in) and was never spoken."""
     jsonl = tmp_path / "relay-1.jsonl"
     jsonl.write_text("")
     m = make_mgr(tmp_path, FakeTmux(jsonl, tool_turn, delay=0.01))
     q = m.subscribe("relay-1")
-    await m.send("relay-1", "what is the build status")  # the user, by voice
+    await m.send("relay-1", "what is the board status")  # Casey, by voice
     await collect(q, lambda ev, _: ev["type"] == "turn_end", timeout=8)
     await asyncio.sleep(0.7)
 
@@ -804,12 +805,12 @@ async def test_background_reply_after_a_voice_message_is_a_followup(tmp_path):
     evs = await collect(q, lambda ev, _: ev["type"] == "turn_end", timeout=5)
     start = next(e for e in evs if e["type"] == "turn_start")
     assert start["external"] and start["source"] == "background" and start["followup"] is True
-    # its receipt counts for the "not seen or heard" flag
+    # its receipt counts for the playback facts note
     tid = start["turn_id"]
     assert m.receipts.data["relay-1"][-1]["turn_id"] == tid and m.receipts.data["relay-1"][-1].get("voice")
     m.receipts.report("relay-1", tid, unheard=[0, 1], seen=False)
-    assert m.receipts.note_for_next("relay-1") == "[the owner has not seen or heard your last reply]"
-    # a second report in the same window: background (once per message of the owner's)
+    assert m.receipts.note_for_next("relay-1").startswith("[Voice: Your last reply was not played to him.")
+    # a second report in the same window: background (once per message of his, 2026-11-26)
     append({"type": "user", "promptSource": "system", "origin": {"kind": "task-notification"},
             "message": {"content": "<task-notification>still going</task-notification>"}},
            _a("y1b", [{"type": "text", "text": "Still waiting on the deploy."}], "end_turn"),
@@ -817,7 +818,7 @@ async def test_background_reply_after_a_voice_message_is_a_followup(tmp_path):
     evs = await collect(q, lambda ev, _: ev["type"] == "turn_end", timeout=5)
     assert next(e for e in evs if e["type"] == "turn_start")["followup"] is False
     assert not any(e["type"] == "sentence" for e in evs) and evs[-1].get("quiet") is True
-    # after the owner talks to it through remote control, background replies are not follow-ups
+    # after Casey talks to it through remote control, background replies are not follow-ups
     append(_u("ok thanks", promptSource="queued", origin={"kind": "human"}),
            {"type": "system", "subtype": "turn_duration"},
            {"type": "user", "promptSource": "system", "origin": {"kind": "task-notification"},
@@ -832,11 +833,11 @@ async def test_background_reply_after_a_voice_message_is_a_followup(tmp_path):
 def test_prompt_absorbed_into_a_busy_turn_is_found():
     """Typed into a busy session, Claude Code can absorb the prompt into the running
     turn as a queued_command attachment; the relay must still find it."""
-    p = RelayTurnParser("okay so one of the trails I am thinking about")
+    p = RelayTurnParser("okay so one of the directions I am considering")
     acts = []
     for rec in [_a("b0", [{"type": "text", "text": "Working on the other thing."}], "tool_use"),
                 {"type": "attachment", "attachment": {"type": "queued_command",
-                                                      "prompt": "Okay, so one of the trails I am thinking about is the river loop"}},
+                                                      "prompt": "Okay, so one of the directions I am considering is X"}},
                 _a("b1", [{"type": "text", "text": "That context helps."}], "end_turn"),
                 {"type": "system", "subtype": "turn_duration"}]:
         acts += p.feed(rec)
@@ -887,6 +888,66 @@ def test_control_compact_types_command(tmp_path):
     err = asyncio.run(go())
     assert ("text", "%9", "/compact", EMPTY) in tmux.log
     assert "unsent text" in err
+
+
+def test_app_clear_marks_the_clear_start_first_and_unmarks_a_refused_one(tmp_path, _no_real_clear_start):
+    """The app's Clear context (F-082): `fleet.py clear-start mark` on the session's Mac BEFORE
+    /clear is typed (who pressed it, its pane), and `unmark` when the clear is refused (unsent
+    text in the box), so no start message follows a clear that did not happen."""
+    import types
+    from app.relay import RelaySession
+    from app.sessions import BridgeError
+
+    class Mgr:
+        def clock(self):
+            return 0.0
+
+    tmux = FakeTmux(tmp_path / "x.jsonl", lambda p: None)
+    s = RelaySession(Mgr(), "sid", str(tmp_path), "n", "%9", tmux)
+    fake = _no_real_clear_start
+    typed_at_mark = []
+    inner = fake.__call__
+
+    async def exec_(target, machine, args, timeout):
+        typed_at_mark.append(len(tmux.log))
+        return await inner(target, machine, args, timeout)
+    ns = types.SimpleNamespace(resolve=lambda x: x, sessions={}, machine="here",
+                               hosts_loader=lambda: {}, _follow_tasks=set())
+
+    async def attach(sid):
+        return s
+
+    async def follow(_s):
+        return True
+    ns.attach, ns._follow_clear = attach, follow
+    ns._clear_start = types.MethodType(SessionManager._clear_start, ns)
+    ctl = types.MethodType(SessionManager.control, ns)
+
+    async def go(monkey):
+        import app.sessions as sm
+        monkey.setattr(sm, "_clear_start_exec", exec_)
+        r = await ctl("sid", "clear", by="Casey's phone")
+        assert r["detail"] == "clear"
+        tmux.screen = TYPED
+        with pytest.raises(BridgeError):
+            await ctl("sid", "clear", by="Casey's phone")
+        await asyncio.sleep(0)
+
+    mp = pytest.MonkeyPatch()
+    try:
+        asyncio.run(go(mp))
+    finally:
+        mp.undo()
+    calls = [c[2] for c in fake.calls]
+    assert calls[0][:3] == ["clear-start", "mark", "sid"]
+    assert calls[0][calls[0].index("--path") + 1] == "app"
+    assert calls[0][calls[0].index("--by") + 1] == "Casey's phone"
+    assert calls[0][calls[0].index("--pane") + 1] == "%9"
+    assert typed_at_mark[0] == 0  # marked before anything was typed
+    assert ("text", "%9", "/clear", EMPTY) in tmux.log
+    assert calls[1][:2] == ["clear-start", "mark"] and calls[2][:3] == ["clear-start", "unmark", "mark2"]
+    assert "unsent text" in calls[2][calls[2].index("--why") + 1]
+    assert len(calls) == 3 and all(c[0] is None and c[1] == "here" for c in fake.calls)  # this Mac
 
 
 def test_permission_mode_of():
@@ -940,9 +1001,9 @@ async def test_relay_follows_clear_to_new_session_in_same_pane(tmp_path):
 
 
 async def test_roster_follows_a_cleared_relay_without_a_send(tmp_path):
-    """/clear gives the pane a new id and no message goes through the app after it. A relay
-    left attached under the old id would show that dead row and not the live session. The
-    roster read itself follows the pane to the new id:
+    """Sketch2CNC, 2026-11-28: /clear gave the pane a new id and no message went through the
+    app after it. The relay stayed attached under the old id, so the list showed that dead
+    row and not the live session. The roster read itself follows the pane to the new id:
     one live row under the new id, its voice kept, the old id resolving to it, nothing typed."""
     jsonl = tmp_path / "relay-1.jsonl"
     jsonl.write_text("")
@@ -1036,7 +1097,7 @@ async def test_send_to_dead_session_id_rebinds_via_persona_pane(tmp_path):
         return {"relay-2": "%9"}
     m.agents_fetcher, m.pane_finder = agents, panes
     q = m.subscribe("old-sid")
-    await m.send("old-sid", "rye count?")
+    await m.send("old-sid", "firmware?")
     evs = await collect(q, lambda ev, _: ev["type"] == "turn_end", timeout=8)
     reb = next(e for e in evs if e["type"] == "rebound")
     assert reb["session_id"] == "relay-2" and "restarted" in reb["message"]
@@ -1046,9 +1107,128 @@ async def test_send_to_dead_session_id_rebinds_via_persona_pane(tmp_path):
     await m.shutdown()
 
 
+# 2026-12-04, 6:20 PM: tmux's server restarted and numbered panes from %0 again. CoinBot's
+# relay had lived in %4, PlannerBot now ran in %4, and the bridge linked CoinBot to PlannerBot by
+# the pane number alone. Three of his messages for CoinBot went to PlannerBot.
+def _two_agents(tmp_path):
+    profit, planner = tmp_path / "CoinProjects", tmp_path / "PlannerBot"
+    profit.mkdir(exist_ok=True)
+    planner.mkdir(exist_ok=True)
+    return str(profit), str(planner)
+
+
+async def test_tmux_restart_never_links_one_agent_to_another(tmp_path):
+    profit, planner = _two_agents(tmp_path)
+    jsonl = tmp_path / "relay-1.jsonl"
+    jsonl.write_text("")
+    tmux = FakeTmux(jsonl, tool_turn)
+    m = make_mgr(tmp_path, tmux)
+    m.persona_loader = lambda: [{"session_id": "profit-old", "name": "CoinBot", "pane": "%9", "cwd": profit},
+                                {"session_id": "planner-new", "name": "PlannerBot", "pane": "%9", "cwd": planner}]
+
+    async def agents():  # PlannerBot now holds %9; CoinBot came back in another pane
+        return [{"pid": os.getpid(), "cwd": planner, "kind": "interactive", "startedAt": 2,
+                 "sessionId": "planner-new", "name": "PlannerBot", "status": "idle"},
+                {"pid": os.getpid() + 1, "cwd": profit, "kind": "interactive", "startedAt": 2,
+                 "sessionId": "profit-new", "name": "CoinBot", "status": "idle"}]
+
+    async def panes(a, own):
+        return {"planner-new": "%9", "profit-new": "%12"}
+    m.agents_fetcher, m.pane_finder = agents, panes
+    import types as _t
+    ghost = _t.SimpleNamespace(session_id="profit-old", pane="%9", cwd=profit)
+    assert await m.find_successor(ghost, await agents()) is None
+    assert await m.dead_sid_successor("profit-old", await agents()) is None
+    # A ghost whose folder is unknown follows nothing at all, whatever the pane says.
+    assert await m.find_successor(_t.SimpleNamespace(session_id="x", pane="%9", cwd=""), await agents()) is None
+    # Same folder but the registry names a different persona: not followed either.
+    m.persona_loader = lambda: [{"session_id": "profit-old", "name": "CoinBot", "cwd": profit},
+                                {"session_id": "planner-new", "name": "PlannerBot", "cwd": profit}]
+
+    async def same_folder():
+        return [{"pid": os.getpid(), "cwd": profit, "kind": "interactive", "startedAt": 2,
+                 "sessionId": "planner-new", "name": "PlannerBot", "status": "idle"}]
+    assert await m.find_successor(ghost, await same_folder()) is None
+    assert m.resolve("profit-old") == "profit-old" and "profit-old" not in m.aliases
+    await m.shutdown()
+
+
+async def test_same_agent_restarted_in_its_pane_is_still_followed(tmp_path):
+    """A genuine restart: same folder, same pane, a new session id. Followed, and the quiet
+    line names the agent instead of "Operator"."""
+    profit, _ = _two_agents(tmp_path)
+    jsonl = tmp_path / "relay-1.jsonl"
+    jsonl.write_text("")
+    tmux = FakeTmux(jsonl, tool_turn)
+    m = make_mgr(tmp_path, tmux)
+    m.persona_loader = lambda: [{"session_id": "profit-old", "name": "CoinBot", "pane": "%9", "cwd": profit}]
+    m.personas_path = tmp_path / "personas.json"
+
+    async def agents():
+        return [{"pid": os.getpid(), "cwd": profit, "kind": "interactive", "startedAt": 2,
+                 "sessionId": "profit-new", "name": "CoinBot", "status": "idle"}]
+
+    async def panes(a, own):
+        return {"profit-new": "%9"}
+    m.agents_fetcher, m.pane_finder = agents, panes
+    q = m.subscribe("profit-old")
+    s = await m.attach("profit-old")
+    assert s.session_id == "profit-new" and m.resolve("profit-old") == "profit-new"
+    ev = await collect(q, lambda ev, _: ev["type"] == "rebound")
+    assert ev[-1]["message"] == "CoinBot restarted; reconnecting"
+    await m.shutdown()
+
+
+async def test_bad_saved_link_is_dropped_at_load(tmp_path, monkeypatch, caplog):
+    """followed.json kept CoinBot -> PlannerBot across bridge restarts. At load, a link whose
+    two ends are known to be different agents is dropped (one log line each) and the file
+    rewritten; links within one agent stay. A transcript's folder counts as where it lived."""
+    import logging
+    import app.sessions as sessions_mod
+    profit, planner = _two_agents(tmp_path)
+    projects = tmp_path / "projects"
+    (projects / sessions_mod.folder_key(profit)).mkdir(parents=True)
+    (projects / sessions_mod.folder_key(profit) / "profit-older.jsonl").write_text("")
+    monkeypatch.setattr(sessions_mod, "CLAUDE_PROJECTS", projects)
+    monkeypatch.setattr(sessions_mod, "personas", lambda: [
+        {"session_id": "profit-live", "name": "CoinBot", "cwd": profit},
+        {"session_id": "planner-live", "name": "PlannerBot", "cwd": planner}])
+    cfg = tmp_path / "cfg"
+    cfg.mkdir()
+    (cfg / "followed.json").write_text(json.dumps({"aliases": {
+        "profit-live": "planner-live",   # the bad rebind
+        "profit-older": "planner-live",  # the bad chain update (folder known by its transcript)
+        "unknown-old": "profit-live"}}))  # nothing says otherwise: kept
+    caplog.set_level(logging.WARNING, logger="fleetvoice.sessions")
+    m = make_mgr(tmp_path, FakeTmux(tmp_path / "x.jsonl", tool_turn))
+    assert m.aliases == {"unknown-old": "profit-live"}
+    assert json.loads((cfg / "followed.json").read_text())["aliases"] == {"unknown-old": "profit-live"}
+    assert sum("dropped saved link" in r.getMessage() for r in caplog.records) == 2
+    await m.shutdown()
+
+
+async def test_alias_chains_stay_within_one_agent(tmp_path):
+    """_announce_rebind carries older links onto the new id only for the same agent, and
+    never links two different agents itself."""
+    profit, planner = _two_agents(tmp_path)
+    m = make_mgr(tmp_path, FakeTmux(tmp_path / "x.jsonl", tool_turn))
+    m.persona_loader = lambda: []
+    m.personas_path = tmp_path / "personas.json"
+    m.pane_history.update({"p1": ("%4", profit), "p2": ("%4", profit), "c1": ("%7", planner)})
+    m.aliases.update({"p0": "p1", "c0": "p1"})  # c0 -> p1 is an old bad link
+    m.pane_history["p0"] = ("%4", profit)
+    m.pane_history["c0"] = ("%7", planner)
+    m._announce_rebind("p1", "p2", "%4", profit)
+    assert m.resolve("p0") == "p2" and m.aliases["p1"] == "p2"
+    assert "c0" not in m.aliases  # not carried onto CoinBot
+    m._announce_rebind("p2", "c1", "%4", planner)  # CoinBot -> PlannerBot: refused
+    assert m.resolve("p0") == "p2" and "p2" not in m.aliases
+    await m.shutdown()
+
+
 async def test_stream_connecting_mid_turn_gets_the_turn_so_far(tmp_path):
-    """Back in a session whose turn is still running, the page must not say "idle" and lose
-    the reply so far. A stream that connects mid-turn opens with a
+    """Web W2, 2026-11-11: back in a session whose turn is still running, the page said
+    "idle" and lost the reply so far. A stream that connects mid-turn opens with a
     `turn_open` snapshot: turn id, status, tools and text so far; none once it ended."""
     jsonl = tmp_path / "relay-1.jsonl"
     jsonl.write_text("")
@@ -1056,12 +1236,12 @@ async def test_stream_connecting_mid_turn_gets_the_turn_so_far(tmp_path):
     m = make_mgr(tmp_path, tmux)
     q = m.subscribe("relay-1")
     assert m.open_turn("relay-1") is None
-    await m.send("relay-1", "what is the build status")
+    await m.send("relay-1", "what is the board status")
     evs = await collect(q, lambda ev, _: ev["type"] == "tool", timeout=8)
     snap = m.open_turn("relay-1")
     tid = next(e for e in evs if e["type"] == "turn_start")["turn_id"]
     assert snap["type"] == "turn_open" and snap["turn_id"] == tid
-    assert snap["tools"] == ["Bash"] and snap["text"] == "Let me check the layout."
+    assert snap["tools"] == ["Bash"] and snap["text"] == "Let me check the board."
     assert snap.get("status") == "thinking" and not snap.get("external") and not snap.get("follow")
     await collect(q, lambda ev, _: ev["type"] == "turn_end", timeout=8)
     assert m.open_turn("relay-1") is None  # at once, though the relay may still be tidying up
@@ -1076,7 +1256,7 @@ async def test_stream_snapshot_marks_a_reply_from_elsewhere(tmp_path):
     await m.attach("relay-1")
     await asyncio.sleep(0.7)
     with open(jsonl, "a") as fh:
-        for r in (_u("how is the build?", promptSource="queued", origin={"kind": "human"}),
+        for r in (_u("how is the board?", promptSource="queued", origin={"kind": "human"}),
                   _a("x1", [{"type": "text", "text": "Checking now."}], "tool_use")):
             fh.write(json.dumps(r) + "\n")
     await collect(q, lambda ev, _: ev["type"] == "delta", timeout=5)

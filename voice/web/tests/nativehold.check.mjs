@@ -1,5 +1,5 @@
 // Headless check: a Bluetooth button hold begun with the page away (locked, another app) is the
-// app's own recording (nativehold.js). Opened with the button still down, the page
+// app's own recording (nativehold.js, 2026-11-28). Opened with the button still down, the page
 // shows it as a button hold and a finger's slides decide it, as on any hold. The real app.js in
 // mock mode; the iPhone shell, ButtonLink and the app's recordings (PushToTalk) faked:
 //  1. begun locked, opened, slide up: the app discards it, the cancel cue, nothing sent; the
@@ -11,9 +11,8 @@
 // Muted, fake media devices only (no real microphone), closes what it starts.
 //   node web/tests/nativehold.check.mjs        (needs Chrome and node 22)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -29,7 +28,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const PROFILE = mkdtempSync(join(tmpdir(), "nativehold-"));
+const PROFILE = checkTemp("nativehold");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${PROFILE}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
@@ -71,7 +70,7 @@ const waitFor = async (expr, ms = 20000) => {
 
 // The fake shell, visibility and network, installed before app.js runs (and on a reload).
 const FAKE = `(() => {
-  // A phone that has used the mic before (a first launch starts in Mic off and asks
+  // A phone that has used the mic before (2026-11-11: a first launch starts in Mic off and asks
   // for no mic until a touch; these checks are about the warm mic of a phone in use).
   try { localStorage.setItem("fleetvoice.micGranted", "true"); } catch {}
   let vis = "visible";

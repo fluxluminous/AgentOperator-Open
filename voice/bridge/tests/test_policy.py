@@ -15,9 +15,9 @@ from app.voices import VoiceStore
 
 YAML = """\
 sessions:
-  - tabName: AtlasBot
-    tmuxName: catalogue
-    cwd: ~/code/AtlasBot
+  - tabName: FitBot
+    tmuxName: health
+    cwd: ~/code/FitBot
     command: claude -c
   # - tabName: Commented
   #   cwd: ~/code/Commented
@@ -27,15 +27,15 @@ sessions:
 @pytest.fixture
 def home(tmp_path):
     h = tmp_path / "home"
-    for d in (".agentoperator/fleet/old-job", "code/AtlasBot/sub", "code/AtlasBotX",
-              "code/Commented", "code/AgentOperator/voice/scratch/demo", "code/Launcher"):
+    for d in (".agentoperator/fleet/old-job", "code/FitBot/sub", "code/FitBotX",
+              "code/Commented", "code/AgentOperator/voice/scratch/demo", "code/The Orchestrator"):
         (h / d).mkdir(parents=True)
-    (h / "code/Launcher/launch-orchestrator.yaml").write_text(YAML)
+    (h / "code/The Orchestrator/launch-orchestrator.yaml").write_text(YAML)
     return h
 
 
 def make_policy(home, minutes=30.0):
-    p = Policy(orchestrator_yaml="~/code/Launcher/launch-orchestrator.yaml",
+    p = Policy(orchestrator_yaml="~/code/The Orchestrator/launch-orchestrator.yaml",
                idle_detach_minutes=minutes, home=home)
     p.allow(home / "code/AgentOperator/voice/scratch")  # SessionManager does this for its scratch root
     return p
@@ -43,7 +43,7 @@ def make_policy(home, minutes=30.0):
 
 CASES = {  # session id -> (cwd relative to home, expected block reason)
     "s-fleet": (".agentoperator/fleet/old-job", "protected path"),
-    "s-bot": ("code/AtlasBot/sub", "protected path"),
+    "s-bot": ("code/FitBot/sub", "protected path"),
     "s-scratch": ("code/AgentOperator/voice/scratch/demo", None),
     "s-missing": ("code/AgentOperator/voice/scratch/gone", "cwd missing"),
 }
@@ -53,9 +53,9 @@ def test_block_reason(home):
     p = make_policy(home)
     for _, (rel, want) in CASES.items():
         assert p.block_reason(str(home / rel)) == want, rel
-    assert p.is_protected("~/code/AtlasBot")  # tilde form, bot dir from the yaml
-    assert not p.is_protected(str(home / "code/Launcher"))  # the launcher's own folder is not built in
-    assert not p.is_protected(str(home / "code/AtlasBotX"))  # prefix is not a parent
+    assert p.is_protected("~/code/FitBot")  # tilde form, bot dir from the yaml
+    assert p.is_protected(str(home / "code/The Orchestrator"))
+    assert not p.is_protected(str(home / "code/FitBotX"))  # prefix is not a parent
     assert not p.is_protected(str(home / "code/Commented"))  # commented out in yaml
     assert p.block_reason(None) == "cwd missing"
     assert p.is_protected(str(home / "code/AgentOperator/voice"))  # only scratch is carved out
@@ -66,14 +66,14 @@ def test_policy_json_and_env(tmp_path, home, monkeypatch):
     cfg = tmp_path / "cfg"
     cfg.mkdir()
     (cfg / "policy.json").write_text(json.dumps({
-        "extra_protected_paths": ["~/code/AtlasBotX"], "idle_detach_minutes": 5,
+        "extra_protected_paths": ["~/code/FitBotX"], "idle_detach_minutes": 5,
         "orchestrator_yaml": None}))
     monkeypatch.delenv("IDLE_DETACH_MINUTES", raising=False)
     p = Policy.load(cfg, home=home)
     assert p.idle_detach_minutes == 5
-    assert p.is_protected(str(home / "code/AtlasBotX"))
+    assert p.is_protected(str(home / "code/FitBotX"))
     assert p.is_protected(str(home / ".agentoperator"))  # defaults kept
-    assert not p.is_protected(str(home / "code/AtlasBot"))  # yaml disabled
+    assert not p.is_protected(str(home / "code/FitBot"))  # yaml disabled
     monkeypatch.setenv("IDLE_DETACH_MINUTES", "0")
     assert Policy.load(cfg, home=home).idle_detach_minutes == 0
     assert Policy.load(tmp_path / "none", home=home).idle_detach_minutes == 0  # env still wins
@@ -128,7 +128,7 @@ def test_attach_and_send_refused_by_policy(api):
 
 def test_create_refuses_protected_cwd(api, home):
     c, _ = api
-    body = {"cwd": str(home / "code/AtlasBot"), "allow_any_cwd": True}
+    body = {"cwd": str(home / "code/FitBot"), "allow_any_cwd": True}
     # Any folder means a session with permissions bypassed: only a paired device may ask.
     assert c.post("/api/sessions", json=body).status_code == 401
     assert c.post("/api/sessions", json=body, headers={"Authorization": "Device nope"}).status_code == 401

@@ -1,5 +1,6 @@
-// Headless check: three state sounds, one at a time (statesound.js: during a press and
-// hold only the listening sound plays, and the thinking sound stops even mid-thinking). The real app.js against the mock bridge; every
+// Headless check: three state sounds, one at a time (statesound.js; Casey, 2026-11-11: [the owner's words, omitted]
+//
+// ). The real app.js against the mock bridge; every
 // loop start and stop and every cue is recorded in the page (Chrome is muted, nothing is heard):
 //  1  thinking plays; press and hold: thinking stops within 150 ms, listening starts only once
 //     the hold's capture is live
@@ -12,9 +13,8 @@
 //  7  across the whole scripted run (60 s or more): never two loops at once
 // Closes what it starts.   node web/tests/threesounds.check.mjs   (needs Chrome and node 22)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -31,7 +31,7 @@ const check = (name, ok, extra = "") => {
 };
 
 setTimeout(() => { console.log(`FAIL timed out (${fails} failed before)`); process.exit(2); }, 300000); // never hang
-const profile = mkdtempSync(join(tmpdir(), "s3-"));
+const profile = checkTemp("s3");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${profile}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required",
@@ -145,7 +145,7 @@ const pnow = () => ev("performance.now()");
 // 1) thinking, then press and hold
 await ev("(__fv.startThinking(), true)");
 check("1: thinking plays", await waitFor("__s3.on.thinking", 3000));
-// Thinking is the listening pad pulsing ("tone"), listening the same pad steady
+// 2026-11-11: thinking is the listening pad pulsing ("tone"), listening the same pad steady
 const r0 = await ev(`(async () => { const c = __fv.cues; await c._loadOne("listening"); await c._loadOne("tone");
   const pk = (x) => 20 * Math.log10(x.reduce((m, v) => Math.max(m, Math.abs(v)), 0));
   await new Promise((res) => setTimeout(res, 300));
@@ -153,7 +153,9 @@ const r0 = await ev(`(async () => { const c = __fv.cues; await c._loadOne("liste
 check("1: the thinking loop is the pulsing pad", r0.sound === "tone" && r0.toneBlob && r0.padSrc === r0.toneBlob, JSON.stringify(r0));
 check("1: listening is the 24 s pad at -44 dBFS peak, thinking the same 24 s pad pulsing at -45", Math.abs(r0.lenL - 24) < 0.01 && Math.abs(r0.lenT - 24) < 0.01 && Math.abs(r0.peakL + 44) < 0.3 && Math.abs(r0.peakT + 45) < 0.3, JSON.stringify(r0));
 await sleep(2000);
-await mockPost("/mock/delivery", { hold: "menu", deliver_ms: 0 });
+// A wait that is not a prompt (his unsent text in the terminal): since F-080 (fd9f683d, Dec 6) a
+// "menu" hold is a prompt in his way, announced with the needs knock instead of the ting-ting.
+await mockPost("/mock/delivery", { hold: "unsent_text", deliver_ms: 0 });
 await sttSays("first message from a hold");
 await press();
 check("1: the press stops thinking", await waitFor("!__s3.on.thinking", 1000));
@@ -232,6 +234,35 @@ check("6: no listening sound", !(await calls(t6)).some((x) => x.call === "startL
 check("6: and nothing else under the hold", (await ev("__s3.sounding().length")) === 0);
 await lift();
 await ev(`(localStorage.removeItem("fleetvoice.listenSound"), true)`);
+
+// 6b) the route (cueplan.js, 2026-11-30): on the phone's speaker the thinking loop is louder and a
+// hold plays no listening loop; on AirPods in driving mode both loops are louder.
+await waitFor("!__fv.queue.isActive && !__fv.sendSound.due", 20000);
+await replyDone();
+await ev(`(__fv.routeWatch.route = { type: "audioRoute", outputs: ["Speaker"] }, __fv.stopThinking("dev"), __fv.startThinking(), true)`);
+check("6b: speaker: thinking plays", await waitFor("__s3.on.thinking", 3000));
+check("6b: speaker: the thinking loop is the +6 dB blob", await waitFor(`__fv.cues.pad?.src && __fv.cues.pad.src === __fv.cues.blobs["tone@" + __fv.cues.levelDb + "+6"]`, 2000),
+  JSON.stringify(await ev(`({ louder: __fv.cues.louder, keys: Object.keys(__fv.cues.blobs) })`)));
+const t6b = await pnow();
+await sttSays("a hold on the phone speaker");
+await press();
+check("6b: speaker: it is a live hold", await waitFor("__fv.state.hold?.confirmed && (__fv.state.hold.viaVad || __fv.state.hold.live)", 4000));
+await sleep(1500);
+check("6b: speaker: no listening sound", !(await calls(t6b)).some((x) => x.call === "startListen"));
+check("6b: speaker: nothing else under the hold", (await ev("__s3.sounding().length")) === 0);
+await lift();
+await waitFor("!__fv.queue.isActive && !__fv.sendSound.due", 20000);
+await replyDone();
+await ev(`(__fv.routeWatch.route = { type: "audioRoute", outputs: ["BluetoothHFP:AirPods"] }, __fv.state.driving = true, true)`);
+const t6c = await pnow();
+await sttSays("a hold on AirPods while driving");
+await press();
+check("6b: AirPods driving: the listening loop plays", await waitFor(`__s3.calls.some((x) => x.call === "startListen" && x.t > ${t6c})`, 4000));
+check("6b: AirPods driving: at +6 dB", await waitFor(`__fv.cues.listen?.src && __fv.cues.listen.src === __fv.cues.blobs["listening@" + __fv.cues.levelDb + "+6"]`, 2000),
+  JSON.stringify(await ev(`({ louder: __fv.cues.louder, keys: Object.keys(__fv.cues.blobs) })`)));
+await lift();
+await ev(`(__fv.routeWatch.route = null, __fv.state.driving = false, true)`);
+check("6b: no route, not driving: back to the plain level", await waitFor(`__fv.cues.louder.thinking === 0 && __fv.cues.louder.listening === 0`, 2000));
 
 // 7) fill the run to at least 60 s, then the verdict over all of it
 await waitFor("!__fv.queue.isActive && !__fv.sendSound.due", 20000);

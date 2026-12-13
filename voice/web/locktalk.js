@@ -5,11 +5,11 @@
 // or later a Bluetooth ring records natively, to a file. When the page runs it takes the
 // recording (claim) and sends it the normal way: same uid, pending bubble, delivery ticks,
 // spoken reply. When the page is frozen (phone locked) the app sends it itself under the same
-// message id; the page later shows those as the owner's bubbles and follows their delivery.
+// message id; the page later shows those as his bubbles and follows their delivery.
 //
-// No switch in a shell that joins by itself (status.auto): on whenever a Bluetooth
+// No switch in a shell that joins by itself (status.auto, 2026-11-12): on whenever a Bluetooth
 // button is paired; Settings > Lock screen shows a quiet line and Retry when it could not start
-// or the owner left it from the Lock Screen. lockTalkPath (a synced setting, default on, not in the UI)
+// or he left it from the Lock Screen. lockTalkPath (a synced setting, default on, not in the UI)
 // is the internal kill flag, passed to the shell (setPath). Older shells keep their switch,
 // Settings > "Lock screen talk button (test)". Without the plugin (desktop) nothing here runs.
 
@@ -28,13 +28,21 @@ export function deviceToken(storage = globalThis.localStorage) {
 }
 const WINDOW_PAD_MS = 600;
 
+/** The bridge's answer to a bare wake the app sent (proxy.ptt_bare_wake): its turn id. */
+export function isWakeTurn(turnId) {
+  return typeof turnId === "string" && turnId.startsWith("wake-");
+}
+
 /** What the page does now with one native item (pure; tests/locktalk.test.mjs).
  *  claim: take the audio and send it here. release: let the app send it (another session is
- *  open). show-sent: the app sent it; draw the owner's bubble and follow delivery. done: the page
+ *  open). show-sent: the app sent it; draw his bubble and follow delivery. done: the page
  *  already has it; tell the app to forget it. wait: nothing yet. */
 export function itemAction(it, { activeId = null, handled = () => false } = {}) {
   if (!it || !it.uid) return "wait";
   if (it.inflight) return "wait";
+  // A bare "Hey <agent>" or "Go to <agent>" the app sent while away: the bridge switched him and
+  // sent nothing (proxy.ptt_bare_wake, turn id "wake-..."). No bubble, no second post: forgotten.
+  if (it.state === "sent" && isWakeTurn(it.turnId)) return "done";
   const here = !it.sid || it.sid === activeId;
   switch (it.state) {
     case "sent":
@@ -47,10 +55,10 @@ export function itemAction(it, { activeId = null, handled = () => false } = {}) 
     case "failed":
       if (handled(it.uid)) return "done";
       if (it.error === "audio-missing") return "done";
-      return here ? "claim" : "wait"; // kept until the owner opens that session
+      return here ? "claim" : "wait"; // kept until he opens that session
     case "stale":
       // Left open (no button held, or the app stopped while it recorded): never sent, never
-      // claimed. A note with Put back and Delete; it stays in the app until the owner picks one.
+      // claimed. A note with Put back and Delete; it stays in the app until he picks one.
       return handled(it.uid) ? "wait" : "show-stale";
     default:
       return "wait"; // recording, uploading, transcribed, sending: the app is on it
@@ -127,8 +135,8 @@ export function holdSeconds(v) {
   return Number.isFinite(n) ? Math.min(3600, Math.max(0, n)) : 600;
 }
 
-/** lockCueMode as the shell takes it: "standard" (default; "vp" recorded silence in the
- *  background), "vp" or "begin". */
+/** lockCueMode as the shell takes it: "standard" (default; "vp" recorded silence in the background on
+ *  2026-11-18), "vp" or "begin". */
 export function cueMode(v) {
   return v === "standard" || v === "begin" || v === "vp" ? v : "standard";
 }
@@ -140,13 +148,13 @@ export function toneGainDb(v) {
   return Number.isFinite(n) ? Math.min(30, Math.max(0, n)) : 0;
 }
 
-/** Retry is offered: it could not start, or the owner left it, and the kill flag is on. */
+/** Retry is offered: it could not start, or he left it, and the kill flag is on. */
 export function canRetry(s) {
   return Boolean(s && s.auto && s.pathOn !== false && !s.joined && (s.userLeft || s.state === "error" || s.error));
 }
 
-/** A press of the owner's Bluetooth button finds the channel left from the Lock Screen: the press is their
- *  "yes" again, so the page asks the shell to join. iOS reports a leave as "user"
+/** A press of his Bluetooth button finds the channel left from the Lock Screen: the press is his
+ *  "yes" again, so the page asks the shell to join (2026-11-18). iOS reports a leave as "user"
  *  also when the AirPods move to another Mac mid-session, and the shell then kept every
  *  minimized press dead until Settings > Retry. Pure; tests/locktalk.test.mjs. */
 export function pressRejoins(s) {
@@ -190,14 +198,17 @@ export function mountLockTalk(ctx, P = globalThis.window?.Capacitor?.Plugins?.Pu
     let sec = card.querySelector("#lockTalkSection");
     if (!status?.supported) return sec?.remove();
     if (status.auto) {
-      // No switch: a quiet line, and Retry when it could not start.
+      // No switch. Shown only while Retry is offered (it could not start, or he left it): the
+      // owner, 2026-12-12, removed the [the owner's words, omitted] section, which on his phone was only a status
+      // line ("that was a yes to all of that"); Retry is the one control it held, so it stays.
+      const retry = canRetry(status);
+      if (!retry) return sec?.remove();
       if (!sec) {
         sec = document.createElement("section");
         sec.id = "lockTalkSection";
         card.appendChild(sec);
       }
-      const retry = canRetry(status);
-      const html = '<h3>Lock screen</h3><p class="hint" id="lockTalkStatus"></p>' + (retry ? '<button class="btn" id="lockTalkRetry" type="button">Retry</button>' : "");
+      const html = '<h3>Lock screen</h3><p class="hint" id="lockTalkStatus"></p><button class="btn" id="lockTalkRetry" type="button">Retry</button>';
       if (sec.innerHTML !== html) {
         sec.innerHTML = html;
         sec.querySelector("#lockTalkRetry")?.addEventListener("click", retryJoin);
@@ -285,8 +296,8 @@ export function mountLockTalk(ctx, P = globalThis.window?.Capacitor?.Plugins?.Pu
     shareAuth();
   }
 
-  /** A Bluetooth button was pressed (why: down, failed). If the owner had left the channel, rejoin:
-   *  with the app in front it joins now; in the background the shell forgets the owner's "no" and joins
+  /** A Bluetooth button was pressed (why: down, failed). If he had left the channel, rejoin:
+   *  with the app in front it joins now; in the background the shell forgets his "no" and joins
    *  the next time the app comes to the front (PushToTalkLink.sync "active"). */
   let lastRejoin = -Infinity;
   async function pressed(why = "press") {

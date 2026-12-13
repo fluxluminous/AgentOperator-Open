@@ -101,7 +101,7 @@ st.mark("s3", ["t:a"]);
 assert.equal(st.unreadHeld("s3", [{ meta: { turn_id: "a" } }, { meta: { turn_id: "b" } }]), 1);
 assert.notEqual(hashText("a"), hashText("b"));
 
-// The caught-up marker (the owner's newest message to the session): only replies after it may be
+// The caught-up marker (his newest message to the session): only replies after it may be
 // auto-spoken as unheard. Older unheard ones are skipped; newer ones spoken.
 assert.equal(afterMarker(5000, 0), true); // no message known: nothing held back
 assert.equal(afterMarker(null, 9000), true); // arrival unknown: not held back
@@ -127,7 +127,7 @@ assert.equal(m1.noteSent("A", T + 4000), false); // only moves forward (an older
 assert.equal(m1.sentAt("A"), T + 5000);
 assert.equal(m1.autoSpeakable("A", T + 4999), false); // older unheard: skipped
 assert.equal(m1.autoSpeakable("A", T + 6000), true); // newer: spoken
-// Per session: the owner's message to A says nothing about B.
+// Per session: his message to A says nothing about B.
 assert.equal(m1.sentAt("B"), 0);
 assert.equal(m1.autoSpeakable("B", T + 4999), true);
 m1.noteSent("B", T + 1000);
@@ -148,7 +148,7 @@ assert.equal(m3.autoSpeakable("C", Date.parse("2026-11-10T10:00:05Z")), true);
 // A session id change carries the newest marker over.
 m2.rename("A", "A2");
 assert.equal(m2.sentAt("A2"), T + 5000);
-// Held chips: replies from before the owner's last message to that session do not count as unread.
+// Held chips: replies from before his last message to that session do not count as unread.
 const m4 = new ReadStore({ get: (k, d) => d, set() {} }, () => 100);
 m4.noteSent("H", T + 5000);
 assert.equal(m4.unreadHeld("H", [{ meta: { turn_id: "a", at: T + 4000 } }, { meta: { turn_id: "b", at: T + 6000 } }, { meta: { turn_id: "c" } }]), 2);

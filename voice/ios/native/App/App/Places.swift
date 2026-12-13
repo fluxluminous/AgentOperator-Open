@@ -3,13 +3,13 @@ import CoreLocation
 import UIKit
 import Capacitor
 
-// Places: region monitoring for the user's named places (for example work or home), so agents
-// hear when the user arrives or leaves. Decisions live in PlacesPure.swift (test-places.sh).
+// Places (2026-11-22): region monitoring for the owner's named places (the shop, home), so agents
+// hear when he arrives or leaves. Decisions live in PlacesPure.swift (test-places.sh).
 //
-// - Region monitoring only (CLCircularRegion, up to 20): iOS wakes or relaunches the app when the user
+// - Region monitoring only (CLCircularRegion, up to 20): iOS wakes or relaunches the app when he
 //   crosses a place's edge, even with the app closed. No continuous GPS, near-zero battery, no
 //   location trail kept anywhere.
-// - Off by default. Nothing here asks for location until the user turns Places on in Settings
+// - Off by default. Nothing here asks for location until he turns Places on in Settings
 //   (enable()): first "while using the app", then the upgrade to Always, which background
 //   region alerts need. A launch never prompts.
 // - Each enter / exit is queued here (UserDefaults) and posted to the bridge
@@ -185,6 +185,7 @@ final class PlacesLink: NSObject, CLLocationManagerDelegate {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         queue = PlacesPure.enqueue(queue, PlaceEvent(place: name, kind: kind, at: now, accuracy: acc), nowMs: now)
         NativeEventLog.shared.send("places-\(kind)", ["place": name, "background": UIApplication.shared.applicationState != .active])
+        if kind == "enter" { DrivingMotion.shared.arrived() } // arrival ends a drive motion turned on
         flush()
     }
 
@@ -231,7 +232,7 @@ final class PlacesLink: NSObject, CLLocationManagerDelegate {
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         let auth = authWord
-        // Allowed while in use right after the user turned Places on (this run, from Settings): ask
+        // Allowed while in use right after he turned Places on (this run, from Settings): ask
         // for Always once. iOS may show that prompt now or later, its own choice. Called at
         // every launch too, where the flag is off: no prompt.
         if askAlwaysAfterGrant, enabled, auth == "whenInUse" {

@@ -1,7 +1,7 @@
 """The Mac's word-to-sound step (G2P), for the phone to speak from.
 
-The Mac's word-to-sound step is the single source; no separate code tries to do the same
-thing. The phone makes its own audio
+The owner, 2026-11-18: [the owner's words, omitted]
+The phone makes its own audio
 (Kokoro-82M in Core ML, FluidAudio) but its own G2P is weaker than the Mac's (no number
 reading, a small guessing model for unknown words). So the bridge asks this process for the
 phonemes of each spoken sentence and sends them inside the same sentence event that already

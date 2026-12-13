@@ -1,4 +1,4 @@
-// Headless check: two fingers and the mic hold (holdpointers.js). The real app.js
+// Headless check: two fingers and the mic hold (holdpointers.js, 2026-11-11). The real app.js
 // in mock mode, the iPhone shell faked, touches emulated at 393x852 with CDP multi-touch:
 //  1. hold with finger A, scroll the transcript with finger B: it scrolls, the hold keeps
 //     recording, no gesture is armed, a tap on a bubble's play button does nothing
@@ -8,9 +8,8 @@
 // Muted, fake media devices only (no real microphone), closes what it starts.
 //   node web/tests/multitouch.check.mjs        (needs Chrome and node 22)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -26,7 +25,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const PROFILE = mkdtempSync(join(tmpdir(), "mtouch-"));
+const PROFILE = checkTemp("mtouch");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${PROFILE}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
@@ -68,7 +67,7 @@ const waitFor = async (expr, ms = 20000) => {
 
 // The fake shell, visibility and network, installed before app.js runs (and on a reload).
 const FAKE = `(() => {
-  // A phone that has used the mic before (a first launch starts in Mic off and asks
+  // A phone that has used the mic before (2026-11-11: a first launch starts in Mic off and asks
   // for no mic until a touch; these checks are about the warm mic of a phone in use).
   try { localStorage.setItem("fleetvoice.micGranted", "true"); } catch {}
   let vis = "visible";

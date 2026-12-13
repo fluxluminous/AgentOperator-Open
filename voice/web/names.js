@@ -12,11 +12,11 @@ export const MAX_NICKNAMES = 5;
 export const MAX_LEN = 40;
 export const MIN_LETTERS = 3;
 export const COMMAND_WORDS = ["hey", "hi", "hello", "okay", "quietly", "silently", "send it", "send", "over", "that's all", "end message", "cancel", "never mind", "scratch that", "forget it", "standby", "stand by", "hands free", "let's talk", "conversation mode", "stop", "tell", "ask", "message", "yes", "no", "done"];
-export const COMMON_WORDS = ["about", "again", "also", "back", "call", "check", "code", "come", "could", "down", "find", "fine", "first", "from", "good", "great", "help", "here", "home", "just", "know", "like", "look", "make", "more", "need", "next", "nice", "note", "open", "please", "read", "really", "right", "said", "same", "show", "some", "start", "sure", "talk", "test", "text", "thanks", "thank you", "that", "then", "there", "they", "thing", "think", "this", "time", "today", "update", "wait", "want", "well", "what", "when", "where", "which", "with", "work", "would", "write", "yeah", "your"];
+export const COMMON_WORDS = ["about", "again", "also", "back", "call", "check", "code", "come", "could", "down", "find", "fine", "flow", "from", "good", "great", "help", "here", "home", "just", "know", "like", "look", "make", "more", "need", "next", "nice", "note", "open", "please", "read", "really", "right", "said", "same", "show", "some", "start", "sure", "talk", "test", "text", "thanks", "thank you", "that", "then", "there", "they", "thing", "think", "this", "time", "today", "update", "wait", "want", "well", "what", "when", "where", "which", "with", "work", "would", "write", "yeah", "your"];
 const SIMILAR = 0.75;
 const SIMILAR_WORD = 0.8;
 
-/** Case and punctuation insensitive form: "Atlas-Bot" === "atlasbot". */
+/** Case and punctuation insensitive form: "Fit-Bot" === "fitbot". */
 export const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
 function lev(a, b) {
@@ -35,7 +35,7 @@ const DIGRAPHS = [["ph", "f"], ["th", "t"], ["sh", "s"], ["ch", "k"], ["ck", "k"
 const MAP = { b: "p", d: "t", g: "k", q: "k", z: "s", v: "f", j: "k" };
 const VOWELS = new Set("aeiouy");
 
-/** A metaphone-style sound key ("AtlasBot" -> "atlspt", "Clair" and "Claire" -> "klr"). */
+/** A metaphone-style sound key ("FitBot" -> "ftpt", "Flow" and "Flo" -> "fl"). */
 export function phonKey(s) {
   let w = norm(s);
   if (w.startsWith("kn")) w = w.slice(1);
@@ -219,7 +219,7 @@ export function formState(current, typedNicks, sessions = []) {
 
 const HEY_WORDS = new Set(["hey", "hay", "hi", "he", "a", "ok", "okay", "k", "kay", "quietly", "silently", "pay", "play", "they"]);
 
-/** "Test it": what the owner said, whether it woke this session, and a nickname to offer.
+/** "Test it": what he said, whether it woke this session, and a nickname to offer.
  *  r: the recognition answer ({text, wake, near}); s: the row being named.
  *  {heard, matched, other, close, suggest} (suggest: the heard name words, or null). */
 export function testVerdict(r, s) {

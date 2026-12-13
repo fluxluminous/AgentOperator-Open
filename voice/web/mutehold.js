@@ -1,6 +1,7 @@
-// mutehold.js: the talk-back button needs a held press, both ways (accidental taps on mute
-// are common, so mute takes an intentional one second hold that grows a red bar across the
-// button; unmute too).
+// mutehold.js: the talk-back button needs a held press, both ways (the owner, 2026-11-18: [the owner's words, omitted]
+//
+//
+// ; then "Hold on both.").
 //
 //   press and hold 1.0 s   a bar grows across the button; full at 1.0 s, the toggle happens
 //                          at once (no waiting for the release); the phone pulses all the
@@ -14,19 +15,22 @@
 //   a click with no press  a toggle at once: a screen reader's activation, the desktop menu
 //   before it              bar's "Mute talk-back" (fvnative.js clicks the button)
 //
-// Only this on-screen button holds. Every other way to mute (voice, Settings, button actions,
+// Only this on-screen button holds, and, muted, a Bluetooth talk button held (the same hold
+// driven from outside: down/up below, 2026-12-07). Every other way to mute (voice, Settings, button actions,
 // MCP, the shell) still goes straight through setTalkMuted, the one mute path.
 //
 // The bar is CSS: data-holding="on" runs a linear transform transition over --hold-ms, so the
 // fill is drawn by the compositor and never moves layout. No per-frame JS.
 //
-// Felt as well as seen (the button vibrates while pressed, against accidental hits): from the touch until
+// Felt as well as seen (the owner, 2026-11-19: [the owner's words, omitted]
+// ): from the touch until
 // the release or the full hold the phone pulses steadily, so an accidental touch is felt at once,
 // then one stronger tap as the state changes (holdFeel below). Same both ways.
 //
-// Muted, one surface that unmutes and talks (while mic and voice are muted, this button and the
-// mic button merge into one big surface: a hold unmutes, and holding on past the unmute starts
-// listening). While muted the mic button is not shown and this button is
+// Muted, one surface that unmutes and talks (the owner, 2026-11-23: [the owner's words, omitted]
+//
+//
+// ). While muted the mic button is not shown and this button is
 // the whole row (CSS, .mic-row[data-muted]). The hold to unmute is the same 1.0 s hold. Then:
 //
 //   let go within MUTE_TALK_GRACE_MS   only unmuted
@@ -166,7 +170,7 @@ export function bindMuteHold(btn, opts = {}) {
     setMuted(p.to);
     haptic();
     // Unmuted with the press still down: held on past the grace, it talks.
-    if (talk && p.to === false && press === p) p.talkTimer = setTimeout(talkNow, graceMs);
+    if (talk && p.to === false && press === p && p.kind !== "button") p.talkTimer = setTimeout(talkNow, graceMs);
   }
 
   function talkNow() {
@@ -284,7 +288,23 @@ export function bindMuteHold(btn, opts = {}) {
     setMuted(to);
   });
 
-  return { cancel: () => end(true, "cancel") };
+  return {
+    cancel: () => end(true, "cancel"),
+    // Muted, a Bluetooth button's hold is this button's hold (the owner, 2026-12-07: [the owner's words, omitted]
+    //
+    // ; buttonmap.js onButton). The same press: the same
+    // bar, pulses, 1.0 s and strong tap, the same drain and hint when let go early. It only
+    // unmutes: held on past the unmute it does not talk (no stuck button guard covers that talk);
+    // let go and hold again to talk. id: that press's own. down: true when the hold began.
+    down(id) {
+      if (!isMuted() || press) return false;
+      return begin("button", id, null);
+    },
+    up(id, { cancel = false } = {}) {
+      if (press?.kind !== "button" || press.id !== id) return;
+      end(cancel, cancel ? "link" : "");
+    },
+  };
 }
 
 /** Is this Space key the talk-back button's own (so the page-wide Space push-to-talk skips it)? */

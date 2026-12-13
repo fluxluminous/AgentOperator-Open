@@ -1,9 +1,9 @@
-// Headless check: "sent" is true. The real app.js against
+// Headless check: "sent" is true (truthful-delivery-2026-11-11.md). The real app.js against
 // the mock bridge in delivery mode (dev/mock_server.py POST /mock/delivery), browser path:
 //  1. a fast delivery: tick-free, one delivered tick, a tick mark on the bubble
 //  2. a message held by unsent text in the terminal: a quiet pending bubble with the plain
 //     reason, the status pill "waiting", soft sending ticks every second from 0.4 s, slower
-//     ticks after 5 s, one needs-you bell at 5 s (unsent text is the user's to clear) and nothing
+//     ticks after 5 s, one needs-you bell at 5 s (unsent text is his to clear) and nothing
 //     spoken; delivered once released: the ticks stop, one delivered tick, then thinking
 //  3. a dropped connection (twice), a 503 "updating" and a 500: posted again with backoff until
 //     it goes, the same id every time, never typed twice
@@ -11,8 +11,8 @@
 //     delivered afterwards, once
 //  5. a refusal (unknown session): the error cue, one spoken line, the words kept with
 //     "Put back in the text field"
-//  6. sent, then switched to another session at once: the reply is kept there (chip,
-//     held, not spoken in the session the user is in)
+//  6. sent, then switched to another session at once: the reply is kept for him there (chip,
+//     held, not spoken in the session he is in)
 //  7. an old bridge (no lifecycle): delivered on acceptance as before, no tick mark
 //  8. (runs before 7) a posted message three days old the bridge has forgotten: never posted
 //     again, a quiet "Not sure this was delivered." with "Put back"; an hour-old one is
@@ -20,9 +20,7 @@
 // Cues and spoken lines are recorded, never played (headless, muted). Closes what it starts.
 //   node web/tests/delivery.check.mjs        (needs Chrome and node 22)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -39,7 +37,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "dlv-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("dlv")}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
   "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
@@ -114,7 +112,7 @@ await mockPost("/mock/delivery", { mode: "lifecycle", reset: true, deliver_ms: 0
 await cdp("Page.navigate", { url: `${BASE}/?mock=1&quiet=1` });
 await boot();
 const A = "44444444-aaaa-4bbb-8ccc-000000000004"; // Agent Operator
-const B = "55555555-aaaa-4bbb-8ccc-000000000005"; // AtlasBot
+const B = "55555555-aaaa-4bbb-8ccc-000000000005"; // FitBot
 check("two sessions to use", Boolean(A && B), JSON.stringify([A, B]));
 
 // 1. Fast: delivered in the 202 itself.
@@ -175,11 +173,11 @@ await sleep(3000);
 // 4. A reload while a message waits on the terminal.
 await mockPost("/mock/delivery", { hold: "menu", fail: null, fail_count: 0 });
 await typeSend("survive the reload");
-check("4: waiting before the reload", await waitFor(`/menu or a question/.test([...document.querySelectorAll("#transcript .msg.user")].reverse().find((x) => x.textContent.includes("survive the reload"))?.querySelector(".dlv")?.textContent || "")`, 4000));
+check("4: waiting before the reload", await waitFor(`/menu or a question|question on its screen/.test([...document.querySelectorAll("#transcript .msg.user")].reverse().find((x) => x.textContent.includes("survive the reload"))?.querySelector(".dlv")?.textContent || "")`, 4000));
 await cdp("Page.reload", { ignoreCache: false });
 await sleep(500);
 await boot();
-check("4: the pending bubble is back with its reason", await waitFor(`(() => { const b = [...document.querySelectorAll("#transcript .msg.user")].reverse().find((x) => x.textContent.includes("survive the reload")); return b && b.classList.contains("pending") && /menu or a question/.test(b.querySelector(".dlv")?.textContent || ""); })()`, 8000), JSON.stringify(await bubble("survive the reload")));
+check("4: the pending bubble is back with its reason", await waitFor(`(() => { const b = [...document.querySelectorAll("#transcript .msg.user")].reverse().find((x) => x.textContent.includes("survive the reload")); return b && b.classList.contains("pending") && /menu or a question|question on its screen/.test(b.querySelector(".dlv")?.textContent || ""); })()`, 8000), JSON.stringify(await bubble("survive the reload")));
 await mockPost("/mock/delivery/release");
 check("4: delivered after the reload", await waitFor(`[...document.querySelectorAll("#transcript .msg.user")].some((x) => x.textContent.includes("survive the reload") && x.dataset.delivery === "delivered")`, 6000));
 const s4 = (await sends()).filter((x) => x.text === "survive the reload");
@@ -193,12 +191,12 @@ await mockPost("/mock/delivery", { fail: "404", fail_count: 1 });
 t0 = await typeSend("nobody home");
 check("5: failed, words kept, a way to put them back", await waitFor(`(() => { const b = [...document.querySelectorAll("#transcript .msg.user")].reverse().find((x) => x.textContent.includes("nobody home")); return b && b.classList.contains("failed") && /Not sent/.test(b.querySelector(".dlv")?.textContent || "") && !!b.querySelector(".dlv-put"); })()`, 4000), JSON.stringify(await bubble("nobody home")));
 check("5: the failed-for-good cue", (await chimes("send_failed", t0)).length === 1);
-check("5: the final failure is still spoken, one sentence that keeps his words", await waitFor(`window.__spoken.filter((x) => x[1] >= ${t0}).length === 1`, 3000) && /^Not sent.*Your words are kept\.$/.test((await spoken(t0))[0] || ""), JSON.stringify(await spoken(t0)));
+check("5: the final failure is still spoken, one sentence that keeps his words", await waitFor(`window.__spoken.filter((x) => x[1] >= ${t0}).length === 1`, 3000) && /^Not sent[^]*\.$/.test((await spoken(t0))[0] || "") && !/words are kept/.test((await spoken(t0))[0] || ""), JSON.stringify(await spoken(t0)));
 check("5: kept in the outbox until he takes it back", (await msgRecords()).some((r) => r.shown === "nobody home" && r.state === "failed"));
 await ev(`[...document.querySelectorAll("#transcript .msg.user")].reverse().find((x) => x.textContent.includes("nobody home")).querySelector(".dlv-put").click()`);
 check("5: back in the text field", (await ev(`document.getElementById("typeInput").value`)) === "nobody home");
 check("5: and off the screen (the words are in the field now)", (await bubble("nobody home")) === null, JSON.stringify(await bubble("nobody home")));
-// Seen live: put back, sent again, refused again: one bubble with its buttons, not
+// TideOS 2026-11-18: put back, sent again, refused again: one bubble with its buttons, not
 // the old buttonless "Not sent" bubble plus a new one.
 await mockPost("/mock/delivery", { fail: "404", fail_count: 1 });
 await ev(`document.getElementById("typeForm").requestSubmit()`);
@@ -208,7 +206,7 @@ await ev(`(document.getElementById("typeInput").value = "", true)`);
 await sleep(200);
 check("5: gone from the outbox after that", !(await msgRecords()).some((r) => r.shown === "nobody home"));
 
-// 6. Sent, then straight to another session: the reply is kept, not spoken there.
+// 6. Sent, then straight to another session: the reply is kept for him, not spoken there.
 await mockPost("/mock/delivery", { hold: "unsent_text", fail: null, fail_count: 0 });
 await typeSend("reply while I am away");
 await waitFor(`/unsent text/.test([...document.querySelectorAll("#transcript .msg.user")].reverse().find((x) => x.textContent.includes("reply while I am away"))?.querySelector(".dlv")?.textContent || "")`, 4000);

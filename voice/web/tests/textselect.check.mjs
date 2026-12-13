@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -17,7 +16,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "ts-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("ts")}`,
   "--autoplay-policy=no-user-gesture-required", "--window-size=1280,800", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
 process.on("exit", cleanup);
@@ -80,12 +79,12 @@ await cdp("Page.enable");
 await cdp("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
 await cdp("Page.navigate", { url: `http://127.0.0.1:${PORT}/?mock=1` });
 await sleep(2500);
-const ATLAS = "55555555-aaaa-4bbb-8ccc-000000000005";
-await ev(`(__fv.selectSession(${JSON.stringify(ATLAS)}), true)`);
+const HEALTH = "55555555-aaaa-4bbb-8ccc-000000000005";
+await ev(`(__fv.selectSession(${JSON.stringify(HEALTH)}), true)`);
 await sleep(1500);
 await ev(`(() => { __fv.state.talkMuted = false;
-  const u = __fv.addMessage("user", "Please check the overnight build and tell me what changed since yesterday.", Date.now()); u.id = "tsuser";
-  const a = __fv.addMessage("assistant", "The build finished in fifty eight seconds this morning. The tests took seven minutes and twelve seconds, a bit faster than yesterday.", Date.now()); a.id = "tsidle";
+  const u = __fv.addMessage("user", "Please check the morning numbers and tell me what changed since yesterday.", Date.now()); u.id = "tsuser";
+  const a = __fv.addMessage("assistant", "Your resting heart rate dropped to fifty eight this morning. Sleep was seven hours and twelve minutes, a bit better than yesterday.", Date.now()); a.id = "tsidle";
   __fv.refreshUnread("test"); return true; })()`);
 await sleep(400);
 check("coarse pointer media query is off (desktop)", (await ev(`matchMedia("(pointer: fine)").matches`)) === true);
@@ -100,7 +99,7 @@ check("drag-select does not mark the reply read", (await ev(`document.getElement
 check("no read hint after a drag-select", (await ev(`!!document.querySelector(".read-hint")`)) === false);
 await click(5, 5); // clear
 
-// 2. Drag across the user's own bubble.
+// 2. Drag across his own bubble.
 b = await box("#tsuser");
 await drag(b.l + 4, b.y, b.l + 220, b.y);
 s = await sel();
@@ -129,7 +128,7 @@ await click(5, 5);
 // 4b. Links: a drag across one selects text; a drag inside one (Chrome selects nothing there
 // and ends it with a click) opens nothing; neither is a link drag.
 const pages = async () => (await (await fetch(`http://127.0.0.1:${DBG}/json`)).json()).filter((t) => t.type === "page").length;
-const lb = await ev(`(() => { const a = __fv.addMessage("assistant", "Read it at https://www.example.org/catalogue/B00EXAMPLE/ref=sr_1_1 before Friday.", Date.now()); a.id = "tslink";
+const lb = await ev(`(() => { const a = __fv.addMessage("assistant", "Order it at https://www.amazon.com/dp/B00EXAMPLE/ref=sr_1_1 before Friday.", Date.now()); a.id = "tslink";
   const l = a.querySelector("a.msg-link"); l.scrollIntoView({ block: "center" }); const r = l.getClientRects()[0];
   const t = a.querySelector(".md-body p, .md-body").firstChild; const rr = document.createRange(); rr.selectNodeContents(t); const tr = rr.getClientRects()[0];
   return { l: r.left, r: r.right, y: r.top + r.height / 2, t0: tr.left, drag: l.draggable }; })()`);
@@ -137,20 +136,22 @@ const n0 = await pages();
 check("links are not draggable (a drag never drops the URL into the app)", lb.drag === false);
 await drag(lb.t0 + 2, lb.y, lb.l + 120, lb.y);
 s = await sel();
-check("drag across a link selects text", s.includes("Read it") && s.includes("https://www."), JSON.stringify(s));
+check("drag across a link selects text", s.includes("Order it") && s.includes("https://www."), JSON.stringify(s));
 await click(5, 5);
 await drag(lb.l + 6, lb.y, lb.r - 6, lb.y);
 await sleep(300);
 check("drag inside a link opens nothing", (await pages()) === n0 && (await ev(`location.search`)) === "?mock=1", String(await pages()));
 await click(5, 5);
 
-// 5. A plain click still marks the reply read, and (taptoggle.js) plays it.
+// 5. A plain click still marks the reply read, and never plays it: V-038 (Casey 2026-12-06,
+// [the owner's words, omitted], reversing the Nov 11 tap
+// toggle). Playing and pausing is the bubble's own play button (V-096, bubblepause.check).
 b = await box("#tsidle");
 await click(b.l + 60, b.y);
 check("plain click still marks the reply read", (await ev(`document.getElementById("tsidle").classList.contains("unplayed")`)) === false);
-await sleep(500); // a tap acts once a double click is ruled out
+await sleep(500); // a double click would have been ruled out by now
 st = await busy();
-check("plain click plays the reply", st.active || st.replay, JSON.stringify(st));
+check("plain click on the text plays nothing (V-038)", !st.active && !st.replay, JSON.stringify(st));
 await ev(`(__fv.state.replay = null, __fv.queue.flush(), true)`);
 await sleep(300);
 
@@ -164,11 +165,11 @@ await sleep(600);
 st = await busy();
 check("still mouse hold enters read mode, release reads", rm.readMode && (st.active || st.replay), JSON.stringify({ rm, st }));
 check("read-from-here leaves no selection", (await sel()).trim() === "", JSON.stringify(await sel()));
-// A still click while it reads pauses it (taptoggle.js).
+// A still click on the text while it reads neither pauses nor stops it (V-038, Dec 6).
 await click(b.l + 60, b.y);
 await sleep(500);
 st = await busy();
-check("a still click pauses the replay", st.active && (await ev(`__fv.queue.paused`)) === true, JSON.stringify(st));
+check("a still click on the text leaves the replay playing (V-038)", st.active && (await ev(`__fv.queue.paused`)) !== true, JSON.stringify(st));
 await ev(`(__fv.state.replay = null, __fv.queue.flush(), true)`);
 await sleep(300);
 
@@ -188,15 +189,16 @@ let badge = null;
   const x0 = b.l + 30, y = b.y, x1 = x0 + 120;
   await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: x0, y, buttons: 0 });
   await mouse("mousePressed", x0, y);
+  await sleep(320); // held still a quarter of a second first: the scrub arms (scrubhold.js ARM_MS)
   for (let i = 1; i <= 12; i++) { await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: x0 + (120 * i) / 12, y, button: "left", buttons: 1 }); await sleep(15); }
   badge = await ev(`({ scrubbing: !!__fv.state.scrubbing, badge: (document.getElementById("scrubBadge") || {}).textContent || null, sel: String(getSelection()) })`);
   await mouse("mouseReleased", x1, y);
   await sleep(300);
 }
-check("drag on the playing reply scrubs", badge.scrubbing && /ahead|back|here/.test(badge.badge || ""), JSON.stringify(badge));
+check("drag on the playing reply scrubs", badge.scrubbing && /ahead|back|this sentence/i.test(badge.badge || ""), JSON.stringify(badge));
 check("drag on the playing reply selects nothing", badge.sel.trim() === "" && (await sel()).trim() === "", JSON.stringify({ during: badge.sel, after: await sel() }));
 check("playback carries on after the scrub", await ev(`__fv.queue.isActive`));
-// Scroll up to it by hand first (a wheel turns following off), as a user would to reach it:
+// He scrolls up to it himself first (a wheel turns following off), as he would to reach it:
 // a programmatic scroll alone left following on, and the follow scroll raced the drag.
 { const t = await ev(`(() => { const r = document.getElementById("transcript").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
   await cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x: t.x, y: t.y, deltaX: 0, deltaY: -120 });

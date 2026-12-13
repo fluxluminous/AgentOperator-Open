@@ -1,8 +1,11 @@
-// attach.js: attachments for the next message (camera, photo library, files, paste,
-// drag and drop). Each file uploads right away; send() waits for them and returns the
+// attach.js: attachments for the next message (camera, photo library with its videos, files,
+// paste, drag and drop). Each file uploads right away; send() waits for them and returns the
 // stored paths, which the bridge puts in the message so the session can Read them.
 
-const ATTACH_RE = /\n?\(the owner attached \d+ files?; read with the Read tool: ([^)]+)\)\s*$/;
+// A video adds one line after it per video, where its frames are (bridge videos.py note()):
+// "(Video <path>: ... read them one by one with the Read tool.)". Bookkeeping too, never shown.
+// The line names whoever sent it (the owner's configured name, or "the owner"): any name matches.
+const ATTACH_RE = /\n?\([^()\n]{1,60} attached \d+ files?; read with the Read tool: ([^)]+)\)(?:\n\(Video \/[^\n]*\))*\s*$/;
 const IMAGE_RE = /\.(jpe?g|png|gif|webp|heic|heif|bmp|tiff?)$/i;
 
 /** Split a delivered user message into its text and the attached paths. */
@@ -106,7 +109,25 @@ export class Attachments {
   async take() {
     const items = this.items.splice(0);
     this.onChange();
-    await Promise.all(items.map((it) => it.promise));
-    return items.filter((it) => it.status === "done").map((it) => ({ ...it.result, localUrl: it.localUrl }));
+    return settleItems(items);
   }
+
+  /** Files that already went up back in the tray (a "Not sent" message put back): stored paths. */
+  restore(paths) {
+    for (const path of paths || []) {
+      if (!path || this.items.some((x) => x.result?.path === path)) continue;
+      const name = String(path).split("/").pop() || "file";
+      const image = IMAGE_RE.test(path);
+      const result = { path, url: uploadUrl(path), image, name };
+      this.items.push({ id: Math.random().toString(36).slice(2), file: null, name, image, localUrl: null, status: "done", result, promise: Promise.resolve() });
+    }
+    this.onChange();
+  }
+}
+
+/** Tray items taken (the live tray, or one set aside with a session he left): their uploads
+ *  waited for, what went up returned as take() does. */
+export async function settleItems(items) {
+  await Promise.all((items || []).map((it) => it.promise));
+  return (items || []).filter((it) => it.status === "done").map((it) => ({ ...it.result, localUrl: it.localUrl }));
 }

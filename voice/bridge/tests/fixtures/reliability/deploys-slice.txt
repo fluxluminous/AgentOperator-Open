@@ -1,0 +1,6 @@
+2026-12-05 23:32:45 deploy waiting: read-aloud button spacing (quiet 120s, cap 900s)
+2026-12-05 23:35:20 deployed: read-aloud button spacing; drain {"waited_s":0.0,"quiet_wait_s":148.2,"still_busy":[],"still_recording":[],"ignored_stuck":[]}
+2026-12-06 01:18:31 deploy waiting: notice tap fix (quiet 0s, cap 900s)
+2026-12-06 01:19:31 DEFERRED: he was active the whole time, not restarting (notice tap fix); {"deferred":true,"quiet_wait_s":0.0,"waited_s":60.0,"still_busy":[],"still_recording":["k3v9q2tz7ma"],"ignored_stuck":[],"deferred":true}
+2026-12-06 01:26:40 deploy waiting: notice tap fix (tests passed 1:26 AM on this tree) (quiet 120s, cap 900s)
+2026-12-06 01:29:12 coalesced: notice tap fix into the next deploy

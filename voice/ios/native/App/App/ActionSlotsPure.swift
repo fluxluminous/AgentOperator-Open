@@ -4,13 +4,13 @@
 // Bluetooth buttons can feed the same cycle later. The page's half is voice/web/actionslots.js
 // (the same kinds, limits and defaults: the tests fail when the two differ).
 //
-// The cycle (repeated presses change the agent or do other things like the flashlight; the
-// slots are chosen in settings):
-//   presses BEFORE the user speaks choose; a press AFTER speech sends.
+// The cycle (the owner, 2026-11-11: [the owner's words, omitted]
+// , "select a couple different slots in settings"):
+//   presses BEFORE he speaks choose; a press AFTER he has spoken sends.
 //   press 1                      -> slot 1: its name is said; an agent slot listens at once
 //   press again, nothing said    -> the next slot (the open recording is dropped quietly),
 //                                   wrapping after the last; with one slot only: cancel
-//   agent slot, speech, press    -> stop and send (or it ends by itself: end of speech, cap)
+//   agent slot, he speaks, press -> stop and send (or it ends by itself: end of speech, cap)
 //   agent slot, nothing said     -> cancelled by itself (the host's no-speech rule)
 //   action slot                  -> runs when the selection settles (no press for settleMs)
 //   flashlight slot              -> an app cannot switch the torch from the background, so the
@@ -171,14 +171,14 @@ struct SlotCycle {
     enum Phase: Equatable {
         case idle
         case listening(Int) // agent slot i: recording, nothing said yet
-        case spoke(Int)     // agent slot i: recording, speech heard
+        case spoke(Int)     // agent slot i: recording, he has spoken
         case pending(Int)   // action slot i: runs at the deadline
         case lit(Int)       // flashlight slot i: toggled by this press; kept at the deadline
         case passed(Int)    // slot i could not start (mic refused): a press soon moves on
     }
 
     enum Effect: Equatable {
-        case drop        // the open recording goes, quietly (the user moved on)
+        case drop        // the open recording goes, quietly (he moved on)
         case select(Int) // say slot i's name; an agent slot starts listening
         case send        // stop the recording and send it
         case cancel      // drop the open recording, with the cancel cue
@@ -284,7 +284,7 @@ struct SlotCycle {
         return Step(result: result, effects: fx, n: presses)
     }
 
-    /// The user has spoken on the open recording (the host's end-of-speech detector heard speech).
+    /// He has spoken on the open recording (the host's end-of-speech detector heard speech).
     mutating func speech() {
         if case .listening(let i) = phase { phase = .spoke(i) }
     }

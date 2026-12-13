@@ -4,7 +4,7 @@
 # service, a device that wants pairing, a ring connected to the iPhone as HID). The app has no
 # XCTest target, so the core (plain Foundation) is compiled on its own with this test main for
 # macOS. Covers: scan, connect, discover, read, notify stream, blocked devices, writes refused
-# until the owner allows them, the confirm answers, pairing stop, Stop, rate limits, idle end.
+# until Casey allows them, the confirm answers, pairing stop, Stop, rate limits, idle end.
 #   ios/scripts/test-blelab.sh
 set -euo pipefail
 IOS="$(cd "$(dirname "$0")/.." && pwd)"
@@ -66,8 +66,8 @@ check(!BLEAllowStore.patternOK("*") && !BLEAllowStore.patternOK("a*?") && BLEAll
 for n in ["OnCtrl Ring II", "Pryme PTT-Z", "BT-PTT-ZU", "HYSHIKRA", "Shelly BLU Button1", "Omi", "Flic 2", "AB Shutter3", "Test Ring", "Genki Wave", "Colmi R02"] {
     check(BLESafety.blockedReason(name: n, services: ["FFE0", "180F", "180A", "1812"]) == nil, "not blocked: \(n)")
 }
-for (n, why) in [("Omron BP7000", "medical"), ("Nuki Smart Lock", "lock"), ("Tesla Model 3", "car"), ("S1a2b3c4d5e6f7a8bC", "car"),
-                 ("Square Reader", "payment"), ("YubiKey 5", "security"), ("Hearing Aid L", "medical"), ("Front Door Lock", "lock")] {
+for (n, why) in [("Dexcom G7", "medical"), ("Nuki Smart Lock", "lock"), ("Tesla Model 3", "car"), ("S1a2b3c4d5e6f7a8bC", "car"),
+                 ("Square Reader", "payment"), ("YubiKey 5", "security"), ("Omnipod 5", "medical"), ("Front Door Lock", "lock")] {
     check(BLESafety.blockedReason(name: n, services: [])?.contains(why) == true, "blocked by name: \(n)")
 }
 for s in ["1808", "183A", "180D", "181F", "1822", "1810", "FFF5", "FFFD", "fe24", "0000180d-0000-1000-8000-00805f9b34fb"] {
@@ -127,11 +127,11 @@ check(((engine.status()["connected"] as? [[String: Any]])?.first?["notifying"] a
 check(ok(run("unsubscribe", ["id": RING, "char": "FFE1"]))?["notifying"] as? Bool == false, "unsubscribe")
 check(code(run("subscribe", ["id": RING, "char": "2A29"])) == "unsupported_property", "subscribe to a char that cannot notify: refused")
 
-// --- writes: refused until the owner allows ---
+// --- writes: refused until Casey allows ---
 check(code(run("write", ["id": RING, "char": "FFE1", "hex": "01"])) == "not_allowed" && radio.writes.isEmpty, "write refused: not on the allow list (nothing sent)")
 check(engine.log.entries.last?["kind"] as? String == "refused", "refusal logged")
 answer = false
-check(code(run("allow", ["name": "Test Ring", "id": RING, "note": "button test"])) == "denied" && asked.last == "Allow agents to write to 'Test Ring'?", "allow: the owner says no")
+check(code(run("allow", ["name": "Test Ring", "id": RING, "note": "button test"])) == "denied" && asked.last == "Allow agents to write to 'Test Ring'?", "allow: Casey says no")
 check(code(run("write", ["id": RING, "char": "FFE1", "hex": "01"])) == "not_allowed", "still refused after a no")
 answer = nil
 let realAfter = engine.after
@@ -143,7 +143,7 @@ check(code(run("allow", ["name": "Front Door Lock", "namePattern": "Front Door*"
 check(code(run("allow", ["name": "x", "namePattern": "*"])) == "bad_args", "allow: a pattern that matches anything is refused")
 answer = true
 let al = ok(run("allow", ["name": "Test Ring", "id": RING, "note": "button test"])) ?? [:]
-check(al["allowed"] as? Bool == true && engine.allow.isAllowed(id: RING, name: nil), "allow: the owner says yes")
+check(al["allowed"] as? Bool == true && engine.allow.isAllowed(id: RING, name: nil), "allow: Casey says yes")
 check(BLEAllowStore(prefs: prefs).isAllowed(id: RING, name: nil), "allow list persists")
 check(ok(run("write", ["id": RING, "char": "FFE1", "hex": "0a ff"]))?["written"] as? Int == 2 && radio.writes.last?.data == Data([10, 255]), "write with response")
 check(ok(run("write", ["id": RING, "char": "FFE1", "hex": "02", "withResponse": false]))?["withResponse"] as? Bool == false, "write without response")
@@ -152,15 +152,15 @@ check(code(run("write", ["id": RING, "char": "FFE1", "hex": "zz"])) == "bad_args
 check(code(run("write", ["id": RING, "char": "FFE1", "hex": String(repeating: "00", count: 513)])) == "bad_args", "over 512 bytes refused")
 check(code(run("write", ["id": METER, "char": "2A18", "hex": "01"])) == "blocked", "write to a blocked device refused")
 
-// --- pairing: stop and tell the owner ---
+// --- pairing: stop and tell Casey ---
 _ = run("scan", ["seconds": 0.2, "duplicates": false])
 check(ok(run("connect", ["id": SECURE]))?["connected"] as? Bool == true, "connect a device whose data needs pairing")
 check(code(run("read", ["id": SECURE, "char": "FFF1"])) == "needs_pairing", "read that needs pairing: stopped")
 spin(0.1)
-check(events.contains { $0["kind"] as? String == "pairing" && ($0["message"] as? String ?? "").contains("asked to pair") }, "The owner is told on screen")
+check(events.contains { $0["kind"] as? String == "pairing" && ($0["message"] as? String ?? "").contains("asked to pair") }, "Casey is told on screen")
 check(!radio.connectedIds.contains(SECURE) && code(run("connect", ["id": SECURE])) == "needs_pairing", "disconnected, and agents may not reconnect")
 
-// --- The owner's lab screen: only a scan ---
+// --- Casey's lab screen: only a scan ---
 check(code(run("connect", ["id": RING], source: "owner")) == "bad_args", "the lab screen can only scan")
 
 // --- Stop ---
@@ -172,7 +172,7 @@ check(ok(run("status")) != nil && ok(run("log", ["since": 0, "limit": 5])) != ni
 let restarted = BLELabEngine(transport: FakeTransport.bench(), prefs: prefs, now: { clock })
 check(restarted.stopped, "Stop survives a relaunch")
 engine.setStopped(false)
-check(ok(run("connect", ["id": RING]))?["connected"] as? Bool == true, "after the owner re-enables, commands work")
+check(ok(run("connect", ["id": RING]))?["connected"] as? Bool == true, "after Casey re-enables, commands work")
 
 // --- rate limits ---
 var limited = false

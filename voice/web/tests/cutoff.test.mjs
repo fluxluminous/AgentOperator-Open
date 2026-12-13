@@ -12,7 +12,7 @@ function test(name, fn) {
 const HOLD = { confirmed: true, released: false, cancelled: false, gesture: null, error: null };
 
 test("the agent gets his words as they are plus a plain suffix", () => {
-  assert.equal(cutAgentText("recently shelved several of the"), "recently shelved several of the [recording cut off]");
+  assert.equal(cutAgentText("recently purchased multiple of the"), "recently purchased multiple of the [recording cut off]");
   assert.equal(cutAgentText("  so  "), "so" + CUT_SUFFIX);
 });
 
@@ -24,9 +24,9 @@ test("his bubble's marker names the cause in plain words", () => {
 });
 
 test("a cut message is the parts already heard, then the clip", () => {
-  assert.equal(cutWords("We baked three", "of the rye loaves"), "We baked three of the rye loaves");
+  assert.equal(cutWords("I bought three", "of the red ones"), "I bought three of the red ones");
   assert.equal(cutWords("", "of the"), "of the");
-  assert.equal(cutWords("We baked three", ""), "We baked three");
+  assert.equal(cutWords("I bought three", ""), "I bought three");
   assert.equal(cutWords("", ""), "");
 });
 
@@ -81,7 +81,7 @@ test("retries back off from 5 s to at most 60 s", () => {
   assert.deepEqual(seq, [5000, 10000, 20000, 40000, 60000, 60000]);
 });
 
-test("a cut hold that began with a wake ('Hey operator' twice, cut by a tap)", () => {
+test("a cut hold that began with a wake (2026-11-12 13:41, 'Hey operator' twice, cut by a tap)", () => {
   const it = { kind: "hold", prefix: "", relayFrom: null, early: false, created: 1000, attempts: 1, sid: "dev" };
   const w = { id: "op", name: "Operator", rest: "" };
   assert.equal(cutChecksWake(it), true);
@@ -96,7 +96,7 @@ test("only a press's own clip is wake-checked when cut", () => {
   const it = { kind: "hold", prefix: "", relayFrom: null, early: false };
   assert.equal(cutChecksWake({ ...it, kind: "handsfree" }), false);
   assert.equal(cutChecksWake({ ...it, prefix: "words of an open message" }), false);
-  assert.equal(cutChecksWake({ ...it, relayFrom: "DevBot" }), false);
+  assert.equal(cutChecksWake({ ...it, relayFrom: "OperatorLab" }), false);
   assert.equal(cutChecksWake({ ...it, early: true }), false);
   assert.equal(cutWakeAction({ ...it, kind: "dictation", created: 0, attempts: 1 }, { id: "op" }, "", 1), null);
 });

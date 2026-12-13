@@ -117,7 +117,7 @@ export function rmsDb(samples) {
  *  to 50 ms, of their band spectrograms (dB over a 40 dB floor below each cue's loudest band)
  *  together with their level envelopes. Pitch, timbre and rhythm all move it. */
 export function similarity(a, b, rate) {
-  // band energies as loudness (power ^ 0.3, a loudness power law), under 40 dB below the top left out
+  // band energies as loudness (power ^ 0.3, Theos), under 40 dB below the top left out
   const prep = (s) => {
     const g = bandGram(s, rate);
     const top = Math.max(...g.map((f) => Math.max(...f)));

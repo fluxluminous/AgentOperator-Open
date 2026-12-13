@@ -322,7 +322,7 @@
       const pending = el.play(); // waits for the hold
       await sleep(500);
       check(!ended2 && el._backend === null, "a new play waits while held");
-      window.fvNative._release(); // a tap: the speaker is the user's choice
+      window.fvNative._release(); // his tap: the speaker is his choice
       await pending.catch(() => {});
       await until(() => ended2, 6000);
       check(ended2, "after a tap the reply plays (speaker chosen)");

@@ -1,4 +1,4 @@
-// Headless check (one speech owner): with a shell that has the SpeechOwner plugin
+// Headless check (2026-11-12, one speech owner): with a shell that has the SpeechOwner plugin
 // (faked here as the authority), every clip the page plays asks for the floor first; the page
 // stays silent while another voice holds it and goes on once it is free; a reply another
 // speaker started is never said here; the shell taking the floor stops the page at once; the
@@ -6,9 +6,8 @@
 // page (Action button, Lock Screen control) turns hands-free off. Real app.js in mock mode, muted.
 //   node web/tests/oneowner.check.mjs        (needs Chrome and node 22)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -23,7 +22,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const profile = mkdtempSync(join(tmpdir(), "oneowner-"));
+const profile = checkTemp("oneowner");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${profile}`,
   "--autoplay-policy=no-user-gesture-required", "--mute-audio", "--window-size=393,852", "--no-first-run", "about:blank"], { stdio: "ignore" });
@@ -148,7 +147,7 @@ await until(`document.querySelectorAll('#transcript .msg.assistant').length === 
 await sleep(800);
 check("the page told the shell it started (reset)", await ev(`__so.calls.some((c) => c[0] === "reset")`));
 
-// A. Play on the bar: the floor is asked for first, as a replay the owner asked for.
+// A. Play on the bar: the floor is asked for first, as a replay he asked for.
 await tapEl("#transport .tp-play");
 check("play: sounding", await until(`__fv.queue.audible`, 15000));
 let c = await claims();
@@ -177,7 +176,7 @@ await sleep(1500);
 const d = await ev(`({ active: __fv.queue.isActive, audible: __fv.queue.audible })`);
 check("refused (spoken elsewhere): not said, the queue moves on", !d.active && !d.audible, JSON.stringify(d));
 
-// D. The shell gives the floor away (the owner pressed the Action button, a replay natively): the page stops at once.
+// D. The shell gives the floor away (he pressed the Action button, a replay natively): the page stops at once.
 await tapEl("#transport .tp-play");
 check("playing again", await until(`__fv.queue.audible`, 15000));
 const t0 = Date.now();

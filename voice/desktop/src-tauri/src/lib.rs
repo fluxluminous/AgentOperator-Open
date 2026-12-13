@@ -17,6 +17,11 @@
 //   - window size and position remembered (tauri-plugin-window-state); closing hides.
 //   - system-wide hold-to-dictate (dictation.rs + the AODictation helper), off until enabled
 //     from the menu bar: hold fn (or Right Option, ...) anywhere, release pastes the text.
+//   - a page that stops working gets a fresh start by itself (I-071, Dec 10): the page says it
+//     runs every 15 s (page_alive); one silent for 90 s while the window shows, or 30 s when the
+//     window is opened again, and one that asks (recover_network, web/stallwatch.js), gets
+//     WebKit's network process dropped (its dead connections with it) and goes back to the
+//     loader, which waits for the bridge. At most once a minute.
 //
 // Config: ~/Library/Application Support/com.example.agentoperator.mac/config.json
 //   { "bridgeUrl": "...", "hotkey": "Alt+Space", "showDock": true,
@@ -32,9 +37,10 @@ use std::{
     path::PathBuf,
     process::{Child, Command},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Mutex,
     },
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use serde::{Deserialize, Serialize};
@@ -52,8 +58,9 @@ use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 // The bridge the window loads when the settings file names none. Default: the Agent Operator
 // service on this same Mac (voice/bridge/run.sh, 127.0.0.1:8010), so a released app carries no
-// other machine's address and needs no Tailscale. A build can bake in another one with
-// AO_BRIDGE_URL=<url> (read at compile time, like AO_STORE_BUILD on the iPhone side).
+// other machine's address and needs no Tailscale. A build bakes in another with
+// AO_BRIDGE_URL=<url> (read at compile time; scripts/build.sh sets it from
+// voice/config/site.json).
 const DEFAULT_URL: &str = match option_env!("AO_BRIDGE_URL") {
     Some(u) => u,
     None => "http://127.0.0.1:8010/",
@@ -89,6 +96,137 @@ struct Shell {
     voiceoff_item: Mutex<Option<CheckMenuItem<Wry>>>,
     hotkey_ok: AtomicBool,
     dictation: dictation::Dictation,
+    page: PageWatch,
+}
+
+// ---------- a page that stops working gets a fresh start (I-071) ----------
+// Dec 10, 11:15 AM: on bluemac the page had reloaded into a bridge restart at 7:26 PM the day
+// before, never ran, and sat on "Starting..." for 16 hours; closing the window only hides it and
+// reopening only shows it again, so nothing ever loaded it again until the process was killed.
+
+const PAGE_STALE_MS: u64 = 90_000; // no word from a page this long while the window shows: dead
+const PAGE_STALE_REOPEN_MS: u64 = 30_000; // opened again: a page this long silent gets a fresh start
+const RECOVER_GAP_MS: u64 = 60_000; // never a fresh start more often than this
+const PAGE_CHECK_EVERY: Duration = Duration::from_secs(15);
+
+#[derive(Default)]
+struct PageWatch {
+    alive_ms: AtomicU64,     // the page last said it runs (page_alive)
+    loaded_ms: AtomicU64,    // a navigation last started
+    on_bridge: AtomicBool,   // that navigation went to the bridge (not the bundled loader)
+    ever_alive: AtomicBool,  // a page of this run has said it runs (an older web never does)
+    recovered_ms: AtomicU64, // the last fresh start
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+/// Pure: has the page on the bridge been silent longer than `stale_ms`? Never for the loader
+/// page (it waits for the bridge by itself) or before any page of this run has spoken.
+fn page_silent(now: u64, alive: u64, loaded: u64, on_bridge: bool, ever_alive: bool, stale_ms: u64) -> bool {
+    if !on_bridge || !ever_alive {
+        return false;
+    }
+    let since = alive.max(loaded);
+    since != 0 && now.saturating_sub(since) > stale_ms
+}
+
+/// The page runs (web/app.js calls it every 15 s through fvNative.alive).
+#[tauri::command]
+fn page_alive(shell: tauri::State<'_, Shell>) {
+    shell.page.alive_ms.store(now_ms(), Ordering::SeqCst);
+    shell.page.ever_alive.store(true, Ordering::SeqCst);
+}
+
+/// The page cannot reach the bridge (web/stallwatch.js decided, his talk and replies allowing).
+#[tauri::command(async)]
+fn recover_network(why: String, app: AppHandle) -> bool {
+    let why: String = why.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(40).collect();
+    fresh_start(&app, &format!("page:{why}"))
+}
+
+/// Drop WebKit's network process (every connection it holds, dead ones included; a new one starts
+/// on the next load) and go back to the loader page. A new web view alone would not do it: it
+/// shares the same website data store and so the same network process. Returns false when the
+/// last fresh start was under a minute ago.
+fn fresh_start(app: &AppHandle, why: &str) -> bool {
+    let shell = app.state::<Shell>();
+    let now = now_ms();
+    let last = shell.page.recovered_ms.load(Ordering::SeqCst);
+    if last != 0 && now.saturating_sub(last) < RECOVER_GAP_MS {
+        eprintln!("AgentOperator: fresh start refused ({why}): the last was {} s ago", now.saturating_sub(last) / 1000);
+        return false;
+    }
+    shell.page.recovered_ms.store(now, Ordering::SeqCst);
+    let Some(w) = main_window(app) else { return false };
+    eprintln!("AgentOperator: fresh start ({why}): dropping the network process, back to the loader");
+    terminate_network_process(&w);
+    let h = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(400)); // after the network process went
+        reload_to_loader(&h);
+    });
+    true
+}
+
+/// WKWebsiteDataStore's _terminateNetworkProcess (WebKit SPI, guarded: a WebKit without it only
+/// gets the reload). The same thing quitting the app does to the stuck connections.
+fn terminate_network_process(w: &WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    let _ = w.with_webview(|wv| unsafe {
+        use objc2::runtime::AnyObject;
+        let view = wv.inner() as *mut AnyObject;
+        let Some(view) = view.as_ref() else { return };
+        let config: *mut AnyObject = objc2::msg_send![view, configuration];
+        let Some(config) = config.as_ref() else { return };
+        let store: *mut AnyObject = objc2::msg_send![config, websiteDataStore];
+        let Some(store) = store.as_ref() else { return };
+        let sel = objc2::sel!(_terminateNetworkProcess);
+        let responds: bool = objc2::msg_send![store, respondsToSelector: sel];
+        if responds {
+            let _: () = objc2::msg_send![store, _terminateNetworkProcess];
+            eprintln!("AgentOperator: network process terminated");
+        } else {
+            eprintln!("AgentOperator: this WebKit has no _terminateNetworkProcess; reload only");
+        }
+    });
+    #[cfg(not(target_os = "macos"))]
+    let _ = w;
+}
+
+/// A fresh start if the page has been silent longer than `stale_ms`.
+fn check_page(app: &AppHandle, why: &str, stale_ms: u64) {
+    let shell = app.state::<Shell>();
+    let p = &shell.page;
+    let silent = page_silent(
+        now_ms(),
+        p.alive_ms.load(Ordering::SeqCst),
+        p.loaded_ms.load(Ordering::SeqCst),
+        p.on_bridge.load(Ordering::SeqCst),
+        p.ever_alive.load(Ordering::SeqCst),
+        stale_ms,
+    );
+    if silent {
+        fresh_start(app, why);
+    }
+}
+
+/// The window was opened again (Dock, `open -a`, the menu bar's Show): ask the page to say it runs
+/// and to look at its link (its stall watch), then a fresh start if it stayed silent.
+fn on_reopen(app: &AppHandle) {
+    if let Some(w) = main_window(app) {
+        let _ = w.eval(
+            "window.fvNative && window.fvNative.alive && window.fvNative.alive();\
+             window.__fvStallArm && window.__fvStallArm('reopen');\
+             window.fvStallCheck && window.fvStallCheck('reopen');",
+        );
+    }
+    let h = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(3));
+        check_page(&h, "reopen", PAGE_STALE_REOPEN_MS);
+    });
 }
 
 impl Shell {
@@ -311,7 +449,12 @@ fn build_tray(app: &AppHandle, show_dock: bool) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(true)
         .on_menu_event(move |app, event| match event.id().as_ref() {
-            "show" => toggle_window(app),
+            "show" => {
+                toggle_window(app);
+                if main_window(app).is_some_and(|w| w.is_visible().unwrap_or(false)) {
+                    on_reopen(app);
+                }
+            }
             "voiceoff" => {
                 if let Some(w) = main_window(app) {
                     let _ = w.eval("window.fvNative && window.fvNative._toggleVoiceOff()");
@@ -425,7 +568,15 @@ pub fn run() {
                 .with_handler(|app, _shortcut, event| hotkey(app, event.state == ShortcutState::Pressed))
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![keep_awake, mute_state, voiceoff_state, selftest_log, open_external])
+        .invoke_handler(tauri::generate_handler![
+            keep_awake,
+            mute_state,
+            voiceoff_state,
+            selftest_log,
+            open_external,
+            page_alive,
+            recover_network
+        ])
         .setup(|app| {
             let handle = app.handle().clone();
             let config_path = app.path().app_config_dir()?.join("config.json");
@@ -445,6 +596,7 @@ pub fn run() {
                 voiceoff_item: Mutex::new(None),
                 hotkey_ok: AtomicBool::new(false),
                 dictation: dictation::Dictation::default(),
+                page: PageWatch::default(),
             });
             if first_run {
                 app.state::<Shell>().save();
@@ -461,7 +613,9 @@ pub fn run() {
                         .permission("allow-mute-state")
                         .permission("allow-voiceoff-state")
                         .permission("allow-selftest-log")
-                        .permission("allow-open-external"),
+                        .permission("allow-open-external")
+                        .permission("allow-page-alive")
+                        .permission("allow-recover-network"),
                 )?;
             }
 
@@ -497,6 +651,13 @@ pub fn run() {
                     _ => PermissionResponse::Default,
                 })
                 .on_page_load(|w, payload| {
+                    if payload.event() == PageLoadEvent::Started {
+                        // A navigation that never finishes (a dead connection) counts from here.
+                        let shell = w.app_handle().state::<Shell>();
+                        let p = &shell.page;
+                        p.loaded_ms.store(now_ms(), Ordering::SeqCst);
+                        p.on_bridge.store(matches!(payload.url().scheme(), "http" | "https"), Ordering::SeqCst);
+                    }
                     if payload.event() == PageLoadEvent::Finished {
                         eprintln!("AgentOperator: loaded {}", payload.url());
                         if std::env::var_os("FV_SELFTEST").is_some() && std::env::var_os("FV_SELFTEST_NOMIC").is_none() {
@@ -548,6 +709,19 @@ pub fn run() {
                 apply_dictation(&handle, false);
             }
 
+            if !quiet {
+                // A page silent 90 s while the window shows gets a fresh start (I-071). Only while
+                // shown: a hidden app may be napped by macOS, its timers late; a reopen looks then.
+                let h = handle.clone();
+                std::thread::spawn(move || loop {
+                    std::thread::sleep(PAGE_CHECK_EVERY);
+                    let shown = main_window(&h).is_some_and(|w| w.is_visible().unwrap_or(false));
+                    if shown {
+                        check_page(&h, "silent", PAGE_STALE_MS);
+                    }
+                });
+            }
+
             if let Some(secs) = selftest {
                 let secs: u64 = secs.parse().unwrap_or(25);
                 let h = handle.clone();
@@ -564,7 +738,10 @@ pub fn run() {
 
     app.run(|app, event| match event {
         #[cfg(target_os = "macos")]
-        RunEvent::Reopen { .. } => show_window(app),
+        RunEvent::Reopen { .. } => {
+            show_window(app);
+            on_reopen(app); // opening the window again now also looks at the page (I-071)
+        }
         RunEvent::Exit => {
             app.state::<Shell>().dictation.stop();
             if let Some(mut c) = app.state::<Shell>().caffeinate.lock().unwrap().take() {
@@ -577,7 +754,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{external_url, DEFAULT_URL};
+    use super::{external_url, page_silent, DEFAULT_URL, PAGE_STALE_MS};
 
     #[test]
     fn default_bridge_is_this_mac_unless_baked_in() {
@@ -586,6 +763,19 @@ mod tests {
         if option_env!("AO_BRIDGE_URL").is_none() {
             assert_eq!(DEFAULT_URL, "http://127.0.0.1:8010/");
         }
+    }
+
+    #[test]
+    fn a_silent_bridge_page_is_dead_the_loader_and_an_old_web_never() {
+        let t = 10_000_000;
+        // Dec 10: the page went quiet (never ran after a reload) and the window showed it.
+        assert!(page_silent(t, t - 200_000, t - 150_000, true, true, PAGE_STALE_MS));
+        assert!(!page_silent(t, t - 10_000, t - 150_000, true, true, PAGE_STALE_MS), "it spoke 10 s ago");
+        assert!(!page_silent(t, 0, t - 20_000, true, true, PAGE_STALE_MS), "a navigation 20 s ago is young");
+        assert!(page_silent(t, 0, t - 100_000, true, true, PAGE_STALE_MS), "a navigation that never came up");
+        assert!(!page_silent(t, 0, t - 100_000, false, true, PAGE_STALE_MS), "the loader waits by itself");
+        assert!(!page_silent(t, 0, t - 100_000, true, false, PAGE_STALE_MS), "a web that never says alive: left alone");
+        assert!(!page_silent(t, 0, 0, true, true, PAGE_STALE_MS));
     }
 
     #[test]

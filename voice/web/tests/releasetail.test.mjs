@@ -10,8 +10,8 @@ function test(name, fn) {
 }
 
 // A fake clock: the detector reports a frame every 32 ms; `voice` says which times are speech.
-function run({ releasedAt = 10000, voicedUntil = 0, talkAgain = null, framesUntil = Infinity, until = 6000 }) {
-  let t = newTail(releasedAt);
+function run({ releasedAt = 10000, voicedUntil = 0, talkAgain = null, framesUntil = Infinity, until = 6000, minMs = 0 }) {
+  let t = newTail(releasedAt, minMs);
   let lastVoicedAt = voicedUntil;
   const seen = [];
   for (let now = releasedAt; now <= releasedAt + until && !t.done; now += 32) {
@@ -59,6 +59,24 @@ test("the normal release, right at the last word: no speech after the lift, sent
   r = run({ voicedUntil: 10100 });
   assert.equal(r.t.heardAfterLift, false);
   assert.ok(r.doneAt >= 400 && r.doneAt < 480, String(r.doneAt));
+});
+
+test("a long talk (slip window, 2026-11-30): released at the last word, the send still waits the window for a re-press", () => {
+  let r = run({ voicedUntil: 9980, minMs: 500 });
+  assert.equal(r.t.heardAfterLift, false);
+  assert.ok(r.doneAt >= 500 && r.doneAt < 540, String(r.doneAt));
+  // joinable until then: a press inside it continues the message
+  let t = newTail(10000, 500);
+  t = tailStep(t, { now: 10400, lastVoicedAt: 9980, lastFrameAt: 10400 });
+  assert.equal(t.phase, "window");
+  assert.equal(tailJoinable(t), true);
+  t = tailStep(t, { now: 10520, lastVoicedAt: 9980, lastFrameAt: 10520 });
+  assert.equal(tailJoinable(t), false);
+  // a slip's own 1.5 s window is longer: unchanged by a shorter slip window
+  r = run({ voicedUntil: 10600, minMs: 500 });
+  assert.ok(r.doneAt >= 1500, String(r.doneAt));
+  // minMs 0 (short talks, or the setting off): exactly as before
+  assert.equal(run({ voicedUntil: 9980, minMs: 0 }).doneAt, run({ voicedUntil: 9980 }).doneAt);
 });
 
 test("a slip (speech after the lift): 600 ms quiet ends the grace, the send waits out the 1.5 s re-press window", () => {

@@ -105,7 +105,7 @@ async def main():
         await turn("r3", ["Answer to the third."])
         await idle()
         allt = tts()
-        # The answer held while the owner spoke (as before 8b61f68): said after their second
+        # The answer held while he spoke (2026-11-12, as before 8b61f68): said after his second
         # message, "From earlier:" first, then the answer to that message, "To your latest:".
         check("held while he spoke: From earlier, then To your latest, each once", allt[:2] == ["From earlier: Answer to the first.", "To your latest: Answer to the second."] and sum(1 for t in allt if t.endswith("Answer to the first.")) == 1, allt)
         check("no preface otherwise", allt[n0:] == ["Answer to the third."], allt[n0:])

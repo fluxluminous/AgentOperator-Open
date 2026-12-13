@@ -101,26 +101,26 @@ t("set: a new choice; one already in the list swaps places", () => {
 // ---- resolved for the app ----
 const rows = [
   { session_id: "op1", name: "Operator", persona: "Operator", machine: "m", cwd: "/o", live: true, last_active: 5 },
-  { session_id: "g-old", name: "WriterBot", machine: "m", cwd: "/code/WriterBot", live: false, last_active: 9 },
-  { session_id: "g-new", name: "WriterBot", machine: "m", cwd: "/code/WriterBot/", live: true, last_active: 2 },
-  { session_id: "h1", name: "AtlasBot", persona: "atlasbot", machine: "m", cwd: "/h", live: false, last_active: 1 },
+  { session_id: "g-old", name: "SproutBot", machine: "m", cwd: "/code/SproutBot", live: false, last_active: 9 },
+  { session_id: "g-new", name: "SproutBot", machine: "m", cwd: "/code/SproutBot/", live: true, last_active: 2 },
+  { session_id: "h1", name: "FitBot", persona: "health", machine: "m", cwd: "/h", live: false, last_active: 1 },
 ];
 const nameOf = (sid) => rows.find((r) => r.session_id === sid)?.name || "";
 const voiceFor = (sid) => ({ voice: `v-${sid}`, speed: 1.1 });
-const ctx = { current: "op1", pinned: [{ sid: "h1", name: "AtlasBot", voice: "vh", speed: 1 }], lastSpoke: "g-new", rows, nameOf, voiceFor };
+const ctx = { current: "op1", pinned: [{ sid: "h1", name: "FitBot", voice: "vh", speed: 1 }], lastSpoke: "g-new", rows, nameOf, voiceFor };
 t("stable identity: the persona, else machine and folder", () => {
   assert.equal(agentKey(rows[0]), "p:operator");
-  assert.equal(agentKey(rows[1]), "d:m:/code/WriterBot");
+  assert.equal(agentKey(rows[1]), "d:m:/code/SproutBot");
   assert.equal(agentKey(rows[1]), agentKey(rows[2]));
   assert.equal(agentKey({ session_id: "x" }), null);
 });
 t("each agent slot gets its session, name and voice now", () => {
-  const r = resolveSlots([{ kind: "current" }, { kind: "pin", n: 1 }, { kind: "lastSpoke" }, { kind: "agent", key: "d:m:/code/WriterBot", name: "Old name" }, { kind: "flashlight" }], ctx);
+  const r = resolveSlots([{ kind: "current" }, { kind: "pin", n: 1 }, { kind: "lastSpoke" }, { kind: "agent", key: "d:m:/code/SproutBot", name: "Old name" }, { kind: "flashlight" }], ctx);
   assert.deepEqual(r[0], { kind: "current", sid: "op1", name: "Operator", voice: "v-op1", speed: 1.1 });
-  assert.deepEqual(r[1], { kind: "pin", n: 1, sid: "h1", name: "AtlasBot", voice: "vh", speed: 1 });
+  assert.deepEqual(r[1], { kind: "pin", n: 1, sid: "h1", name: "FitBot", voice: "vh", speed: 1 });
   assert.equal(r[2].sid, "g-new");
   assert.equal(r[3].sid, "g-new", "the live session of that folder, not the newer dead one");
-  assert.equal(r[3].name, "WriterBot");
+  assert.equal(r[3].name, "SproutBot");
   assert.deepEqual(r[4], { kind: "flashlight" });
 });
 t("an agent with no session now: empty sid, its stored name kept", () => {
@@ -137,7 +137,7 @@ t("a press lands on: sessions once each, the flashlight only with the Shortcut",
   assert.equal(skipNote(r, 4), "");
 });
 t("labels", () => {
-  assert.equal(slotLabel({ kind: "pin", n: 1, name: "AtlasBot" }), "Pinned agent 1: AtlasBot");
+  assert.equal(slotLabel({ kind: "pin", n: 1, name: "FitBot" }), "Pinned agent 1: FitBot");
   assert.equal(slotLabel({ kind: "pin", n: 4 }), "Pinned agent 4");
   assert.equal(slotLabel({ kind: "agent", key: "p:x", name: "X" }), "X");
   assert.equal(slotLabel({ kind: "current" }), "Current agent");

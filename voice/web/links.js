@@ -9,7 +9,7 @@
 //     that plugin the plain target=_blank tap still works: Capacitor's createWebViewWith sends
 //     every new-window request to UIApplication.open.
 //   - Tauri desktop app: a new-window request opens nothing (no on_new_window handler), so it
-//     uses fvNative.openExternal (shell 0.1.0 with the open_external command,
+//     uses fvNative.openExternal (shell 0.1.0 built after 2026-11-11: the open_external command,
 //     which checks the URL again and hands it to /usr/bin/open -u). An older shell has no
 //     openExternal, and a shell that answers false (refused or failed) gets onFail: both copy.
 //   - desktop browsers: the default target=_blank, rel=noopener noreferrer (a new tab).
@@ -20,10 +20,16 @@ import { siteName } from "./speechnoise.js";
 export const MD_LINK_SRC = String.raw`\[([^\[\]\n]+)\]\(\s*<?((?:[^()\s<>]|\([^()\s<>]*\))+)>?(?:\s+"[^"\n]*")?\s*\)`;
 /** A bare URL (trailing punctuation is trimmed afterwards by trimUrl). */
 export const BARE_URL_SRC = String.raw`(?<![\w/@.\-])(?:https?:\/\/|mailto:)[^\s<>"'\x60]+`;
+/** What is SHOWN as a link: a bare URL, or an address starting "www." with a dotted host
+ *  ("www.amazon.com/dp/1"; opened as https). Never a bare word, a path or a bare domain.
+ *  Display only: speech keeps BARE_URL_SRC (speakLinks), so what is said does not change
+ *  (speechnoise.js already says "link to amazon.com" for a www address). Links, Dec 8 2026. */
+export const SHOWN_URL_SRC = String.raw`(?<![\w/@.\-])(?:(?:https?:\/\/|mailto:)[^\s<>"'\x60]+|www\.[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?:[/?#:][^\s<>"'\x60]*)?)`;
 
-const LINK_RE = () => new RegExp(`${MD_LINK_SRC}|(${BARE_URL_SRC})`, "gi");
+const LINK_RE = () => new RegExp(`${MD_LINK_SRC}|(${BARE_URL_SRC})`, "gi"); // speech (speakLinks)
+const SHOWN_RE = () => new RegExp(`${MD_LINK_SRC}|(${SHOWN_URL_SRC})`, "gi"); // what is drawn (linkify)
 // Bare URLs only, as group 3 (same group numbers as LINK_RE): keeps the text exactly as it is.
-const BARE_RE = () => new RegExp(`(?!)()()|(${BARE_URL_SRC})`, "gi");
+const BARE_RE = () => new RegExp(`(?!)()()|(${SHOWN_URL_SRC})`, "gi");
 
 const CLOSERS = { ")": "(", "]": "[", "}": "{" };
 const count = (s, ch) => s.split(ch).length - 1;
@@ -85,25 +91,44 @@ export function makeLink(doc, href, label) {
 export function linkFromMatch(m, off = 1) {
   if (m[off] != null) {
     const href = safeHref(m[off + 1]);
-    return { end: m.index + m[0].length, href, label: m[off], text: m[0] };
+    return { end: m.index + m[0].length, href, label: m[off], text: m[0], url: m[off + 1] };
   }
   const url = trimUrl(m[off + 2]);
-  return { end: m.index + url.length, href: safeHref(url), label: url, text: url };
+  const href = /^www\./i.test(url) ? safeHref(`https://${url}`) : safeHref(url); // "www.x.com" opens as https
+  return { end: m.index + url.length, href, label: url, text: url, url };
 }
 
-/** Append text to parent with its links as <a> elements (plain text bubbles: the user's own).
+/** The address as a reader compares it: no scheme, no "www.", no trailing slash, any case. */
+const bareAddr = (s) => String(s || "").trim().replace(/^<|>$/g, "").replace(/^(?:https?:\/\/|mailto:)/i, "").replace(/^www\./i, "").replace(/\/+$/, "").toLowerCase();
+
+/**
+ * A markdown link never hides where it goes: when its label is not its own address, the address
+ * (as written in the reply) follows the label inside the link, " (https://...)". A label that IS
+ * the address ("[example.com](https://example.com)") shows once. Returns a.
+ */
+export function showDest(doc, a, label, url) {
+  if (!url || bareAddr(label) === bareAddr(url)) return a;
+  const d = doc.createElement("span");
+  d.className = "msg-link-dest";
+  d.textContent = ` (${String(url).trim().replace(/^<|>$/g, "")})`;
+  a.append(d);
+  return a;
+}
+
+/** Append text to parent with its links as <a> elements (plain text bubbles: the owner's own).
  *  bareOnly: only bare URLs, so the visible text is exactly `text` (the replay sentence spans,
  *  whose character offsets must match the message text). */
 export function linkify(parent, text, doc = globalThis.document, { bareOnly = false } = {}) {
   const s = String(text ?? "");
-  const re = bareOnly ? BARE_RE() : LINK_RE();
+  const re = bareOnly ? BARE_RE() : SHOWN_RE();
   let pos = 0;
   let m;
   while ((m = re.exec(s))) {
     const l = linkFromMatch(m, 1);
     if (l.end <= m.index) continue;
     if (m.index > pos) parent.append(doc.createTextNode(s.slice(pos, m.index)));
-    parent.append(l.href ? makeLink(doc, l.href, l.label) : doc.createTextNode(l.text));
+    const md = m[1] != null;
+    parent.append(l.href ? (md ? showDest(doc, makeLink(doc, l.href, l.label), l.label, l.url) : makeLink(doc, l.href, l.label)) : doc.createTextNode(l.text));
     pos = l.end;
     re.lastIndex = l.end;
   }
@@ -113,10 +138,10 @@ export function linkify(parent, text, doc = globalThis.document, { bareOnly = fa
 
 /** Is there anything that might become a link? (cheap; rendering decides for real) */
 export function hasLink(text) {
-  return /(?:https?:\/\/|mailto:)\S|\]\(\s*<?(?:https?:|mailto:)/i.test(String(text || ""));
+  return /(?:https?:\/\/|mailto:)\S|\]\(\s*<?(?:https?:|mailto:)|(?<![\w/@.\-])www\.[a-z0-9-]+\.[a-z0-9]/i.test(String(text || ""));
 }
 
-/** "link to example.org" for a URL ("link to example.com" for app.example.com/1/2666...); the address for a mailto. */
+/** "link to amazon.com" for a URL ("link to asana.com" for app.asana.com/1/2666...); the address for a mailto. */
 export function spokenLink(raw) {
   const href = safeHref(trimUrl(raw));
   if (!href) return "link";

@@ -60,7 +60,7 @@ await test("TalkWindows: open and closed windows overlap with a pad", () => {
 });
 await test("statusText", () => {
   assert.equal(statusText({ enabled: false }), "Off.");
-  assert.match(statusText({ enabled: true, joined: true, target: "AtlasBot" }), /AtlasBot/);
+  assert.match(statusText({ enabled: true, joined: true, target: "FitBot" }), /FitBot/);
   assert.match(statusText({ enabled: true, state: "error", error: "missingEntitlement" }), /missingEntitlement/);
 });
 
@@ -139,7 +139,7 @@ function ctxFor(card, active = "s1", { pathOn, holdSec, cueMode: cue } = {}) {
     ...(holdSec ? { holdSec } : {}),
     ...(cue ? { cueMode: cue } : {}),
     activeId: () => active,
-    nameOf: (sid) => ({ s1: "Operator", s2: "AtlasBot" })[sid] || sid,
+    nameOf: (sid) => ({ s1: "Operator", s2: "FitBot" })[sid] || sid,
     clog: (ev, d) => got.logs.push([ev, d]),
     flash: (t) => got.flashes.push(t),
     settingsCard: () => card,
@@ -199,7 +199,7 @@ await test("staleNote: plain words, its length, never sent", () => {
   assert.equal(staleNote({ ms: 777890, why: "the mic was left open" }), "Recording stopped: the mic was left open. 13 min kept, not sent.");
   assert.equal(staleNote({ ms: 12000, why: "the app stopped while it recorded" }), "Recording stopped: the app closed while the mic was open. 12 s kept, not sent.");
 });
-await test("a kept recording is shown with Put back; its words go nowhere until he asks", async () => {
+await test("1:57 AM 2026-11-19: a kept recording is shown with Put back; its words go nowhere until he asks", async () => {
   const card = el("div");
   const P = fakePlugin({ items: [{ uid: "z1", sid: "s1", state: "stale", ms: 777890, staleWhy: "the mic was left open" }] });
   P.staleWords = async ({ uid }) => (P.calls.push(["staleWords", uid]), { ok: true, text: "words he said" });
@@ -260,7 +260,7 @@ await test("target follows the open session", async () => {
   await settle();
   lt.target("s2");
   await settle();
-  assert.deepEqual(P.calls.find((c) => c[0] === "setTarget")[1], { sid: "s2", name: "AtlasBot" });
+  assert.deepEqual(P.calls.find((c) => c[0] === "setTarget")[1], { sid: "s2", name: "FitBot" });
 });
 
 await test("reply push: the pairing token goes to the shell only with the switch on, once per change", async () => {
@@ -301,9 +301,9 @@ await test("reply push: an older shell without setAuth is fine; no storage reads
 });
 
 
-// --- no switch (a shell that joins by itself, status.auto) ---
+// --- no switch (a shell that joins by itself, status.auto; 2026-11-12) ---
 await test("autoText and Retry: plain words, no switch", () => {
-  assert.match(autoText({ auto: true, pathOn: true, enabled: true, joined: true, target: "AtlasBot" }), /on: hold your button .* AtlasBot/);
+  assert.match(autoText({ auto: true, pathOn: true, enabled: true, joined: true, target: "FitBot" }), /on: hold your button .* FitBot/);
   assert.match(autoText({ auto: true, pathOn: true, enabled: false, buttons: 0 }), /starts when you pair a Bluetooth button/);
   assert.match(autoText({ auto: true, pathOn: true, userLeft: true }), /left from the Lock Screen/);
   assert.match(autoText({ auto: true, pathOn: true, enabled: true, state: "ready", error: "join: PTChannelError denied" }), /did not allow it/);
@@ -330,9 +330,18 @@ await test("auto shell: no switch, a quiet line; Retry joins again", async () =>
   for (const f of r.listeners.click) f();
   await settle();
   assert.ok(P.calls.some((c) => c[0] === "retry"));
-  assert.match(card.querySelector("#lockTalkStatus").textContent, /Lock screen talk is on/);
   assert.equal(card.querySelector("#lockTalkRetry"), null, "joined: Retry gone");
+  assert.equal(card.querySelector("#lockTalkSection"), null, "joined: no section, only a status line would be left (removed 2026-12-12)");
   assert.ok(!P.calls.some((c) => c[0] === "setEnabled"), "never the old switch call");
+});
+
+await test("auto shell, nothing to retry: no Lock screen section (only a status line, removed 2026-12-12)", async () => {
+  for (const st of [{ joined: true, enabled: true }, { enabled: false, buttons: 0 }, { enabled: true, state: "ready" }]) {
+    const card = el("div");
+    mountLockTalk(ctxFor(card), fakePlugin({ auto: { auto: true, pathOn: true, buttons: 1, ...st } }));
+    await settle();
+    assert.equal(card.querySelector("#lockTalkSection"), null, JSON.stringify(st));
+  }
 });
 
 await test("auto shell: the kill flag (lockTalkPath) reaches the shell; default on sends nothing", async () => {
@@ -345,7 +354,7 @@ await test("auto shell: the kill flag (lockTalkPath) reaches the shell; default 
   mountLockTalk(ctxFor(card, "s1", { pathOn: () => false }), Q);
   await settle();
   assert.deepEqual(Q.calls.filter((c) => c[0] === "setPath"), [["setPath", false]]);
-  assert.equal(card.querySelector("#lockTalkStatus").textContent, "Lock screen talk is off for now.");
+  assert.equal(card.querySelector("#lockTalkSection"), null, "off for now, nothing to retry: no section (2026-12-12)");
 });
 
 await test("hold seconds (lockTalkHoldSec) reach a shell that knows them; the default sends nothing", async () => {
@@ -442,7 +451,7 @@ await test("a button press after he left the channel rejoins it, once per window
   await settle();
   assert.equal(P.calls.filter((c) => c[0] === "retry").length, 1);
   assert.ok(ctx.got.logs.some(([ev, d]) => ev === "ptt-press-rejoin" && d.why === "failed"));
-  assert.match(card.querySelector("#lockTalkStatus").textContent, /Lock screen talk is on/);
+  assert.equal(card.querySelector("#lockTalkSection"), null, "joined again: the Retry section is gone (2026-12-12)");
   assert.equal(await lt.pressed("down"), false, "throttled");
   const Q = fakePlugin({ auto: { auto: true, pathOn: true, buttons: 1, enabled: true, joined: true, state: "joined" } });
   const lq = mountLockTalk(ctxFor(el("div")), Q);
@@ -464,7 +473,7 @@ await test("old shell (no auto): the switch stays as it was", async () => {
   assert.ok(!P.calls.some((c) => c[0] === "setPath"));
 });
 
-// --- a button talk the app records, shown on screen (nativehold.js) ---
+// --- a button talk the app records, shown on screen (nativehold.js, 2026-11-28) ---
 await test("the page sees the app's items (an open button talk is shown from them)", async () => {
   const P = fakePlugin({ items: [{ uid: "r1", sid: "s1", state: "recording", source: "ble", created: Date.now() }] });
   const ctx = ctxFor(el("div"));

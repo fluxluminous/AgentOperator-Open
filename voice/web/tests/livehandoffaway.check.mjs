@@ -1,8 +1,8 @@
-// Headless check: a live handoff while the app is in the background (handoffs that
-// ended no_answer must not happen). The page was hidden with
+// Headless check: a live handoff while the app is in the background (Nov 29 night, handoffs
+// a2b57e10e8c0 Sketch2CNC and 9b2db3b100cb CoinBot ended no_answer). The page was hidden with
 // its turn handed to the shell's background voice (BgVoice, faked here) for the operator's
 // session; the handoff switched the page, but the opening, the guard's lines and the agent's
-// reply all waited for the owner's return. Now the shell follows them (app.js bgFollow):
+// reply all waited for his return. Now the shell follows him (app.js bgFollow):
 //  1. the page reports its handoff protocol (api/handoff?device=&proto=2)
 //  2. a handoff switch while away: the shell is disarmed and armed again for the agent, the
 //     opening its first sentence, the agent's replies spoken too (speakExternal), no thinking
@@ -11,11 +11,10 @@
 //     the shell's to say (heard), nothing spoken by the page while away
 //  4. dead air while away with the agent blocked on a permission prompt: the shell says
 //     "<name> is waiting on a permission prompt."; at the end, the line goes with the shell as
-//     it follows the owner back to the operator
+//     it follows him back to the operator
 // Real app.js in mock mode, muted.   node web/tests/livehandoffaway.check.mjs   (Chrome, node 22)
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -31,7 +30,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const PROFILE = mkdtempSync(join(tmpdir(), "handoffaway-"));
+const PROFILE = checkTemp("handoffaway");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${PROFILE}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
@@ -141,7 +140,7 @@ await ev(`(document.dispatchEvent(new Event("visibilitychange")), true)`); // a 
 check("1: reports proto 2 with its device", await waitFor(`__hcalls.some((c) => c.u.startsWith("api/handoff?") && c.u.includes("proto=2") && c.u.includes("device=" + encodeURIComponent(${JSON.stringify(DEV)})))`, 5000),
   JSON.stringify(await calls("/^api\\/handoff/")));
 
-/** Away with a turn in flight for A: the shell is armed for A (as in the reported case). */
+/** Away with a turn in flight for A: the shell is armed for A (as at 11:33:06 PM). */
 async function awayOnA() {
   await ev(`__fv.selectSession(${JSON.stringify(A)}).then(() => true)`);
   await sleep(600);
@@ -152,11 +151,11 @@ async function awayOnA() {
   return waitFor(`__bg.arms.length === 1 && __bg.arms[0].sid === ${JSON.stringify(A)}`, 4000);
 }
 
-// 2. The DesignBot case: a ready opening, the app in the background.
-const OPENING = "DesignBot here. The poster drafts are ready. Which two posters go on the trail report page?";
+// 2. The Sketch2CNC case: a ready opening, the app in the background.
+const OPENING = "Sketch2CNC here. Your card order went through fine. Which two boards broke after delivery?";
 check("2: away, the shell is armed for the operator", await awayOnA(), JSON.stringify(await ev("__bg.arms.map((a) => a.sid)")));
 await ev("(__enq.length = 0, true)");
-await inject({ type: "handoff", active: { id: "h1", to: { session_id: B, name: NB }, ret: { session_id: A, name: NA }, topic: "the posters", opening: OPENING } });
+await inject({ type: "handoff", active: { id: "h1", to: { session_id: B, name: NB }, ret: { session_id: A, name: NA }, topic: "the boards", opening: OPENING } });
 await inject({ type: "switch_session", id: "c1", session_id: B, device: DEV, by: "agent:operator", name: NB, machine: "", handoff: "h1", ttl_ms: 60000 });
 check("2: switched while away", await waitFor(`__fv.state.activeId === ${JSON.stringify(B)}`, 20000));
 check("2: the shell follows him: disarmed, armed for the agent", await waitFor(`__bg.arms.length === 2 && __bg.arms[1].sid === ${JSON.stringify(B)}`, 5000),
@@ -177,12 +176,12 @@ await sleep(1200);
 await inject({ type: "handoff", active: null });
 check("3: away again on the operator", await awayOnA());
 await ev("(__enq.length = 0, true)");
-await inject({ type: "handoff", active: { id: "h2", to: { session_id: B, name: NB }, ret: { session_id: A, name: NA }, topic: "the posters" } });
+await inject({ type: "handoff", active: { id: "h2", to: { session_id: B, name: NB }, ret: { session_id: A, name: NA }, topic: "the boards" } });
 await inject({ type: "switch_session", id: "c2", session_id: B, device: DEV, by: "agent:operator", name: NB, machine: "", handoff: "h2", ttl_ms: 60000 });
 check("3: the shell follows to the cold agent", await waitFor(`__bg.arms.length === 2 && __bg.arms[1].sid === ${JSON.stringify(B)}`, 20000));
 const cold = (await ev("__bg.arms[1]")) || {};
 check("3: waiting for it, with the thinking sound", cold.awaiting === true && typeof cold.thinking === "string" && cold.thinking.length > 1000 && cold.items.length === 0);
-const REPLY = "DesignBot here. Which two posters go on the trail report page?";
+const REPLY = "Sketch2CNC here. Which two boards broke after delivery?";
 await inject({ type: "turn_start", turn_id: "ext-r1", external: true, followup: true });
 await inject({ type: "sentence", turn_id: "ext-r1", index: 0, text: REPLY, external: true });
 check("3: its reply counts as heard (the shell, armed for it, says it)", await waitFor(`__hcalls.some((c) => c.u === "api/handoff/heard" && c.body?.id === "h2" && c.body?.what === "reply")`, 3000));
@@ -191,13 +190,13 @@ await ev("(__setVis('visible'), true)");
 await sleep(1200);
 
 // 4. Dead air while away, the agent blocked on a permission prompt: the shell says so, and the
-//    last line goes with the shell as it follows the owner back to the operator.
+//    last line goes with the shell as it follows him back to the operator.
 await inject({ type: "handoff", active: null });
 check("4: away again on the operator", await awayOnA());
 await ev(`(Object.assign(__fv.handoffGuard(), { nudge: 1500, giveUp: 4000 }), true)`);
 // its roster row says it waits on a permission prompt (kept so across the list's reloads)
 await ev(`(window.__blk = setInterval(() => { const s = __fv.state.sessions.find((x) => x.session_id === ${JSON.stringify(B)}); if (s) s.state = "needs_attention"; }, 50), true)`);
-await inject({ type: "handoff", active: { id: "h3", to: { session_id: B, name: NB }, ret: { session_id: A, name: NA }, topic: "the oven schedule" } });
+await inject({ type: "handoff", active: { id: "h3", to: { session_id: B, name: NB }, ret: { session_id: A, name: NA }, topic: "the reserves" } });
 await inject({ type: "switch_session", id: "c3", session_id: B, device: DEV, by: "agent:operator", name: NB, machine: "", handoff: "h3", ttl_ms: 60000 });
 check("4: the shell follows to the blocked agent", await waitFor(`__bg.arms.length === 2 && __bg.arms[1].sid === ${JSON.stringify(B)}`, 20000));
 const WAIT = `${NB} is waiting on a permission prompt.`;

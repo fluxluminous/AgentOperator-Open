@@ -5,14 +5,14 @@
 //  R2. Report 2: the page speaks a reply; the Action button's speaker asks for the same reply:
 //      refused. A different reply: it waits (the page has the floor).
 //  R1. Report 1: the page pauses; another reply still waits (the paused item holds the floor).
-//  C.  A start the user asked for (the name cue at a talk): the page is told to stop, is silent before
+//  C.  A start he asked for (the name cue at a talk): the page is told to stop, is silent before
 //      the cue is told to go, and its resume is refused at the player (ENOTOWNER).
 //  N.  The floor free again: the page speaks a new reply.
 //  O.  Invariant: a second producer sounding while the page speaks is reported (speech-overlap)
 //      and the one without the floor is stopped.
 //  G.  The player itself: a page speech clip with a wrong grant is refused (ENOTOWNER).
 //  L.  The lock screen: the last reply playing offers no Next.
-//  W.  Report 4, the app away: a page holding a reply that is not heard loses the
+//  W.  Report 4 (2026-11-12), the app away: a page holding a reply that is not heard loses the
 //      floor (rule 8), is told (revoked by "silent"), is refused that reply while away, and the
 //      background voice may say it. The runner sends the app away on BACKGROUND-NOW.
 // Prints FVSELFTEST lines, then PASS or FAIL.
@@ -109,7 +109,7 @@
     }
     check(refused === "ENOTOWNER" || /floor/.test(String(refused)), `G: a page speech clip without the current grant: refused at the player (${refused}, holder ${st2.holder})`);
 
-    // W. Report 4, rule 8: the app away, the page holds a reply and is not
+    // W. Report 4 (2026-11-12 10:42), rule 8: the app away, the page holds a reply and is not
     // heard: it loses the floor, is told (revoked by "silent"), may not take that reply again
     // while away, and the background voice may say it. Back in front, the page may again.
     fv.queue.flush();

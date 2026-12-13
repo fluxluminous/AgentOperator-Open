@@ -1,5 +1,5 @@
-"""The wake trace log: the page's "wake-trace" client events, also kept apart from
-client.log (which rotates at 5 MB, about half a day of the owner's use) in logs/wake-trace.jsonl, so a
+"""The wake trace log (2026-11-27): the page's "wake-trace" client events, also kept apart from
+client.log (which rotates at 5 MB, about half a day of his use) in logs/wake-trace.jsonl, so a
 "Hey <agent> did not work" report can be read days later. Each entry holds at most the first
 three heard words of a "hey"-like clip (wake.wake_trace); per device, the last KEEP entries
 within MAX_AGE_S are kept and older ones are dropped on the next write."""

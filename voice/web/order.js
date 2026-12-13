@@ -1,19 +1,20 @@
-// order.js: the transcript is always in time order (every item is time stamped, so the
-// stamps decide).
+// order.js: the transcript is always in time order (the owner, 2026-11-19: [the owner's words, omitted]
+// ).
 //
-// Every item in the conversation (the user's messages in any state, replies, notes, chips, the activity
+// Every item in the conversation (his messages in any state, replies, notes, chips, the activity
 // line) carries one time, data-at (ms), and the time its bubble shows is that same value, so what
-// the user reads is what orders it. Ties keep arrival order (data-seq). Every path that puts an item in
-// the transcript (history load, the live stream, the user's own bubbles while they send, a reconnect, a
+// he reads is what orders it. Ties keep arrival order (data-seq). Every path that puts an item in
+// the transcript (history load, the live stream, his own bubbles while they send, a reconnect, a
 // reload, a redraw) goes through place(): nothing is appended, prepended or redrawn anywhere else.
 //
-// The one exception: a reply never sorts above the user's message it answers. Each Mac stamps
-// its own replies, and a Mac's clock can run fast (one ran about 100 s fast), so a
-// reply can carry a time before that message. historyTimes() clamps such a reply to the message's
+// The one exception: a reply never sorts above the message of his it answers. Each Mac stamps
+// its own replies, and a Mac's clock can run fast (bluemac ran about 100 s fast, 2026-11-18), so a
+// reply can carry a time before his message. historyTimes() clamps such a reply to his message's
 // time plus 1 ms, and the bubble shows that clamped time too.
 //
-// Before this, a history load put the bubbles drawn while it loaded after the history, then
-// redrew a delivered message below them, so a newer message could sit above an older one.
+// Before this (2026-11-19 1:05 AM PST, TIDEOS): a history load put the bubbles drawn while it
+// loaded after the history, then redrew his delivered message below them, so his 1:05 message sat
+// above his 1:03 one.
 // Pure (no page globals): node tests run it on a small fake DOM.
 
 let seqNo = 0;
@@ -92,9 +93,9 @@ export function inOrder(container) {
   return true;
 }
 
-/** The time of every history item, in the history's order: the owner's messages at the time the owner sent them
+/** The time of every history item, in the history's order: his messages at the time he sent them
  * on the phone when this phone sent them (`sentAt(item)`, else the item's own time), compactions
- * and replies at their own time, a reply never before the message of the owner's it follows (+1 ms).
+ * and replies at their own time, a reply never before the message of his it follows (+1 ms).
  * `at` on an item (the bridge's time corrected for that Mac's clock) wins over its raw `ts`. */
 export function historyTimes(items, sentAt = () => NaN) {
   let lastUser = -Infinity;
@@ -111,8 +112,8 @@ export function historyTimes(items, sentAt = () => NaN) {
   });
 }
 
-/** Phone send times of the owner's messages, per session, so history shows (and orders) their message at
- * the moment the owner sent it, not when the terminal wrote it down. Kept small: the newest 80 per
+/** Phone send times of his messages, per session, so history shows (and orders) his message at
+ * the moment he sent it, not when the terminal wrote it down. Kept small: the newest 80 per
  * session, three days. Each record matches one history message (same words, written after it
  * was sent, within the window). */
 export class SentTimes {
@@ -136,7 +137,7 @@ export class SentTimes {
     } catch {}
   }
 
-  /** The owner sent `text` to sid at `at` (ms, the time on their bubble). */
+  /** He sent `text` to sid at `at` (ms, the time on his bubble). */
   note(sid, text, at) {
     const n = normWords(text);
     if (!sid || !n || !Number.isFinite(at)) return;
@@ -148,7 +149,7 @@ export class SentTimes {
     this.save();
   }
 
-  /** A function for historyTimes: each history message of the owner's to its phone send time (NaN when
+  /** A function for historyTimes: each history message of his to its phone send time (NaN when
    * this phone did not send it). Matched in order, each record once, the record sent at most
    * `before` ms after the transcript wrote the message (clock skew) and at most `within` ms before. */
   matcher(sid, { before = 120000, within = 30 * 60000 } = {}) {
@@ -170,7 +171,7 @@ export function normWords(t) {
   return String(t || "").toLowerCase().replace(/[^\w\s]/g, " ").split(/\s+/).filter(Boolean).join(" ");
 }
 
-// The bridge's voice note ("[voice] ...") and similar bookkeeping is not part of what the user said.
+// The bridge's voice note ("[voice] ...") and similar bookkeeping is not part of what he said.
 function stripNote(t) {
   return String(t || "").replace(/^\s*\[[^\]]{1,40}\]\s*/, "");
 }

@@ -4,7 +4,7 @@
 The native project is committed, so this only matters after a fresh `npx cap add ios`
 (or to repair it). It:
   - adds FleetVoiceShell.swift, AgentAudio.swift, PhoneWatchLink.swift and
-    NativeTranscriber.swift, PushToTalkLink.swift, BLELab.swift, BLELabCore.swift and ButtonLink*.swift, BgVoice*.swift, NowPlaying*.swift, SpeechOwner*.swift, PTTReplyPush*.swift, OwnMic*.swift, Omi*.swift, Places*.swift, PhoneAlerts*.swift, Driving*.swift (sources) and
+    NativeTranscriber.swift, PushToTalkLink.swift, BLELab.swift, BLELabCore.swift and ButtonLink*.swift, BgVoice*.swift, NowPlaying*.swift, SpeechOwner*.swift, PTTReplyPush*.swift, OwnMic*.swift, Omi*.swift, Places*.swift, PhoneAlerts*.swift, Driving*.swift, SpeakerGate*.swift, NavPause*.swift (sources) and
     Settings.bundle (resources) to the App target
   - the Apple Watch app target is added afterwards by add-watch-target.rb, the Live Activity
     extension (Action button) by add-live-target.rb (build.sh runs them)
@@ -52,9 +52,12 @@ BUNDLE_ID = _IOS_SITE.get("bundle_id") or _cap()["appId"]
 # A copy with no Mac address (for other people): AO_NO_BRIDGE_URL=1, or "bridge_url": "" in
 # site.json. It starts at "Connect to your Mac" and reaches the Mac over the link only
 # (LinkStart in LinkPure.swift). The owner's site.json has an address: unchanged.
-_NO_URL = os.environ.get("AO_NO_BRIDGE_URL") == "1" or ("bridge_url" in SITE and not SITE.get("bridge_url"))
+# A TestFlight or App Store copy: AO_STORE_BUILD=1. Always without a Mac address, and with
+# Info.plist AOStoreBuild so the page never offers an over-the-air install (native-update.js).
+STORE_BUILD = os.environ.get("AO_STORE_BUILD") == "1"
+_NO_URL = STORE_BUILD or os.environ.get("AO_NO_BRIDGE_URL") == "1" or ("bridge_url" in SITE and not SITE.get("bridge_url"))
 BRIDGE_URL = "" if _NO_URL else (SITE.get("bridge_url") or _cap().get("server", {}).get("url") or "").rstrip("/")
-_m = re.search(r"DEVELOPMENT_TEAM = (\w+);", PBX.read_text()) if PBX.exists() else None  # "" in the public tree
+_m = re.search(r"DEVELOPMENT_TEAM = (\w+);", PBX.read_text()) if PBX.exists() else None
 TEAM = _IOS_SITE.get("team_id") or (_m.group(1) if _m else "")
 
 # Fixed ids so reruns find their own entries.
@@ -101,6 +104,11 @@ PAL_REF, PAL_BUILD = "F1EE7000000000000001E001", "F1EE7000000000000001E002"
 PAP_REF, PAP_BUILD = "F1EE7000000000000001E003", "F1EE7000000000000001E004"
 DRV_REF, DRV_BUILD = "F1EE7000000000000001F001", "F1EE7000000000000001F002"
 DRP_REF, DRP_BUILD = "F1EE7000000000000001F003", "F1EE7000000000000001F004"
+SPG_REF, SPG_BUILD = "F1EE70000000000000020001", "F1EE70000000000000020002"  # SpeakerGate.swift (2026-11-30)
+SGP_REF, SGP_BUILD = "F1EE70000000000000020003", "F1EE70000000000000020004"  # SpeakerGatePure.swift
+NAV_REF, NAV_BUILD = "F1EE70000000000000021001", "F1EE70000000000000021002"  # NavPause.swift (2026-12-01)
+NAP_REF, NAP_BUILD = "F1EE70000000000000021003", "F1EE70000000000000021004"  # NavPausePure.swift
+PRV_REF, PRV_BUILD = "F1EE70000000000000022001", "F1EE70000000000000022002"  # PrivacyInfo.xcprivacy (2026-12-02)
 
 
 def patch_pbxproj() -> None:
@@ -176,7 +184,7 @@ def patch_pbxproj() -> None:
                    rf"\1\n\t\t\t\t{PTT_REF} /* PushToTalkLink.swift */,\n\t\t\t\t{ENT_REF} /* App.entitlements */,", s, count=1)
         s = re.sub(r"(/\* Sources \*/ = \{\s*isa = PBXSourcesBuildPhase;\s*buildActionMask = \d+;\s*files = \()",
                    rf"\1\n\t\t\t\t{PTT_BUILD} /* PushToTalkLink.swift in Sources */,", s, count=1)
-    # Bluetooth lab (2026-11-11): BLELab.swift (radio, plugin) and BLELabCore.swift (logic); the talk
+    # Bluetooth lab (2026-11-11): BLELab.swift (radio, plugin) and BLELabCore.swift (logic); his talk
     # button: ButtonLink.swift (plugin, Push to Talk), ButtonLinkCore.swift and ButtonLinkPure.swift (logic).
     for ref, build, name in ((BLE_REF, BLE_BUILD, "BLELab.swift"), (BLC_REF, BLC_BUILD, "BLELabCore.swift"),
                              (BTN_REF, BTN_BUILD, "ButtonLink.swift"), (BTC_REF, BTC_BUILD, "ButtonLinkCore.swift"),
@@ -225,7 +233,13 @@ def patch_pbxproj() -> None:
                              (PAL_REF, PAL_BUILD, "PhoneAlerts.swift"), (PAP_REF, PAP_BUILD, "PhoneAlertsPure.swift"),
                              # Driving mode from motion (2026-11-29): Driving.swift (CoreMotion, post, plugin),
                              # DrivingPure.swift (the on / off machine, ios/scripts/test-driving.sh).
-                             (DRV_REF, DRV_BUILD, "Driving.swift"), (DRP_REF, DRP_BUILD, "DrivingPure.swift")):
+                             (DRV_REF, DRV_BUILD, "Driving.swift"), (DRP_REF, DRP_BUILD, "DrivingPure.swift"),
+                             # The one speaker gate (2026-11-30): SpeakerGate.swift (live, every sound start asks it),
+                             # SpeakerGatePure.swift (rules, the sound path list; ios/scripts/test-speakergate.sh).
+                             (SPG_REF, SPG_BUILD, "SpeakerGate.swift"), (SGP_REF, SGP_BUILD, "SpeakerGatePure.swift"),
+                             # Pause the reply while a navigation app speaks (2026-12-01): NavPause.swift (read-only
+                             # poll, pause and resume through NowPlayingLink), NavPausePure.swift (ios/scripts/test-navpause.sh).
+                             (NAV_REF, NAV_BUILD, "NavPause.swift"), (NAP_REF, NAP_BUILD, "NavPausePure.swift")):
         if ref in s:
             continue
         s = s.replace(
@@ -240,18 +254,29 @@ def patch_pbxproj() -> None:
                    rf"\1\n\t\t\t\t{ref} /* {name} */,", s, count=1)
         s = re.sub(r"(/\* Sources \*/ = \{\s*isa = PBXSourcesBuildPhase;\s*buildActionMask = \d+;\s*files = \()",
                    rf"\1\n\t\t\t\t{build} /* {name} in Sources */,", s, count=1)
+    if PRV_REF not in s:  # PrivacyInfo.xcprivacy: the App Store privacy manifest, a resource of the App target (2026-12-02)
+        s = s.replace(
+            "/* End PBXBuildFile section */",
+            f"\t\t{PRV_BUILD} /* PrivacyInfo.xcprivacy in Resources */ = {{isa = PBXBuildFile; fileRef = {PRV_REF} /* PrivacyInfo.xcprivacy */; }};\n"
+            "/* End PBXBuildFile section */", 1)
+        s = s.replace(
+            "/* End PBXFileReference section */",
+            f"\t\t{PRV_REF} /* PrivacyInfo.xcprivacy */ = {{isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = \"<group>\"; }};\n"
+            "/* End PBXFileReference section */", 1)
+        s = re.sub(r"(/\* App \*/ = \{\s*isa = PBXGroup;\s*children = \()",
+                   rf"\1\n\t\t\t\t{PRV_REF} /* PrivacyInfo.xcprivacy */,", s, count=1)
+        # The first Resources phase in the file is the App target's (the same one Settings.bundle uses).
+        s = re.sub(r"(/\* Resources \*/ = \{\s*isa = PBXResourcesBuildPhase;\s*buildActionMask = \d+;\s*files = \()",
+                   rf"\1\n\t\t\t\t{PRV_BUILD} /* PrivacyInfo.xcprivacy in Resources */,", s, count=1)
     # Push to Talk and Push Notifications (aps-environment) for the App target only.
     if "CODE_SIGN_ENTITLEMENTS = App/App.entitlements;" not in s:
         s = re.sub(r"(\t+)(INFOPLIST_FILE = App/Info.plist;)", r"\1CODE_SIGN_ENTITLEMENTS = App/App.entitlements;\n\1\2", s)
     s = re.sub(r"IPHONEOS_DEPLOYMENT_TARGET = [\d.]+;", "IPHONEOS_DEPLOYMENT_TARGET = 17.0;", s)
-    # The watch app's id is <bundle id>.watchkitapp (add-watch-target.rb) and the Live Activity
-    # extension's <bundle id>.live (add-live-target.rb); all three follow site.json ios.bundle_id.
-    s = re.sub(r"PRODUCT_BUNDLE_IDENTIFIER = [^;]*\.watchkitapp;", f"PRODUCT_BUNDLE_IDENTIFIER = {BUNDLE_ID}.watchkitapp;", s)
-    s = re.sub(r"PRODUCT_BUNDLE_IDENTIFIER = [^;]*\.live;", f"PRODUCT_BUNDLE_IDENTIFIER = {BUNDLE_ID}.live;", s)
-    s = re.sub(r"COMPANION_BUNDLE_ID = [^;]+;", f"COMPANION_BUNDLE_ID = {BUNDLE_ID};", s)
+    # The watch app's id (<bundle id>.watchkitapp, add-watch-target.rb) and the Live Activity
+    # extension's (<bundle id>.live, add-live-target.rb) are left alone.
     s = re.sub(r"PRODUCT_BUNDLE_IDENTIFIER = (?![^;]*(?:watchkitapp|\.live;))[^;]+;", f"PRODUCT_BUNDLE_IDENTIFIER = {BUNDLE_ID};", s)
     if TEAM and "DEVELOPMENT_TEAM" in s:
-        s = re.sub(r"DEVELOPMENT_TEAM = (?:\w+|\"\");", f"DEVELOPMENT_TEAM = {TEAM};", s)
+        s = re.sub(r"DEVELOPMENT_TEAM = \w+;", f"DEVELOPMENT_TEAM = {TEAM};", s)
     if TEAM and "DEVELOPMENT_TEAM" not in s:
         s = s.replace("CODE_SIGN_STYLE = Automatic;", f"CODE_SIGN_STYLE = Automatic;\n\t\t\t\tDEVELOPMENT_TEAM = {TEAM};")
     for k in ("SHELL_REF", "SET_REF"):
@@ -262,6 +287,8 @@ def patch_pbxproj() -> None:
     assert s.count(PLA_BUILD) == 2 and s.count(PLP_BUILD) == 2, "pbxproj patch did not land (places)"
     assert s.count(PAL_BUILD) == 2 and s.count(PAP_BUILD) == 2, "pbxproj patch did not land (phone alerts)"
     assert s.count(DRV_BUILD) == 2 and s.count(DRP_BUILD) == 2, "pbxproj patch did not land (driving)"
+    assert s.count(NAV_BUILD) == 2 and s.count(NAP_BUILD) == 2, "pbxproj patch did not land (nav pause)"
+    assert s.count(PRV_BUILD) == 2, "pbxproj patch did not land (privacy manifest)"
     PBX.write_text(s)
 
 
@@ -289,10 +316,10 @@ def patch_info_plist() -> None:
     d["NSBluetoothAlwaysUsageDescription"] = (
         "Agent Operator uses Bluetooth for the talk button you choose, and in its Bluetooth lab to find and "
         "test buttons and rings you are setting up, when you or your agents ask it to.")
-    # Places (Places.swift): asked only when the user turns Places on in the app's Settings, never at
+    # Places (Places.swift): asked only when he turns Places on in the app's Settings, never at
     # launch. Region alerts need no "location" background mode, so none is added.
     d["NSLocationWhenInUseUsageDescription"] = (
-        "Agent Operator uses your location only for the places you save, like home or work, so your agents "
+        "Agent Operator uses your location only for the places you save, like your shop, so your agents "
         "know when you arrive or leave. It stays between your iPhone and your own Mac.")
     d["NSLocationAlwaysAndWhenInUseUsageDescription"] = (
         "With Always, Agent Operator notices when you arrive at or leave a place you saved, even while the "
@@ -303,17 +330,33 @@ def patch_info_plist() -> None:
         "Agent Operator notices when you are driving, so your agents keep their spoken replies short. "
         "It reads only whether you are in a moving car, keeps no history, and tells only your own Mac.")
     # push-to-talk: Apple's Push to Talk (PushToTalkLink.swift); needs App.entitlements too.
-    # bluetooth-central: the talk button (ButtonLink.swift) and lab subscriptions work in the background.
+    # bluetooth-central: his talk button (ButtonLink.swift) and lab subscriptions work in the background.
     d["UIBackgroundModes"] = ["audio", "push-to-talk", "bluetooth-central"]
     d["UIRequiredDeviceCapabilities"] = ["arm64"]
     d["UISupportedInterfaceOrientations"] = ["UIInterfaceOrientationPortrait"]
-    d["ITSAppUsesNonExemptEncryption"] = False
+    # Export compliance. A store copy states nothing here: the owner answers Apple's encryption
+    # questions himself in App Store Connect (the build shows "Missing Compliance" until he does).
+    # The app ships iroh (QUIC with TLS 1.3 in its own Rust code) besides Apple's own TLS.
+    # His own ad hoc copy keeps the value it always had.
+    if STORE_BUILD:
+        d.pop("ITSAppUsesNonExemptEncryption", None)
+        d.pop("ITSEncryptionExportComplianceCode", None)
+    else:
+        d["ITSAppUsesNonExemptEncryption"] = False
+    # On-phone transcription (NativeTranscriber.swift, Speech framework). Upload validation can
+    # refuse a build that links Speech without this string (ITMS-90683).
+    d["NSSpeechRecognitionUsageDescription"] = (
+        "Agent Operator can turn what you say into text on this iPhone, so it can send the words to your own Mac.")
     # The Action button's Live Activity (ActionTalk.swift, extension AgentOperatorLive): Apple requires one
     # while an AudioRecordingIntent records.
     d["NSSupportsLiveActivities"] = True
     # Dark only, on purpose (I24): the page is dark, so the keyboard, menus, alerts and the
     # status bar are too, whatever the phone's appearance setting.
     d["UIUserInterfaceStyle"] = "Dark"
+    if STORE_BUILD:
+        d["AOStoreBuild"] = True
+    else:
+        d.pop("AOStoreBuild", None)
     p.write_bytes(plistlib.dumps(d))
 
 
@@ -356,7 +399,7 @@ def write_settings_bundle() -> None:
             {"Type": "PSGroupSpecifier", "Title": "Audio mode",
              "FooterText": "One steady audio setup while the app is on, never changed by a press or a reply. Standard: AirPods "
                            "mic, call quality, other music keeps playing. No echo cancelling: lets Maps speak directions (driving mode uses it). App audio "
-                           "only: other music stops, AirPods presses talk. Music: iPhone mic, AirPods stay in full music quality."},
+                           "only: other music stops. Music: iPhone mic, AirPods stay in full music quality."},
             {"Type": "PSMultiValueSpecifier", "Title": "Audio mode", "Key": "audio_lock", "DefaultValue": "call",
              "Titles": ["Standard", "No echo cancelling", "Call mode, app audio only", "Music mode", "Music mode, app audio only"],
              "Values": ["call", "callPlain", "callSolo", "music", "musicSolo"]},

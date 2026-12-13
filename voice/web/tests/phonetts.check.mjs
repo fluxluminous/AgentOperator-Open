@@ -19,8 +19,8 @@
 // Muted, no microphone, closes what it starts.
 //   node web/tests/phonetts.check.mjs        (needs Chrome and node 22)
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
+import { checkTemp, launchChrome } from "./harness.mjs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -36,9 +36,9 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const profile = mkdtempSync(join(tmpdir(), "phonetts-"));
+const profile = checkTemp("phonetts");
 const mock = spawn("python3", [join(root, "dev/mock_server.py"), "--port", String(PORT)], { stdio: "ignore" });
-const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${profile}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${profile}`,
   "--autoplay-policy=no-user-gesture-required", "--mute-audio", "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
 let cleaned = false;
 const cleanup = () => {
@@ -85,8 +85,11 @@ const waitFor = async (expr, ms = 20000) => {
 };
 
 // The fake shell: AgentTTS only (the page's own <audio> plays the clips). ?notts: a shell
-// without it (the build on the owner's phone before this change).
+// without it (the build on his phone before this change).
 const FAKE = `(() => {
+  // The page only: injected scripts run in every frame, and the usage sheet's sandboxed frame
+  // (index.html tokenPageFrame since Dec 9, no allow-same-origin) throws on sessionStorage.
+  if (window !== window.top) return;
   if (location.search.includes("notts")) return;
   const L = {};
   const ok = (v = {}) => Promise.resolve(v);
@@ -131,6 +134,8 @@ const FAKE = `(() => {
     unload: () => (S.calls.push({ op: "unload" }), ok()), remove: () => (S.engine.state = "absent", say(), ok()),
   } } };
   window.fvNative = { tts: { version: 1, engine: "kokoro" } };
+  // A device that ran the app before (a fresh install would start on the phone, firstrun.js).
+  try { if (!localStorage.getItem("fleetvoice.deviceId")) localStorage.setItem("fleetvoice.deviceId", "dev-check"); } catch {}
 })();`;
 
 const ttsLog = async () => (await fetch(`${BASE}/mock/tts-log`)).json();
@@ -144,7 +149,7 @@ let turnN = 0;
 /** Speak sentences as one reply turn of the open session; resolves when the queue is idle again. */
 const speak = async (texts, { wait = true } = {}) => {
   const turn = `turn-tts-${++turnN}`;
-  await ev(`(${JSON.stringify(texts)}.forEach((t, k) => __fv.speak(t, __fv.state.activeId, { turn_id: ${JSON.stringify(turn)}, index: k, at: Date.now() })), true)`);
+  await ev(`(${JSON.stringify(texts)}.forEach((t, k) => __fv.speak(t, __fv.state.activeId, { turn_id: ${JSON.stringify(turn)}, index: k, at: Date.now(), live: true })), true)`);
   if (wait) await idle();
   return turn;
 };
@@ -171,9 +176,9 @@ await ev(`(__fv.state.voiceBy[${JSON.stringify(A)}] = { voice: "af_heart", speed
 check("1: a Voice section in Settings", await waitFor(`!!document.querySelector("#ttsSection #ttsMode")`, 5000));
 const opts = await ev(`[...document.querySelectorAll("#ttsMode option")].map((o) => o.value + "=" + o.textContent)`);
 check("1: two choices with plain labels", JSON.stringify(opts) === JSON.stringify(["mac=On the Mac", "phone=On this phone"]), JSON.stringify(opts));
-check("1: default is On the Mac, one help line", (await ev(`document.getElementById("ttsMode").value`)) === "mac" && /Mac/.test(await ev(`document.getElementById("ttsHelp").textContent`)));
+check("1: a device that ran the app before: On the Mac, one help line", (await ev(`document.getElementById("ttsMode").value`)) === "mac" && /Mac/.test(await ev(`document.getElementById("ttsHelp").textContent`)));
 check("1: heading says Voice", (await ev(`document.querySelector("#ttsSection h3").textContent`)) === "Voice");
-check("1: placed after Listening (next to Transcription when the shell has it)", await ev(`["Listening", "Transcription"].includes(document.getElementById("ttsSection").previousElementSibling?.querySelector("h3")?.textContent)`));
+check("1: placed in Hearing replies, after the System voice (Dec 12 regrouping)", await waitFor(`document.getElementById("ttsSection").parentNode?.id === "sgHearing" && document.getElementById("ttsSection").previousElementSibling?.id === "sysVoiceSection"`, 2000));
 check("1: nothing prepared or downloaded at launch in Mac mode", (await calls("prepare")).length === 0);
 
 // 2. On the Mac

@@ -1,6 +1,7 @@
 // Headless check: the system voice says a session is blocked on a permission prompt, only in a
-// gap (blockedvoice.js: it never interrupts a session that is already talking; it is placed
-// after that one finishes or in a pause where no one is talking). The real app.js in mock mode; the roster's blocked rows and the
+// gap (blockedvoice.js; Casey, 2026-11-28: [the owner's words, omitted]
+//
+// ). The real app.js in mock mode; the roster's blocked rows and the
 // app's own recordings (Push to Talk events) faked:
 //  1. blocked while nothing plays: the line is said, in the system voice, once
 //  2. a reply playing: the line waits for its end, then follows it (the reply is not cut)
@@ -12,9 +13,8 @@
 //  8. muted: not said; nothing is marked heard or unheard by it
 // Muted audio, fake media devices only, closes what it starts.
 //   node web/tests/blockedvoice.check.mjs        (needs Chrome and node 22)
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -30,7 +30,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const PROFILE = mkdtempSync(join(tmpdir(), "blockedvoice-"));
+const PROFILE = checkTemp("blockedvoice");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${PROFILE}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
@@ -72,7 +72,10 @@ const waitFor = async (expr, ms = 20000) => {
 
 // The fake shell, visibility, the app's recordings and the roster, installed before app.js runs.
 const FAKE = `(() => {
-  // A phone that has used the mic before (a first launch starts in Mic off and asks
+  // The page only: injected scripts run in every frame, and the usage sheet's sandboxed frame
+  // (index.html tokenPageFrame since Dec 9, no allow-same-origin) throws on sessionStorage.
+  if (window !== window.top) return;
+  // A phone that has used the mic before (2026-11-11: a first launch starts in Mic off and asks
   // for no mic until a touch; these checks are about the warm mic of a phone in use).
   try { localStorage.setItem("fleetvoice.micGranted", "true"); } catch {}
   let vis = "visible";

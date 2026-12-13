@@ -1,10 +1,10 @@
-// Headless check: replies to turns the user did not start (routine.js: repeated routine replies
-// such as "silent" must not flood the user).
+// Headless check: replies to turns Casey did not start (routine.js, Casey 2026-11-11: [the owner's words, omitted]
+// ).
 // Seven routine "silent" replies arrive while the session is not on screen: opening it speaks
 // nothing, shows one line "silent · 7 times", no unheard outline. A real routine reply (a
 // scheduled reminder) and another agent's paragraph that came while away: not spoken on arrival,
-// outlined unheard, read by the catch-up when the session is opened. A live routine "silent" joins
-// the line, unspoken. The user's own message after that is spoken as usual. In the session on screen a
+// outlined unheard, read by the catch-up when he opens the session. A live routine "silent" joins
+// the line, unspoken. His own message after that is spoken as usual. In the session on screen a
 // REAL reply of any origin (a long routine report, another agent's message, a short real one) is
 // spoken and drawn as a normal bubble with a small origin tag; a no-op ("ok") stays quiet and
 // unspoken. After a reload the history classifies the same. fleetvoice.routineUnheard = "off": the fully quiet 61d7bd3 behaviour. An older bridge
@@ -12,9 +12,8 @@
 // Muted Chrome, mock server, receipts and transcript faked in the page. Needs Chrome, node 22.
 //   node web/tests/routine.check.mjs
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -29,7 +28,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const profile = mkdtempSync(join(tmpdir(), "routine-"));
+const profile = checkTemp("routine");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${profile}`, "--mute-audio",
   "--autoplay-policy=no-user-gesture-required", "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
@@ -69,12 +68,12 @@ const ev = async (expr) => {
 };
 
 const BASE = `http://127.0.0.1:${PORT}`;
-const SID = "22222222-aaaa-4bbb-8ccc-000000000002"; // DesignBot
+const SID = "22222222-aaaa-4bbb-8ccc-000000000002"; // Sketch2CNC
 const OTHER = "11111111-aaaa-4bbb-8ccc-000000000001";
 const tts = async () => (await (await fetch(`${BASE}/mock/tts-log`)).json()).map((x) => x.text);
-const LONG = "The flour supplier moved the order up. The rye starter is fed. Loaves bake Friday.";
+const LONG = "FABCO moved the order to production. The fixtures invoice is paid. Boards ship Friday.";
 
-/** Receipts and transcript for SID come from window.__rec / window.__tx; the user is here, voice on. */
+/** Receipts and transcript for SID come from window.__rec / window.__tx; he is here, voice on. */
 const fake = () => ev(`(() => {
   window.__rec ||= []; window.__tx ||= null;
   if (!window.__faked) {
@@ -107,7 +106,7 @@ const settle = async (n0, want, ms = 10000) => {
 const look = () => ev(`(() => {
   const t = document.getElementById('transcript');
   const quiet = [...t.querySelectorAll('.msg.assistant.quiet')];
-  const real = [...t.querySelectorAll('.msg.assistant[data-origin]:not(.quiet):not(.live)')]; // real replies to turns the user did not start
+  const real = [...t.querySelectorAll('.msg.assistant[data-origin]:not(.quiet):not(.live)')]; // real replies to turns he did not start
   return {
     runs: [...t.querySelectorAll('.quiet-run > .quiet-run-head')].map((h) => h.textContent),
     hidden: [...t.querySelectorAll('.quiet-run > .quiet-run-body')].map((b) => b.hidden),
@@ -135,12 +134,12 @@ await cdp("Page.navigate", { url: `${BASE}/?mock=1&quiet=1` });
 await sleep(2500);
 await fake();
 
-// 1. Seven routine "silent" replies came while the user was elsewhere (history + bridge receipts).
+// 1. Seven routine "silent" replies came while he was elsewhere (history + bridge receipts).
 const now = Date.now();
 const iso = (ms) => new Date(ms).toISOString();
 const silentTx = (origin, base = now) => [
-  { role: "user", text: "status of the build?", ts: iso(base - 40 * 60000) },
-  { role: "assistant", text: "The build is fine.", ts: iso(base - 40 * 60000 + 3000) },
+  { role: "user", text: "status of the board?", ts: iso(base - 40 * 60000) },
+  { role: "assistant", text: "The board is fine.", ts: iso(base - 40 * 60000 + 3000) },
   ...Array.from({ length: 7 }, (_, i) => ({ role: "assistant", text: "silent", ts: iso(base - (30 - i * 4) * 60000), ...(origin ? { origin } : {}) })),
 ];
 const silentRec = (origin) => Array.from({ length: 7 }, (_, i) => `{ turn_id: 'ext-s${i}', sentences: 1, texts: ['silent'], heard: 0, muted: false, ended: true,
@@ -168,22 +167,22 @@ await ev(`(__fv.state.announcedUnheard = new Set(), localStorage.setItem('fleetv
 await settle(n0, 1, 3000);
 check("a reconnect check speaks nothing either", (await tts()).length === n0);
 
-// Control: the same pipeline speaks an unheard reply to the user's own turn (no origin, old bridge).
-// (The user's history bubbles are taken out, as in marker.check, so the receipt stands for itself.)
-await ev(`(document.querySelectorAll('#transcript .msg:not(.quiet)').forEach((m) => m.remove()), window.__rec = [${silentRec("routine")}, { turn_id: 'h1', sentences: 1, texts: ['Your build passed its tests.'], heard: 0, muted: false, ended: true, ts: Date.now() / 1000 - 5, t0: Date.now() / 1000 - 5 }], true)`);
+// Control: the same pipeline speaks an unheard reply to his own turn (no origin, old bridge).
+// (His history bubbles are taken out, as in marker.check, so the receipt stands for itself.)
+await ev(`(document.querySelectorAll('#transcript .msg:not(.quiet)').forEach((m) => m.remove()), window.__rec = [${silentRec("routine")}, { turn_id: 'h1', sentences: 1, texts: ['Your board passed DRC.'], heard: 0, muted: false, ended: true, ts: Date.now() / 1000 - 5, t0: Date.now() / 1000 - 5 }], true)`);
 n0 = (await tts()).length;
 await ev(`(__fv.state.announcedUnheard = new Set(), localStorage.setItem('fleetvoice.lastTouchAt', String(Date.now())), __fv.checkUnheard('reconnect'), true)`);
 await settle(n0, 1);
 got = (await tts()).slice(n0);
-check("control: his unheard reply is spoken, the routine ones are not", got.includes("Your build passed its tests.") && !got.includes("silent"), JSON.stringify(got));
+check("control: his unheard reply is spoken, the routine ones are not", got.includes("Your board passed DRC.") && !got.includes("silent"), JSON.stringify(got));
 await ev(`(window.__rec = [${silentRec("routine")}], true)`);
 
-// 1b. A scheduled reminder (a full sentence) and another agent's paragraph came while the user was
+// 1b. A scheduled reminder (a full sentence) and another agent's paragraph came while he was
 // elsewhere, after the seven "silent": opening the session with talk-back off speaks nothing and
 // outlines both (not the "silent" ones); opening it with voice on reads both, not "silent".
-const REMIND = "Reminder: call the flour supplier about the rye order today.";
-const AGENT = "Shelf labels checked against the new arrivals list. Two labels changed, the rest is the same as last week.";
-// (Times are fresh: replies older than the session's first load or the user's last message count as read.)
+const REMIND = "Reminder: call the PCB house about the fixtures invoice today.";
+const AGENT = "BOM checked against the new footprints. Two parts changed, the rest is the same as last revision.";
+// (Times are fresh: replies older than the session's first load or his last message count as read.)
 const awayTx = (rm = REMIND, ag = AGENT, t1 = Date.now()) => [...silentTx("routine"), { role: "assistant", text: rm, ts: iso(t1 - 2000), origin: "routine" },
   { role: "assistant", text: ag, ts: iso(t1 - 1000), origin: "agent" }];
 const awayRec = (rm = REMIND, ag = AGENT) => `${silentRec("routine")}, { turn_id: 'ext-rm1', sentences: 1, texts: [${JSON.stringify(rm)}], heard: 0, muted: false, ended: true,
@@ -204,12 +203,12 @@ await fake();
 await ev(`(window.__tx = ${JSON.stringify(awayTx())}, window.__rec = [${awayRec()}], __fv.state.announcedUnheard = new Set(), __fv.state.pendingUnheard = null, true)`);
 n0 = (await tts()).length;
 await open(500);
-// The receipt catch-up runs on a cold load, reload or reconnect (as for the user's own background
+// The receipt catch-up runs on a cold load, reload or reconnect (as for his own background
 // replies; a plain switch only replays held ones): the cold-load path.
 await ev(`(localStorage.setItem('fleetvoice.lastTouchAt', String(Date.now())), __fv.checkUnheard('load'), true)`);
 await settle(n0, 3, 15000);
 got = (await tts()).slice(n0);
-check("catch-up on opening reads the reminder and the agent's answer", got.includes(REMIND) && got.some((x) => /^Shelf labels checked/.test(x)), JSON.stringify(got));
+check("catch-up on opening reads the reminder and the agent's answer", got.includes(REMIND) && got.some((x) => /^BOM checked/.test(x)), JSON.stringify(got));
 check("catch-up never reads silent", !got.includes("silent"), JSON.stringify(got));
 await ev(`(window.__tx = ${JSON.stringify(silentTx("routine"))}, window.__rec = [${silentRec("routine")}], true)`);
 await open();
@@ -223,15 +222,15 @@ check("live routine reply is not spoken", (await tts()).length === n0);
 check('it joins the line: "silent · 8 times"', g.runs.length === 1 && /^silent · 8 times/.test(g.runs[0]), JSON.stringify(g.runs));
 check("still no outline", g.outlined === 0 && g.quiet === 8, JSON.stringify(g));
 
-// 3. The user's own message after that is spoken normally.
+// 3. His own message after that is spoken normally.
 n0 = (await tts()).length;
 await ev(`(__fv.addMessage('user', 'two plus two', null), __fv.sendText('two plus two'), true)`);
 await settle(n0, 2, 15000);
 got = (await tts()).slice(n0);
 check("his own message's reply is spoken", got.some((t) => /two plus two is four/i.test(t)), JSON.stringify(got));
 
-// 4. The session on screen: a REAL reply of any origin is a reply to the user (an agent's
-// replies were once muted because its sub-agents had just messaged it).
+// 4. The session on screen: a REAL reply of any origin is a reply to him (Casey, 2026-11-11:
+// OperatorLab's replies to him were muted because its sub-agents had just messaged it).
 const lastBubble = () => ev(`(() => { const e = [...document.querySelectorAll('#transcript .msg.assistant:not(.live)')].pop();
   return { text: e?.dataset.text, quiet: e?.classList.contains('quiet'), tag: e?.querySelector(':scope > .src-tag')?.textContent || '', unheard: e?.classList.contains('unheard'), inRun: !!e?.closest('.quiet-run'), cls: e?.className }; })()`);
 n0 = (await tts()).length;
@@ -239,17 +238,17 @@ await live("ext-live2", LONG, "routine");
 await settle(n0, 3, 15000);
 got = (await tts()).slice(n0);
 let lb = await lastBubble();
-check("on screen: a long routine report is spoken", got.some((x) => /^The flour supplier moved/.test(x)) && got.some((x) => /^Loaves bake/.test(x)), JSON.stringify(got));
+check("on screen: a long routine report is spoken", got.some((x) => /^FABCO moved/.test(x)) && got.some((x) => /^Boards ship/.test(x)), JSON.stringify(got));
 check("on screen: drawn as a normal bubble, small tag", lb.text === LONG && !lb.quiet && lb.tag === "reply · routine" && !lb.inRun, JSON.stringify(lb));
-const AGENT_LIVE = "Shelf labels checked, no changes needed for the next printing.";
+const AGENT_LIVE = "BOM checked, no changes needed for the next revision of the board.";
 n0 = (await tts()).length;
 await live("ext-live3", AGENT_LIVE, "agent");
 await settle(n0, 1, 15000);
 got = (await tts()).slice(n0);
 lb = await lastBubble();
-check("on screen: another agent's real reply is spoken", got.some((x) => /^Shelf labels checked/.test(x)), JSON.stringify(got));
+check("on screen: another agent's real reply is spoken", got.some((x) => /^BOM checked/.test(x)), JSON.stringify(got));
 check("on screen: and drawn as a normal bubble (not dashed, not muted)", lb.text === AGENT_LIVE && !lb.quiet && lb.tag === "reply · agent", JSON.stringify(lb));
-const SHORT_REAL = "Checked: no new overdue books.";
+const SHORT_REAL = "Checked: nothing new on the order.";
 n0 = (await tts()).length;
 await live("ext-live4", SHORT_REAL, "routine");
 await settle(n0, 1, 15000);
@@ -286,7 +285,7 @@ await cdp("Page.reload");
 await sleep(2500);
 for (let i = 0; i < 40 && !(await ev(`typeof __fv !== 'undefined'`)); i++) await sleep(250);
 await fake();
-const RM2 = "Reminder: the map scans need a confirmation by noon.", AG2 = "Sign-ups verified. The meetup list matches the trail report now.";
+const RM2 = "Reminder: the stencil order needs a confirmation by noon.", AG2 = "Footprints verified. The connector pinout matches the datasheet now.";
 await ev(`(window.__tx = ${JSON.stringify(awayTx(RM2, AG2))}, window.__rec = [${awayRec(RM2, AG2)}], true)`);
 n0 = (await tts()).length;
 await open(1200);
@@ -302,7 +301,7 @@ for (let i = 0; i < 40 && !(await ev(`typeof __fv !== 'undefined'`)); i++) await
 await fake();
 
 // 6. Older bridge (no origin anywhere): today's behaviour, outlined and not collapsed.
-// (Times after the user's last message: older replies count as heard, as before.)
+// (Times after his last message: older replies count as heard, as before.)
 await ev(`(window.__tx = ${JSON.stringify(silentTx(null, Date.now() + 31 * 60000))}, window.__rec = [], true)`);
 await open();
 g = await look();

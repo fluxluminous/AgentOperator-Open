@@ -1,16 +1,18 @@
 // nativehold.js: a Bluetooth button's talk that the app records itself, shown on screen.
 //
 // A hold that starts while the page is away (locked, another app) is recorded by the app
-// (OwnMic.swift, or Push to Talk), not the page. When the user then opens the app with the button
+// (OwnMic.swift, or Push to Talk), not the page. When he then opens the app with the button
 // still down, the page draws that talk as its own button hold (the same "Holding" look and
 // grabbable card), so a finger takes the same gestures as on any button hold: slide up cancels,
-// down puts the words in the text field, sideways sends silently (it works wherever the talk
-// started). The page decides what the app does with the recording
+// down puts the words in the text field, sideways sends silently (the owner, 2026-11-28: [the owner's words, omitted]
+// ). The page decides what the app does with the recording
 // through ButtonLink.dictation, and decides the clip itself when it arrives (locktalk.js claim).
 // Pure; tests/nativehold.test.mjs.
 
-/** A recording older than this is a leftover, never a talk still held. */
-export const NATIVE_HOLD_MAX_MS = 5 * 60 * 1000;
+/** A recording older than this is a leftover, never a talk still held: the app's own cap on a
+ *  held talk (30 minutes since 2026-12-10, PTTPress and OwnMicPress maxOpenMs; was 5) plus a
+ *  minute. */
+export const NATIVE_HOLD_MAX_MS = 31 * 60 * 1000;
 
 /** The app's open Bluetooth button recording in its pending list (PushToTalk.pending items):
  *  its uid, or null. */
@@ -44,20 +46,21 @@ export function clipPlan(fate, { quiet = false, here = true } = {}) {
   return fate === "quiet" || quiet ? "quiet" : "send";
 }
 
-// ---- a talk the app records is open: no new speech starts ----
-// While the button is held outside the app, new messages from sessions are not played.
+// ---- a talk the app records is open: no new speech starts (the owner, 2026-11-28) ----
+// [the owner's words, omitted]
 // The page hears of the app's own
 // talks through PushToTalk "ptt" events even while it is hidden (locked, another app), and holds
-// every reply that arrives until the talk is over and the user's message has gone.
+// every reply that arrives until the talk is over and his message has gone.
 
-/** A talk with no word from the app for this long is taken as over (a lost end). */
-export const NATIVE_TALK_OPEN_MAX_MS = 10 * 60 * 1000;
+/** A talk with no word from the app for this long is taken as over (a lost end): past the app's
+ *  30 minute cap on a held talk (2026-12-10; was 10 minutes), so no reply plays over a long hold. */
+export const NATIVE_TALK_OPEN_MAX_MS = 31 * 60 * 1000;
 /** Released and being sent: speech waits at most this long for the send. */
 export const NATIVE_TALK_SEND_MAX_MS = 30 * 1000;
 /** A talk missing from the app's list this soon after its begin may not be stored yet. */
 const NATIVE_TALK_LIST_GRACE_MS = 5000;
 
-/** The app's talks open on this device, from their begin until the owner's message is sent (or nothing
+/** The app's talks open on this device, from their begin until his message is sent (or nothing
  *  was kept). Fed by the "ptt" events and the pending lists. Each feed returns true when the
  *  last open talk just closed. Pure; tests/nativehold.test.mjs. */
 export class NativeTalks {

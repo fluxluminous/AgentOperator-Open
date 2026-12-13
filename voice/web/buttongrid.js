@@ -1,5 +1,6 @@
-// buttongrid.js: the Bluetooth buttons' gestures in Settings as one small grid (user
-// configurable without taking much space in an already crowded Settings). One "Buttons" line opens it in place
+// buttongrid.js: the Bluetooth buttons' gestures in Settings as one small grid (the owner,
+// 2026-11-19: user configurable "in a way that doesn't just eat up a huge amount of visual real
+// estate in the settings which is already bloated"). One "Buttons" line opens it in place
 // (nothing covers the app): rows Single, Double, Triple, 4 and more (one line that opens to
 // its counts), Hold; one column per button (Talk, Left, Right). A cell shows its action in a
 // few words; a tap opens the action picker (the cell's own select, the same choices as
@@ -58,7 +59,7 @@ export function singleLabel(role, a, nameOf) {
   return [main, SPEAKING[skip], full];
 }
 
-/** The column's name for a button (the owner's Pryme: Talk, Left, Right). */
+/** The column's name for a button (his Pryme: Talk, Left, Right). */
 export function columnName(b, s) {
   if (TALK_IDS.has(s?.hold)) return "Talk";
   const l = String(b?.label || b?.key || "");
@@ -69,8 +70,9 @@ export function columnName(b, s) {
  * The grid for one device. o: { esc, devIndex, buttons: [{key, label}], slots(key) -> {press,
  * hold, presses}, devId, label(b), multipress, choices(where, cur), countChoices(cur), nameOf(sid),
  * moreOpen }.
- * A talk button's single press is the single tap rule (fixed: pause or resume); on a shell
- * without multi-press its press slot is a picker as before and its counts are not shown.
+ * A talk button's single press is a picker too (B-022, Dec 5): "Pause or resume" (the built-in
+ * rule, o.singleDefault, never stored) or any press action (o.singleChoices); on a shell without
+ * multi-press its press slot is a picker as before and its counts are not shown.
  */
 export function deviceGrid(o) {
   const esc = o.esc;
@@ -82,11 +84,11 @@ export function deviceGrid(o) {
   const role = (c) => (c.talk ? "talk" : "side");
   const counted = (c) => !c.talk || o.multipress; // counts from 2 up work on this button
   const cell = (c, rowName, sel, cur, where) => {
-    const [main, when, full] = where === "p1" && c.side ? singleLabel(c.side, cur, o.nameOf) : shortLabel(cur, o.nameOf);
+    const [main, when, full] = where === "s1" && cur === o.singleDefault ? ["Pause or resume", "", o.singleDefaultLabel || ""] : where === "p1" && c.side ? singleLabel(c.side, cur, o.nameOf) : shortLabel(cur, o.nameOf);
     const id = `bg-${o.devIndex}-${esc(c.b.key)}-${where}`;
     return `<label class="bg-cell${when ? " bg-speech" : ""}" for="${id}"${full ? ` title="${esc(full)}"` : ""}><span class="bg-short">${esc(main)}</span>` +
       (when ? `<span class="bg-when">${esc(when)}</span>` : "") +
-      `<select id="${id}" aria-label="${esc(`${c.name}, ${rowName}${full ? `: ${full}` : ""}`)}" data-btn="${esc(`${o.devId}|${c.b.key}`)}" ${sel}>${where === "hold" ? o.choices("hold", cur) : where === "p1" ? o.choices("press", cur) : o.countChoices(cur)}</select></label>`;
+      `<select id="${id}" aria-label="${esc(`${c.name}, ${rowName}${full ? `: ${full}` : ""}`)}" data-btn="${esc(`${o.devId}|${c.b.key}`)}" ${sel}>${where === "hold" ? o.choices("hold", cur) : where === "p1" ? o.choices("press", cur) : where === "s1" ? o.singleChoices(cur) : o.countChoices(cur)}</select></label>`;
   };
   const fixed = (text) => `<div class="bg-cell bg-fixed"><span class="bg-short">${text}</span></div>`;
   const head = `<div class="bg-corner"></div>` + cols.map((c) => `<div class="bg-col">${esc(c.name)}</div>`).join("");
@@ -94,7 +96,8 @@ export function deviceGrid(o) {
   const countRow = (n, name) =>
     row(name, cols.map((c) => (counted(c) ? cell(c, name, `data-presses="${n}"`, pressFor(c.s.presses, n, role(c)), `p${n}`) : fixed("&ndash;"))));
   let h = head;
-  h += row("Single", cols.map((c) => (c.talk && o.multipress ? fixed("Pause or resume") : cell(c, "Single", 'data-slot="press"', c.s.press, "p1"))));
+  const singleCur = (c) => (c.s.presses && Object.hasOwn(c.s.presses, "1") ? c.s.presses["1"] : o.singleDefault);
+  h += row("Single", cols.map((c) => (c.talk && o.multipress ? (o.singleChoices ? cell(c, "Single", 'data-presses="1"', singleCur(c), "s1") : fixed("Pause or resume")) : cell(c, "Single", 'data-slot="press"', c.s.press, "p1"))));
   h += countRow(2, "Double");
   h += countRow(3, "Triple");
   // 4 and more: one line; open, its counts.

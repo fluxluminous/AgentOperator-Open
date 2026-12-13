@@ -1,6 +1,6 @@
 #!/bin/bash
 # Simulator check of locked Push to Talk presses (sixteenth build, 2026-11-19): ten mixed presses,
-# the dead-mic check after a release (the wedged-mic report), a transmission no press holds and a stop
+# the dead-mic check after a release (the 1:44 AM wedge), a transmission no press holds and a stop
 # iOS does not answer (both injected), the listening tone on both engines, its level setting from
 # the bridge, a press cut by an app kill (kept, shown with Put back and Delete, not sent) and the
 # 5 minute cap. Scripted button radio (FV_BLE_FAKE=buttons), simulated channel (FV_PTT_SIM=1),

@@ -1,0 +1,21 @@
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Continue this session as casey@example.com?
+
+  Continuing this conversation in a new account shares its history, including the files that Claude read, with that
+  account. You won't be asked again about sessions started as fleet@example.com while you're logged in as
+  casey@example.com.
+
+    Continue
+  ❯ Go Back
+
+  Enter to confirm · Esc to cancel
+
+
+
+
+
+
+
+
+
+

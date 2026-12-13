@@ -1,5 +1,5 @@
 """Listening sound on "Hey <agent>" in Off: the open clip is wake-checked early (wakeprobe.js), so
-the sound and "Message to X" come while the user is still talking; no sound on no match or a near miss;
+the sound and "Message to X" come while he is still talking; no sound on no match or a near miss;
 the words right after the name are never lost; the whole clip decides the rest (another name, no
 name, a bare wake, an opener).
 
@@ -9,7 +9,7 @@ after wakeDelayMs (a phone round trip), and matches with the bridge's own matche
 import asyncio, json, os, sys, httpx, websockets
 URL = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8031/?mock=1"
 BASE = URL.split("/?")[0]
-OP, RB = "44444444-aaaa-4bbb-8ccc-000000000004", "55555555-aaaa-4bbb-8ccc-000000000005"
+OP, HB = "44444444-aaaa-4bbb-8ccc-000000000004", "55555555-aaaa-4bbb-8ccc-000000000005"
 RTT = 250
 
 
@@ -66,7 +66,7 @@ async def main():
         names = lambda: c.ev("__chimes.map(x=>x.n)")
 
         async def talk(ms):
-            """The user keeps talking for ms: frames arrive in real time (96 ms batches)."""
+            """He keeps talking for ms: frames arrive in real time (96 ms batches)."""
             await c.ev("window.__talk && clearInterval(__talk); window.__talk = setInterval(()=>__fv.segFrames(96), 96); true")
             await asyncio.sleep(ms / 1000)
             await c.ev("clearInterval(__talk); true")
@@ -102,7 +102,7 @@ async def main():
 
         # 2) no match: no sound, nothing opened or sent, a bounded number of checks
         s0, n0 = len(sends()), len(reqs("/api/stt"))
-        during = await clip("I was talking about the poster colours with the design team", before_ms=3000, after_ms=800)
+        during = await clip("I was talking about dinner plans with the family tonight", before_ms=3000, after_ms=800)
         await asyncio.sleep(1.5)
         n = len(reqs("/api/stt")) - n0
         check("no match: no sound, no 'Message to', nothing sent", await names() == [] and not during[1] and during[0] == "Waiting for Hey" and len(sends()) == s0 and not (await c.ev("!!__fv.state.dict")), [await names(), during, sends()[s0:]])
@@ -122,10 +122,10 @@ async def main():
         # 4) the whole clip names someone else: that wake wins, the early one is dropped quietly
         await asyncio.sleep(3.2)  # past the wake dedupe
         s0 = len(sends())
-        await clip("Hey operator, add", "Hey AtlasBot, add the new arrivals")
+        await clip("Hey operator, log", "Hey FitBot, log my walk")
         await asyncio.sleep(3.5)
         st = await c.ev(S)
-        check("another name in the whole clip: switched, sent there only", sends()[s0:] == [(RB, "add the new arrivals")] and st[2] == RB, [sends()[s0:], st])
+        check("another name in the whole clip: switched, sent there only", sends()[s0:] == [(HB, "log my walk")] and st[2] == HB, [sends()[s0:], st])
         await asyncio.sleep(5.5)
 
         # 5) early match not confirmed by the whole clip: nothing sent from Off, shown with Send
@@ -137,11 +137,11 @@ async def main():
         check("unconfirmed early wake: nothing sent, words kept on screen with Send", len(sends()) == s0 and "Not sent" in body and "the operator is fine" in body and not (await c.ev("!!__fv.state.dict")), [sends()[s0:], body[-160:]])
 
         # 6) bare "Hey operator" and a pause: listening sound early, then the greeting, nothing sent.
-        # The name is voiced, then quiet (speech after the name means the user is talking on,
+        # The name is voiced, then quiet (2026-11-12: speech after the name means he is talking on,
         # and then the name is not said; wakename_cdp.py has the cases).
         await asyncio.sleep(3.2)
         s0, t0 = len(sends()), len(tts())
-        await c.ev("__fv.selectSession(%s); true" % json.dumps(RB)); await asyncio.sleep(1)
+        await c.ev("__fv.selectSession(%s); true" % json.dumps(HB)); await asyncio.sleep(1)
         hear("Hey operator")
         await c.ev("__chimes.length=0; __fv.openSeg()")
         await talk(600)
@@ -158,7 +158,7 @@ async def main():
         await asyncio.sleep(1)
         if await c.ev("!!__fv.state.dict"): await c.ev("__fv.state.dict && (__fv.state.dict.finishing='x', null); true")
 
-        # 7) opener: "Hey operator, let's talk" becomes a conversation, nothing sent
+        # 7) opener: [the owner's words, omitted] becomes a conversation, nothing sent
         await c.call("Page.reload"); await asyncio.sleep(3)
         for _ in range(40):
             if await c.ev("!!(window.__fv && __fv.cues)"): break
@@ -173,25 +173,25 @@ async def main():
         check("opener after an early wake: conversation, nothing sent", st[5] and not st[1] and not st[3] and len(sends()) == s0, [st, sends()[s0:]])
 
         # 8) hands-free (the conversation above): a name first is plain text to the session on screen,
-        # word for word (no relay without "Hey Command"); "Hey Command, tell X ..." relays
+        # word for word (2026-11-22: no relay without "Hey Command"); "Hey Command, tell X ..." relays
         async def say(text):
             hear(text)
             await c.ev("__fv.inject(1.6, {}); true")
             await asyncio.sleep(1.8)
         await c.ev("__fv.selectSession(%s); true" % json.dumps(OP)); await asyncio.sleep(1)
         s0 = len(sends())
-        await say("Atlas bot. The spring issue is out.")
+        await say("Fit Bot. I just had spinach.")
         st = await c.ev(S)
         new = sends()[s0:]
-        check("hands-free 'Atlas bot. The spring issue is out.': plain text to the session on screen", new == [(OP, "Atlas bot. The spring issue is out.")] and st[2] == OP, [new, st[2]])
+        check("hands-free 'Fit Bot. I just had spinach.': plain text to the session on screen", new == [(OP, "Fit Bot. I just had spinach.")] and st[2] == OP, [new, st[2]])
         s0 = len(sends())
-        await say("Hey Command, tell AtlasBot the spring issue is out.")
+        await say("Hey Command, tell FitBot I just had spinach.")
         st = await c.ev(S)
         new = sends()[s0:]
-        check("hands-free 'Hey Command, tell AtlasBot ...': relayed to AtlasBot, screen stays", len(new) == 1 and new[0][0] == RB and new[0][1].endswith("the spring issue is out.") and st[2] == OP, [new, st[2]])
+        check("hands-free 'Hey Command, tell FitBot ...': relayed to FitBot, screen stays", len(new) == 1 and new[0][0] == HB and new[0][1].endswith("I just had spinach.") and st[2] == OP, [new, st[2]])
         s0 = len(sends())
-        await say("AtlasBot is down, can you check?")
-        check("hands-free 'AtlasBot is down, ...': plain text to the session on screen", sends()[s0:] == [(OP, "AtlasBot is down, can you check?")], sends()[s0:])
+        await say("FitBot is down, can you check?")
+        check("hands-free 'FitBot is down, ...': plain text to the session on screen", sends()[s0:] == [(OP, "FitBot is down, can you check?")], sends()[s0:])
         s0 = len(sends())
         await say("Operator, what's open?")
         check("hands-free 'Operator, what's open?' on the operator: sent there word for word", sends()[s0:] == [(OP, "Operator, what's open?")], sends()[s0:])

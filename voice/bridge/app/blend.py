@@ -110,6 +110,32 @@ def blend_bytes(parts: list[tuple[str, float]], vdir: Path | None = None) -> byt
     return struct.pack("<Q", len(hb)) + hb + body
 
 
+def pack_bytes(name: str, vdir: Path | None = None) -> bytes:
+    """One stock voice's style vectors as raw little-endian float32 (the safetensors body, rows of
+    256: [510, 1, 256] for Kokoro-82M), the layout of the phone's `<voice>.bin` voice packs
+    (FluidAudio KokoroAneVoicePack, byte-identical for af_heart, checked 2026-12-06). The iPhone
+    app fetches its blend components here, from the Mac, never from the internet
+    (NativeSpeaker.swift ensureBlend), and mixes them as blend_bytes does."""
+    if not NAME_RE.match(name or ""):
+        raise BlendError(f"bad voice name {name!r}")
+    f = (vdir or voices_dir()) / f"{name}.safetensors"
+    if not f.is_file():
+        raise BlendError(f"unknown voice {name}")
+    header, data = _read(f)
+    v = header.get("voice") or {}
+    n = 1
+    for d in v.get("shape") or []:
+        n *= int(d)
+    if v.get("dtype") != "F32" or len(data) != n * 4:
+        raise BlendError(f"voice pack {name} is not a float32 tensor")
+    if sys.byteorder == "big":
+        a = array("f")
+        a.frombytes(data)
+        a.byteswap()
+        data = a.tobytes()
+    return data
+
+
 def ensure_file(parts: list[tuple[str, float]], cache_dir: Path, vdir: Path | None = None) -> Path:
     """Path of the blended voice file, built once per distinct blend."""
     if len(parts) == 1:

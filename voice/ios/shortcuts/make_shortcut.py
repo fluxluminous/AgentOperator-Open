@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Action button Shortcut for Agent Operator, so nobody has to build it on the phone.
+"""Build the Action button Shortcut for Agent Operator, so the owner never builds it on the phone.
 
 The Shortcut (one per press of the Action button):
   1. Run "Talk button pressed" (the app's ActionTalkIntent; no app opened, works locked)
@@ -9,19 +9,10 @@ That is all: the app does the rest (start, send, cancel, cues, reply).
   python3 make_shortcut.py           write the unsigned plist and sign it (macOS `shortcuts sign`)
   python3 make_shortcut.py --check   build in memory and check the structure only (tests)
 
-Output: voice/ios/shortcuts/AgentOperatorTalk.shortcut (signed; the bridge serves it at
-/shortcuts/AgentOperatorTalk.shortcut). It is NOT committed: it embeds your Apple team id and
-bundle id (read from the Xcode project and capacitor.config.json), so build it on your own Mac
-after setting those. The unsigned plist is a temporary file. Signing mode "anyone" (works for any
-device; Apple signs it through this Mac's iCloud account). It is never imported into this Mac's
-Shortcuts library (that library syncs to your phone).
-
-To make the same Shortcut by hand on the iPhone instead (Shortcuts app):
-  1. New Shortcut, name it AgentOperatorTalk.
-  2. Add action: Agent Operator > "Talk button pressed". Turn off Show When Run.
-  3. Add action: If, input = the result of "Talk button pressed", condition "is", text "flashlight".
-  4. Inside the If: Set Flashlight to Toggle. Leave Otherwise empty.
-  5. iPhone Settings > Action Button > Shortcut > AgentOperatorTalk.
+Output: voice/ios/shortcuts/AgentOperatorTalk.shortcut (signed, committed; the bridge serves it
+at /shortcuts/AgentOperatorTalk.shortcut). The unsigned plist is a temporary file.
+Signing mode "anyone" (works for any device; Apple signs it through this Mac's iCloud account).
+Never imported into this Mac's Shortcuts library (it syncs to his phone).
 """
 import json
 import plistlib
@@ -44,9 +35,7 @@ def ids() -> tuple[str, str]:
     bundle = json.loads((IOS / "capacitor.config.json").read_text())["appId"]
     m = re.search(r"DEVELOPMENT_TEAM = (\w+);", PBX.read_text())
     if not m:
-        if "--check" in sys.argv:
-            return bundle, "TEAM000001"  # structure check only: a placeholder team is enough
-        sys.exit("make_shortcut: set DEVELOPMENT_TEAM in the Xcode project first (your Apple team id)")
+        sys.exit("make_shortcut: no DEVELOPMENT_TEAM in the project")
     return bundle, m.group(1)
 
 

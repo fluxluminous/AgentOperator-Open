@@ -8,12 +8,12 @@ func check(_ ok: Bool, _ what: String) { n += 1; print((ok ? "ok   " : "FAIL ") 
 
 // ---- pairing code
 let id = String(repeating: "ab", count: 32)
-let code = "agentoperator://pair?v=1&id=\(id)&relay=https%3A%2F%2Fusw1-1.relay.n0.iroh.link.%2F&s=ABCDEFGHIJKLMNOPQRSTUVWXYZ&exp=2000&n=The%20owner%27s%20Mac%20mini"
+let code = "agentoperator://pair?v=1&id=\(id)&relay=https%3A%2F%2Fusw1-1.relay.n0.iroh.link.%2F&s=ABCDEFGHIJKLMNOPQRSTUVWXYZ&exp=2000&n=Casey%27s%20Mac%20mini"
 switch LinkPairPayload.parse(code, now: 1000) {
 case .success(let p):
     check(p.id == id && p.secret == "ABCDEFGHIJKLMNOPQRSTUVWXYZ" && p.expires == 2000, "code: id, secret, expiry")
     check(p.relay == "https://usw1-1.relay.n0.iroh.link./" && !p.relayCustom, "code: relay decoded, n0 mode")
-    check(p.name == "The owner's Mac mini", "code: name decoded")
+    check(p.name == "Casey's Mac mini", "code: name decoded")
     let req = try! JSONSerialization.jsonObject(with: p.request(deviceName: "iPhone").dropLast()) as! [String: Any]
     check(req["v"] as? Int == 1 && req["secret"] as? String == p.secret && req["name"] as? String == "iPhone", "pair request: v, secret, name")
     check(p.request(deviceName: "x").last == 0x0A, "pair request ends with a newline")
@@ -30,7 +30,7 @@ check(LinkPairPayload.parse("agentoperator://pair?v=1&id=\(id)&exp=9", now: 1) =
 check(LinkPairPayload.parse("agentoperator://pair?v=1&id=\(id)&s=A", now: 1) == .failure(.missing("exp")), "code: missing expiry refused")
 check(LinkPairPayload.Problem.expired.text.contains("expired"), "problems have plain sentences")
 
-check(LinkPairAnswer.parse(Data("{\"ok\":true,\"mac_name\":\"studiomac\"}\n".utf8)) == .paired(macName: "studiomac"), "answer: paired")
+check(LinkPairAnswer.parse(Data("{\"ok\":true,\"mac_name\":\"redmac\"}\n".utf8)) == .paired(macName: "redmac"), "answer: paired")
 check(LinkPairAnswer.parse(Data("{\"ok\":false,\"error\":\"wrong pairing code\"}\n".utf8)) == .refused("Wrong code. Ask for a new one at the Mac."), "answer: wrong code")
 check(LinkPairAnswer.parse(Data("{\"ok\":false,\"error\":\"pairing code expired\"}".utf8)) == .refused("This code has expired. Ask for a new one at the Mac."), "answer: expired")
 check(LinkPairAnswer.parse(Data()) == .refused("The Mac did not answer."), "answer: empty")
@@ -77,17 +77,17 @@ check(LinkState.direct(rttMs: 1).connected && LinkState.relayed(rttMs: 1).connec
 
 var st = LinkStatus()
 check(st.line == "Off" && st.json["enabled"] as? Bool == false, "status: off")
-st = LinkStatus(enabled: true, mode: .auto, mac: "studiomac", link: .direct(rttMs: 12), route: .link, tailscaleUp: false)
-check(st.line == "Direct to studiomac, 12 ms", "status line: direct")
+st = LinkStatus(enabled: true, mode: .auto, mac: "redmac", link: .direct(rttMs: 12), route: .link, tailscaleUp: false)
+check(st.line == "Direct to redmac, 12 ms", "status line: direct")
 check(st.json["state"] as? String == "direct" && st.json["route"] as? String == "link" && st.json["rtt_ms"] as? UInt64 == 12 && st.json["tailscale"] as? Bool == false, "status json: state, route, rtt, tailscale")
 st.link = .relayed(rttMs: 96)
-check(st.line == "Through a relay to studiomac, 96 ms", "status line: relayed")
+check(st.line == "Through a relay to redmac, 96 ms", "status line: relayed")
 st.link = .down
-check(st.line == "Cannot reach studiomac", "status line: down")
+check(st.line == "Cannot reach redmac", "status line: down")
 st.link = .refused
 check(st.line.contains("Pair again"), "status line: refused says pair again")
 st.route = .tailscale
-check(st.line == "Cannot reach studiomac over Tailscale", "status line: Tailscale route, Tailscale down")
+check(st.line == "Cannot reach redmac over Tailscale", "status line: Tailscale route, Tailscale down")
 st.tailscaleUp = true
 check(st.line == "Tailscale", "status line: Tailscale route")
 st = LinkStatus(enabled: true, mode: .auto, mac: nil, link: .off, route: nil, tailscaleUp: nil)
@@ -95,6 +95,18 @@ check(st.line == "Not paired yet", "status line: not paired")
 st = LinkStatus(enabled: true, mode: .auto, mac: "m", link: .relayed(rttMs: 5), route: nil, tailscaleUp: nil)
 check(st.line == "Ready: through a relay to m", "status line: ready before the first request")
 check(LinkMode.allCases.map(\.title) == ["Automatic", "Tailscale only", "Link only"], "mode titles")
+
+// ---- the phone on the Mac's own network (bridge macplaces.py same_lan, Dec 10)
+check(LinkLAN.pathIP(selected: true, isIp: true, isRelay: false, remoteAddr: "10.1.10.23:52011") == "10.1.10.23", "lan: direct IPv4 path host")
+check(LinkLAN.pathIP(selected: true, isIp: true, isRelay: false, remoteAddr: "[fe80::1%en0]:52011") == "fe80::1%en0", "lan: direct IPv6 path host")
+check(LinkLAN.pathIP(selected: true, isIp: false, isRelay: true, remoteAddr: "https://relay.example/") == nil, "lan: a relay path has no IP")
+check(LinkLAN.pathIP(selected: false, isIp: true, isRelay: false, remoteAddr: "10.1.10.23:1") == nil, "lan: only the selected path")
+check(LinkLAN.cidr(ip: "10.1.10.40", netmask: "255.255.255.0") == "10.1.10.40/24" && LinkLAN.cidr(ip: "fe80::1", netmask: "x") == nil, "lan: wifi cidr")
+var lanSt = LinkStatus(enabled: true, mode: .auto, mac: "m", link: .direct(rttMs: 4), route: .tailscale, tailscaleUp: true)
+lanSt.pathIP = "10.1.10.23"; lanSt.wifi = "10.1.10.40/24"
+check(lanSt.json["path_ip"] as? String == "10.1.10.23" && lanSt.json["wifi"] as? String == "10.1.10.40/24", "lan: json carries path and wifi")
+lanSt.link = .relayed(rttMs: 90)
+check(lanSt.json["path_ip"] is NSNull, "lan: no path IP unless direct (null, so a merged page drops the old one)")
 
 // ---- the gate
 let tok = "tok-0123456789abcdef"
@@ -131,14 +143,14 @@ let dp = String(data: LinkGate.downPage, encoding: .utf8)!
 check(dp.hasPrefix("HTTP/1.1 503 ") && dp.contains("Cannot reach your Mac") && dp.contains("Plugins.Link"), "gate: the cannot-reach page offers the connection screen")
 
 // ---- Tailscale address
-check(LinkTarget.parse("https://studiomac.tail.ts.net:8444") == LinkTarget(host: "studiomac.tail.ts.net", port: 8444, tls: true), "target: https with a port")
+check(LinkTarget.parse("https://redmac.tail.ts.net:8444") == LinkTarget(host: "redmac.tail.ts.net", port: 8444, tls: true), "target: https with a port")
 check(LinkTarget.parse("https://mac.example") == LinkTarget(host: "mac.example", port: 443, tls: true), "target: https default port")
 check(LinkTarget.parse("http://10.0.0.5:8010/") == LinkTarget(host: "10.0.0.5", port: 8010, tls: false), "target: plain http")
 check(LinkTarget.parse("http://127.0.0.1:48010") == nil && LinkTarget.parse("http://localhost:48010/") == nil, "target: never the proxy itself")
 check(LinkTarget.parse("ftp://x") == nil && LinkTarget.parse("") == nil, "target: other schemes refused")
 
 // ---- carrying web storage
-check(LinkCarry.origin(of: "https://StudioMac.ts.net:8444/x?y") == "https://studiomac.ts.net:8444", "origin: scheme, host, port")
+check(LinkCarry.origin(of: "https://RedMac.ts.net:8444/x?y") == "https://redmac.ts.net:8444", "origin: scheme, host, port")
 check(LinkCarry.origin(of: "http://127.0.0.1:48010/") == "http://127.0.0.1:48010", "origin: the proxy")
 let script = LinkCarry.applyScript(items: "{\"ls\":[[\"a\",\"1\\\"</script>\"]],\"outbox\":[]}", to: "http://127.0.0.1:48010", stamp: "s1")
 check(script.contains("location.origin !== \"http:\\/\\/127.0.0.1:48010\"") && script.contains("\"s1\""), "carry script: guarded by origin and stamp")
@@ -214,11 +226,11 @@ check(!sj.contains("ABCDEFG") && !sj.contains("tok-1234") && !sj.contains(hexKey
 check(LinkStart.decide(hasAddress: true, macs: 0) == .asBuilt && LinkStart.decide(hasAddress: true, macs: 2) == .asBuilt, "start: an address keeps the build as it was")
 check(LinkStart.decide(hasAddress: false, macs: 0) == .connect, "start: no address, no Mac: the first screen")
 check(LinkStart.decide(hasAddress: false, macs: 1) == .link, "start: no address, a Mac: the link, Link only")
-let ts = "https://studiomac.your-tailnet.ts.net:8444"
+let ts = "https://redmac.tail-example.ts.net:8444"
 check(LinkAddress.configured(override: nil, bundled: ts) == ts, "address: the built-in one, unchanged")
 check(LinkAddress.configured(override: "https://other.example:9", bundled: ts) == "https://other.example:9", "address: iOS Settings wins")
 check(LinkAddress.configured(override: nil, bundled: nil) == nil && LinkAddress.configured(override: "  ", bundled: "") == nil, "address: none")
-check(LinkAddress.usable("capacitor://localhost") == nil && LinkAddress.usable("studiomac") == nil && LinkAddress.usable("https://") == nil, "address: not a web address")
+check(LinkAddress.usable("capacitor://localhost") == nil && LinkAddress.usable("redmac") == nil && LinkAddress.usable("https://") == nil, "address: not a web address")
 check(LinkOTA.base(ts) == ts, "updates: the https address is the update origin")
 check(LinkOTA.base(nil) == nil && LinkOTA.base("http://127.0.0.1:48010") == nil && LinkOTA.base("") == nil, "updates: no https address, no update check")
 let banned = ["tailscale", "link", "relay", "pair", "bridge", "(test)"]
@@ -235,8 +247,8 @@ check(plain.line.contains("Scan a new code") && !plain.line.lowercased().contain
 plain.route = nil; plain.link = .down
 check(plain.line == "Agent Operator can't reach Studio. Check that the Mac is awake and online", "status, no address: down")
 var owner = LinkStatus()
-owner.enabled = true; owner.mode = .auto; owner.mac = "studiomac"; owner.route = .link; owner.link = .direct(rttMs: 5)
-check(owner.line == "Direct to studiomac, 5 ms" && owner.json["address"] as? Bool == true, "status, with an address: the line as before")
+owner.enabled = true; owner.mode = .auto; owner.mac = "redmac"; owner.route = .link; owner.link = .direct(rttMs: 5)
+check(owner.line == "Direct to redmac, 5 ms" && owner.json["address"] as? Bool == true, "status, with an address: the line as before")
 let down = String(data: LinkGate.downPage, encoding: .utf8) ?? ""
 check(down.contains("st.address === false") && down.contains("Scan a new code") && down.contains("Check that the Mac is awake and online.") && down.contains("scan: conn.dataset.scan"), "down page: plain words and Scan a new code when there is no address")
 

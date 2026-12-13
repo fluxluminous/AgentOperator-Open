@@ -17,9 +17,7 @@
 // Muted, fake media devices only (no real microphone), closes what it starts.
 //   node web/tests/phonestt.check.mjs        (needs Chrome and node 22)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -36,7 +34,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "phonestt-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("phonestt")}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
   "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
@@ -75,7 +73,7 @@ const waitFor = async (expr, ms = 20000) => {
 };
 
 // The fake shell: AgentAudio (as in pendingvoice.check) and AgentSTT (NativeTranscriber.swift).
-// ?nostt: a shell without AgentSTT (an older build from before this change).
+// ?nostt: a shell without AgentSTT (the build on his phone before this change).
 const FAKE = `(() => {
   try { localStorage.setItem("fleetvoice.micGranted", "true"); } catch {}
   const L = {}, calls = [];
@@ -131,6 +129,8 @@ const FAKE = `(() => {
   }
   window.Capacitor = { Plugins: P };
   window.fvNative = { capture: { native: true }, ...(noStt ? {} : { stt: { version: 1, engines: ["parakeet", "apple"] } }) };
+  // A device that ran the app before (a fresh install would start on the phone, firstrun.js).
+  try { if (!localStorage.getItem("fleetvoice.deviceId")) localStorage.setItem("fleetvoice.deviceId", "dev-check"); } catch {}
 })();`;
 
 const mockStt = (d) => fetch(`${BASE}/mock/stt`, { method: "POST", body: JSON.stringify(d) });
@@ -176,7 +176,7 @@ await ev(`__fv.selectSession(${JSON.stringify(A)}).then(() => true)`);
 check("1: a Transcription section in Settings", await waitFor(`!!document.querySelector("#sttSection #sttMode")`, 5000));
 const opts = await ev(`[...document.querySelectorAll("#sttMode option")].map((o) => o.value + "=" + o.textContent)`);
 check("1: three choices with plain labels", JSON.stringify(opts) === JSON.stringify(["mac=On the Mac", "parakeet=On this phone (Parakeet)", "apple=On this phone (Apple)"]), JSON.stringify(opts));
-check("1: default is On the Mac, one help line", (await ev(`document.getElementById("sttMode").value`)) === "mac" && /Mac/.test(await ev(`document.getElementById("sttHelp").textContent`)));
+check("1: a device that ran the app before: On the Mac, one help line", (await ev(`document.getElementById("sttMode").value`)) === "mac" && /Mac/.test(await ev(`document.getElementById("sttHelp").textContent`)));
 check("1: placed right after Listening", await ev(`document.getElementById("sttSection").previousElementSibling?.querySelector("h3")?.textContent === "Listening"`));
 check("1: nothing prepared or downloaded at launch in Mac mode", (await sttCalls("prepare")).length === 0, JSON.stringify(await sttCalls("prepare")));
 
@@ -244,10 +244,14 @@ await sleep(2500);
 await ev(`__fv.selectSession(${JSON.stringify(A)}).then(() => true)`);
 await setMode("apple");
 await sleep(300);
+// Apple writes his "Hey" as "Play": in Waiting for Hey that still wakes (bridge test_phone_stt);
+// in a held press only a literal "Hey" switches (2026-12-05, b05bde13), so a held "Play <name>"
+// is his words to the agent he is on. (This step expected a wake until 2026-12-08.)
 await ev(`(__stt.text = ${JSON.stringify(`Play ${tB.label}, are you there`)}, true)`);
 const w1 = (await clogs("wake")).length;
 await hold();
-check("6: Apple's \"Play <name>\" wakes too", await waitFor(`(window.__clogData || []).filter((e) => e.ev === "wake").length > ${w1}`, 6000));
+check("6: a held \"Play <name>\" (Apple's) goes to the agent he is on", await waitFor(bubbleDelivered(`Play ${tB.label}, are you there`), 6000) && (await clogs("wake")).length === w1,
+  JSON.stringify([(await clogs("wake")).length, w1, await ev("__fv.state.activeId")]));
 await sleep(2500);
 await ev(`__fv.selectSession(${JSON.stringify(A)}).then(() => true)`);
 await setMode("parakeet");
@@ -271,7 +275,7 @@ check("7: note not repeated", !/still downloading/.test(await ev(`document.getEl
 await ev(`(__stt.engines.parakeet.state = "ready", __stt.fire("engine", { engine: "parakeet", state: "ready", progress: 1 }), true)`);
 await sleep(1500);
 
-// 8. The phone engine fails on a clip (as seen on a real phone, twice: Apple's recognizer limit).
+// 8. The phone engine fails on a clip (as on his phone Nov 11, twice: Apple's recognizer limit).
 await ev(`(__stt.fail = "EFAILED", __stt.failMsg = "Maximum number of recognizers reached", true)`);
 await mockStt({ text: "mac after a phone failure", resetLog: true });
 await hold();
@@ -282,7 +286,7 @@ check("8: sent once, its audio uploaded once", (await saidAnywhere("mac after a 
   JSON.stringify([await saidAnywhere("mac after a phone failure"), await sttLog()]));
 await ev(`(__stt.fail = null, __stt.failMsg = null, true)`);
 
-// 8b. The phone engine takes too long ("phone transcription timed out"). After
+// 8b. The phone engine takes too long (Nov 11, once: "phone transcription timed out"). After
 // 8 s the clip goes to the Mac; the phone's late answer is never sent too.
 await ev(`(__stt.lateMs = 9500, __stt.lateText = "late phone words must not be sent", true)`);
 await mockStt({ text: "mac after a phone timeout", resetLog: true });
@@ -300,7 +304,7 @@ await ev(`(__stt.lateMs = 0, true)`);
 // 8c. The phone hears nothing in a wake check (Waiting for Hey, the start of a clip): that
 // clip's check goes to the Mac as audio, and the text path stays on for the next clip. Before:
 // the empty text went up, the bridge answered 400, and the page sent audio for the rest of
-// the day (stt-local-no-text-path 400).
+// the day (Nov 11: stt-local-no-text-path 400, three times).
 await waitFor("__fv.state.micOn && __fv.state.standby && !__fv.state.dict", 8000);
 await ev(`(__stt.text = "", __stt.partialText = "", true)`);
 await mockStt({ text: "nothing here", resetLog: true });
@@ -317,6 +321,32 @@ await mockStt({ text: "THE MAC SHOULD NOT HEAR THIS", resetLog: true });
 await hold();
 check("8c: the next clip still goes as text only", await waitFor(bubbleDelivered("phone words after an empty check"), 8000) && (await sttLog()).every((e) => e.kind === "text"), JSON.stringify(await sttLog()));
 await sleep(1500);
+
+// 8d. A short "Hey <name>" in Waiting for Hey that the detector drops as a misfire (under its
+// 400 ms of speech) is still wake-checked. 2026-12-08 12:16 PM: three "Hey FitBot" ended this
+// way, never checked and never logged; his working FitBot wakes measured 416 to 544 ms.
+await ev(`__fv.selectSession(${JSON.stringify(A)}).then(() => true)`);
+await waitFor("__fv.state.micOn && __fv.state.standby && !__fv.state.dict", 8000);
+await ev(`(__stt.text = ${JSON.stringify(`Hey ${tB.label}.`)}, __stt.partialText = "", true)`);
+const m0 = (await clogs("wake")).length;
+const ms0 = (await clogs("speech-misfire")).length;
+await ev("(__fv.openSeg(), __fv.segFrames(352, 0.95), __fv.segFrames(1000, 0.1), true)");
+await ev("(window.__fvNoVad = false, __fv.vad.cb.onMisfire(), window.__fvNoVad = true, true)"); // the detector's own misfire callback
+check("8d: the misfire is logged and sent to the wake check", await waitFor(`(window.__clogData || []).filter((e) => e.ev === "speech-misfire" && e.check === true && e.standby === true).length > ${ms0}`, 3000), JSON.stringify(await clogs("speech-misfire")));
+check("8d: the short \"Hey <name>\" wakes", await waitFor(`(window.__clogData || []).filter((e) => e.ev === "wake").length > ${m0}`, 6000), JSON.stringify((await ev("(window.__clogData || []).slice(-12)")).map((e) => e.ev)));
+await sleep(2500);
+await ev(`__fv.selectSession(${JSON.stringify(A)}).then(() => true)`);
+if (await ev("!!__fv.state.dict")) await ev("(__fv.tapAction('tap'), true)");
+await waitFor("!__fv.state.dict", 8000);
+// A click (under misfireMinMs) stays dropped: logged, not checked.
+await waitFor("__fv.state.micOn && __fv.state.standby && !__fv.state.dict", 8000);
+const ms1 = (await clogs("speech-misfire")).length;
+const c1 = (await ev("(window.__clogData || []).filter((e) => e.ev === 'wake-check').length"));
+await ev("(__fv.openSeg(), __fv.segFrames(128, 0.95), __fv.segFrames(1000, 0.1), window.__fvNoVad = false, __fv.vad.cb.onMisfire(), window.__fvNoVad = true, true)");
+await sleep(1500);
+check("8d: a click is logged, never checked", (await clogs("speech-misfire")).slice(ms1).some((e) => e.check === false) && (await ev("(window.__clogData || []).filter((e) => e.ev === 'wake-check').length")) === c1,
+  JSON.stringify((await clogs("speech-misfire")).slice(ms1)));
+await sleep(1000);
 
 // 9. An older bridge without the text path.
 await mockStt({ text: "audio for an old bridge", noTextPath: true, resetLog: true });
@@ -347,10 +377,10 @@ await ev(`(localStorage.removeItem("fleetvoice.sttCompare"), true)`);
 check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 await sleep(1500);
 
-// 12. Guards (sttguard.js: a phone transcript such as "We don't want to go ahead." for "go ahead").
+// 12. Guards (sttguard.js, Nov 12: "go ahead" arrived as [the owner's words, omitted]).
 const dbgLog = async () => (await fetch(`${BASE}/mock/stt-debug-log`)).json();
 const guards = () => clogs("stt-guard");
-// 12a. The go-ahead hold: 1.5 s before the user speaks, then 0.6 s of speech. The head goes (less
+// 12a. The go-ahead hold: 1.5 s before he speaks, then 0.6 s of speech. The head goes (less
 // 800 ms); six words from 0.6 s of speech is not plausible: the Mac's words are sent.
 await ev(`(__stt.text = "We don't want to go ahead.", __stt.calls.length = 0, true)`);
 await mockStt({ text: "Go ahead twelve.", resetLog: true });
@@ -407,7 +437,7 @@ check("12d: turned off: nothing kept", !(await dbgLog()).some((e) => e.meta.phon
 await ev(`(localStorage.removeItem("fleetvoice.sttKeep"), true)`);
 check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 
-// 11. A shell without AgentSTT (an older build), with the setting saved.
+// 11. A shell without AgentSTT (the build on his phone today), with the setting saved.
 await boot("&nostt=1");
 check("11: no Transcription section", !(await ev(`!!document.getElementById("sttSection")`)));
 await ev(`__fv.selectSession(${JSON.stringify(A)}).then(() => true)`);

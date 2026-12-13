@@ -1,5 +1,5 @@
-// Headless check: an agent's name is spoken only when the user got there blind
-// (blindname.js). The real app.js in mock mode, every spoken line recorded at the speech
+// Headless check: an agent's name is spoken only when he got there blind (blindname.js;
+// Casey, 2026-11-11). The real app.js in mock mode, every spoken line recorded at the speech
 // queue (and at the mock's TTS log):
 //  by sight, zero name speech: 1. a tap on an "X has something" notice  2. a Sessions list row
 //     3. an edge swipe  4. opening the app onto its last session
@@ -9,10 +9,9 @@
 // Muted, fake media devices only (no real microphone), closes what it starts.
 //   node web/tests/blindname.check.mjs        (needs Chrome and node 22)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
 import { nameLine } from "../blindname.js";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -28,7 +27,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const PROFILE = mkdtempSync(join(tmpdir(), "blindname-"));
+const PROFILE = checkTemp("blindname");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${PROFILE}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
@@ -70,7 +69,7 @@ const waitFor = async (expr, ms = 20000) => {
 
 // The fake shell, visibility and network, installed before app.js runs (and on a reload).
 const FAKE = `(() => {
-  // A phone that has used the mic before (a first launch starts in Mic off and asks
+  // A phone that has used the mic before (2026-11-11: a first launch starts in Mic off and asks
   // for no mic until a touch; these checks are about the warm mic of a phone in use).
   try { localStorage.setItem("fleetvoice.micGranted", "true"); } catch {}
   let vis = "visible";
@@ -156,8 +155,8 @@ const hook = () => ev(`(() => {
 })()`);
 await hook();
 const sidOf = (name) => ev(`__fv.state.sessions.find((s) => s.name === ${JSON.stringify(name)})?.session_id`);
-const RB = await sidOf("AtlasBot"), DB = await sidOf("DesignBot"), OP = await sidOf("Agent Operator");
-const VOICE = "af_bella"; // AtlasBot's own voice in the mock roster (the system voice is af_heart)
+const HB = await sidOf("FitBot"), V2P = await sidOf("Sketch2CNC"), OP = await sidOf("Agent Operator");
+const VOICE = "af_bella"; // FitBot's own voice in the mock roster (the system voice is af_heart)
 const active = () => ev("__fv.state.activeId");
 const clear = () => ev("(__said.length = 0, true)");
 // Name speech: the announcement itself (its agentName flag), or a greeting. The mock's TTS log
@@ -190,13 +189,18 @@ async function wakeWith(text) {
 }
 
 // ---- by sight: silence ----
+// With the touch trial off (setting touchSwitchName, Dec 12, 2026; on by default it says the name).
+await ev("(__fv.touchName(false), true)");
 // 1. The "X has something" notice.
-await reply(RB, "bn1", "A reply that waited for him.");
-check("1: the notice shows", await waitFor(`!!document.querySelector('.held-chip[data-sid="${RB}"]')`, 5000));
+await reply(HB, "bn1", "A reply that waited for him. It has news in it. And a third sentence, so it is not an acknowledgement.");
+check("1: the notice shows", await waitFor(`!!document.querySelector('.held-chip[data-sid="${HB}"]')`, 5000));
 await clear();
+// Let it finish sliding in: a tap on a notice that moved under the finger within 300 ms is ignored
+// (notice-tap-guarded; V-139, 114425fb, Dec 6).
+await sleep(1200);
 const t1 = await ttsLen();
-await tap(`document.querySelector('.held-chip[data-sid="${RB}"]')`);
-check("1: the notice tap opens the session", await arrive(RB));
+await tap(`document.querySelector('.held-chip[data-sid="${HB}"]')`);
+check("1: the notice tap opens the session", await arrive(HB));
 await sleep(2500);
 check("1: notice tap: zero name speech", (await names()).length === 0 && (await ttsNames(t1)).length === 0, JSON.stringify(await ev("__said")));
 const s1 = await ev("__said.slice()");
@@ -206,8 +210,8 @@ check("1: its waiting reply is still read out (the reply, not a name)", s1.some(
 await clear();
 await ev("(document.body.classList.contains('roster-open') || document.getElementById('rosterToggle').click(), true)");
 await sleep(400);
-await tap(`[...document.querySelectorAll('#sessionList button.session')].find((x) => x.dataset.sid === ${JSON.stringify(DB)})`);
-check("2: the row tap opens the session", await arrive(DB));
+await tap(`[...document.querySelectorAll('#sessionList button.session')].find((x) => x.dataset.sid === ${JSON.stringify(V2P)})`);
+check("2: the row tap opens the session", await arrive(V2P));
 await sleep(1500);
 check("2: row tap: zero name speech", (await names()).length === 0, JSON.stringify(await ev("__said")));
 
@@ -239,12 +243,12 @@ await ev(`__fv.selectSession(${JSON.stringify(OP)}).then(() => true)`);
 await arrive(OP);
 await sleep(800);
 await clear();
-await ev(`(__fv.handleText("Hey Command, switch to AtlasBot"), true)`);
-check("5: the spoken command switches", await arrive(RB));
+await ev(`(__fv.handleText("Hey Command, switch to FitBot"), true)`);
+check("5: the spoken command switches", await arrive(HB));
 await sleep(2000);
 const n5 = await names();
-check("5: spoken switch: the name once", n5.length === 1 && n5[0].text === nameLine("AtlasBot"), JSON.stringify(await ev("__said")));
-check("5: in AtlasBot's own voice", n5[0]?.voice === VOICE && n5[0]?.sid === RB, JSON.stringify(n5[0]));
+check("5: spoken switch: the name once", n5.length === 1 && n5[0].text === nameLine("FitBot"), JSON.stringify(await ev("__said")));
+check("5: in FitBot's own voice", n5[0]?.voice === VOICE && n5[0]?.sid === HB, JSON.stringify(n5[0]));
 
 // 6. A spoken switch to a session whose waiting reply speaks on arrival: the reply, no name.
 await ev("(__fv.queue.flush(), true)");
@@ -258,12 +262,12 @@ await sleep(800);
 const s6 = await ev("__said.slice()");
 check("6: its reply speaks, so no name", s6.some((x) => x.turn === "bn6") && (await names()).length === 0, JSON.stringify(s6));
 
-// 7. "Hey X" with a message: the user is talking, the reply answers. No name.
+// 7. "Hey X" with a message: he is talking, the reply answers. No name.
 await ev("(__fv.queue.flush(), true)");
 await standby();
 await clear();
-await wakeWith("Hey AtlasBot, count the rye loaves");
-check("7: the wake opens a message to AtlasBot", await waitFor(`__fv.state.activeId === ${JSON.stringify(RB)}`, 8000));
+await wakeWith("Hey FitBot, log two eggs");
+check("7: the wake opens a message to FitBot", await waitFor(`__fv.state.activeId === ${JSON.stringify(HB)}`, 8000));
 check("7: sent", await waitFor(`(window.__clogData || []).some((e) => e.ev === "send")`, 10000));
 await sleep(1500);
 check("7: a wake with words: zero name speech", (await names()).length === 0, JSON.stringify(await ev("__said")));
@@ -276,13 +280,13 @@ await arrive(OP);
 await ev("(__fv.queue.flush(), true)");
 await standby();
 await clear();
-await wakeWith("Hey AtlasBot");
-check("8: the bare wake switches", await waitFor(`__fv.state.activeId === ${JSON.stringify(RB)}`, 8000));
+await wakeWith("Hey FitBot");
+check("8: the bare wake switches", await waitFor(`__fv.state.activeId === ${JSON.stringify(HB)}`, 8000));
 await waitFor("__said.some((x) => x.name)", 5000);
 await sleep(2500);
 const n8 = await names();
-check("8: bare wake: the name once", n8.length === 1 && n8[0].text === nameLine("AtlasBot"), JSON.stringify(await ev("__said")));
-check("8: in AtlasBot's own voice", n8[0]?.voice === VOICE && n8[0]?.sid === RB, JSON.stringify(n8[0]));
+check("8: bare wake: the name once", n8.length === 1 && n8[0].text === nameLine("FitBot"), JSON.stringify(await ev("__said")));
+check("8: in FitBot's own voice", n8[0]?.voice === VOICE && n8[0]?.sid === HB, JSON.stringify(n8[0]));
 
 // 9. A bare "Quietly X": no name.
 await waitFor("!__fv.state.dict", 20000);
@@ -290,7 +294,7 @@ await ev(`__fv.selectSession(${JSON.stringify(OP)}).then(() => true)`);
 await arrive(OP);
 await standby();
 await clear();
-await wakeWith("Quietly AtlasBot");
+await wakeWith("Quietly FitBot");
 check("9: a quiet message is open", await waitFor("!!__fv.state.dict && __fv.state.dict.quietWake", 8000));
 await sleep(1500);
 check("9: Quietly: zero name speech", (await names()).length === 0, JSON.stringify(await ev("__said")));

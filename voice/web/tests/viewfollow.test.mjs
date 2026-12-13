@@ -11,7 +11,7 @@ const at = (s = {}) => decide({ now: clock.t, holdMs: HOLD_MS, manualAt: 0, ...s
 test("the spoken reply wins over everything but a hold, with or without a highlight", () => {
   assert.equal(at({ speaking: true, mark: true, dictating: true, due: true, pinned: true }).go, "speaking");
   // Between two sentences, or a sentence with no highlight: still the follower's (which does
-  // nothing), never the bottom (that was the page-sized jump).
+  // nothing), never the bottom (2026-11-12: that was the page-sized jump).
   assert.equal(at({ speaking: true, mark: false, pinned: true, due: true }).go, "speaking");
 });
 test("dictating or just sent: the bottom", () => {
@@ -47,7 +47,7 @@ test("a selection or an open sheet extends the hold until it ends", () => {
   assert.deepEqual([d.go, d.held, d.why], ["leave", true, "extended"]);
   d = at({ manualAt, extend: false, speaking: true, mark: true });
   assert.equal(d.go, "speaking");
-  // Without a hold, a sheet alone does not stop following (nothing of the user's to protect).
+  // Without a hold, a sheet alone does not stop following (nothing of his to protect).
   assert.equal(at({ extend: true, due: true }).go, "bottom");
 });
 test("the hold length: the Reading along setting (20 s default), a test override in ms", () => {
@@ -229,7 +229,7 @@ test("a re-render that drops the highlight for a frame and places it again lower
   assert.equal(p.onScreen(), y0);
 });
 
-// Scrubbing: the sentence changes many times a second, both ways.
+// Scrubbing (Casey, 2026-11-12): the sentence changes many times a second, both ways.
 const scrubSim = (p, from, to, perSentence = 50, frames = 3) => {
   for (let i = from; i !== to; i += Math.sign(to - from)) {
     p.markY = 400 + i * perSentence;
@@ -271,7 +271,7 @@ test("a scrub that starts more than a screen away: one eased glide there first, 
   assert.ok(p.onScreen() >= LO - 1 && p.onScreen() + p.mh <= HI + 1, `landed in the band (${p.onScreen()})`);
   const d = steps(p.tops).filter((x) => x !== 0);
   assert.ok(d.every((x) => x > 0) && d.length >= 30, `eased over frames (${d.length})`);
-  scrubSim(p, 52, 70); // then the chase follows the scrub
+  scrubSim(p, 52, 70); // then the chase follows him
   const c = steps(p.tops.slice(-60));
   assert.ok(Math.max(...c.map(Math.abs)) <= FOLLOW_STEP_PX + 0.5);
 });
@@ -305,8 +305,8 @@ test("a return (end of his hold, Jump) glides even when near; Reduce Motion goes
 });
 
 // WebKit (Safari, the iOS shell) stores scrollTop as an integer and truncates a write: 100.7
-// reads back 100 (measured in WebKit 18.2). The symptom: a fast jitter that made the whole
-// message display look like it was vibrating. The follower used to write
+// reads back 100 (measured in WebKit 18.2, 2026-11-17). Casey: [the owner's words, omitted]
+// The follower used to write
 // fractions, read the truncation as a layout shift and correct it, +1 -1 +1 every frame.
 test("WebKit truncates scrollTop: no up-and-down, whole-pixel writes, at rest inside the band", () => {
   const f = bandFollower();

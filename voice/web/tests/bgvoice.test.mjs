@@ -1,5 +1,5 @@
 // Run: node web/tests/bgvoice.test.mjs
-// The page side of the shell's background voice (web/bgvoice.js): the switch, when
+// The page side of the shell's background voice (web/bgvoice.js, 2026-11-11): the switch, when
 // a turn is handed over, what is handed over, the link (arm, forward, disarm) and what is said
 // again on return (never what the shell already spoke).
 import assert from "node:assert/strict";
@@ -123,9 +123,9 @@ await test("speakExternal: asked only when the shell can, read-all on, override 
   assert.equal(handoverPayload({ ...base, muted: true, speakExternal: false }).speak, false, "muted: speak false");
 });
 
-await test("report 4: already away, a turn of his or a reply hands over to the shell", () => {
+await test("report 4 (2026-11-12 10:42): already away, a turn of his or a reply hands over to the shell", () => {
   const away = { hidden: true, usable: true, armed: false, refused: false };
-  // The page went hidden idle (nothing to hand over); the user's message then went from the lock screen.
+  // The page went hidden idle (nothing to hand over); his message then went from the lock screen.
   assert.equal(bgArmWhileAway({ ...away, why: "thinking" }), true, "his message went while away: the shell takes the turn");
   assert.equal(bgArmWhileAway({ ...away, why: "speech", kind: "reply" }), true, "a reply about to be said here while away: the shell says it");
   assert.equal(bgArmWhileAway({ ...away, why: "silent" }), true, "the shell took the floor because this page was not heard: hand over");
@@ -138,7 +138,7 @@ await test("report 4: already away, a turn of his or a reply hands over to the s
   assert.equal(bgArmWhileAway({ ...away, why: "other" }), false);
 });
 
-// Seen on a phone: a reply playing, a replay, or a paused reply went to the shell at
+// 2026-11-12 13:30 (his phone): a reply playing, a replay, or a paused reply went to the shell at
 // the hide; the page cut its clip, the shell had nothing (replay) or sounded 6.9 s later, and the
 // card went in between (Play then opened Apple Music). A page that stays awake keeps it.
 await test("keep on hide: a playing or paused reply stays on an awake page; else handed over", () => {

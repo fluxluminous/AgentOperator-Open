@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { clampSpeed, splitSpeed, synthSpeed, SPEED_MIN, SPEED_MAX, SYNTH_MAX, SYNTH_PREF, RATE_MAX } from "../voicespeed.js";
 
-// The saved speed: 0.5x to 4x.
+// The saved speed: 0.5x to 4x (Casey, 2026-11-12: [the owner's words, omitted]).
 assert.equal(SPEED_MIN, 0.5);
 assert.equal(SPEED_MAX, 4);
 assert.equal(clampSpeed(4), 4);

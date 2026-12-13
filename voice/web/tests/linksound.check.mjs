@@ -1,5 +1,5 @@
 // Headless check: a dropped link to the Mac sounds like a soft pulse, never a voice
-// (a spoken "reconnecting" is too intrusive).
+// (Casey, 2026-11-11: [the owner's words, omitted]).
 //  1  a 1 s blip: no sound at all, nothing spoken
 //  2  a 5 s drop while idle: silent; a long drop while busy: lost once, connected once, nothing spoken
 //  3  a send's ticks already running: no retry pulse over them (one sound at a time)
@@ -8,9 +8,7 @@
 // Muted, fake media devices only (no real microphone), closes what it starts.
 //   node web/tests/linksound.check.mjs
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -26,7 +24,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "ls-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("ls")}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required",
   "--window-size=393,852", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
@@ -65,8 +63,8 @@ await cdp("Runtime.enable");
 await cdp("Emulation.setDeviceMetricsOverride", { width: 393, height: 852, deviceScaleFactor: 2, mobile: true });
 await cdp("Page.navigate", { url: `http://127.0.0.1:${PORT}/?mock=1` });
 await sleep(2500);
-const ATLAS = "55555555-aaaa-4bbb-8ccc-000000000005";
-await ev(`(__fv.selectSession(${JSON.stringify(ATLAS)}), true)`);
+const HEALTH = "55555555-aaaa-4bbb-8ccc-000000000005";
+await ev(`(__fv.selectSession(${JSON.stringify(HEALTH)}), true)`);
 await sleep(1500);
 // Record every cue and every line handed to the speech queue (and every TTS fetch).
 await ev(`(() => {
@@ -96,7 +94,7 @@ let r = await got();
 check("1 s blip: no retry or back sound", link(r.chimes).length === 0, JSON.stringify(r));
 check("1 s blip: nothing spoken", r.spoken.length === 0 && r.tts === 0, JSON.stringify(r.spoken));
 
-// 2) a 5 s drop while idle: silent (lost only after 10 s and only while the user is busy)
+// 2) a 5 s drop while idle: silent (2026-11-12: lost only after 10 s and only while he is busy)
 await reset();
 await drop();
 await sleep(5000);
@@ -116,12 +114,12 @@ await sleep(1500);
 r = await got();
 await ev(`(__fv.linkSound.setLostAfter(10000), __fv.linkSound.lastActive = -Infinity, true)`);
 check("long drop while busy: one lost sound", mid.down && r.chimes.filter((n) => n === "link_down").length === 1, JSON.stringify(mid));
-check("long drop while busy: one connected when it returns", r.chimes.filter((n) => n === "link_up").length === 1 && !r.down, JSON.stringify(r));
+check("long drop while busy: silent when it returns (2026-12-05)", r.chimes.filter((n) => n === "link_up").length === 0 && !r.down, JSON.stringify(r));
 check("long drop: zero speech", r.spoken.length === 0 && r.tts === 0, JSON.stringify(r.spoken));
 
 // 3) a send's ticks are running: the link pulse stays quiet
 await reset();
-await ev(`(__fv.sendSound.start("ls-fake", { who: "AtlasBot" }), true)`);
+await ev(`(__fv.sendSound.start("ls-fake", { who: "FitBot" }), true)`);
 await drop();
 await sleep(4500);
 r = await got();
@@ -132,10 +130,10 @@ await sleep(1500);
 r = await got();
 check("send ticks running: no back note either", link(r.chimes).length === 0, JSON.stringify(r.chimes));
 
-// 4) a send waiting on the link: nothing spoken and no needs-you bell (the link is not the user's to
-//    fix); a reason the user must clear (unsent text) gets the bell, still no words
+// 4) a send waiting on the link: nothing spoken and no needs-you bell (the link is not his to
+//    fix); a reason he must clear (unsent text) gets the bell, still no words
 await reset();
-await ev(`(__fv.sendSound.start("ls-x", { since: Date.now() - 6000, who: "AtlasBot" }), ["offline", "updating", "retrying"].forEach((code) => __fv.sendSound.update("ls-x", { code })), true)`);
+await ev(`(__fv.sendSound.start("ls-x", { since: Date.now() - 6000, who: "FitBot" }), ["offline", "updating", "retrying"].forEach((code) => __fv.sendSound.update("ls-x", { code })), true)`);
 await drop();
 await sleep(1500);
 await back();

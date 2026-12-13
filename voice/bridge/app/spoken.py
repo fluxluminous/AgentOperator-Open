@@ -1,14 +1,14 @@
 """What the speech engines cannot read, spelled out before text reaches either one.
 
-The iPhone makes speech itself (Kokoro-82M in Core ML via FluidAudio), and that build has no
-number normalizer: version numbers and times came out as letters, letter-digit names were
-read as one odd word, currency amounts lost their unit, and some names were misread. So our cleanup spells
+The owner, 2026-11-18: since 2:12 PM his iPhone makes speech itself (Kokoro-82M in Core ML via
+FluidAudio), and that build has no number normalizer: "macOS 15.8.3" and "12:27" came out as
+"ex, ex, ex", ESP32 as "esp-air", $20 lost "dollars", Owen was "seen". So our cleanup spells
 these the way both engines read well (checked on each engine's phoneme output, the phone's
 and the Mac's misaki): 15.8.3 "fifteen point eight point three", 12:27 PM "twelve twenty seven
-P M", QZ32 "Q Z thirty two", $47 "forty seven dollars", 11/18/2026 "November
+P M", ESP32 "E S P thirty two", $599 "five hundred ninety nine dollars", 11/18/2026 "November
 eighteenth, twenty twenty six". Names come from one dictionary (voice/pronounce.txt).
 
-The phone speaks the Mac's own phonemes when it has them (phonemes.py: misaki
+Since 2026-11-18 the phone speaks the Mac's own phonemes when it has them (phonemes.py: misaki
 on the Mac, sent inside the sentence event), and misaki reads money, percentages, decimals and
 letter-digit names right by itself. So there are two outputs: spell_for_speech (every rule, the
 event's text: for the installed phone build and the phone's own fallback) and spell_for_g2p
@@ -25,6 +25,8 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
+
+from .copyblock import unfence_copy
 
 _A = re.ASCII  # \w and \b as JavaScript has them, so both halves match the same text
 
@@ -136,7 +138,33 @@ _UNIT = re.compile(r"(?<![\w.,])(\d+)(?:\.(\d+))?(" + "|".join(sorted(_UNITS, ke
                    + r")(?![\w])", _A)
 _COMMA_NUMBER = re.compile(r"(?<![\w.,])(\d{1,3}(?:,\d{3})+)(?:\.(\d+))?(?![\w%]|[.,]\d)", _A)
 _DECIMAL = re.compile(r"(?<![\w.,])(\d+)\.(\d+)(?![\w%]|[.,]\d)", _A)
-# A whole word with its hyphens, never part of one (V3-results-2026-03-05.md is a file name: kept).
+# Present-tense "read" said "reed" (the owner, 2026-12-05: [the owner's words, omitted]
+# ). Only clear patterns: after to, please, let me / let's, a modal or
+# do/does/did (with "not" and a pronoun between: "can you read", "didn't read"), "I'll read";
+# "read it out", "read aloud" unless a past or passive word comes just before ("was read
+# aloud", "he read it out"); read-only and read-write. Anything else ("I read it", "Read the
+# file") is left to the engine, so a past "read" stays "red". web/spoken.js has the same three.
+_READ_SUBJ = r"(?:you|i|we|they|he|she|it|someone|anyone|everyone|somebody|anybody|everybody)"
+_READ_PRE = re.compile(
+    r"\b((?:to|please|let(?:['’]s|\s+(?:me|us|him|her|them))|[a-z]+['’]ll"
+    r"|(?:will|would|can|could|should|shall|may|might|must|cannot|can['’]t|won['’]t"
+    r"|wouldn['’]t|couldn['’]t|shouldn['’]t|do|does|did|don['’]t|doesn['’]t"
+    r"|didn['’]t)(?:\s+not)?(?:\s+" + _READ_SUBJ + r")?)\s+)(read)(?![\w'’])", re.I | _A)
+_READ_PAST_BEFORE = "".join(rf"(?<!\b{w} )" for w in (
+    "was", "were", "been", "being", "has", "had", "have", "is", "are", "be", "he", "she", "it",
+    "who", "just", "already")) + r"(?<!['’]ve )(?<!['’]d )"
+_READ_ALOUD = re.compile(
+    _READ_PAST_BEFORE + r"\b(read)(?=\s+(?:(?:it|them|this|that|these|those)\s+)?(?:aloud|out\s+loud)\b"
+    r"|\s+(?:it|them|this|that|these|those)\s+out\b)", re.I | _A)
+_READ_ONLY = re.compile(r"\b(read)(?=-(?:only|write)\b)", re.I | _A)
+
+
+def _reed(word: str) -> str:
+    """read -> reed, Read -> Reed, READ -> REED."""
+    return "REED" if word.isupper() else word[0] + "eed"
+
+
+# A whole word with its hyphens, never part of one (V3-results-2026-11-18.md is a file name: kept).
 _TOKEN = re.compile(r"(?<![\w.@'-])[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*(?![\w@]|[.-]\w)", _A)
 _MIXED = re.compile(r"[A-Za-z]\d|\d[A-Za-z]", _A)
 _KEEP_PART = re.compile(r"\d+(?:st|nd|rd|th)|\d+0s|\d+", _A)  # 18th, 1990s, plain digits
@@ -248,7 +276,7 @@ def _decimal(m: re.Match) -> str:
 
 
 def _letters(run: str) -> str:
-    """QZ "Q Z", mDB "M D B", x "X"; a word (Kokoro, Pixel, arm) is kept."""
+    """ESP "E S P", nRF "N R F", x "X"; a word (Kokoro, Pixel, arm) is kept."""
     if (re.fullmatch(r"[A-Z]+", run) or len(run) <= 2
             or (len(run) <= 3 and not re.fullmatch(r"[a-z]+|[A-Z][a-z]+", run))):
         return " ".join(run.upper())
@@ -259,13 +287,13 @@ def _digits(run: str) -> str:
     if len(run) > 1 and run[0] == "0":
         return digit_words(run)
     if len(run) == 4:
-        return year_words(int(run))  # TK2040 "twenty forty"
+        return year_words(int(run))  # RP2040 "twenty forty"
     return number_words(int(run)) if len(run) < 4 else digit_words(run)
 
 
 def _token(m: re.Match) -> str:
-    """Letters next to digits: QZ32-K7 "Q Z thirty two K seven", V3 "V three", mDB54L15
-    "M D B fifty four L fifteen". 18th, the 1990s and claude-opus-5-5 are left as they are."""
+    """Letters next to digits: ESP32-H2 "E S P thirty two H two", V3 "V three", nRF54L15
+    "N R F fifty four L fifteen". 18th, the 1990s and claude-opus-5-5 are left as they are."""
     tok = m.group(0)
     if not _MIXED.search(tok) or _HEX_ID.fullmatch(tok):
         return tok
@@ -344,7 +372,7 @@ def set_lexicon(text: str) -> None:
         if mac:
             say.setdefault(word, spoken)
     _file_lex, _g2p_lex, _g2p_say = lex, g2p, say
-    _rebuild(_name_map(_name_list))  # a name's parts may be file entries (tidekit-travelmac)
+    _rebuild(_name_map(_name_list))  # a name's parts may be file entries (tideos-greenmac)
 
 
 def _rebuild(names: dict[str, str]) -> None:
@@ -360,13 +388,13 @@ def _rebuild(names: dict[str, str]) -> None:
 
 
 # -- session and machine names ----------------------------------------------------------------
-# Session and machine names are mashups of real words (BAKERY-WORKMAC), so they are spoken as
-# separate words. Every name the bridge knows (sessions
+# The owner, 2026-11-22: [the owner's words, omitted]
+# Every name the bridge knows (sessions
 # on every Mac, machines; sessions.roster calls set_names) is said as its words: split on - _ and
-# spaces, on camelCase, and before a known last word (travelmac "travel Mac", AtlasBot "Atlas
-# Bot"); a short all-capitals word is spelled (CSV "C S V"). Only known names, so ordinary words
+# spaces, on camelCase, and before a known last word (greenmac "green Mac", FitBot "Health
+# Bot"); a short all-capitals word is spelled (CNC "C N C"). Only known names, so ordinary words
 # (robot, photos, stomach) are never split. A dictionary entry for a name, or for one of its
-# parts, wins (kitchenmac is "kitchen mac"). "os" is split off only as written "OS".
+# parts, wins (graymac is "gray mac": the owner's own answer). "os" is split off only as written "OS".
 _SUFFIXES = ("mac", "bot", "dev")
 _NAME = re.compile(r"[A-Za-z]+(?:[-_ ]+[A-Za-z]+)*", _A)
 _name_list: tuple[str, ...] = ()
@@ -379,7 +407,7 @@ def _file_say(word: str) -> str | None:
 
 
 def _camel(part: str) -> list[str]:
-    """AtlasBot ["Atlas", "Bot"], SMSbot ["SMS", "bot"], XMLParser ["XML", "Parser"]."""
+    """FitBot ["Fit", "Bot"], OKRbot ["OKR", "bot"], XMLParser ["XML", "Parser"]."""
     runs = re.findall(r"[A-Z]+|[a-z]+", part, _A)
     out: list[str] = []
     i = 0
@@ -407,8 +435,8 @@ def _word_said(w: str) -> str:
         if w.lower() in _SUFFIXES:
             return w.lower()
         if len(w) <= 4:
-            return " ".join(w)  # CSV "C S V", XML "X M L"
-        w = w.capitalize()  # BAKERY "Bakery"
+            return " ".join(w)  # CNC "C N C", OKR "O K R"
+        w = w.capitalize()  # OTTERS "OTTERS"
     for suf in _SUFFIXES:
         if w.lower().endswith(suf) and len(w) - len(suf) >= 3:
             return f"{w[:-len(suf)]} {'Mac' if suf == 'mac' else w[-len(suf):]}"
@@ -490,14 +518,17 @@ def _say_word(m: re.Match) -> str:
 
 
 # (pattern, what it says, the Mac's G2P needs it too). The third field is True when misaki reads
-# the raw form wrongly as well, checked on the Mac's own G2P (phoneme strings, no audio):
-# 15.8.3 lost "point", 9:05 was "nine zero five", 7am "seven am", 1.25x "ex", ~200 "tilde",
-# 5-10 "fiveten", 100ms "M S", 1/2 "one two", Nov "nahv", an ISO date garbled, "The offset is
-# -5." lost the number, "$20, 50%" was "fifty dollars percent", $1.5M "one dollar and five
-# cents M". False: the Mac's G2P already says it (50%, 12.5%, 1,299, 3.14, 0.95, letter-digit
-# names such as V3 and M1), so the rule is there only for the phone's own
+# the raw form wrongly as well, checked 2026-11-18 on the Mac's own G2P (phoneme strings, no
+# audio): 15.8.3 lost "point", 9:05 was "nine zero five", 7am "seven am", 1.25x "ex",
+# ~200 "tilde", 5-10 "fiveten", 100ms "M S", 1/2 "one two", Nov "nahv", 2026-11-18 garbled,
+# "The offset is -5." lost the number, "$20, 50%" was "fifty dollars percent", $1.5M "one
+# dollar and five cents M". False: the Mac's G2P already says it (50%, 12.5%, 1,299, 3.14,
+# 0.95, ESP32-H2, V3, nRF54L15, RP2040, M1), so the rule is there only for the phone's own
 # simpler step: the installed build, and what it speaks without phonemes (spell_for_speech).
 _RULES = (
+    (_READ_PRE, lambda m: m.group(1) + _reed(m.group(2)), True),
+    (_READ_ALOUD, lambda m: _reed(m.group(1)), True),
+    (_READ_ONLY, lambda m: _reed(m.group(1)), True),
     (_ISO_DATE, _iso_date, True), (_US_DATE, _us_date, True),
     (_MONTH_ABBR, lambda m: _MONTH_FULL[m.group(1)[:3]], True),
     (_SLASH_PAIR, _slash_pair, True), (_NEGATIVE, lambda m: "minus ", True),
@@ -515,11 +546,14 @@ def spell_for_speech(text: str) -> str:
     """Dates, times, money, percentages, versions, speeds, letter-digit names and dictionary
     names said in words (the module docstring). Running it twice changes nothing more.
 
-    This full set is the `text` of a sentence event: what an older installed phone build
-    (no phonemes) and the phone's own word-to-sound step read. Once the phone build
+    This full set is the `text` of a sentence event: what the installed phone build
+    (2611181450, no phonemes) and the phone's own word-to-sound step read. Once the phone build
     that speaks phonemes is the installed one AND replays carry phonemes too, the rules marked
-    False in _RULES and the dictionary's [old phone] entries can go (spell_for_g2p is the rest)."""
-    s = text
+    False in _RULES and the dictionary's [old phone] entries can go (spell_for_g2p is the rest).
+
+    A copy block's fence lines in a raw line (an agent's opening) are not said; its words are
+    (copyblock.py unfence_copy)."""
+    s = unfence_copy(text)
     for rx, fn, _mac in _RULES:
         s = rx.sub(fn, s)
     if _lex_re is not None:
@@ -530,7 +564,7 @@ def spell_for_speech(text: str) -> str:
 def spell_for_g2p(text: str) -> str:
     """What goes into the Mac's word-to-sound step (misaki, voice-service/g2p_worker.py) for the
     phonemes the phone speaks: only the rules misaki needs (True in _RULES), then the
-    dictionary entries misaki says wrongly, as misaki's own override "[Gnocchi](/njˈOki/)"."""
+    dictionary entries misaki says wrongly, as misaki's own override "[Genki](/ɡˈɛŋki/)"."""
     s = text
     for rx, fn, mac in _RULES:
         if mac:

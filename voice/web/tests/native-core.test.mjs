@@ -1,5 +1,5 @@
 // Run: node web/tests/native-core.test.mjs
-// VoiceCore switches (web/native-engine.js): the page reads its localStorage
+// VoiceCore switches (web/native-engine.js, 2026-11-11): the page reads its localStorage
 // switches once and passes them to shells that have AgentAudio.configure (fvNative.capture.core),
 // before any other engine call; older shells get no configure call at all.
 import assert from "node:assert/strict";

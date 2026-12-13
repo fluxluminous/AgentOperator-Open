@@ -1,5 +1,5 @@
 // Run: node web/tests/voicemode.test.mjs
-// How an addressed message ends ("Hey AtlasBot, ..."): the pause rule, the follow-up
+// How an addressed message ends ("Hey FitBot, ..."): the pause rule, the follow-up
 // window, closing phrase stripping and the return to the session on screen.
 import assert from "node:assert/strict";
 import { SEND_PAUSE_MS, FOLLOW_UP_MS, sendPauseMs, pauseToSend, manualSend, buttonSend, buttonAction, BUTTON_MAX_MS, followUpTarget, speechRoute, armFollowUp } from "../voicemode.js";
@@ -75,22 +75,33 @@ test("closing phrase: optional early send, never in the sent text", () => {
 });
 
 test("follow-up window: same agent within 5 s, not after, not once he moved on screen", () => {
-  const fu = armFollowUp({ sid: "ab", name: "AtlasBot", prior: "standby" }, 1000);
-  assert.deepEqual(fu, { sid: "ab", name: "AtlasBot", prior: "standby", until: 6000 });
-  assert.equal(followUpTarget(fu, { now: 1000, activeId: "ab" }), "ab");
-  assert.equal(followUpTarget(fu, { now: 6000, activeId: "ab" }), "ab");
-  assert.equal(followUpTarget(fu, { now: 6001, activeId: "ab" }), null);
+  const fu = armFollowUp({ sid: "hb", name: "FitBot", prior: "standby" }, 1000);
+  assert.deepEqual(fu, { sid: "hb", name: "FitBot", prior: "standby", until: 6000 });
+  assert.equal(followUpTarget(fu, { now: 1000, activeId: "hb" }), "hb");
+  assert.equal(followUpTarget(fu, { now: 6000, activeId: "hb" }), "hb");
+  assert.equal(followUpTarget(fu, { now: 6001, activeId: "hb" }), null);
   assert.equal(followUpTarget(fu, { now: 2000, activeId: "op" }), null);
-  assert.equal(followUpTarget(null, { now: 2000, activeId: "ab" }), null);
-  assert.equal(armFollowUp({ sid: "ab" }, 1000, 0), null); // a policy with no window
+  assert.equal(followUpTarget(null, { now: 2000, activeId: "hb" }), null);
+  assert.equal(armFollowUp({ sid: "hb" }, 1000, 0), null); // a policy with no window
+});
+
+test("follow-up after a Quietly / Briefly message: to that agent while he stays on his own (no switch)", () => {
+  const fu = armFollowUp({ sid: "hb", name: "FitBot", prior: "standby", aside: "op" }, 1000);
+  assert.equal(fu.aside, "op");
+  assert.equal(followUpTarget(fu, { now: 2000, activeId: "op" }), "hb"); // he is still on op: speech goes to hb
+  assert.deepEqual(speechRoute({ followUp: fu, now: 2000, activeId: "op", standby: true }), { kind: "followup", sid: "hb" });
+  assert.equal(followUpTarget(fu, { now: 2000, activeId: "pp" }), null); // he moved: the window no longer applies
+  assert.equal(followUpTarget(fu, { now: 1000 + FOLLOW_UP_MS + 1, activeId: "op" }), null);
+  assert.equal(armFollowUp({ sid: "hb", aside: "hb" }, 0).aside, undefined); // on screen already: an ordinary window
+  assert.equal(armFollowUp({ sid: "hb" }, 0).aside, undefined);
 });
 
 test("speech routing: follow-up, then back to the session on screen (hands-free) or Off", () => {
-  const fu = armFollowUp({ sid: "ab", name: "AtlasBot" }, 0);
-  assert.deepEqual(speechRoute({ followUp: fu, now: 3000, activeId: "ab", standby: true }), { kind: "followup", sid: "ab" });
-  assert.deepEqual(speechRoute({ followUp: fu, now: 5001, activeId: "ab", standby: true }), { kind: "wake", sid: null });
-  assert.deepEqual(speechRoute({ followUp: fu, now: 5001, activeId: "ab", standby: false }), { kind: "active", sid: "ab" });
-  // The owner picked another session on screen: that one gets hands-free speech, no follow-up.
+  const fu = armFollowUp({ sid: "hb", name: "FitBot" }, 0);
+  assert.deepEqual(speechRoute({ followUp: fu, now: 3000, activeId: "hb", standby: true }), { kind: "followup", sid: "hb" });
+  assert.deepEqual(speechRoute({ followUp: fu, now: 5001, activeId: "hb", standby: true }), { kind: "wake", sid: null });
+  assert.deepEqual(speechRoute({ followUp: fu, now: 5001, activeId: "hb", standby: false }), { kind: "active", sid: "hb" });
+  // He picked another session on screen: that one gets hands-free speech, no follow-up.
   assert.deepEqual(speechRoute({ followUp: fu, now: 1000, activeId: "op", standby: false }), { kind: "active", sid: "op" });
   assert.deepEqual(speechRoute({ followUp: null, now: 0, activeId: "op", standby: false }), { kind: "active", sid: "op" });
 });
@@ -98,7 +109,7 @@ test("speech routing: follow-up, then back to the session on screen (hands-free)
 // The dictation loop in app.js (dictTick, dictChunk, finishDictation, noteSpeechStart) is
 // these functions composed. A small model of it, ticking every 250 ms like the app,
 // replays a speech timeline and records what is sent where.
-function simulate(timeline, { endMs = 30000, policy = pauseToSend(), activeId = "ab", standby = true, sttMs = 600 } = {}) {
+function simulate(timeline, { endMs = 30000, policy = pauseToSend(), activeId = "hb", standby = true, sttMs = 600 } = {}) {
   const ends = WAKE_CONFIG.defaultEndPhrases;
   const sent = [];
   let dict = null;
@@ -155,20 +166,20 @@ function simulate(timeline, { endMs = 30000, policy = pauseToSend(), activeId = 
 
 test("model: mid-thought pauses under 2.5 s never split; one whole message, no closing phrase", () => {
   const sent = simulate([
-    { from: 0, to: 0, wake: "ab" },
+    { from: 0, to: 0, wake: "hb" },
     { from: 0, to: 3000, text: "Check the overnight logs" },
     { from: 5000, to: 8000, text: "and tell me why the export failed" }, // 2 s pause
     { from: 10200, to: 12000, text: "then restart it." }, // 2.2 s pause
   ]);
   assert.equal(sent.length, 1, JSON.stringify(sent));
-  assert.equal(sent[0].sid, "ab");
+  assert.equal(sent[0].sid, "hb");
   assert.equal(sent[0].text, "Check the overnight logs and tell me why the export failed then restart it.");
   assert.ok(sent[0].at >= 12000 + 2500 && sent[0].at <= 12000 + 2500 + 300, String(sent[0].at));
 });
 
 test("model: the closing phrase still sends early and is stripped", () => {
   const sent = simulate([
-    { from: 0, to: 0, wake: "ab" },
+    { from: 0, to: 0, wake: "hb" },
     { from: 0, to: 2000, text: "Check the logs, that's all." },
   ]);
   assert.equal(sent.length, 1);
@@ -178,39 +189,39 @@ test("model: the closing phrase still sends early and is stripped", () => {
 
 test("model: speech within 5 s of the send is a follow-up to the same agent", () => {
   const sent = simulate([
-    { from: 0, to: 0, wake: "ab" },
+    { from: 0, to: 0, wake: "hb" },
     { from: 0, to: 2000, text: "Check the logs." },
     // sent at about 4500; follow-up starts 3 s later
     { from: 7500, to: 9000, text: "Also the backups." },
-  ], { activeId: "ab" });
-  assert.deepEqual(sent.map((x) => [x.sid, x.kind, x.text]), [["ab", "wake", "Check the logs."], ["ab", "followup", "Also the backups."]]);
+  ], { activeId: "hb" });
+  assert.deepEqual(sent.map((x) => [x.sid, x.kind, x.text]), [["hb", "wake", "Check the logs."], ["hb", "followup", "Also the backups."]]);
 });
 
 test("model: after the window, Off ignores speech; hands-free sends to the session on screen", () => {
   const timeline = [
-    { from: 0, to: 0, wake: "ab" },
+    { from: 0, to: 0, wake: "hb" },
     { from: 0, to: 2000, text: "Check the logs." },
     { from: 11000, to: 12000, text: "What time is it?" }, // window ended at about 9500
   ];
   const off = simulate(timeline, { standby: true });
   assert.deepEqual(off.map((x) => x.text), ["Check the logs."]);
   const hf = simulate(timeline, { standby: false, activeId: "op" });
-  assert.deepEqual(hf.map((x) => [x.sid, x.kind, x.text]), [["ab", "wake", "Check the logs."], ["op", "handsfree", "What time is it?"]]);
+  assert.deepEqual(hf.map((x) => [x.sid, x.kind, x.text]), [["hb", "wake", "Check the logs."], ["op", "handsfree", "What time is it?"]]);
 });
 
 test("model: a long pause after a follow-up opens nothing more; a new wake goes elsewhere", () => {
   const sent = simulate([
-    { from: 0, to: 0, wake: "ab" },
+    { from: 0, to: 0, wake: "hb" },
     { from: 0, to: 1000, text: "One." },
     { from: 20000, to: 20000, wake: "op" },
     { from: 20000, to: 21000, text: "Two." },
   ]);
-  assert.deepEqual(sent.map((x) => [x.sid, x.text]), [["ab", "One."], ["op", "Two."]]);
+  assert.deepEqual(sent.map((x) => [x.sid, x.text]), [["hb", "One."], ["op", "Two."]]);
 });
 
 test("model: the manual policy (tap to talk) does not send on a pause", () => {
   const sent = simulate([
-    { from: 0, to: 0, wake: "ab" },
+    { from: 0, to: 0, wake: "hb" },
     { from: 0, to: 1000, text: "Draft this" },
   ], { policy: manualSend() });
   assert.equal(sent.length, 0);
@@ -241,7 +252,7 @@ test("button actions: explicit start and stop, never a toggle", () => {
 
 test("model: the button policy sends nothing on a pause, only on stop", () => {
   const sent = simulate([
-    { from: 0, to: 0, wake: "ab" },
+    { from: 0, to: 0, wake: "hb" },
     { from: 0, to: 1000, text: "Hold on" },
     { from: 9000, to: 10000, text: "then this" },
   ], { policy: buttonSend() });

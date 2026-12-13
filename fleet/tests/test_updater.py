@@ -1,6 +1,7 @@
 """The per-Mac updater against a temp git remote: fast-forward, dirty tree refused, failed
-health check rolls back and holds that commit, the status file, studiomac's voice rules."""
+health check rolls back and holds that commit, the status file, redmac's voice rules."""
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -81,7 +82,7 @@ def test_local_commits_are_refused(env):
 
 def test_health_probes_this_macs_root_not_the_fleet_wide_data(env, monkeypatch):
     # /data waits on every other Mac over ssh; an unreachable one made it slower than the
-    # probe timeout, so every update and every rollback "did not answer"
+    # probe timeout, so every update and every rollback "did not answer" (2026-11-17)
     assert updater.dashboard_probe_url("http://127.0.0.1:8878/data") == "http://127.0.0.1:8878/"
     assert updater.dashboard_probe_url("http://127.0.0.1:8878/") == "http://127.0.0.1:8878/"
     asked = []
@@ -108,7 +109,7 @@ def test_failed_health_rolls_back_and_holds_the_commit(env):
 
 
 def test_only_non_fleet_changes_skip_the_restart(env, monkeypatch):
-    # a Mac once restarted its dashboard for every voice/ push
+    # graymac restarted its dashboard for every voice/ push (189 runs, 2026-11-21)
     restarted = []
     monkeypatch.setattr(updater, "restart", lambda services: restarted.append(services) or [])
     cfg = dict(env["cfg"], services=["dash"])
@@ -160,3 +161,101 @@ def test_voice_mode_starts_a_deploy_only_when_voice_changed(env, monkeypatch):
     assert started and started[0][-2:] == ["voice-deploy", new]
     assert st["voice"]["state"] == "deploying"
     assert "--skip-tests" not in " ".join(started[0])
+
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+def test_bridge_fleet_paths_cover_what_the_bridge_holds():
+    """Dec 9, 2026: a fix in fleet/paneprompt.py alone was recorded as deployed while the running
+    bridge kept the old code. The fleet modules the bridge loads in its own process (and what
+    those load) are read from its source; fleet.py runs as a fresh subprocess, so it is left out."""
+    got = set(updater.bridge_fleet_paths(REPO))
+    for name in ("paneprompt", "panesend", "menuscreens", "permsummary", "explain", "loopfeed",
+                 "loops", "attention", "asks", "whenparse", "namebook", "keychain"):
+        assert f"fleet/{name}.py" in got, name
+    assert "fleet/fleet.py" not in got
+
+
+def test_every_bridge_load_of_a_fleet_file_is_seen():
+    """Fails when the bridge starts loading a fleet module in a way bridge_fleet_paths cannot
+    see: every bridge file that loads a fleet file by path names at least one module it found."""
+    got = {Path(p).stem for p in updater.bridge_fleet_paths(REPO)}
+    for f in sorted((REPO / "voice" / "bridge" / "app").rglob("*.py")):
+        src = f.read_text()
+        from_source = re.search(r'parents\[\d\]\s*/\s*"fleet"|FLEET_SRC|_FLEET\b', src)
+        loads_fleet = ("spec_from_file_location" in src and from_source) or "attention._load(" in src
+        if not loads_fleet:
+            continue
+        named = set(updater._PY_LIT.findall(src)) | set(updater._LOAD_CALL.findall(src))
+        assert named & got, f"{f.name} loads a fleet module the updater does not watch"
+
+
+def test_a_fleet_module_the_bridge_holds_starts_a_voice_deploy(env, monkeypatch):
+    started = []
+
+    class FakePopen:
+        def __init__(self, argv, **kw):
+            started.append(argv)
+            self.pid = 999999
+
+    monkeypatch.setattr(updater, "_spawn", FakePopen)
+    monkeypatch.setattr(updater, "http_json", lambda url, timeout=3: {"bridge": "ok", "web_release": True})
+    commit(env["dev"], "fleet/panesend.py", "v1\n", "panesend")
+    commit(env["dev"], "voice/bridge/app/panesend.py",
+           'SRC = ROOT / "fleet" / "panesend.py"\n', "bridge loads panesend")
+    cfg = dict(env["cfg"], mode="voice")
+    updater.cycle(cfg)  # pulls both, adopts the commit as the deployed baseline
+    assert not started
+    commit(env["dev"], "fleet/fleet.py", "v2\n", "fleet.py only: a fresh subprocess, no deploy")
+    st = updater.cycle(cfg)
+    assert not started and st["voice"]["state"] == "deployed"
+    new = commit(env["dev"], "fleet/panesend.py", "v2\n", "panesend fix")
+    st = updater.cycle(cfg)
+    assert started and started[0][-2:] == ["voice-deploy", new] and st["voice"]["state"] == "deploying"
+
+
+def test_a_failed_deploy_names_the_failed_test():
+    err = "warning: something\nFAILED: web/tests/needsyou.test.mjs (exit 1)\nnot ok 3 - card\nlast line\n"
+    assert updater.failure_line("", err) == "FAILED: web/tests/needsyou.test.mjs (exit 1)"
+    out = "....F\nFAILED tests/test_places.py::test_x - AssertionError\n1 failed, 4 passed\n"
+    assert updater.failure_line(out, "").startswith("FAILED tests/test_places.py::test_x")
+    assert updater.failure_line("a\nb\n", "c\nd\n") == "d"
+    # deploy.sh's line when its test time limit stopped a hung run is what the status shows
+    err = "FAILED: bridge tests ran over the 1200s limit (a hang); see bridge/logs/deploy-tests.log\n"
+    assert updater.failure_line("....\n", err).startswith("FAILED: bridge tests ran over the 1200s limit")
+
+
+def test_a_deploy_running_past_any_normal_time_is_marked_stuck(env):
+    """Dec 9, 2026: a deploy's pytest sat idle for 49 min while the status kept saying "tests,
+    then the next gap with no recording". Past the longest a deploy can take it says stuck."""
+    import os
+    from datetime import datetime
+    at = "2026-12-01T12:20:26-07:00"
+    start = datetime.fromisoformat(at).timestamp()
+    v = {"state": "deploying", "pid": os.getpid(), "commit": "aa82a98", "at": at,
+         "message": "tests, then the next gap with no recording"}
+    updater.update_status(voice=v)
+    assert updater.flag_stuck_deploy(v, now=start + 60 * 60) is None  # within the normal time
+    st = updater.flag_stuck_deploy(v, now=start + 80 * 60)
+    assert st["voice"]["state"] == "deploying" and st["voice"]["stuck"] is True
+    assert st["voice"]["message"].startswith("stuck: deploying for 80 min")
+    assert f"pid {os.getpid()}" in st["voice"]["message"]
+    assert json.loads(updater.STATUS.read_text())["voice"]["stuck"] is True
+    events = [json.loads(ln) for ln in updater.LOG.read_text().splitlines()]
+    assert [e["state"] for e in events if e.get("event") == "voice_deploy"] == ["stuck"]
+    assert updater.flag_stuck_deploy(st["voice"], now=start + 80 * 60) is None  # nothing new to write
+    # The cycle path: a live deploy still is not started twice, but its status is flagged.
+    updater.update_status(voice=v)
+    st = updater.maybe_voice_deploy(env["cfg"], None, "x")
+    assert st["voice"]["stuck"] is True and st["voice"]["pid"] == os.getpid()
+
+
+def test_deploy_stuck_limit_covers_the_longest_deploy():
+    """The stuck mark must never hit a deploy that is only slow: the tests at most deploy.sh's
+    TEST_LIMIT, then its drain curl's own max time (QUIET_CAP + 1800 + 90 s), then the restart."""
+    text = (REPO / "voice" / "scripts" / "deploy.sh").read_text()
+    test_limit = int(re.search(r'TEST_LIMIT="\$\{AO_DEPLOY_TEST_LIMIT:-(\d+)\}"', text).group(1))
+    cap = int(re.search(r"^QUIET_CAP=(\d+)", text, re.M).group(1))
+    assert "--max-time $((QUIET_CAP + 1800 + 90))" in text
+    assert test_limit + 180 + cap + 1800 + 90 + 60 < updater.DEPLOY_STUCK_S

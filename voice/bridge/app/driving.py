@@ -1,7 +1,7 @@
-"""Driving mode: short spoken replies while the owner drives.
+"""Driving mode (2026-11-12): short spoken replies while the owner drives.
 
-The global setting drivingMode (settings.py) has no switch in the app: it turns on by itself
-once driving is detected with confidence. It is set by:
+The global setting drivingMode (settings.py) has no switch in the app (the owner, 2026-11-29: [the owner's words, omitted]
+). It is set by:
 
   - the iPhone's motion detector (Driving.swift, DrivingPure.swift): POST /api/driving/motion
     {device, driving, at} each time its own verdict changes. Applied only while the global
@@ -21,10 +21,10 @@ The Shortcut URL:
 The key is a remote-button key (remotebutton.py: made in Settings > Flic buttons by a paired
 phone, only its sha256 kept). A key can press buttons and switch driving mode, nothing else.
 
-While it is on, every message the app sends gets DRIVING_NOTE after the owner's words (sessions.py
+While it is on, every message the app sends gets DRIVING_NOTE after his words (sessions.py
 send). After, not before: the relay and fleet match a typed prompt by its first words, so a
 fixed text in front would make every driving message look alike. The note is one line,
-identical each time (cheap, cache friendly), and the page strips it from the owner's bubbles
+identical each time (cheap, cache friendly), and the page strips it from his bubbles
 (receipts.js stripBridgeNote). Slash commands are left alone. Turning it on or off sends
 nothing to any agent: only new messages carry it.
 """
@@ -36,13 +36,13 @@ from pathlib import Path
 
 log = logging.getLogger("fleetvoice.driving")
 
-DRIVING_NOTE = ("[Driving mode: the user is driving and hears your reply aloud. Answer in at most two short sentences, "
-                "no lists, tables, code or links unless they ask. Navigation phrases in their words, like "
-                "\"in 500 feet turn right\", are background audio from their maps app, not theirs.]")
+DRIVING_NOTE = ("[Driving mode: he is driving and hears your reply aloud. Answer in at most two short sentences, "
+                "no lists, tables, code or links unless he asks. Navigation phrases in his words, like "
+                "\"in 500 feet turn right\", are background audio from his maps app, not his.]")
 
 
 def with_note(text: str, on: bool) -> str:
-    """The owner's words, plus the driving note when on. Slash commands and an empty text unchanged."""
+    """His words, plus the driving note when on. Slash commands and an empty text unchanged."""
     if not on or not text or text.lstrip().startswith("/") or text.rstrip().endswith(DRIVING_NOTE):
         return text
     return f"{text}\n{DRIVING_NOTE}"

@@ -28,6 +28,12 @@ export function otaOrigin(otaBase, origin) {
   return null;
 }
 
+// A TestFlight or App Store copy (fvNative.storeBuild, from Info.plist AOStoreBuild) never offers
+// an install: TestFlight updates it, and App Review does not allow another way.
+export function otaAllowed(fvNative, origin) {
+  return !!fvNative && !fvNative.storeBuild && otaOrigin(fvNative.otaBase, origin) != null;
+}
+
 function installLink(l) {
   // iOS itself fetches the manifest, over https: when the page is loaded through the app's
   // local proxy ("Connect without Tailscale"), the shell names the Tailscale address to use.
@@ -35,7 +41,7 @@ function installLink(l) {
   return `itms-services://?action=download-manifest&url=${encodeURIComponent(manifest)}`;
 }
 
-// Open the install link through the shell (never inside the web view), tell the user the app
+// Open the install link through the shell (never inside the web view), tell the owner the app
 // will close, then send the app to the background: iOS only installs once it leaves the
 // foreground.
 function install(l) {
@@ -100,7 +106,15 @@ function render() {
   }
   const go = bar.querySelector("#nativeUpdateGo");
   go.href = installLink(latest);
-  go.onclick = (e) => (e.preventDefault(), install(latest));
+  // One press (Dec 6): Install takes the banner away at once (it stayed up under the
+  // "Installing" note until then). Settings still offers the install if iOS's own dialog is
+  // cancelled.
+  go.onclick = (e) => {
+    e.preventDefault();
+    sessionStorage.setItem("aoNativeDismissed", String(latest.build));
+    bar.remove();
+    install(latest);
+  };
 }
 
 function renderSettings() {
@@ -132,7 +146,7 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 }
 
-if (typeof window !== "undefined" && window.fvNative && otaOrigin(window.fvNative.otaBase, location.origin)) {
+if (typeof window !== "undefined" && otaAllowed(window.fvNative, location.origin)) {
   check();
   setInterval(check, CHECK_EVERY_MS);
   document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && check());

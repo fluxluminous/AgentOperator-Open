@@ -37,12 +37,12 @@ check(ButtonProfiles.match(name: "PTT-Z")?.id == "pryme-z" && ButtonProfiles.mat
 check(ButtonProfiles.match(name: "PTT-1")?.id == "btech-bs-ptt" && ButtonProfiles.match(name: "ptt-1")?.id == "btech-bs-ptt", "PTT-1 is the BTECH BS-PTT")
 check(ButtonProfiles.match(name: "PTT-Z")?.id != "btech-bs-ptt" && ButtonProfiles.match(name: "PTT-U")?.id != "btech-bs-ptt" && ButtonProfiles.match(name: "PTT-M")?.id != "btech-bs-ptt", "PTT-1 never takes a Pryme name")
 check(ButtonProfiles.match(name: "PTT-")?.id == nil && ButtonProfiles.match(name: "PTT-2") == nil, "PTT- alone or PTT-2: no guess")
-check(ButtonProfiles.match(name: "PTT-1")?.confidence == "confirmed", "the BTECH is confirmed (tested on a real unit)")
+check(ButtonProfiles.match(name: "PTT-1")?.confidence == "confirmed", "the BTECH is confirmed (his device, Nov 16 2026)")
 check(ButtonProfiles.match(name: "Phone", services: ["0000FF01-0000-1000-8000-00805F9B34FB"])?.id == "anytone-bp02", "no name: a service unique to one profile")
 check(ButtonProfiles.match(name: "Phone", services: ["FFE0"]) == nil, "no name, a shared service: no guess")
 check(ButtonProfiles.match(name: "HYSHIKRA") == nil, "unknown button: nil (learn it)")
 let smart = ButtonProfiles.match(name: "PTT-M")!
-check(smart.confidence == "confirmed", "the SMART profile is confirmed (tested on a real unit: big 0x01, left 0x10, right 0x08)")
+check(smart.confidence == "confirmed", "the SMART profile is confirmed (his device, 2026-11-12: big 0x01, left 0x10, right 0x08)")
 check(smart.buttons.map(\.label) == ["Talk (big button)", "Left", "Right"] && smart.buttons.map(\.key) == ["ptt", "ch_up", "ch_down"], "its small buttons are Left and Right (keys unchanged: his saved map keeps working)")
 check(ButtonTiming.minTalkMs == 600 && ButtonTiming.holdMs == 600 && ButtonTiming.gapMinMs == 450, "timing: the hold line at 600 ms (one 390 ms link step is a press), the gap floor 450 ms")
 let dec2 = ButtonDecoder(smart)
@@ -76,8 +76,8 @@ check(wr.quiet.cue == .none && wr.quiet.preview == wr.preview, "quiet: the same 
 var utc = TimeZone(identifier: "UTC")!
 let ct = CurrentTimeBytes.encode(Date(timeIntervalSince1970: 1_794_787_200.5), timeZone: utc) // Mon 2026-11-16 00:00:00.5 UTC
 check(ct == Data([0xEA, 0x07, 11, 16, 0, 0, 0, 1, 128, 1]), "current time: 2026-11-16 00:00:00.5, Monday (\(ct.map { $0 }))")
-utc = TimeZone(identifier: "Etc/GMT-1")! // UTC+1 all year
-check(CurrentTimeBytes.encode(Date(timeIntervalSince1970: 1_794_787_200), timeZone: utc)[3...7] == Data([16, 1, 0, 0, 1]), "local time: 1 AM the same day at UTC+1, a Monday (1)")
+utc = TimeZone(identifier: "America/Boise")!
+check(CurrentTimeBytes.encode(Date(timeIntervalSince1970: 1_794_787_200), timeZone: utc)[3...7] == Data([15, 17, 0, 0, 7]), "local time: the evening before in Boise, a Sunday (7)")
 check(ButtonProfiles.norm("0000ffe1-0000-1000-8000-00805f9b34fb") == "FFE1" && ButtonProfiles.norm("0xFFE1") == "FFE1", "UUIDs normalise")
 
 // Decoder: bitmask
@@ -137,7 +137,7 @@ hb.sort { $0.t < $1.t }
 r = ButtonLearner.learn(hb, asked: 4)
 check(r?.press == "01" && r?.release == "00", "heartbeat 80 interleaved: still 01/00 (\(String(describing: r)))")
 
-// Learn: two characteristics, the button pressed on the second one
+// Learn: two characteristics, he pressed the button on the second one
 var two = presses(3, ch: "FFE1", press: "01")
 two.append(rec(100, "FFE2", "01")) // a single stray on another characteristic
 r = ButtonLearner.learn(two + presses(1, ch: "FFE1", start: 9000), asked: 3)
@@ -186,7 +186,7 @@ check(ButtonRoute.decide(appActive: false, pageAlive: false, lockTalkJoined: fal
 check(ButtonRoute.decide(appActive: false, pageAlive: false, lockTalkJoined: true, holdAction: "next") == .drop("needs the app open"), "locked: next agent needs the page")
 check(ButtonRoute.decide(appActive: true, pageAlive: false, lockTalkJoined: true, holdAction: "talk") == .lockTalk, "in front but the page is stuck: Push to Talk")
 
-// A button's Push to Talk capture that recorded nothing is reported (seen on a phone)
+// A button's Push to Talk capture that recorded nothing is reported (his phone, 2026-11-12)
 check(PTTCaptureCheck.dead(source: "ble", why: "end", discard: false, capturing: true, samples: 35_000, peakDb: -120) != nil, "pure silence (-120 floor): dead mic, said")
 check(PTTCaptureCheck.dead(source: "ble", why: "deactivated", discard: false, capturing: false, samples: 0, peakDb: -120) != nil, "deactivated under his thumb: said")
 check(PTTCaptureCheck.dead(source: "ble", why: "end", discard: false, capturing: true, samples: 35_000, peakDb: -60) == nil, "quiet room, no words: not dead (the guard handles it)")
@@ -210,13 +210,13 @@ check(ButtonMapNative.holdAction(map, device: "dev1", key: "ptt") == "talk", "ma
 check(ButtonMapNative.holdAction(map, device: "dev1", key: "ch_up") == nil, "map: channel up has no hold")
 check(ButtonMapNative.holdAction(nil, device: "dev1", key: "ptt") == nil, "no map: nil")
 
-// Side keys: speed steps and their limits, sentence skips, the gesture grammar.
+// Side keys (Casey, 2026-11-19): speed steps and their limits, sentence skips, the gesture grammar.
 check(SideKeys.step(1, 1) == (1.5, false) && SideKeys.step(1.3, 1) == (1.8, false), "a step up: +0.5x from the speed now")
 check(SideKeys.step(2.8, 1) == (3, false) && SideKeys.step(3, 1) == (3, true), "up to 3x, then the limit (speed unchanged)")
 check(SideKeys.step(1, -1) == (0.5, false) && SideKeys.step(0.5, -1) == (0.5, true) && SideKeys.step(0.7, -1) == (0.5, false), "down to 0.5x, then the limit")
 check(SideKeys.step(4, -1) == (3.5, false) && SideKeys.step(4, 1) == (4, true), "a normal speed above 3x: up is the limit, down a step")
 check(SideKeys.skipTarget(1, index: 2, count: 5) == 3 && SideKeys.skipTarget(1, index: 4, count: 5) == nil, "on: the next; past the last: the reply ends")
-check(SideKeys.skipTarget(-1, index: 2, count: 5) == 1, "back mid-sentence: the sentence before")
+check(SideKeys.skipTarget(-1, index: 2, count: 5) == 1, "back mid-sentence: the sentence before (Casey, 2026-11-21)")
 check(SideKeys.skipTarget(-1, index: 3, count: 5) == 2 && SideKeys.skipTarget(-1, index: 2, count: 5) == 1 && SideKeys.skipTarget(-1, index: 1, count: 5) == 0, "back repeated: one sentence each")
 check(SideKeys.skipTarget(-1, index: 0, count: 5) == 0, "back at the first: it again")
 var sg = SideGesture(holdMs: 600, gapMs: 450, downGapMs: 0, repeatMs: 800)
@@ -239,7 +239,7 @@ _ = sg.up(8000)
 _ = sg.down(9000, repeats: false, wait: false)
 check(sg.up(9700) == [.hold(0), .holdEnd(1)], "a late tick: the hold is decided at the release")
 
-// A Pryme PTT-MA28 ring: releases on a ~390 ms grid, so taps read
+// His Pryme PTT-MA28 ring (2026-11-21 4:44 to 4:47 PM): releases on a ~390 ms grid, so taps read
 // 43, 430 or 821 ms held and holds 1212+; a double read 777 ms down to down (735 after the release).
 check(ButtonTiming.sideHoldMs == 1000 && ButtonTiming.sideDownGapMs == 950, "side timing: hold at 1 s, doubles within 950 ms down to down")
 var rg = SideGesture(gapMs: 450)
@@ -290,7 +290,7 @@ check(gate.decide(.send, at: 9200) == .wait && gate.verdict == .cancel, "a plain
 check(gate.open(at: 9300, ms: 500) == nil, "a new release: the old one (no recording yet) is dropped")
 _ = gate.attach("u6", at: 9350)
 check(gate.open(at: 9400, ms: 500) == .release(uid: "u6", .send), "a new release while one waits: the older goes now")
-// A slipped finger (a BTECH button): the first press inside the window, held,
+// A slipped finger (2026-11-22, his BTECH at 7:17 PM): the first press inside the window, held,
 // joins. The held recording is carried into the next one, never released alone.
 var gj = HoldBackGate()
 _ = gj.open(at: 0, ms: 500)
@@ -315,8 +315,8 @@ var gd = HoldBackGate()
 _ = gd.open(at: 0, ms: 500)
 _ = gd.decide(.cancel, at: 100)
 check(gd.decide(.join, at: 200) == nil, "decided already: no join")
-// A voiceless first press thrown away, then a slipped finger: the real message was
-// carried for a recording that never came and sat 7 minutes until the app was opened.
+// A voiceless first press thrown away, then a slipped finger (2026-11-22, 11:11 PM): the real
+// message was carried for a recording that never came and sat 7 minutes until he opened the app.
 var gv = HoldBackGate()
 _ = gv.open(at: 0, ms: 500)
 check(gv.takes(at: 5), "the release's recording is the gate's")
@@ -343,11 +343,37 @@ check(hz.decide(.quiet, at: 2) == nil && !hz.extend(at: 2), "no window: a tap de
 _ = hz.open(at: 100, ms: 500)
 check(!hz.pending(at: 100 + 500 + 8000) && hz.attach("u8", at: 8700) == .release(uid: "u8", .send), "a release long gone: a recording finishing later is not held")
 
+// A long talk's end cue, held for its slip window (SlipCue, 2026-11-30)
+var sc = SlipCue()
+check(!sc.arm(at: 1000, ms: 500) && sc.deadline == 1500 && !sc.tick(at: 1499), "armed: no end cue inside the window")
+check(sc.tick(at: 1500) && !sc.pending && sc.deadline == nil, "no press: the end cue at the window's end, once")
+var sj = SlipCue()
+_ = sj.arm(at: 0, ms: 500)
+sj.press(at: 300)
+check(sj.deadline == 3300 && !sj.tick(at: 600), "a press began inside: the cue waits for what it is (not at the window's end)")
+sj.join()
+check(!sj.pending && !sj.tick(at: 5000) && !sj.flush(), "held again (a join): never an end cue in between")
+var stp = SlipCue()
+_ = stp.arm(at: 0, ms: 500)
+stp.press(at: 200)
+check(stp.flush() && !stp.pending, "taps decided it (silent): the end cue now")
+var sx = SlipCue()
+_ = sx.arm(at: 0, ms: 500)
+sx.drop()
+check(!sx.pending && !sx.tick(at: 1000), "cancelled: no end cue (the cancel cue says it)")
+var so = SlipCue()
+_ = so.arm(at: 0, ms: 500)
+check(so.arm(at: 100, ms: 500) && so.deadline == 600, "a second long talk while one waits: the older cue plays now")
+var sl = SlipCue()
+_ = sl.arm(at: 0, ms: 500)
+sl.press(at: 100)
+check(!sl.tick(at: 3000) && sl.tick(at: 3100), "a press that never decides: the cue plays after the extension, nothing stuck")
+
 // Left and Right together (SideChord, buttonmap.js CHORD_MS 80 ms), the page frozen
 var ch = SideChord()
 check(ch.down("d|l", at: 0) == nil, "chord: the first key alone is nothing yet")
 let made = ch.down("d|r", at: 2)
-check(made?.other == "d|l" && made?.held == true, "chord: the second key 2 ms later makes it (a phone log: 0 to 2 ms apart)")
+check(made?.other == "d|l" && made?.held == true, "chord: the second key 2 ms later makes it (8:22 PM: 0 to 2 ms apart)")
 check(ch.up("d|l", at: 42, now: 82) == .chord, "chord: the first key's phantom up 40 ms later does nothing")
 check(ch.up("d|r", at: 700, now: 740) == .chord && ch.chord.isEmpty, "chord: the real release does nothing either")
 var c2 = SideChord()
@@ -373,13 +399,12 @@ check(c6.down("d|r", at: 5) == nil, "a key that acted at its down (on a dictatio
 _ = c6.down("d|x", at: 10); c6.reset(prefix: "d|")
 check(c6.downs.isEmpty && c6.waiting.isEmpty && c6.chord.isEmpty, "link lost: forgotten")
 
-// A dead press still held: the same fail cue again until the release
+// A dead press under his thumb: the same fail cue again until the release (2026-11-28)
 check(DeadPressRepeat.everyMs == 1200, "repeat interval 1.2 s: the 0.9 s cue plus a 0.3 s gap")
-check(DeadPressRepeat.wanted(held: true, stem: false, reason: "the audio was taken away while you talked; press again"), "held, dead: repeats")
-check(!DeadPressRepeat.wanted(held: false, stem: false, reason: "the microphone gave no sound"), "already released: the one cue only")
-check(!DeadPressRepeat.wanted(held: true, stem: true, reason: "the microphone gave no sound"), "an AirPods stem toggle: nothing is held, once")
-check(!DeadPressRepeat.wanted(held: true, stem: false, reason: "muted"), "muted: its own taps, once")
-check(!DeadPressRepeat.wanted(held: true, stem: false, reason: "interrupted"), "a call or Siri took the audio: once")
+check(DeadPressRepeat.wanted(held: true, reason: "the audio was taken away while you talked; press again"), "held, dead: repeats")
+check(!DeadPressRepeat.wanted(held: false, reason: "the microphone gave no sound"), "already released: the one cue only")
+check(!DeadPressRepeat.wanted(held: true, reason: "muted"), "muted: its own taps, once")
+check(!DeadPressRepeat.wanted(held: true, reason: "interrupted"), "a call or Siri took the audio: once")
 var dr = DeadPressRepeat()
 check(dr.start(at: 0) && dr.on && !dr.start(at: 10), "starts once")
 check(dr.tick(at: 1200, held: true, recording: false) == .play && dr.tick(at: 2400, held: true, recording: false) == .play, "held: again every 1.2 s")

@@ -1,4 +1,4 @@
-"""Interrupt-priority scale shared with the fleet (templates/operator/CLAUDE.md): 0 log only,
+"""Interrupt-priority scale shared with the fleet (docs/OPERATOR.md): 0 log only,
 1 quiet (default), 2 attention, 3 break through."""
 from __future__ import annotations
 

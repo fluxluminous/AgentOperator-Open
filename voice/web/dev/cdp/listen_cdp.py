@@ -72,7 +72,7 @@ async def main():
                 if not await c.ev("__fv.queue.isActive"): return
         await c.ev("__fv.state.talkMuted = false; true")
         await c.ev("""(()=>{ window.__sttText='hello there from hands free'; const of=window.fetch; window.fetch=(u,o)=>{ if(String(u).includes('api/stt') && window.__sttText) return Promise.resolve(new Response(JSON.stringify({text: window.__sttText}),{headers:{'content-type':'application/json'}})); return of(u,o)}; __fv.state.stream.notifySend=()=>{}; return true})()""")
-        await c.ev("__fv.enterHandsFree('test').then(() => true)"); await asyncio.sleep(2.5)  # a tap never enters hands-free
+        await c.ev("__fv.enterHandsFree('test').then(() => true)"); await asyncio.sleep(2.5)  # a tap never enters hands-free since 2026-11-11
         await c.ev("__chimes.length=0; true")  # its own cue ("wake") is checked in micbutton.check.mjs
         on = await c.ev("__fv.state.micOn")
         utter = "(()=>{ const cb=__fv.vad.cb; cb.onSpeechStart(); %s; const pcm=new Float32Array(16000*2).map(()=>Math.random()*0.2-0.1); setTimeout(()=>cb.%s, 300); return true})()"

@@ -14,7 +14,7 @@ const F = 512; // a detector frame: 32 ms at 16 kHz
 const lens = (n) => Array(n).fill(F);
 
 test("the go-ahead hold: 1.5 s before he spoke, 800 ms of it kept", () => {
-  // Press, a reply still sounding for a moment, silence, the owner's first voiced frame at 1.5 s.
+  // Press, a reply still sounding for a moment, silence, his first voiced frame at 1.5 s.
   const first = Math.round(1500 / 32);
   const t = headTrim(lens(85), first);
   assert.ok(t.frames > 0);
@@ -45,14 +45,14 @@ test("words per voiced second: real speech passes, a head decoded as words does 
   assert.equal(plausible("We don't want to go ahead.", { voicedSec: 0.35 }).ok, false);
   assert.equal(plausible("We don't want to go ahead.", { voicedSec: 0.6 }).ok, false);
   assert.equal(plausible("Go ahead.", { voicedSec: 0.35 }).ok, true); // under 4 words: never judged
-  // Fast real clips: about 7 words in 1.25 s, 9 in 2.1 s.
+  // His fastest real clips (Nov 11-12): about 7 words in 1.25 s, 9 in 2.1 s.
   assert.equal(plausible("one two three four five six seven", { voicedSec: 1.25 }).ok, true);
   assert.equal(plausible("one two three four five six seven eight nine", { voicedSec: 2.1 }).ok, true);
   // Unknown voiced time: 5 words a second of clip, plus 2.
   assert.equal(plausible("one two three four five six seven eight nine ten eleven twelve thirteen", { clipSec: 2 }).ok, false);
   assert.equal(plausible("one two three four five six seven eight nine ten eleven twelve", { clipSec: 2 }).ok, true);
   assert.equal(plausible("one two three four five", {}).ok, true);
-  // No voiced frame at all: the detector missed the owner, judged by the clip's length instead.
+  // No voiced frame at all: the detector missed him, judged by the clip's length instead.
   assert.equal(plausible("one two three four five six", { voicedSec: 0, clipSec: 3 }).ok, true);
 });
 

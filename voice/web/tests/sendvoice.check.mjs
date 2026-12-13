@@ -1,17 +1,15 @@
-// Headless check: a send in progress is never spoken (spoken sending updates are too
-// intrusive). The real app.js against the mock bridge in delivery mode,
+// Headless check: a send in progress is never spoken (Casey, 2026-11-11: [the owner's words, omitted]
+// ). The real app.js against the mock bridge in delivery mode,
 // with the send sound's clock faked in the page (130 s pass in a moment):
 //  1  a send held by a menu in the terminal for 130 s: the sending chime, exactly one needs-you
 //     bell, zero speech (no "Still sending", no reason, no 2 min line), and the ticks stop at
 //     2 min (logged as delivery-cap)
 //  2  a final failure (the bridge refuses it): the error cue and one spoken sentence that
-//     keeps the user's words
+//     keeps his words
 // Cues and speech are recorded, never played (headless, muted). Closes what it starts.
 //   node web/tests/sendvoice.check.mjs        (needs Chrome and node 22)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -27,7 +25,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "sv-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("sv")}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required",
   "--window-size=393,852", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
@@ -118,7 +116,7 @@ const count = (list, name) => list.filter((n) => n === name).length;
 await mockPost("/mock/delivery", { hold: "menu", deliver_ms: 0 });
 await reset();
 await typeSend("hold me for a while");
-check("1: pending, the reason on the bubble", await waitFor(`(() => { const b = ${bubble("hold me for a while")}; return b && b.classList.contains("pending") && /menu or a question/.test(b.querySelector(".dlv")?.textContent || ""); })()`, 5000));
+check("1: pending, the reason on the bubble", await waitFor(`(() => { const b = ${bubble("hold me for a while")}; return b && b.classList.contains("pending") && /menu or a question|question on its screen/.test(b.querySelector(".dlv")?.textContent || ""); })()`, 5000));
 check("1: the send sound runs", await ev("__fv.sendSound.active"));
 for (let i = 0; i < 130; i++) await ev("(__fake.advance(1000), true)");
 await sleep(500);
@@ -147,7 +145,7 @@ await waitFor("__sv.spoken.length > 0", 3000);
 await sleep(500);
 r = await got();
 check("2: the failed-for-good cue", count(r.chimes, "send_failed") === 1, JSON.stringify(r.chimes));
-check("2: one spoken sentence that keeps his words", r.spoken.length === 1 && /^Not sent.*Your words are kept\.$/.test(r.spoken[0]), JSON.stringify(r.spoken));
+check("2: one spoken sentence that keeps his words", r.spoken.length === 1 && /^Not sent.*\.$/.test(r.spoken[0]) && !/words are kept/.test(r.spoken[0]), JSON.stringify(r.spoken));
 await ev("(__fv.queue.flush(), true)");
 
 check("no page errors", errors.length === 0, JSON.stringify(errors.slice(0, 3)));

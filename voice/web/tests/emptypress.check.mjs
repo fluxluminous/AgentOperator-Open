@@ -1,27 +1,27 @@
 // Headless check: a talk press pauses the reply being spoken; a press that says nothing gives it
-// back (talkpause.js: if nothing is said, the reply goes on). The real app.js in mock mode, the iPhone shell faked, speech frames scripted:
+// back (talkpause.js; Casey, 2026-11-18: [the owner's words, omitted]
+// ). The real app.js in mock mode, the iPhone shell faked, speech frames scripted:
 //  1. an empty hold (nothing said, transcribed empty): the reply resumes from the cut sentence
 //  2. a cancelled hold (swipe up): resumes
 //  3. a real utterance, sent: stays stopped (unheard, replayable)
-//  4. words moved to the text field (swipe down): stays stopped (by design)
+//  4. words moved to the text field (swipe down): stays stopped (his 2026-11-11 rule)
 //  5. an explicit stop while the hold has it paused, then an empty release: stays stopped
 //  6. muted while paused, then an empty release: never resumes, nothing said
 //  7. a held play button's run (playing on into later replies), an empty hold: the run carries on
 //  8. a Bluetooth button's hold (the run paused it at the down, talkOver at the hold), empty: resumes
-//  9. a reply the user had paused, then a button hold that says nothing: stays paused where it
-//     was (as the away path); a hold whose words are sent: it stops for good
+//  9. a reply he had paused himself, then a button hold that says nothing: stays paused where it
+//     was (2026-11-19, as the away path); a hold whose words are sent: it stops for good
 // 10. a talk the app started (Push to Talk or the Action button took the floor): dropped resumes,
 //     sent stays stopped, the Action button's Stop slot stops, no talk event stops
 // 11. a Bluetooth button's single tap paused the reply, and away the same down opened the
-//     always-on mic ("ownmic" took the floor, locked): the tap's dropped capture
+//     always-on mic ("ownmic" took the floor, 2026-11-19 locked): the tap's dropped capture
 //     keeps it paused where it was, the next tap goes on from that sentence (never another
 //     reply); a message sent over the paused reply stops it
 // Muted, fake media devices only (no real microphone), closes what it starts.
 //   node web/tests/emptypress.check.mjs        (needs Chrome and node 22)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -37,7 +37,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const PROFILE = mkdtempSync(join(tmpdir(), "emptyp-"));
+const PROFILE = checkTemp("emptyp");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${PROFILE}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
@@ -79,7 +79,7 @@ const waitFor = async (expr, ms = 20000) => {
 
 // The fake shell, visibility and network, installed before app.js runs (and on a reload).
 const FAKE = `(() => {
-  // A phone that has used the mic before (a first launch starts in Mic off and asks
+  // A phone that has used the mic before (2026-11-11: a first launch starts in Mic off and asks
   // for no mic until a touch; these checks are about the warm mic of a phone in use).
   try { localStorage.setItem("fleetvoice.micGranted", "true"); } catch {}
   let vis = "visible";
@@ -196,7 +196,7 @@ let turnN = 0;
 /** A reply of six sentences starts speaking; returns its turn. */
 async function reply(sid = A) {
   const turn = `ep-${++turnN}`;
-  await ev(`(() => { for (let i = 0; i < 6; i++) __fv.speak("Sentence " + i + " of reply ${turnN}, long enough to keep it going for a while yet.", ${JSON.stringify(sid)}, { turn_id: ${JSON.stringify(turn)}, index: i }); return true; })()`);
+  await ev(`(() => { for (let i = 0; i < 6; i++) __fv.speak("Sentence " + i + " of reply ${turnN}, long enough to keep it going for a while yet.", ${JSON.stringify(sid)}, { turn_id: ${JSON.stringify(turn)}, index: i, live: true }); return true; })()`); // live, as a streamed reply (no bubble here: clipbind.js says a live one)
   await waitFor("__fv.queue.isActive && __fv.queue.playing?.meta?.index != null", 5000);
   await sleep(400);
   return turn;
@@ -347,13 +347,13 @@ await resumedFrom("8 Bluetooth button, empty", turn, r0, idx0);
 check("8: no Stop ran", (await ev(`(window.__clogData || []).filter((e) => e.ev === "action" && e.name === "stop").length`)) === st0);
 await quiet();
 
-// 9. A reply the user had paused (a single tap), then a button hold that says nothing: it keeps
-// its place, still paused (speech picks up where the voice last stopped; before, it was stopped
-// for good at 0.6 s).
+// 9. A reply he had paused himself (a single tap), then a button hold that says nothing: it keeps
+// its place, still paused (2026-11-19: "pick up where the voice was last stopped"; before, it
+// was stopped for good at 0.6 s).
 await sttSays("");
 turn = await reply();
 r0 = await clogN("barge-resume");
-await ev(`(__fv.buttonPauseSpeech(), true)`); // a single tap earlier: kept paused
+await ev(`(__fv.buttonPauseSpeech(), true)`); // his single tap earlier: kept paused
 await sleep(300);
 const held9 = await ev(`({ text: __fv.queue.playing?.text, at: Number(__fv.queue.audio?.currentTime) || 0 })`);
 await ev(`(__fv.buttonTalkBegin(), true)`);
@@ -366,7 +366,7 @@ await sleep(1500);
 check("9 paused before the press, empty hold: still paused at the same sentence and spot", await ev(`__fv.queue.isActive && __fv.queue.paused && __fv.queue.playing?.text === ${JSON.stringify(held9.text)} && Math.abs((Number(__fv.queue.audio?.currentTime) || 0) - ${held9.at}) < 0.05 && !__fv.state.interrupted`),
   JSON.stringify([held9, await ev(`({ active: __fv.queue.isActive, paused: __fv.queue.paused, text: __fv.queue.playing?.text })`)]));
 check("9: logged as kept", await ev(`(window.__clogData || []).some((e) => e.ev === "barge-held-kept")`));
-// 9b. The same, but the words are sent: the paused reply stops for good.
+// 9b. The same, but his words are sent: the paused reply stops for good.
 await sttSays("Words over the paused reply");
 await ev("(__fake.amp = 2000, true)");
 await ev(`(__fv.buttonTalkBegin(), true)`);
@@ -379,10 +379,10 @@ await idle();
 await stayedStopped("9b paused, then a message sent", turn, r0);
 await quiet();
 
-// 9c. The same, but the words name this very session ("Tell operator ..."): a relay to itself is
-// a message sent here, so the paused reply stops and the answer can play (before, it was
-// settled as "nothing sent", the paused reply stayed and the answer queued behind it).
-// A session the user can name: the first wake target, opened for this case.
+// 9c. The same, but his words name this very session ("Tell operator ..."): a relay to itself is
+// a message sent here, so the paused reply stops and the answer can play (2026-11-21 4:09 PM:
+// it was settled as "nothing sent", the paused reply stayed and the answer queued behind it).
+// A session he can name: the first wake target, opened for this case.
 const [T9] = await ev("__fv.currentWakeTargets().slice(0, 1).map((t) => ({ id: t.id, name: t.names[0] }))");
 check("9c: a wake target to name", Boolean(T9?.id && T9?.name), JSON.stringify(await ev("__fv.currentWakeTargets()")));
 await ev(`__fv.selectSession(${JSON.stringify(T9.id)}).then(() => true)`);
@@ -447,7 +447,7 @@ await stayedStopped("10c no talk event within 4 s", turn, r0); // 2.5 s more
 check("10c: settled as stopped", !(await ev("!!__fv.state.interrupted")) && ((await lastClog("barge-stop"))?.why || "").includes("no talk"), JSON.stringify(await lastClog("barge-stop")));
 await quiet();
 
-// 11. (locked, from a client.log): a Bluetooth button's single tap paused the reply
+// 11. 2026-11-19 (locked, client.log 13:53:23): a Bluetooth button's single tap paused the reply
 // at its down; away, the same down opened the always-on mic, whose barge ("ownmic") took the
 // floor; the tap's capture was dropped. Before: stopped for good, and the next tap's Play spoke
 // the newest unheard reply from its start. Now: paused where it was, resumed from there.

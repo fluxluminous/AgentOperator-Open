@@ -1,6 +1,6 @@
 # Agent Operator web client
 
-Static page served by the bridge at `http://127.0.0.1:8010/`.
+Static page served by the bridge at `http://127.0.0.1:8010/` (Contract C in `../PLAN.md`).
 Vanilla JS ES modules, no build step. All URLs are relative, so it also works behind
 `tailscale serve` under HTTPS (the mic needs a secure context; localhost counts).
 
@@ -42,11 +42,11 @@ SHA-256:
   - Hold while Off (button, touch, or Space on desktop): records the whole hold, pauses never send, sends on release, back to Off (mic released).
   - Hold while Listening: auto-send is suspended for the hold (the VAD's own frames are recorded, no second mic stream), sends on release, then hands-free carries on.
   - Recording starts at press time, so the first word is kept while tap vs hold is decided. Holding over a reply cuts it (barge-in).
-- Say "Hey Command, switch to DesignBot" or "Hey Command, talk to voice test" to change target. The command is not sent to any session; without "Hey Command" the words are an ordinary message (docs/VOICE-COMMANDS.md).
+- Say "Hey Command, switch to Sketch2CNC" or "Hey Command, talk to voice test" to change target. The command is not sent to any session; without "Hey Command" the words are an ordinary message (docs/VOICE-COMMANDS.md).
 - Barge-in (on by default): speaking while it talks stops playback and drops the rest of that reply. "Interrupt session on speak" also stops the session's turn. On speakers without headphones the mic can hear the reply; an echo filter drops transcripts that match recent speech, but headphones work best (or turn barge-in off).
 - Voice and speed: in the session menu (the "..." beside the session name): voice, speed, preview, other languages, blends. The quick Speed beside the status is the same value. Saved on the bridge per session and per project dir. Voice commands: "speak faster", "speak slower", "normal speed", "use voice Nova", "change voice to George" (confirmed in the new voice, not sent to the session).
 - Hands-free sends after 2.5 s of silence (panel "Send after", 1 to 5 s; "wait longer", "wait less", "set pause to 3 seconds"); the button shows a countdown during a pause.
-- A quick tap on the text is play and pause (`web/taptoggle.js`): while a reply speaks, a tap anywhere on the transcript pauses it; while paused, a tap on that reply resumes mid-sentence and a tap on another reply plays that one from the tapped word; with nothing playing, a tap on a reply plays it from there. Drags, scrolls, long-presses (selection, read from here), double taps, links, buttons and images are not taps. The bubble's play button and the transport bar do the same things.
+- A tap on a reply's text does nothing to playback (removed 2026-12-06 at the owner's word; the text stays selectable). A reply's play button plays it from its start; while it plays the button shows the pause glyph and pauses exactly as the transport bar's Pause, and a tap again resumes the same reply where it stopped. The transport bar's Stop stops. A long-press with nothing playing still reads from the chosen word.
 - Mute button next to the mic: hold it 1 s to mute (a red bar fills it), hold 1 s again to unmute (`web/mutehold.js`); a short tap only highlights the hint. The phone pulses from the touch until the release or the full hold, then gives one strong tap at the change (iPhone app: the Haptics plugin; a browser: `navigator.vibrate`). Muted silences the voice and keeps replies text-only ("mute" / "unmute" by voice act at once); a reply speaking at mute is paused where it is, stays paused at unmute, and Play goes on from there (`web/mutemic.js` muteAction).
 - Wait sounds: tick on send, chime when a relay session got the text, quiet pad while waiting (panel "Wait sound"). Regenerate with `python3 web/dev/make_sounds.py`.
 - The text box sends typed messages through the same path (switch commands work there too).
@@ -58,8 +58,8 @@ open "http://127.0.0.1:8020/?mock=1"     # ?mock=1 swaps the WS stream for dev/m
 node web/tests/wav.test.mjs
 ```
 The mock TTS returns short beeps whose length tracks the sentence, and mock STT cycles through
-fixed phrases (including "Switch to DesignBot.").
+fixed phrases (including "Switch to Sketch2CNC.").
 
 ## Phone access later (not set up here)
 `tailscale serve --bg --https=8444 http://127.0.0.1:8010` then open
-`https://studiomac.your-tailnet.ts.net:8444/`. Do not use Tailscale Funnel; pick a free port.
+`https://redmac.tail-example.ts.net:8444/`. Do not use 443 or 8443 (Funnel is on those).

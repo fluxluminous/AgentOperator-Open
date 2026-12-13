@@ -47,6 +47,8 @@ def test_cmd_msg_stores_priority(tmp_path, monkeypatch, capsys):
     # Run from a session, the send would try to wake "sid1" for real (and write autowake.json).
     monkeypatch.setattr(fleet, "_message_wake", lambda *a, **k: {"status": "not_requested"})
     monkeypatch.setattr(fleet, "_resolve", lambda x: "sid1")
+    # Since Dec 7 a send to a name that is no session here is refused; "sid1" is one in this test.
+    monkeypatch.setattr(fleet, "_msg_target_known", lambda sid: True)
     fleet.cmd_msg(["bot", "hi", "me", "--priority", "2"])
     fleet.cmd_msg(["bot", "yo"])
     rows = [json.loads(l) for l in (tmp_path / "sid1.jsonl").read_text().splitlines()]

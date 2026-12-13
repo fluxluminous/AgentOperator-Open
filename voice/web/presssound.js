@@ -1,4 +1,4 @@
-// presssound.js: a remote button's press and release, heard.
+// presssound.js: a remote button's press and release, heard (2026-11-12).
 //
 // Every press of a remote button (a Bluetooth button through the app, buttonmap.js; an HTTP press
 // from a Flic, remotebutton.js) sounds at once:
@@ -10,6 +10,7 @@
 //            on, a refused press)
 //   later    "nothing" again when a press taken at release came to nothing after all: a held talk
 //            dropped as silence, or a single press of a multi-press button (the run ended at one)
+//   held     "nothing" again every 1.2 s while a talk that failed is still held (DeadHoldRepeat)
 // The sounds are cues, not speech: they play on the page's cue players (cues.js tap(), the native
 // player in the app, mixed, through the current output), never ask the speech owner for the floor
 // and never cut a reply; under the speech detector's shortest utterance (400 ms), and the voice
@@ -24,16 +25,21 @@ export const AFTER_PRESS_MS = 15; // a release never starts over its own press: 
 
 /** An action's answer as a release sound: "nothing" when nothing came of it, else "release".
  *  Nothing: false, "", and the remote button's "none", "nothing", "unknown", "unsupported",
- *  "error". Anything else (undefined included: most actions answer nothing and did act). */
+ *  "error". Anything else (undefined included: most actions answer nothing and did act).
+ *  "end": the action answered with Lightning round's end sound itself (ROUND_END, roundend.js):
+ *  the release adds no sound of its own. */
+export const ROUND_END = "round-end";
 export function resultKind(r) {
+  if (r === ROUND_END) return "end";
   if (r === false || r === "" || r === null) return "nothing";
   if (typeof r === "string" && ["none", "nothing", "unknown", "unsupported", "error", "cannot"].includes(r)) return "nothing";
   return "release";
 }
 
-/** Several answers (one release can run a talk end and an action): taken if any one was. */
+/** Several answers (one release can run a talk end and an action): taken if any one was; else
+ *  the round's end sound if one answered with it; else nothing. */
 export function anyTaken(kinds) {
-  return kinds.some((k) => k === "release") ? "release" : "nothing";
+  return kinds.some((k) => k === "release") ? "release" : kinds.some((k) => k === "end") ? "end" : "nothing";
 }
 
 export class PressSounds {
@@ -78,12 +84,14 @@ export class PressSounds {
     const pressEnd = this.pressEnds.get(key) ?? 0;
     this.pressEnds.delete(key);
     const sound = (kind) => {
+      if (kind === "end") return kind; // the action played the round's end sound itself
       const wait = Math.max(0, pressEnd + AFTER_PRESS_MS - this.now());
       if (wait > 0) this.timer(() => this._sound(kind), wait);
       else this._sound(kind);
       return kind;
     };
-    if (!outcome || typeof outcome.then !== "function") return Promise.resolve(sound(outcome === "nothing" ? "nothing" : "release"));
+    const as = (k) => (k === "nothing" || k === "end" ? k : "release");
+    if (!outcome || typeof outcome.then !== "function") return Promise.resolve(sound(as(outcome)));
     return new Promise((resolve) => {
       let done = false;
       const settle = (kind) => {
@@ -92,7 +100,7 @@ export class PressSounds {
         resolve(sound(kind));
       };
       this.timer(() => settle("release"), RESULT_WAIT_MS);
-      outcome.then((k) => settle(k === "nothing" ? "nothing" : "release"), () => settle("nothing"));
+      outcome.then((k) => settle(as(k)), () => settle("nothing"));
     });
   }
 
@@ -101,5 +109,53 @@ export class PressSounds {
     if (!this._on()) return;
     this._sound("nothing");
     if (why) this.log("press-sound", { nothing: why });
+  }
+}
+
+// A button's talk that failed while the button is still held (the open app's side of the lock
+// screen's DeadPressRepeat, ButtonLinkPure.swift; the owner, 2026-12-01, asked whether the open app
+// should repeat it as the lock screen does: "Yeah, that sounds good"). The press's own fail sound
+// (the "nothing" thud) plays again every DEAD_REPEAT_EVERY_MS while the talk key stays down. It
+// stops at the release, the moment the press recovers (a recording runs after all), and at the
+// cap (a lost release never thuds on). The same cadence and cap as the lock screen.
+export const DEAD_REPEAT_EVERY_MS = 1200;
+export const DEAD_REPEAT_CAP_MS = 60_000;
+
+export class DeadHoldRepeat {
+  constructor() {
+    this.since = null;
+    this.count = 0; // sounds played again (the first one is the failure's own)
+  }
+
+  get on() {
+    return this.since != null;
+  }
+
+  /** The failure's own sound just played. false: already repeating. */
+  start(t) {
+    if (this.since != null) return false;
+    this.since = t;
+    this.count = 0;
+    return true;
+  }
+
+  /** The timer, every DEAD_REPEAT_EVERY_MS. held: the talk key is still down; recording: the
+   *  press recovered. { play: true } or { stop: why }. */
+  tick(t, { held = false, recording = false } = {}) {
+    if (this.since == null) return { stop: "off" };
+    if (!held) return { stop: "released" };
+    if (recording) return { stop: "recording" };
+    if (t - this.since >= DEAD_REPEAT_CAP_MS) return { stop: "cap" };
+    this.count++;
+    return { play: true };
+  }
+
+  /** Over: how many sounds played again and for how long; null when it was not on. */
+  stop(t) {
+    if (this.since == null) return null;
+    const r = { count: this.count, ms: Math.round(t - this.since) };
+    this.since = null;
+    this.count = 0;
+    return r;
   }
 }

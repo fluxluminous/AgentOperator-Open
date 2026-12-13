@@ -3,6 +3,7 @@
 // as one small map { sid: { text, at } } (the app keeps it in localStorage under
 // fleetvoice.drafts, so migrateSidKeys carries it across a rebound). Pure; tested in
 // tests/drafts.test.mjs.
+import { spliceWords } from "./talkinsert.js";
 
 export const DRAFT_MAX_AGE_MS = 14 * 24 * 3600 * 1000;
 export const DRAFT_MAX = 50;
@@ -77,14 +78,23 @@ export function createDrafts({ load, save, resolve = (s) => s, now = () => Date.
   };
 }
 
-/** The final transcription of a swipe-down lands in a draft. field: { base, placed } from the
- * moment the owner let go (placed: the live words put in then, "" when none). The final words replace
- * the live ones while the draft is unchanged; with no live words they are added; if the owner edited
- * the draft meanwhile it is left alone. */
-export function landWords(cur, field, text) {
+/** The final transcription of a swipe-down lands in a draft. field: { base, placed, sel } from
+ * the moment he let go (placed: the live words put in then, "" when none; sel: the selection the
+ * talk replaces in base, null: appended, talkinsert.js V-163). The final words replace the live
+ * ones while the draft is unchanged; with no live words they go in (at sel while the draft is
+ * still base); if he edited the draft meanwhile it is left alone. {text, caret} (caret: the end
+ * of the words put in, null when nothing changed). */
+export function landWordsAt(cur, field, text) {
   const t = String(text || "").trim();
-  if (!t) return cur;
-  if (field?.placed && cur === field.placed) return field.base ? `${field.base} ${t}` : t;
-  if (!field?.placed) return cur ? `${cur} ${t}` : t;
-  return cur;
+  const c = String(cur ?? "");
+  if (!t) return { text: c, caret: null };
+  const sel = field?.sel || null;
+  let r = null;
+  if (field?.placed && c === field.placed) r = spliceWords(field.base || "", sel, t);
+  else if (!field?.placed) r = spliceWords(c, field && c === (field.base ?? "") ? sel : null, t);
+  return r ? { text: r.text, caret: r.caret } : { text: c, caret: null };
+}
+
+export function landWords(cur, field, text) {
+  return landWordsAt(cur, field, text).text;
 }

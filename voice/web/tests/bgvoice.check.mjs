@@ -1,13 +1,11 @@
-// Headless check (background audio): a page leaving the foreground with a turn in
+// Headless check (2026-11-11, background audio): a page leaving the foreground with a turn in
 // flight hands it to the shell's background voice (BgVoice, faked here): the thinking sound as
 // WAV, voice and speed, native keeps the audio, the page says nothing while away and forwards
 // the reply; back in front, what the shell spoke is marked spoken and never said again, the rest
 // follows. Muted and the switch off hand nothing over. Real app.js in mock mode, muted.
 //   node web/tests/bgvoice.check.mjs        (needs Chrome and node 22)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,7 +22,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "bgvoice-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("bgvoice")}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
   "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
@@ -64,6 +62,9 @@ const waitFor = async (expr, ms = 20000) => {
 
 
 const FAKE = `(() => {
+  // The page only: addScriptToEvaluateOnNewDocument runs in every frame, and the usage sheet's
+  // sandboxed frame (index.html tokenPageFrame, no allow-same-origin) throws on sessionStorage.
+  if (window !== window.top) return;
   try { localStorage.setItem("fleetvoice.micGranted", "true"); } catch {}
   let vis = sessionStorage.getItem("__fakeVis") || "visible";
   Object.defineProperty(Document.prototype, "visibilityState", { get: () => vis, configurable: true });

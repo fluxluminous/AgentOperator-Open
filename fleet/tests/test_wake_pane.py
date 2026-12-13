@@ -14,21 +14,28 @@ import fleet  # noqa: E402
 import panesend as ps  # noqa: E402
 
 RULE = "─" * 40
+ACCOUNT_MENU = (Path(__file__).resolve().parent / "fixtures" / "panes" / "menu_account.txt").read_text()
 
 
 class FakePane:
     """A Claude Code pane: a paste lands in the box, Enter submits it (unless eaten) and
     appends a user record to the transcript."""
 
-    def __init__(self, jsonl: Path, box: str = "", eat: int = 0, menu: bool = False):
+    def __init__(self, jsonl: Path, box: str = "", eat: int = 0, menu: bool = False,
+                 account_on_enter: bool = False):
         self.jsonl = jsonl
         self.box = box
         self.eat = eat
         self.menu = menu
+        self.account_on_enter = account_on_enter  # Claude's "belongs to another account" menu opens
+        self.account = False
+        self.enters = 0
         self.buffers = {}
         self.log = []
 
     def screen(self):
+        if self.account:
+            return ACCOUNT_MENU
         if self.menu:
             return "\n".join([RULE, " Do you want to proceed?", " ❯ 1. Yes", "   2. No"])
         return "\n".join(["⏺ earlier reply", "", RULE, "❯ " + self.box, RULE, "  status"])
@@ -44,7 +51,12 @@ class FakePane:
         elif args[0] == "paste-buffer":
             self.box += self.buffers.pop(args[args.index("-b") + 1])
         elif args[0] == "send-keys" and args[-1] == "Enter":
-            if self.eat:
+            self.enters += 1
+            if self.account:
+                self.log.append(("ENTER_ON_ACCOUNT_MENU",))  # would pick "Exit Claude Code"
+            elif self.account_on_enter and self.box:
+                self.account = True
+            elif self.eat:
                 self.eat -= 1
             elif self.box and not self.menu:
                 with self.jsonl.open("a") as f:
@@ -58,6 +70,7 @@ class FakePane:
 
 @pytest.fixture
 def rig(tmp_path, monkeypatch):
+    monkeypatch.setenv("FLEET_OWNER_NAME", "Casey")  # the owner's name comes from settings
     jsonl = tmp_path / "s.jsonl"
     jsonl.write_text("")
     alerts, inbox, pending = [], [], {}
@@ -71,6 +84,7 @@ def rig(tmp_path, monkeypatch):
     monkeypatch.setattr(fleet, "_inbox_and_notify",
                         lambda sid, m, s, why, *a: inbox.append((sid, m, why)) or {"mode": "inbox", "why": why})
     monkeypatch.setattr(fleet, "_edit_pending", lambda f: f(pending))
+    monkeypatch.setattr(fleet, "WAKE_STUCK_STATE", tmp_path / "wake-stuck.json")
 
     def make(**kw):
         p = FakePane(jsonl, **kw)
@@ -80,7 +94,7 @@ def rig(tmp_path, monkeypatch):
 
 
 def wake(text="hello from cron"):
-    return fleet._wake_pane("sid-1", {"name": "AtlasBot", "pane": "%4"}, "%4",
+    return fleet._wake_pane("sid-1", {"name": "FitBot", "pane": "%4"}, "%4",
                             f"[fleet · from cron] {text}", text, "cron")
 
 
@@ -117,7 +131,8 @@ def test_stuck_is_left_in_the_box_and_owner_is_alerted(rig):
     assert r["mode"] == "tmux" and r["delivered"] is False and r["stuck"] is True
     assert p.box == "[fleet · from cron] hello from cron"  # never cleared, never retyped
     assert len(p.pastes()) == 1
-    assert len(alerts) == 1 and "Tap Send it" in alerts[0]
+    assert len(alerts) == 1 and "Press Enter" in alerts[0]  # an owner's fleet keeps its words
+    assert r["note"] == "typed but not submitted; left in the box, Casey alerted"
     # the next wake does not type on top of it: it waits in the inbox, with a nudge queued
     r2 = wake("second")
     assert r2["mode"] == "inbox" and "unsent text" in r2["why"]
@@ -141,7 +156,7 @@ def test_menu_is_never_typed_into(rig):
 
 
 def test_two_wakers_at_the_same_minute_are_serialized(rig, tmp_path):
-    """Two launchd jobs can wake the same pane at once, and their texts used to merge
+    """11:00 FitBot: two launchd jobs woke the same pane at once and their texts merged
     into one prompt. With the pane lock the second waits for the first, then sees a clear
     box and types its own."""
     make, *_ = rig
@@ -151,3 +166,48 @@ def test_two_wakers_at_the_same_minute_are_serialized(rig, tmp_path):
     assert r == {"state": "not_ready", "why": "another message is being typed into this pane"}
     ps.lock_release(held)
     assert fleet._type_into_pane("%4", "now free", "sid-1")["state"] == "delivered"
+
+
+# ---- Dec 9, 2026: the account menu, and one alert per stuck session (L-207)
+def test_a_wake_that_opens_the_account_menu_never_alerts_and_never_presses_again(rig):
+    """After an account change, a submit into a session started under the old account opens
+    "This session belongs to another account", whose default is Exit Claude Code. The wake
+    alerted "Press Enter there" (that Enter would end the session). Now: no alert (the menu is
+    its own Needs you card) and no Enter once it is open."""
+    make, alerts, inbox, _ = rig
+    p = make(account_on_enter=True)
+    r = wake()
+    assert r["stuck"] is True and r["note"] == ("the submit opened Claude's account menu; it is Casey's, "
+                                              "on its Needs you card, and nothing more is typed there")
+    assert alerts == []
+    assert ("ENTER_ON_ACCOUNT_MENU",) not in p.log and p.enters == 1
+
+
+def test_a_stuck_wake_alerts_once_per_session_until_one_lands(rig):
+    make, alerts, inbox, _ = rig
+    p = make(eat=99)
+    wake()
+    p.box = ""  # cleared by hand; the next wake sticks again
+    r = wake("second")
+    assert len(alerts) == 1 and r["note"] == "typed but not submitted; Casey was already told about this session"
+    p.eat, p.box = 0, ""
+    assert wake("third")["delivered"] is True  # one landed: the next stuck one may tell him again
+    p.eat = 99
+    wake("fourth")
+    assert len(alerts) == 2
+
+
+def test_wake_state_names_the_account_menu(monkeypatch):
+    monkeypatch.setattr(subprocess, "run",
+                        lambda argv, **kw: subprocess.CompletedProcess(argv, 0, ACCOUNT_MENU, ""))
+    state, why = fleet._pane_wake_state("%9")
+    assert state == "account_menu" and "Needs you card" in why
+
+
+def test_stuck_alert_on_a_stock_install_sends_no_one_to_a_terminal(rig, monkeypatch):
+    import fleet
+    monkeypatch.setattr(fleet, "_stock_operator", lambda: True)
+    make, alerts, *_ = rig
+    make(eat=99)
+    wake()
+    assert len(alerts) == 1 and "Tap Send it on FitBot's card" in alerts[0] and "terminal" not in alerts[0]

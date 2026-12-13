@@ -1,7 +1,7 @@
 // wakeprobe.js: the early wake check in Off (standby), the pure part (node-testable).
 // A standby clip used to be wake-checked only after it ended (1 s of silence), so "Hey
-// operator, <a whole sentence>" got its listening sound after the whole breath (up to
-// 7 s late, so the user could not tell it was listening). Now, while the clip is still
+// operator, <a whole sentence>" got its listening sound after the whole breath (2026-11-10
+// 14:21: 7 s late, the owner could not tell it was listening). Now, while the clip is still
 // open, its first seconds are sent for a wake check every few hundred ms; the first match
 // plays the listening sound and opens the message at once. The whole clip is still
 // transcribed when it ends, so every word after the name is the message.
@@ -31,9 +31,11 @@ export function earlyProbeDue(p = {}, cfg = EARLY_WAKE) {
 }
 
 /** An early check's match is acted on unless it is only a bare name at the end of the prefix
- * so far ("Atlas bot." cut from "AtlasBot is down"): that one waits for the whole clip. */
+ * so far ("FitBot." cut from "FitBot is down"): that one waits for the whole clip. Nor is
+ * "Go to / Show <name>" (switch only): it counts only as the whole utterance ("Show FitBot"
+ * cut from "Show FitBot the logs"), so the whole clip decides. */
 export function earlyMatchUsable(wake) {
-  return Boolean(wake && wake.id && wake.via !== "bare");
+  return Boolean(wake && wake.id && wake.via !== "bare" && wake.via !== "goto");
 }
 
 /** How a clip that was woken early resolves once the whole clip is transcribed.

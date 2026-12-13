@@ -1,7 +1,8 @@
-// Headless check: a Bluetooth talk button's press counts (a double press swaps between the two
-// most recent agents and announces which one is now in use). The real app.js in mock mode, the fake iPhone shell and a
-// fake ButtonLink that counts presses itself (grammar 2):
-//  1. Settings: Double, Triple, 4 and 5 presses pickers; a map saved before the press defaults
+// Headless check: a Bluetooth talk button's press counts (Casey, 2026-11-19: [the owner's words, omitted]
+//
+// ). The real app.js in mock mode, the fake iPhone shell and a
+// fake ButtonLink that counts presses itself (grammar 2, as build 2611181450):
+//  1. Settings: Double, Triple, 4 and 5 presses pickers; his map saved before the press defaults
 //     changed keeps double = "Swap to the previous agent" (written out), triple pinned agent 2; "One agent" lists the sessions; 44 px; nothing past the edge;
 //     selectable text
 //  2. the app gets the resolved list: a double press goes to the agent talked to before
@@ -14,10 +15,9 @@
 //     spoken "Hey X" still opens a message
 // Muted audio, fake media devices only, closes what it starts.
 //   node web/tests/swapagents.check.mjs        (needs Chrome and node 22; SWAP_SHOT=/path.png saves a screenshot)
-import { freePort, startMock, launchChrome } from "./harness.mjs";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
 import { nameLine } from "../blindname.js";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -33,7 +33,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const PROFILE = mkdtempSync(join(tmpdir(), "swapagents-"));
+const PROFILE = checkTemp("swapagents");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${PROFILE}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
@@ -75,6 +75,9 @@ const waitFor = async (expr, ms = 20000) => {
 
 // The fake shell, installed before app.js runs (and on a reload).
 const FAKE = `(() => {
+  // The page only: injected scripts run in every frame, and the usage sheet's sandboxed frame
+  // (index.html tokenPageFrame since Dec 9, no allow-same-origin) throws on localStorage.
+  if (window !== window.top) return;
   try { localStorage.setItem("fleetvoice.micGranted", "true"); } catch {}
   const L = {}, calls = [];
   const F = (window.__fake = { calls, frames: false, wanted: false, amp: 0, haptics: [],
@@ -95,7 +98,7 @@ const FAKE = `(() => {
     seek: () => ok(), setRate: () => ok(), setVolume: () => ok(), position: () => ok({ time: 0 }),
   }, Haptics: { impact: (o) => (F.haptics.push(o?.style || "impact"), ok()), selectionChanged: () => ok(), notification: () => ok() } } };
   window.fvNative = { capture: { native: true } };
-  // A phone with a button map saved before the press defaults changed (no
+  // His phone: a button map saved before the press defaults changed (2026-11-19 evening; no
   // "pv"): its double press stays a swap to the previous agent.
   if (!localStorage.getItem("fleetvoice.buttonMap")) localStorage.setItem("fleetvoice.buttonMap", JSON.stringify({ target: "screen", gapMs: 450, devices: { dev1: { name: "PTT-M-Zello", buttons: { ptt: { press: null, hold: "talk" }, ch_up: { press: "playPrev", hold: null }, ch_down: { press: "playNext", hold: null } } } } }));
   // A fake ButtonLink that counts presses itself (grammar 2), as the installed build.
@@ -134,7 +137,7 @@ await cdp("Page.navigate", { url: `${BASE}/?mock=1` });
 
 check("page loads with the fake shell", await waitFor("!!window.__fv && __fv.state.sessions.length > 2", 15000));
 const sidOf = (name) => ev(`__fv.state.sessions.find((s) => s.name === ${JSON.stringify(name)})?.session_id`);
-const RB = await sidOf("AtlasBot"), DB = await sidOf("DesignBot");
+const HB = await sidOf("FitBot"), V2P = await sidOf("Sketch2CNC");
 const hook = () => ev(`(() => {
   window.__said = [];
   const q = __fv.queue, f = q.enqueue.bind(q);
@@ -144,27 +147,27 @@ const hook = () => ev(`(() => {
   return true;
 })()`);
 await hook();
-// The user talked to DesignBot, then AtlasBot (on screen now): taps on their rows.
-await ev(`__fv.selectSession(${JSON.stringify(DB)}, { by: "row" }).then(() => true)`);
-await ev(`__fv.selectSession(${JSON.stringify(RB)}, { by: "row" }).then(() => true)`);
-check("recent agents: AtlasBot, then DesignBot", await waitFor(`JSON.parse(localStorage.getItem("fleetvoice.recentAgents") || "[]").slice(0, 2).map((x) => x.sid).join() === ${JSON.stringify(`${RB},${DB}`)}`, 5000),
+// He talked to Sketch2CNC, then FitBot (on screen now): taps on their rows.
+await ev(`__fv.selectSession(${JSON.stringify(V2P)}, { by: "row" }).then(() => true)`);
+await ev(`__fv.selectSession(${JSON.stringify(HB)}, { by: "row" }).then(() => true)`);
+check("recent agents: FitBot, then Sketch2CNC", await waitFor(`JSON.parse(localStorage.getItem("fleetvoice.recentAgents") || "[]").slice(0, 2).map((x) => x.sid).join() === ${JSON.stringify(`${HB},${V2P}`)}`, 5000),
   await ev(`localStorage.getItem("fleetvoice.recentAgents")`));
 
 // 1. Settings
 await ev("(document.querySelector('#settingsSheet').hidden = false, true)");
-// The grid: one Buttons line, opened; its "4 and more" line opened too.
+// The grid (2026-11-19): one Buttons line, opened; its "4 and more" line opened too.
 await waitFor("!!document.getElementById('buttonsGrid')", 8000);
 await ev("(document.getElementById('buttonsGrid').open = true, document.querySelector('#buttonsSection .bg-more').click(), true)");
-check("1: the talk button has Double, Triple, 4, 5 and 6 presses pickers", await waitFor(`document.querySelectorAll('#buttonsSection select[data-btn="dev1|ptt"][data-presses]').length === 5`, 8000));
+check("1: the talk button has Double, Triple, 4, 5 and 6 presses pickers (and Single since fe4b5e02, Dec 6)", await waitFor(`document.querySelectorAll('#buttonsSection select[data-btn="dev1|ptt"][data-presses]:not([data-presses="1"])').length === 5`, 8000));
 await ev("(document.getElementById('buttonsGrid').open = true, true)");
 const sel = (n) => `document.querySelector('#buttonsSection select[data-btn="dev1|ptt"][data-presses="${n}"]')`;
 check("1: his map from before the change: a double press still swaps to the previous agent", await ev(`${sel(2)}.value === 'swap' && ${sel(2)}.selectedOptions[0].textContent === 'Swap to the previous agent'`));
 check("1: written out once (pv 2, \"2\": \"swap\"), and the app's copy says so", await waitFor(`(() => { const m = JSON.parse(localStorage.getItem("fleetvoice.buttonMap")); return m.pv === 2 && m.devices.dev1.buttons.ptt.presses["2"] === "swap" && __btn.maps.at(-1)?.map?.devices?.dev1?.buttons?.ptt?.presses?.["2"] === "swap"; })()`, 5000));
 check("1: a triple press: pinned agent 2", await ev(`${sel(3)}.value === 'pin2'`));
-check("1: labels in plain words", await ev(`[...document.querySelectorAll('#buttonsSection select[data-btn="dev1|ptt"][data-presses]')].map((x) => x.getAttribute('aria-label')).join('|') === 'Talk, Double|Talk, Triple|Talk, 4 presses|Talk, 5 presses|Talk, 6 presses'`),
+check("1: labels in plain words", await ev(`[...document.querySelectorAll('#buttonsSection select[data-btn="dev1|ptt"][data-presses]:not([data-presses="1"])')].map((x) => x.getAttribute('aria-label')).join('|') === 'Talk, Double|Talk, Triple|Talk, 4 presses|Talk, 5 presses|Talk, 6 presses'`),
   await ev(`[...document.querySelectorAll('#buttonsSection select[data-btn="dev1|ptt"][data-presses]')].map((x) => x.getAttribute('aria-label')).join('|')`));
 check("1: each cell shows its action in a few words", await ev(`document.querySelector('label[for="' + ${sel(2)}.id + '"] .bg-short').textContent === 'Swap agent'`));
-check("1: the pickers offer Next, Previous, pinned agents and One agent by name", await ev(`(() => { const s = ${sel(2)}; const vals = [...s.options].map((o) => o.value); return vals.includes('next') && vals.includes('prev') && vals.includes('pin1') && vals.includes('agent:${RB}') && [...s.querySelectorAll('optgroup')].some((g) => g.label === 'One agent'); })()`));
+check("1: the pickers offer Next, Previous, pinned agents and One agent by name", await ev(`(() => { const s = ${sel(2)}; const vals = [...s.options].map((o) => o.value); return vals.includes('next') && vals.includes('prev') && vals.includes('pin1') && vals.includes('agent:${HB}') && [...s.querySelectorAll('optgroup')].some((g) => g.label === 'One agent'); })()`));
 check("1: pinned agent 1 shows whose it is", await ev(`[...${sel(2)}.options].find((o) => o.value === 'pin1').textContent.startsWith('Talk to pinned agent 1 (')`));
 const lay = await ev(`(() => {
   const sec = document.querySelector('#buttonsSection');
@@ -184,23 +187,23 @@ if (process.env.SWAP_SHOT) {
 await ev("(document.querySelector('#settingsSheet').hidden = true, true)");
 
 // 2. The installed app's list
-check("2: the app's list: a double press goes to DesignBot (talked to before AtlasBot)", await waitFor(`__btn.pins.at(-1)?.pins?.[0]?.sid === ${JSON.stringify(DB)}`, 5000),
+check("2: the app's list: a double press goes to Sketch2CNC (talked to before FitBot)", await waitFor(`__btn.pins.at(-1)?.pins?.[0]?.sid === ${JSON.stringify(V2P)}`, 5000),
   JSON.stringify(await ev("__btn.pins.at(-1)")));
 
 // 3. Double press: swap, said
 await ev("(__said.length = 0, true)");
 await ev("(__btn.presses(2), true)");
-check("3: a double press swaps to DesignBot", await waitFor(`__fv.state.activeId === ${JSON.stringify(DB)}`, 8000));
-check("3: its name is said, as its own line (the agent's voice)", await waitFor(`__said.some((x) => x.name && x.sid === ${JSON.stringify(DB)} && x.text === ${JSON.stringify(nameLine("DesignBot"))})`, 5000), JSON.stringify(await ev("__said")));
+check("3: a double press swaps to Sketch2CNC", await waitFor(`__fv.state.activeId === ${JSON.stringify(V2P)}`, 8000));
+check("3: its name is said, as its own line (the agent's voice)", await waitFor(`__said.some((x) => x.name && x.sid === ${JSON.stringify(V2P)} && x.text === ${JSON.stringify(nameLine("Sketch2CNC"))})`, 5000), JSON.stringify(await ev("__said")));
 check("3: the app's own pick for the same run is not applied again", await ev(`(window.__clogData || []).some((e) => e.ev === "button-pick" && e.skipped === "page decided")`));
-check("3: the app's list follows: the next double press goes back to AtlasBot", await waitFor(`__btn.pins.at(-1)?.pins?.[0]?.sid === ${JSON.stringify(RB)}`, 5000));
+check("3: the app's list follows: the next double press goes back to FitBot", await waitFor(`__btn.pins.at(-1)?.pins?.[0]?.sid === ${JSON.stringify(HB)}`, 5000));
 await sleep(1600);
 await ev("(__said.length = 0, true)");
 await ev("(__btn.presses(2), true)");
-check("3: again: back to AtlasBot (a toggle), named", await waitFor(`__fv.state.activeId === ${JSON.stringify(RB)} && __said.some((x) => x.name && x.sid === ${JSON.stringify(RB)})`, 8000), JSON.stringify(await ev("__said")));
+check("3: again: back to FitBot (a toggle), named", await waitFor(`__fv.state.activeId === ${JSON.stringify(HB)} && __said.some((x) => x.name && x.sid === ${JSON.stringify(HB)})`, 8000), JSON.stringify(await ev("__said")));
 // A hold after the switch talks to the new agent.
 await fetch(`${BASE}/mock/stt`, { method: "POST", body: JSON.stringify({ text: "hello after the swap" }) });
-const s0 = await ev(`__net.sends.filter((u) => u.includes(${JSON.stringify(RB)})).length`);
+const s0 = await ev(`__net.sends.filter((u) => u.includes(${JSON.stringify(HB)})).length`);
 await ev("(__fake.amp = 2000, true)");
 await sleep(1700);
 await ev(`(__btn.fire("ptt", "down"), true)`);
@@ -208,13 +211,13 @@ await sleep(1500);
 await ev(`(__btn.fire("ptt", "up"), true)`);
 await sleep(300);
 await ev("(__fake.amp = 0, true)");
-check("3: a hold after the swap talks to AtlasBot", await waitFor(`__net.sends.filter((u) => u.includes(${JSON.stringify(RB)})).length > ${s0}`, 12000));
+check("3: a hold after the swap talks to FitBot", await waitFor(`__net.sends.filter((u) => u.includes(${JSON.stringify(HB)})).length > ${s0}`, 12000));
 
 // 4. Muted
 await sleep(1600);
 await ev("(__fv.state.talkMuted = true, __said.length = 0, __fake.haptics.length = 0, true)");
 await ev("(__btn.presses(2), true)");
-check("4: muted: the swap still happens", await waitFor(`__fv.state.activeId === ${JSON.stringify(DB)}`, 8000));
+check("4: muted: the swap still happens", await waitFor(`__fv.state.activeId === ${JSON.stringify(V2P)}`, 8000));
 await sleep(500);
 check("4: muted: nothing is said", await ev("__said.length === 0"), JSON.stringify(await ev("__said")));
 check("4: muted: a haptic instead", await ev("__fake.haptics.length >= 1"));
@@ -237,11 +240,11 @@ check("5: a triple press goes to it, named", await waitFor(`__fv.state.activeId 
 await cdp("Page.reload");
 check("6: reloaded", await waitFor("!!window.__fv && __fv.state.sessions.length > 2 && !!__fv.state.activeId", 15000));
 await hook();
-check("6: the recent agents survive: a double press goes back to DesignBot", await waitFor(`__btn.pins.at(-1)?.pins?.[0]?.sid === ${JSON.stringify(DB)}`, 8000),
+check("6: the recent agents survive: a double press goes back to Sketch2CNC", await waitFor(`__btn.pins.at(-1)?.pins?.[0]?.sid === ${JSON.stringify(V2P)}`, 8000),
   JSON.stringify(await ev(`[localStorage.getItem("fleetvoice.recentAgents"), JSON.stringify(__btn.pins.at(-1))]`)));
 
-// 7. A button switch's name line heard back is not a wake (a button switch of
-// agents never starts listening by itself).
+// 7. A button switch's name line heard back is not a wake (Casey, 2026-11-19: [the owner's words, omitted]
+// ).
 await ev(`(() => {
   window.__chimes = [];
   const c = __fv.cues, f = c.chime.bind(c);
@@ -252,8 +255,8 @@ await ev("__fv.enterStandby('test').then?.(() => true) ?? true");
 check("7: Waiting for Hey", await waitFor("__fv.state.micOn && __fv.state.standby && !__fv.state.dict", 8000));
 await sleep(1600);
 // The app said the name (a pick it made itself, say: false); the Waiting for Hey mic hears that
-// name line: never a wake (it must not open a message to that agent with the wake tone).
-const to7 = (await ev("__fv.state.activeId")) === RB ? DB : RB;
+// name line: never a wake (12:11 PM: it opened a message to OperatorLab with the wake tone).
+const to7 = (await ev("__fv.state.activeId")) === HB ? V2P : HB;
 const name7 = await ev(`__fv.state.sessions.find((s) => s.session_id === ${JSON.stringify(to7)})?.name`);
 await ev("(__chimes.length = 0, true)");
 const since7b = await ev("(window.__clogData || []).length");
@@ -265,7 +268,7 @@ check("7: the name line heard back is dropped as the switch's echo", await waitF
   JSON.stringify((await ev(`(window.__clogData || []).slice(${since7b})`)).filter((e) => /wake|dictation/.test(e.ev))));
 await sleep(800);
 check("7: no message opened, no wake tone, still Waiting for Hey", await ev("!__fv.state.dict && !__chimes.includes('wake') && __fv.state.standby && __fv.state.micOn"), JSON.stringify(await ev("__chimes")));
-// Later, the user's own "Hey X" works as before.
+// Later, his own "Hey X" works as before.
 await sleep(6200);
 await fetch(`${BASE}/mock/stt`, { method: "POST", body: JSON.stringify({ text: `Hey ${name7}` }) });
 await ev("(__fv.inject(1.2, {}), true)");

@@ -4,9 +4,8 @@
 // Needs Chrome and node 22; starts the mock server itself.
 //   node web/tests/compaction.check.mjs
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -22,7 +21,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "as-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("as")}`,
   "--autoplay-policy=no-user-gesture-required", "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
 process.on("exit", cleanup);
@@ -58,9 +57,9 @@ await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, devic
 await cdp("Page.navigate", { url: `http://127.0.0.1:${PORT}/?mock=1&quiet=1` });
 await sleep(2500);
 
-const ATLAS = "55555555-aaaa-4bbb-8ccc-000000000005";
-await fetch(`http://127.0.0.1:${PORT}/mock/compact/${ATLAS}`, { method: "POST" });
-await ev(`(__fv.selectSession(${JSON.stringify(ATLAS)}), true)`);
+const HEALTH = "55555555-aaaa-4bbb-8ccc-000000000005";
+await fetch(`http://127.0.0.1:${PORT}/mock/compact/${HEALTH}`, { method: "POST" });
+await ev(`(__fv.selectSession(${JSON.stringify(HEALTH)}), true)`);
 await sleep(1500);
 if (process.env.SHOT) {
   const shot = await cdp("Page.captureScreenshot", { format: "png" });

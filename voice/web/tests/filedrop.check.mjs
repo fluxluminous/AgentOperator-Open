@@ -2,12 +2,11 @@
 // same tray and upload as the "+" button); the view shows "Drop to attach" while files hover;
 // nothing is sent until Send, and Send carries the uploaded path. Text drags and drops outside
 // the conversation do nothing; Cmd-V of an image attaches too. Desktop (1280x800) and phone.
-// A photo can simply be dragged into a message thread and dropped.
+// Casey (2026-11-16): [the owner's words, omitted].
 // Needs Chrome and node 22; starts the mock server itself. Mock mode, muted.
 //   node web/tests/filedrop.check.mjs   (SHOT_DIR=/dir saves filedrop-over.png and filedrop-tray.png)
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
@@ -34,7 +33,7 @@ function png(w, h, [r, g, b]) {
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
 }
 
-const work = mkdtempSync(join(tmpdir(), "filedrop-"));
+const work = checkTemp("filedrop");
 const profile = join(work, "profile");
 const PNG_PATH = join(work, "drop-test.png");
 writeFileSync(PNG_PATH, png(64, 48, [230, 120, 40]));

@@ -6,16 +6,16 @@
   <string>com.agentoperator.voice</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/Users/alex/code/AgentOperator/voice/voice-service/.venv/bin/mlx_audio.server</string>
+    <string>/Users/you/code/AgentOperator/voice/voice-service/.venv/bin/mlx_audio.server</string>
     <string>--host</string>
     <string>127.0.0.1</string>
     <string>--port</string>
     <string>8000</string>
     <string>--log-dir</string>
-    <string>/Users/alex/code/AgentOperator/voice/voice-service/logs</string>
+    <string>/Users/you/code/AgentOperator/voice/voice-service/logs</string>
   </array>
   <key>WorkingDirectory</key>
-  <string>/Users/alex/code/AgentOperator/voice/voice-service</string>
+  <string>/Users/you/code/AgentOperator/voice/voice-service</string>
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key>
@@ -23,10 +23,10 @@
     <key>HF_HUB_OFFLINE</key>
     <string>1</string>
     <key>HOME</key>
-    <string>/Users/alex</string>
+    <string>/Users/you</string>
   </dict>
-  <!-- Live speech: scheduled like an app, never throttled as a background job (under heavy
-       load a throttled clip took up to 60 s). Test runs are niced (voice/scripts/run-checks.sh). -->
+  <!-- His live speech: scheduled like an app, never throttled as a background job (2026-11-12:
+       at load 444 a clip took up to 60 s). Test runs are niced (voice/scripts/run-checks.sh). -->
   <key>ProcessType</key>
   <string>Interactive</string>
   <key>RunAtLoad</key>
@@ -36,8 +36,8 @@
   <key>ThrottleInterval</key>
   <integer>10</integer>
   <key>StandardOutPath</key>
-  <string>/Users/alex/code/AgentOperator/voice/voice-service/logs/launchd.out.log</string>
+  <string>/Users/you/code/AgentOperator/voice/voice-service/logs/launchd.out.log</string>
   <key>StandardErrorPath</key>
-  <string>/Users/alex/code/AgentOperator/voice/voice-service/logs/launchd.err.log</string>
+  <string>/Users/you/code/AgentOperator/voice/voice-service/logs/launchd.err.log</string>
 </dict>
 </plist>

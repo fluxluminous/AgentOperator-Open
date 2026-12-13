@@ -4,9 +4,7 @@
 // Needs Chrome and node 22 (global WebSocket); starts the mock server itself.
 //   node web/tests/pins.check.mjs        (PIN_SHOT=/path.png saves phone screenshots: list, and -sheet)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -23,7 +21,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "pin-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("pin")}`,
   "--autoplay-policy=no-user-gesture-required", "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
 process.on("exit", cleanup);
@@ -86,21 +84,21 @@ await open();
 const before = await rowNames();
 check("he unpinned it: nothing pinned, even after a reload", before.every((n) => !n.startsWith("*")), JSON.stringify(before));
 
-// Pin AtlasBot (has a persona), then TrailBot (no persona: machine + folder): bottom of the pinned group.
-await openSheet("AtlasBot");
+// Pin FitBot (has a persona), then DeskBot (no persona: machine + folder): bottom of the pinned group.
+await openSheet("FitBot");
 check("sheet offers Pin to top", (await ev(`document.getElementById('ctlPin')?.textContent`)) === "Pin to top");
 await tap("ctlPin");
 check("sheet now offers Unpin", (await ev(`document.getElementById('ctlPin')?.textContent`)) === "Unpin");
 check("only pin: Move up and Move down disabled", await ev(`document.getElementById('ctlPinUp').disabled && document.getElementById('ctlPinDown').disabled`));
 await closeSheet();
-await openSheet("TrailBot");
+await openSheet("DeskBot");
 await tap("ctlPin");
 await closeSheet();
 let names = await rowNames();
-check("pinned on top in pin order with the mark", names[0] === "*AtlasBot" && names[1] === "*TrailBot", JSON.stringify(names));
+check("pinned on top in pin order with the mark", names[0] === "*FitBot" && names[1] === "*DeskBot", JSON.stringify(names));
 check("only pinned rows have the mark", names.slice(2).every((n) => !n.startsWith("*")));
 const stored = (await (await fetch(`${BASE}/api/roster/pins`)).json()).pins;
-check("saved on the bridge", stored.length === 2 && stored[0].persona === "atlasbot" && stored[1].dir?.endsWith(":/Users/alex/code/TrailBot"), JSON.stringify(stored));
+check("saved on the bridge", stored.length === 2 && stored[0].persona === "fitbot" && stored[1].dir?.endsWith(":/Users/sam/code/DeskBot"), JSON.stringify(stored));
 check("saved on this device", JSON.parse(await ev(`localStorage.getItem('fleetvoice.pins')`)).length === 2);
 const shot = async (path) => {
   const r = await cdp("Page.captureScreenshot", { format: "png" });
@@ -108,19 +106,19 @@ const shot = async (path) => {
 };
 await shot(process.env.PIN_SHOT);
 
-// Reorder: TrailBot up.
-await openSheet("TrailBot");
+// Reorder: DeskBot up.
+await openSheet("DeskBot");
 await shot(process.env.PIN_SHOT && process.env.PIN_SHOT.replace(/\.png$/, "-sheet.png"));
 check("bottom pin: Move down disabled", await ev(`document.getElementById('ctlPinDown').disabled && !document.getElementById('ctlPinUp').disabled`));
 await tap("ctlPinUp");
 check("after Move up: Move up disabled", await ev(`document.getElementById('ctlPinUp').disabled`));
 await closeSheet();
 names = await rowNames();
-check("Move up reorders", names[0] === "*TrailBot" && names[1] === "*AtlasBot", JSON.stringify(names));
+check("Move up reorders", names[0] === "*DeskBot" && names[1] === "*FitBot", JSON.stringify(names));
 
 // Drag to reorder: a pinned row's number (its button count) is the handle.
 const nums = () => ev(`[...document.querySelectorAll('#sessionList li.pin-li')].map(li=>li.querySelector('.s-name').textContent+':'+li.querySelector('.s-grip .s-num').textContent)`);
-check("pinned rows show their number", JSON.stringify(await nums()) === JSON.stringify(["TrailBot:1", "AtlasBot:2"]), JSON.stringify(await nums()));
+check("pinned rows show their number", JSON.stringify(await nums()) === JSON.stringify(["DeskBot:1", "FitBot:2"]), JSON.stringify(await nums()));
 const gripAt = (name) => ev(`(()=>{const li=[...document.querySelectorAll('#sessionList li.pin-li')].find(l=>l.querySelector('.s-name').textContent===${JSON.stringify(name)});li.scrollIntoView({block:'center'});const r=li.querySelector('.s-grip').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2,h:li.getBoundingClientRect().height}})()`);
 async function drag(name, dy, touch) {
   const p = await gripAt(name);
@@ -140,66 +138,66 @@ async function drag(name, dy, touch) {
   return p;
 }
 const active0 = await ev(`__fv.state.activeId`);
-let g = await drag("AtlasBot", -120, false);
+let g = await drag("FitBot", -120, false);
 names = await rowNames();
-check("mouse drag AtlasBot up: first", names[0] === "*AtlasBot" && names[1] === "*TrailBot", JSON.stringify(names));
-check("numbers follow the new order", JSON.stringify(await nums()) === JSON.stringify(["AtlasBot:1", "TrailBot:2"]), JSON.stringify(await nums()));
+check("mouse drag FitBot up: first", names[0] === "*FitBot" && names[1] === "*DeskBot", JSON.stringify(names));
+check("numbers follow the new order", JSON.stringify(await nums()) === JSON.stringify(["FitBot:1", "DeskBot:2"]), JSON.stringify(await nums()));
 let bridgePins = (await (await fetch(`${BASE}/api/roster/pins`)).json()).pins;
-check("drag saved on the bridge", bridgePins[0]?.persona === "atlasbot" && bridgePins.length === 2, JSON.stringify(bridgePins));
+check("drag saved on the bridge", bridgePins[0]?.persona === "fitbot" && bridgePins.length === 2, JSON.stringify(bridgePins));
 check("drag did not open a session", (await ev(`__fv.state.activeId`)) === active0);
 check("no drag styling left", await ev(`!document.querySelector('.pin-dragging') && !document.body.classList.contains('pin-drag')`));
 await cdp("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
-g = await drag("TrailBot", -120, true);
+g = await drag("DeskBot", -120, true);
 names = await rowNames();
-check("touch drag TrailBot up: first again", names[0] === "*TrailBot" && names[1] === "*AtlasBot", JSON.stringify(names));
+check("touch drag DeskBot up: first again", names[0] === "*DeskBot" && names[1] === "*FitBot", JSON.stringify(names));
 bridgePins = (await (await fetch(`${BASE}/api/roster/pins`)).json()).pins;
-check("touch drag saved on the bridge", bridgePins[0]?.dir?.endsWith("/TrailBot"), JSON.stringify(bridgePins));
-check("saved on this device too", JSON.parse(await ev(`localStorage.getItem('fleetvoice.pins')`))[0]?.dir?.endsWith("/TrailBot"));
-await drag("TrailBot", 6, true); // a small nudge: the order stays
+check("touch drag saved on the bridge", bridgePins[0]?.dir?.endsWith("/DeskBot"), JSON.stringify(bridgePins));
+check("saved on this device too", JSON.parse(await ev(`localStorage.getItem('fleetvoice.pins')`))[0]?.dir?.endsWith("/DeskBot"));
+await drag("DeskBot", 6, true); // a small nudge: the order stays
 names = await rowNames();
-check("a small nudge keeps the order", names[0] === "*TrailBot" && names[1] === "*AtlasBot", JSON.stringify(names));
+check("a small nudge keeps the order", names[0] === "*DeskBot" && names[1] === "*FitBot", JSON.stringify(names));
 await cdp("Emulation.setTouchEmulationEnabled", { enabled: false });
 
-// Other sorts: pinned stay on top, in the owner's order.
+// Other sorts: pinned stay on top, in his order.
 await ev(`(()=>{const s=document.getElementById('rosterSort');s.value='name';s.dispatchEvent(new Event('change'))})()`);
 await sleep(300);
 names = await rowNames();
-check("sort by name keeps pins on top", names[0] === "*TrailBot" && names[1] === "*AtlasBot", JSON.stringify(names));
+check("sort by name keeps pins on top", names[0] === "*DeskBot" && names[1] === "*FitBot", JSON.stringify(names));
 const rest = names.slice(2).map((n) => n.toLowerCase());
 check("unpinned keep the name sort", rest.join() === [...rest].sort((a, b) => a.localeCompare(b)).join(), JSON.stringify(rest));
 
 // Reload: still pinned, same order, mark shown.
 await open();
 names = await rowNames();
-check("after reload: pinned on top in the same order", names[0] === "*TrailBot" && names[1] === "*AtlasBot", JSON.stringify(names));
+check("after reload: pinned on top in the same order", names[0] === "*DeskBot" && names[1] === "*FitBot", JSON.stringify(names));
 
-// A /clear gives AtlasBot a new session id: still pinned (persona).
-const oldSid = await sidOf("AtlasBot");
+// A /clear gives FitBot a new session id: still pinned (persona).
+const oldSid = await sidOf("FitBot");
 const { session_id: newSid } = await (await fetch(`${BASE}/mock/clear/${oldSid}`, { method: "POST" })).json();
 await ev(`__fv.loadSessions()`);
 await sleep(300);
 names = await rowNames();
-check("new session id stays pinned", newSid && newSid !== oldSid && names[1] === "*AtlasBot" && (await sidOf("AtlasBot")) === newSid, JSON.stringify(names));
+check("new session id stays pinned", newSid && newSid !== oldSid && names[1] === "*FitBot" && (await sidOf("FitBot")) === newSid, JSON.stringify(names));
 
 // Another device's change arrives on the next roster load.
 await fetch(`${BASE}/api/roster/pins`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ pins: [stored[1]] }) });
 await ev(`__fv.loadSessions()`);
 await sleep(300);
 names = await rowNames();
-check("synced from the bridge", names[0] === "*TrailBot" && !names.slice(1).some((n) => n.startsWith("*")), JSON.stringify(names));
+check("synced from the bridge", names[0] === "*DeskBot" && !names.slice(1).some((n) => n.startsWith("*")), JSON.stringify(names));
 
 // Voice: pin and unpin by name.
-await ev(`__fv.handleText("Hey Command, pin atlasbot")`);
+await ev(`__fv.handleText("Hey Command, pin fitbot")`);
 await sleep(300);
 names = await rowNames();
-check("voice: pin atlasbot", names[0] === "*TrailBot" && names[1] === "*AtlasBot", JSON.stringify(names));
-await ev(`__fv.handleText("Hey Command, unpin trailbot")`);
+check("voice: pin fitbot", names[0] === "*DeskBot" && names[1] === "*FitBot", JSON.stringify(names));
+await ev(`__fv.handleText("Hey Command, unpin deskbot")`);
 await sleep(300);
 names = await rowNames();
-check("voice: unpin trailbot", names[0] === "*AtlasBot" && !names.slice(1).some((n) => n.startsWith("*")), JSON.stringify(names));
+check("voice: unpin deskbot", names[0] === "*FitBot" && !names.slice(1).some((n) => n.startsWith("*")), JSON.stringify(names));
 
 // Unpin from the sheet.
-await openSheet("AtlasBot");
+await openSheet("FitBot");
 await tap("ctlPin");
 await closeSheet();
 names = await rowNames();

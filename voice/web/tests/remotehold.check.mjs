@@ -1,5 +1,5 @@
-// Headless check: the remote button and the screen's mic button hold ONE talk
-// (holdpointers.js). The real app.js in mock mode, the iPhone shell and a Pryme-like ButtonLink faked,
+// Headless check: the remote button and the screen's mic button hold ONE talk (holdpointers.js,
+// 2026-11-12). The real app.js in mock mode, the iPhone shell and a Pryme-like ButtonLink faked,
 // touches emulated at 393x852 with CDP:
 //  1. remote down, finger down, remote up, finger up: one recording, one send at the finger's lift;
 //     the screen's button looks held during the remote hold, with the take-over hint
@@ -7,13 +7,12 @@
 //  3. finger down, remote down, finger up, remote up: the remote carries it, one send
 //  4. remote held, the finger slides up / down / sideways and lifts: cancel / text field / silent
 //     send at once; the remote's release after it does nothing (no hold-back, no new talk)
-//  5. a past defect: a finger on the mic 16 s into a remote hold joins it (no cut, no second talk)
+//  5. the 1:41 PM defect: a finger on the mic 16 s into a remote hold joins it (no cut, no second talk)
 // Muted, fake media devices only (no real microphone), closes what it starts.
 //   node web/tests/remotehold.check.mjs        (needs Chrome and node 22)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -29,7 +28,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const PROFILE = mkdtempSync(join(tmpdir(), "remotehold-"));
+const PROFILE = checkTemp("remotehold");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${PROFILE}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
@@ -71,7 +70,7 @@ const waitFor = async (expr, ms = 20000) => {
 
 // The fake shell, visibility and network, installed before app.js runs (and on a reload).
 const FAKE = `(() => {
-  // A phone that has used the mic before (a first launch starts in Mic off and asks
+  // A phone that has used the mic before (2026-11-11: a first launch starts in Mic off and asks
   // for no mic until a touch; these checks are about the warm mic of a phone in use).
   try { localStorage.setItem("fleetvoice.micGranted", "true"); } catch {}
   let vis = "visible";
@@ -300,7 +299,56 @@ for (const [name, dx, dy, want] of [["up", 0, -90, "cancel"], ["down", 0, 90, "t
   await sleep(1200);
 }
 
-// 5. A past defect: a remote hold past 15 s, then a finger on the mic. It used
+// 6. Dec 12, 5:20:54 PM (B-032, deliberatetouch.js): the remote held, a finger brushed the mic, dx 33,
+//    dy -69 in about 60 ms. It armed cancel and threw his talk away. Now ignored: logged, the talk goes
+//    on, the remote's release sends it once.
+{
+  await sttSays("brushed hold words");
+  c0 = await counts();
+  const ign0 = await clogN("hold-touch-ignored");
+  await fire("ptt", "down");
+  await waitFor("__fv.state.hold?.confirmed && !__fv.state.hold.released", 3000);
+  const uid6 = await holdUid();
+  await talk(true);
+  await sleep(600);
+  await touch("touchStart", [f(30)]);
+  await touch("touchMove", [f(30, 16, -35)]);
+  await touch("touchMove", [f(30, 33, -69)]);
+  await touch("touchEnd", []);
+  await sleep(300);
+  check("6: the brush is ignored and logged", (await clogN("hold-touch-ignored")) === ign0 + 1);
+  check("6: the talk goes on", (await holdUid()) === uid6 && (await gesture()) === null);
+  await talk(false);
+  await sleep(300);
+  await fire("ptt", "up");
+  check("6: the remote's release sends it once", await waitFor(`__net.sends.length === ${c0.sends + 1}`, 6000));
+  await settle();
+  check("6: one message", (await said("brushed hold words")).length === 1);
+}
+
+// 7. A deliberate slide up during the remote's hold still cancels at once.
+{
+  await sttSays("deliberate cancel words");
+  c0 = await counts();
+  const ign0 = await clogN("hold-touch-ignored");
+  await fire("ptt", "down");
+  await waitFor("__fv.state.hold?.confirmed && !__fv.state.hold.released", 3000);
+  await talk(true);
+  await sleep(600);
+  await touch("touchStart", [f(40)]);
+  for (let k = 1; k <= 6; k++) { await touch("touchMove", [f(40, 0, (-150 * k) / 6)]); await sleep(30); }
+  await talk(false);
+  await touch("touchEnd", []);
+  await sleep(300);
+  check("7: the deliberate slide cancels at the lift", !(await holdUid()) && (await clogN("hold-touch-ignored")) === ign0);
+  await fire("ptt", "up");
+  await sleep(2500);
+  await idle();
+  check("7: nothing sent", (await counts()).sends === c0.sends && (await said("deliberate cancel words")).length === 0);
+  await sleep(1200);
+}
+
+// 5. The defect of 2026-11-12 1:41 PM: a remote hold past 15 s, then a finger on the mic. It used
 //    to cut the remote's recording ("[recording cut off]") and start a second talk.
 await sttSays("long remote hold words");
 c0 = await counts();

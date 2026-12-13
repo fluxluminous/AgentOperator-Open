@@ -3,9 +3,10 @@
 Detection (per assistant turn, from the session's Claude Code JSONL, live and in history):
   - paths with an image extension in the reply's text (markdown images, `quoted` and plain
     paths: absolute, ~ or relative to the session cwd),
-  - paths in tool inputs (Write, Read, a Bash screenshot command, MCP tool arguments),
-  - paths in tool results (lowest priority: listings can be noisy),
+  - paths in tool inputs (Write, Read, a Bash screenshot command, MCP tool arguments); a shell
+    command that only inspects or manages files (git, ls, rm...) names nothing it made,
   - image blocks a tool returned inline (base64), saved to a bounded bridge cache.
+  A tool's text output is never scanned (2026-12-09: `git status` lines showed as thumbnails).
   URLs (http, https, data, file, ...) are never fetched. SVG is never shown (it is a document
   that can carry script, and macOS sips cannot rasterize it).
 
@@ -18,6 +19,13 @@ a real image by magic bytes, <= 40 megapixels. What is served is always re-encod
 
 Sessions on another Mac: the same checks run there over ssh (zsh ${p:A} realpath, size before
 copy), the bytes are copied once into the local cache, then served like a local file.
+
+Files an agent sends on purpose (SendUserFile, the fleet's publish_file, `fleet.py publish`;
+sent_call) are shown where they were sent, with the caption, any kind of file (V-145). Their
+roots are the home folder of the session's Mac and the temp roots, never a secret-looking path
+(secret_looking: hidden names, keys, credentials, ~/.ssh, Keychains, .git). A non-image is served
+as itself only for a few plain kinds (PDF, text, audio, video), otherwise as a download; on another
+Mac its real path is judged before a byte is copied.
 """
 
 from __future__ import annotations
@@ -27,6 +35,7 @@ import base64
 import binascii
 import hashlib
 import hmac
+import json
 import logging
 import os
 import posixpath
@@ -107,7 +116,33 @@ def _strings(v, depth: int = 0):
             yield from _strings(x, depth + 1)
 
 
-def _input_paths(inp) -> list[str]:
+# Shell commands that only look at, list, stage or remove files never make or show an image:
+# `git status -- x.png`, `git add x.png`, `ls`, `rm` (the owner, 2026-12-09: [the owner's words, omitted]
+# ). Any other command keeps its paths
+# (screencapture, sips --out, fleet-helper screenshot --out, a plotting script).
+_NOT_MAKERS = {"git", "ls", "rm", "rmdir", "trash", "stat", "du", "find", "file", "wc", "shasum", "md5",
+               "mdls", "xattr", "chmod", "chown", "touch", "test", "[", "echo", "printf", "grep", "rg"}
+_SH_SPLIT = re.compile(r"\n|;|&&|\|\||\||\$\(|`|\(|\)")
+_ENV_WORD = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=\S*$")
+
+
+def _bash_paths(command: str) -> list[str]:
+    """Image paths in a shell command, segment by segment, leaving out the segments whose
+    program only inspects or manages files (_NOT_MAKERS)."""
+    out: list[str] = []
+    for seg in _SH_SPLIT.split(str(command or "")[:TEXT_SCAN]):
+        words = seg.split()
+        while words and (_ENV_WORD.match(words[0]) or words[0] in ("sudo", "command", "exec", "time")):
+            words = words[1:]
+        if not words or posixpath.basename(words[0]) in _NOT_MAKERS:
+            continue
+        out += scan_text(seg)
+    return out
+
+
+def _input_paths(inp, name: str = "") -> list[str]:
+    if name == "Bash" and isinstance(inp, dict):
+        return _bash_paths(inp.get("command") or "")  # its description is never a file it made
     out: list[str] = []
     for s in _strings(inp):
         t = s.strip()
@@ -118,9 +153,74 @@ def _input_paths(inp) -> list[str]:
     return out
 
 
+# ---------- files an agent sent on purpose ---------------------------------------------------
+# Claude Code's own SendUserFile tool (input files: [absolute paths], caption, status, display),
+# the fleet's publish_file (path, title, draft) and `fleet.py publish <file> <title>` in Bash.
+# These are shown where they were sent, with the caption, and any file kind (a non-image is a
+# file row). Unknown input fields are ignored; a call this code cannot read is simply not one.
+SEND_TOOL = "SendUserFile"
+SENT_MAX_FILES = 20  # files shown per call
+_FLEET_PUBLISH = re.compile(r"(?:^|[\s;&|/])fleet(?:\.py)?\s+publish\s")
+
+
+def _short(v, n: int = 500) -> str | None:
+    return v.strip()[:n] if isinstance(v, str) and v.strip() else None
+
+
+def sent_call(block: dict) -> dict | None:
+    """{files: [raw paths], caption, draft, via} for a tool call that sends files to the owner."""
+    if not isinstance(block, dict) or block.get("type") not in _TOOL_BLOCKS:
+        return None
+    name = str(block.get("name") or "")
+    inp = block.get("input") if isinstance(block.get("input"), dict) else {}
+    files: list = []
+    if name == SEND_TOOL or name.rsplit("__", 1)[-1] == SEND_TOOL:
+        raw = inp.get("files")
+        files = [raw] if isinstance(raw, str) else raw if isinstance(raw, list) else []
+        out = {"caption": _short(inp.get("caption")), "draft": False, "via": "send"}
+    elif name.startswith("mcp__") and "fleet" in name and name.endswith("__publish_file"):
+        files = [inp.get("path")]
+        out = {"caption": _short(inp.get("title")), "draft": inp.get("draft") is True, "via": "publish"}
+    elif name == "Bash" and isinstance(inp.get("command"), str) and _FLEET_PUBLISH.search(inp["command"]):
+        got = _bash_publish(inp["command"])
+        if not got:
+            return None
+        files, out = [got[0]], {"caption": got[1], "draft": got[2], "via": "publish"}
+    else:
+        return None
+    files = [f.strip() for f in files[:SENT_MAX_FILES] if isinstance(f, str) and f.strip() and "\n" not in f
+             and "\x00" not in f and len(f) < 1024 and not _is_url(f)]
+    if not files:
+        return None
+    return dict(out, files=files, id=str(block.get("id") or ""))
+
+
+def _bash_publish(command: str):
+    """(file, title, draft) from the first `fleet.py publish <file> <title> [desc] [--draft]`."""
+    try:
+        words = shlex.split(command.split("\n", 1)[0], posix=True)
+    except ValueError:
+        return None
+    for i, w in enumerate(words):
+        if w == "publish" and i > 0 and re.search(r"(?:^|/)fleet(?:\.py)?$", words[i - 1]):
+            args = []
+            for x in words[i + 1:]:
+                if x in (";", "&&", "||", "|") or x.startswith((">", "2>")):
+                    break
+                args.append(x)
+            draft = "--draft" in args
+            pos = [x for x in args if not x.startswith("--")]
+            if not pos:
+                return None
+            return pos[0], _short(pos[1] if len(pos) > 1 else None), draft
+    return None
+
+
 class TurnImages:
     """Collects image references from one turn's records (fed in order). Priorities: the
-    reply's text first, then tool inputs and inline images, then tool results."""
+    reply's text first, then tool inputs and inline images. Files the agent
+    sent on purpose (sent_call) are kept apart, in order: `new_sent` (drained by the live
+    follower as they come) and `sent` (the whole turn, for history)."""
 
     def __init__(self):
         self.reset()
@@ -131,6 +231,13 @@ class TurnImages:
         self.inline: deque = deque(maxlen=SHOW)
         self.tool_names: dict[str, str] = {}
         self.tools_with_path: set[str] = set()
+        self.sent_tools: set[str] = set()
+        self.sent_paths: set[str] = set()
+        self.new_sent: list[dict] = []
+
+    def take_sent(self) -> list[dict]:
+        out, self.new_sent = self.new_sent, []
+        return out
 
     def _add(self, p: str, prio: int) -> None:
         if p in self.paths:
@@ -164,7 +271,16 @@ class TurnImages:
                 elif b.get("type") in _TOOL_BLOCKS:
                     tid = str(b.get("id") or "")
                     self.tool_names[tid] = str(b.get("name") or "tool")
-                    ps = _input_paths(b.get("input"))
+                    call = sent_call(b)
+                    if call is not None:
+                        # Shown where it was sent, with its caption: never again in the turn's strip
+                        # (its result lists the same paths).
+                        self.sent_tools.add(tid)
+                        self.sent_paths.update(call["files"])
+                        self.new_sent.append(dict(call, ts=rec.get("timestamp"),
+                                                  mid=(rec.get("message") or {}).get("id")))
+                        continue
+                    ps = _input_paths(b.get("input"), str(b.get("name") or ""))
                     if ps:
                         self.tools_with_path.add(tid)
                     for p in ps:
@@ -172,23 +288,30 @@ class TurnImages:
         elif typ == "user":
             for b in content:
                 if not (isinstance(b, dict) and b.get("type") == "tool_result"):
-                    continue  # images the owner pasted are theirs, not the agent's
+                    continue  # images the owner pasted are his, not the agent's
                 tid = str(b.get("tool_use_id") or "")
+                if tid in self.sent_tools:
+                    continue
+                # A tool's text output is never scanned for paths: `git status`, a listing or a
+                # log names files the agent neither made nor meant to show (2026-12-09). Only an
+                # image the tool itself returned counts.
                 c = b.get("content")
-                blocks = [{"type": "text", "text": c}] if isinstance(c, str) else c if isinstance(c, list) else []
-                for x in blocks:
+                for x in c if isinstance(c, list) else []:
                     if not isinstance(x, dict):
                         continue
-                    if x.get("type") == "text":
-                        for p in scan_text(x.get("text") or ""):
-                            self._add(p, 2)
-                    elif x.get("type") == "image" and tid not in self.tools_with_path:
+                    if x.get("type") == "image" and tid not in self.tools_with_path:
                         src = x.get("source") or {}
                         if src.get("type") == "base64" and isinstance(src.get("data"), str):
                             self.inline.append({"data": src["data"], "tool": self.tool_names.get(tid, "tool")})
 
+    def _was_sent(self, raw: str) -> bool:
+        p = raw.strip().strip("\"'`")
+        return any(p == s or (not p.startswith(("/", "~")) and s.endswith("/" + p.lstrip("./")))
+                   for s in self.sent_paths)
+
     def pop(self) -> list[dict]:
-        refs = [{"raw": p, "prio": self.paths[p]} for p in sorted(self.order, key=lambda p: self.paths[p])]
+        refs = [{"raw": p, "prio": self.paths[p]} for p in sorted(self.order, key=lambda p: self.paths[p])
+                if not self._was_sent(p)]
         inl = [{"inline": x["data"], "tool": x["tool"], "prio": 1} for x in self.inline]
         out = [r for r in refs if r["prio"] <= 1] + inl + [r for r in refs if r["prio"] > 1]
         self.reset()
@@ -291,8 +414,51 @@ def local_roots(cwd: str | None, extra=()) -> list[str]:
 
 
 def _excluded() -> list[str]:
-    """The owner's own uploads (already in their bubbles) and our cache are never an agent's image."""
+    """His own uploads (already in his bubbles) and our cache are never an agent's image."""
     return [os.path.realpath(uploads.UPLOAD_ROOT), os.path.realpath(CACHE_DIR)]
+
+
+# A sent file may live anywhere under the home folder or a temp root (an agent's own folder, the
+# human-files store ~/.agentoperator/for-owner, another agent's media), never where secrets are.
+_SECRET_DIRS = {".ssh", ".gnupg", ".gpg", ".aws", ".azure", ".kube", ".docker", ".password-store",
+                "keychains", ".git", ".secrets", ".credentials", ".netrc", ".config/gh", ".1password"}
+_SECRET_NAME = re.compile(
+    r"^(?:\.env.*|id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?|known_hosts|authorized_keys|\.netrc|\.npmrc|\.pypirc"
+    r"|.*\.(?:pem|key|p12|pfx|keychain|keychain-db|kdbx|ovpn|asc|gpg|jks|keystore))$"
+    r"|secret|credential|passw(?:or)?d|private[_-]?key|api[_-]?key|access[_-]?token|auth[_-]?token", re.I)
+
+
+def secret_looking(path: str) -> bool:
+    """A path that may hold a secret: a hidden file name, a key or credential name, or anything
+    inside a folder where keys live (~/.ssh, Keychains, a .git folder...)."""
+    parts = [p for p in str(path or "").split("/") if p]
+    if not parts:
+        return True
+    name = parts[-1]
+    if name.startswith("."):
+        return True
+    low = [p.lower() for p in parts]
+    if any(p in _SECRET_DIRS for p in low) or any(f"{a}/{b}" in _SECRET_DIRS for a, b in zip(low, low[1:])):
+        return True
+    return bool(_SECRET_NAME.search(name))
+
+
+def resolve_any(raw: str, cwd: str | None, home: str | None) -> str | None:
+    """An absolute, normalized path for a sent file (any kind); None for anything else."""
+    p = str(raw or "").strip().strip("\"'`").strip()
+    if not p or "\x00" in p or "\n" in p or "\t" in p or _is_url(p):
+        return None
+    if p.startswith("~/"):
+        if not home:
+            return None
+        p = home.rstrip("/") + p[1:]
+    elif p.startswith("~"):
+        return None
+    elif not p.startswith("/"):
+        if not cwd:
+            return None
+        p = cwd.rstrip("/") + "/" + p
+    return posixpath.normpath(p)
 
 
 def resolve_ref(raw: str, cwd: str | None, home: str | None) -> str | None:
@@ -312,13 +478,18 @@ def resolve_ref(raw: str, cwd: str | None, home: str | None) -> str | None:
     return posixpath.normpath(p)
 
 
-def validate_local(path: str, roots: list[str], exclude: list[str] | None = None, read_all: bool = False) -> dict:
+def validate_local(path: str, roots: list[str], exclude: list[str] | None = None, read_all: bool = False,
+                   image: bool = True, sent: bool = False) -> dict:
     """Every rule for a file on this Mac; raises ImageError. Returns {real, mime, size, mtime_ns}
     (and "data" with read_all). The file is opened without following a last symlink and checked
-    through that open handle, so a swap after the realpath check is caught."""
+    through that open handle, so a swap after the realpath check is caught. image=False: any
+    kind of file (mime None), for a file an agent sent. sent: secret-looking paths are refused,
+    the path as written and where it really is."""
     real = os.path.realpath(path)
     if not under(real, roots) or under(real, exclude if exclude is not None else _excluded()):
         raise ImageError(404, "not an image this session made")
+    if sent and (secret_looking(path) or secret_looking(real)):
+        raise ImageError(403, "not a file that can be shown")
     try:
         fd = os.open(real, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
     except OSError:
@@ -338,7 +509,7 @@ def validate_local(path: str, roots: list[str], exclude: list[str] | None = None
     if len(data) > MAX_BYTES:
         raise ImageError(413, "image is larger than 25 MB")
     mime = sniff(data[:32])
-    if not mime:
+    if not mime and image:
         raise ImageError(415, "not an image")
     out = {"real": real, "mime": mime, "size": st.st_size, "mtime_ns": st.st_mtime_ns}
     if read_all:
@@ -361,7 +532,10 @@ class Registry:
         return base64.urlsafe_b64encode(d[:18]).decode().rstrip("=")
 
     def add(self, sid: str, entry: dict) -> str:
-        tok = self.token(sid, f"{entry.get('machine') or ''}\x00{entry['kind']}\x00{entry['path']}")
+        key = f"{entry.get('machine') or ''}\x00{entry['kind']}\x00{entry['path']}"
+        if entry.get("sent"):  # its own token: a sent file keeps its wider roots
+            key += "\x00sent"
+        tok = self.token(sid, key)
         m = self.by_sid.get(sid)
         if m is None:
             m = self.by_sid[sid] = OrderedDict()
@@ -390,6 +564,61 @@ def _image_row(sid: str, tok: str, entry: dict) -> dict:
     if entry.get("machine"):
         row["machine"] = entry["machine"]
     return row
+
+
+def _file_row(sid: str, tok: str, entry: dict) -> dict:
+    row = {"token": tok, "name": entry["name"], "path": entry.get("display"),
+           "url": f"api/sessions/{sid}/images/{tok}?v=file"}
+    if entry.get("machine"):
+        row["machine"] = entry["machine"]
+    return row
+
+
+def _sent_roots(ctx: dict) -> list[str]:
+    """Where a sent file may be: the home folder of its Mac and the temp roots."""
+    if ctx.get("target"):
+        home = ctx.get("home")
+        return [r for r in [home, *TEMP_ROOTS] if r and "\n" not in r and "\t" not in r and _deep_enough(r)]
+    return local_roots(None, [ctx.get("home") or str(Path.home())])
+
+
+def sent_group(ctx: dict, call: dict) -> dict | None:
+    """One send (sent_call) -> {call, caption, draft, via, images, files}, each file registered
+    under ctx["sid"] by an opaque token. Nothing is read here (every rule is checked when it is
+    served); a file on this Mac that is plainly not there or not allowed is left out now."""
+    sid = ctx["sid"]
+    remote = bool(ctx.get("target"))
+    roots = _sent_roots(ctx)
+    excl = [] if remote else _excluded()
+    imgs: list[dict] = []
+    files: list[dict] = []
+    seen: set[str] = set()
+    for raw in call.get("files") or []:
+        p = resolve_any(raw, ctx.get("cwd"), ctx.get("home") or (None if remote else str(Path.home())))
+        if not p or p in seen or secret_looking(p):
+            continue
+        seen.add(p)
+        if not remote:
+            real = os.path.realpath(p)
+            if not under(real, roots) or under(real, excl) or secret_looking(real) or not os.path.isfile(real):
+                log.info("sent file left out: %s (not an allowed file)", posixpath.basename(p))
+                continue
+        is_image = bool(_EXT_END.search(p))
+        entry = {"kind": "remote" if remote else "local", "path": p, "display": p,
+                 "name": posixpath.basename(p), "mime": None, "machine": ctx.get("machine") if remote else None,
+                 "roots": roots, "sent": True, "as": "image" if is_image else "file"}
+        if remote:
+            entry["target"] = ctx["target"]
+        tok = REGISTRY.add(sid, entry)
+        (imgs if is_image else files).append(_image_row(sid, tok, entry) if is_image else _file_row(sid, tok, entry))
+    if not imgs and not files:
+        return None
+    out = {"call": call.get("id") or "", "via": call.get("via") or "send", "images": imgs, "files": files}
+    if call.get("caption"):
+        out["caption"] = call["caption"]
+    if call.get("draft"):
+        out["draft"] = True
+    return out
 
 
 # ---------- cache ---------------------------------------------------------------------------
@@ -502,16 +731,18 @@ def _remote_roots(ctx: dict) -> list[str]:
     return [r for r in [ctx.get("cwd"), *TEMP_ROOTS] if r and "\n" not in r and "\t" not in r]
 
 
-def check_script(paths: list[str], roots: list[str]) -> str:
+def check_script(paths: list[str], roots: list[str], head: bool = True) -> str:
     """zsh, run on the other Mac: each root's realpath, then each path's realpath, size and
-    first bytes (for files that exist as regular files)."""
+    first bytes (for files that exist as regular files). head=False: no byte of the file is
+    read (a sent file, whose real path is judged here first)."""
     q = " ".join(shlex.quote(p) for p in paths)
     rq = " ".join(shlex.quote(r) for r in roots)
+    peek = "h=$(head -c 32 \"$r\" | od -An -tx1 | tr -d ' \\n'); " if head else "h=; "
     return ("T=$'\\t'; "
             f"for d in {rq}; do print -r -- \"@@R${{T}}$d${{T}}${{d:A}}\"; done; "
             f"for p in {q}; do r=${{p:A}}; "
             "if [[ -f $r ]]; then s=$(wc -c < \"$r\" | tr -d ' '); "
-            "h=$(head -c 32 \"$r\" | od -An -tx1 | tr -d ' \\n'); "
+            + peek +
             "print -r -- \"@@F${T}$p${T}$r${T}$s${T}$h\"; "
             "else print -r -- \"@@F${T}$p${T}-\"; fi; done")
 
@@ -530,13 +761,9 @@ def fetch_script(path: str, roots: list[str], cap: int = MAX_BYTES) -> str:
             f"print -r -- \"@@OK${{T}}$r${{T}}$s\"; head -c {int(cap)} \"$r\"")
 
 
-async def _remote_check(ctx: dict, paths: list[str]) -> dict[str, dict]:
-    """{path: {real, mime, size, roots}} for the paths that pass every rule on the other Mac."""
-    if not paths or not ctx.get("target"):
-        return {}
-    roots = _remote_roots(ctx)
-    rc, out = await _ssh_bytes(ctx["target"], check_script(paths, roots), timeout=15)
-    text = out.decode("utf-8", "replace")
+def parse_check(text: str, image: bool = True) -> dict[str, dict]:
+    """check_script's answer: {path: {real, mime, size, roots}} for regular files under a root
+    (resolved there), <= MAX_BYTES, and (image) an image by its first bytes."""
     real_roots: list[str] = []
     found: dict[str, dict] = {}
     for line in text.splitlines():
@@ -550,8 +777,18 @@ async def _remote_check(ctx: dict, paths: list[str]) -> dict[str, dict]:
                 mime = sniff(bytes.fromhex(head))
             except ValueError:
                 continue
-            if mime and 0 < n <= MAX_BYTES and under(real, real_roots):
+            if (mime or not image) and 0 < n <= MAX_BYTES and under(real, real_roots):
                 found[p] = {"real": real, "mime": mime, "size": n, "roots": list(real_roots)}
+    return found
+
+
+async def _remote_check(ctx: dict, paths: list[str]) -> dict[str, dict]:
+    """{path: {real, mime, size, roots}} for the paths that pass every rule on the other Mac."""
+    if not paths or not ctx.get("target"):
+        return {}
+    roots = _remote_roots(ctx)
+    rc, out = await _ssh_bytes(ctx["target"], check_script(paths, roots), timeout=15)
+    found = parse_check(out.decode("utf-8", "replace"))
     if rc != 0 and not found:
         log.info("image check on %s failed (exit %s)", ctx.get("machine"), rc)
     return found
@@ -690,10 +927,14 @@ def history_turns(records: list[dict]) -> list[dict]:
 
     def close():
         nonlocal cur
-        if cur is not None and cur["anchor"]:
+        if cur is not None:
             refs = col.pop()
-            if refs:
-                cur["refs"] = refs
+            for snt in cur["sent"]:
+                if snt["anchor"] is None:  # nothing written in the turn: the pictures stand alone
+                    snt["anchor"], snt["at"] = snt["call"].get("ts"), "alone"
+            cur["sent"] = [x for x in cur["sent"] if x["anchor"]]
+            cur["refs"] = refs if cur["anchor"] else []
+            if cur["refs"] or cur["sent"]:
                 turns.append(cur)
         col.reset()
         cur = None
@@ -711,16 +952,47 @@ def history_turns(records: list[dict]) -> list[dict]:
         if typ not in ("user", "assistant") or rec.get("isSidechain"):
             continue
         if cur is None:
-            cur = {"anchor": None, "mid": None, "first": rec.get("timestamp"), "last": None}
+            cur = {"anchor": None, "mid": None, "first": rec.get("timestamp"), "last": None, "sent": []}
         col.feed(rec)
+        for call in col.take_sent():
+            # Where it was sent: at the top of the reply written after it (the page draws each
+            # message as a bubble, so it sits between the words before and after it).
+            cur["sent"].append({"call": call, "anchor": None, "at": "top"})
         cur["last"] = rec.get("timestamp") or cur["last"]
         item = parse_record(rec)
         if item and item["role"] == "assistant":
             if item["mid"] is None or item["mid"] != cur["mid"]:
                 cur["mid"] = item["mid"]
                 cur["anchor"] = item["ts"]
+                for snt in cur["sent"]:
+                    if snt["anchor"] is None:
+                        snt["anchor"] = item["ts"]
     close()
     return turns
+
+
+def _place_sent(items: list[dict], ctx: dict, turns: list[dict]) -> None:
+    """Files sent in these turns -> "sent" on the reply item they were sent with (in place), or
+    a reply item of their own (no text) when the turn wrote nothing."""
+    first = min((i.get("ts") or "") for i in items if i.get("ts")) if any(i.get("ts") for i in items) else ""
+    for t in turns:
+        for snt in t.get("sent") or []:
+            group = sent_group(ctx, snt["call"])
+            if group is None:
+                continue
+            group["at"] = "top"
+            target = None
+            if snt["at"] != "alone":
+                target = next((it for it in reversed(items)
+                               if it.get("role") == "assistant" and it.get("ts") == snt["anchor"]), None)
+            if target is None:
+                ts = snt["call"].get("ts") or snt["anchor"]
+                if not ts or ts < first:
+                    continue  # before the history asked for
+                target = {"role": "assistant", "text": "", "ts": ts, "mid": None}
+                at = next((k for k, it in enumerate(items) if (it.get("ts") or "") > ts), len(items))
+                items.insert(at, target)
+            target.setdefault("sent", []).append(group)
 
 
 async def annotate_history(items: list[dict], path: Path, ctx: dict) -> list[dict]:
@@ -735,6 +1007,7 @@ async def annotate_history(items: list[dict], path: Path, ctx: dict) -> list[dic
         turns = history_turns(records)
         if not turns:
             return items
+        _place_sent(items, ctx, turns)
         rows = await resolve_groups(ctx, [t["refs"] for t in turns])
         for t, imgs in zip(turns, rows):
             if not imgs:
@@ -766,7 +1039,8 @@ async def _source(entry: dict) -> tuple[Path, str]:
     copied through the checked handle first, so sips never reads a path that could change."""
     kind = entry["kind"]
     if kind == "local":
-        info = await asyncio.to_thread(validate_local, entry["path"], entry["roots"], None, True)
+        info = await asyncio.to_thread(validate_local, entry["path"], entry["roots"], None, True, True,
+                                       bool(entry.get("sent")))
         key = hashlib.sha256(f"{info['real']}\x00{info['mtime_ns']}\x00{info['size']}".encode()).hexdigest()[:32]
         p = _cache("src") / f"{key}.{info['mime'].split('/')[1]}"
         if not p.exists():
@@ -787,16 +1061,35 @@ async def _source(entry: dict) -> tuple[Path, str]:
     raise ImageError(404, "unknown")
 
 
+async def _sent_remote_real(entry: dict) -> tuple[str, list[str]]:
+    """A sent file on another Mac: where it really is and the roots it is under, checked there
+    before any byte is copied (a secret-looking real path is refused here, never fetched)."""
+    rc, out = await _ssh_bytes(entry["target"], check_script([entry["path"]], entry["roots"], head=False), timeout=15)
+    got = parse_check(out.decode("utf-8", "replace"), image=False).get(entry["path"])
+    if not got:
+        if rc != 0:
+            raise ImageError(502, f"Image on {entry['machine']} could not be loaded")
+        raise ImageError(404, "not a file that can be shown")
+    if secret_looking(got["real"]):
+        raise ImageError(403, "not a file that can be shown")
+    return got["real"], got["roots"]
+
+
 async def _fetch_remote(entry: dict) -> tuple[Path, str]:
+    """(cached copy, mime) of a file on another Mac. mime is "" for a sent non-image file."""
+    any_kind = entry.get("as") == "file"
     key = hashlib.sha256(f"{entry['machine']}\x00{entry['path']}".encode()).hexdigest()[:32]
     d = _cache("remote")
     for old in d.glob(f"{key}.*"):
         if not old.name.endswith(".part") and time.time() - old.stat().st_mtime < REMOTE_FRESH_S:
             with open(old, "rb") as f:
                 mime = sniff(f.read(32))
-            if mime:
-                return old, mime
-    rc, out = await _ssh_bytes(entry["target"], fetch_script(entry["path"], entry["roots"]))
+            if mime or (any_kind and old.suffix == ".bin"):
+                return old, mime or ""
+    want, roots = entry["path"], entry["roots"]
+    if entry.get("sent"):
+        want, roots = await _sent_remote_real(entry)
+    rc, out = await _ssh_bytes(entry["target"], fetch_script(want, roots))
     nl = out.find(b"\n")
     head = out[:nl].decode("utf-8", "replace").split("\t") if nl >= 0 else []
     if not head or head[0] != "@@OK" or len(head) != 3:
@@ -806,16 +1099,16 @@ async def _fetch_remote(entry: dict) -> tuple[Path, str]:
         raise ImageError(502, f"Image on {entry['machine']} could not be loaded")
     real, size = head[1], head[2]
     data = out[nl + 1:]
-    if real != entry["path"] or not under(real, entry["roots"]) or not size.isdigit() \
+    if real != want or not under(real, roots) or not size.isdigit() \
             or int(size) != len(data) or len(data) > MAX_BYTES:
         raise ImageError(502, f"Image on {entry['machine']} could not be loaded")
     mime = sniff(data[:32])
-    if not mime:
+    if not mime and not any_kind:
         raise ImageError(415, "not an image")
-    p = d / f"{key}.{mime.split('/')[1]}"
+    p = d / f"{key}.{mime.split('/')[1] if mime else 'bin'}"
     await asyncio.to_thread(_write_atomic, p, data)
     prune_cache()
-    return p, mime
+    return p, mime or ""
 
 
 async def render(entry: dict, variant: str) -> tuple[bytes, str]:
@@ -854,16 +1147,58 @@ async def render(entry: dict, variant: str) -> tuple[bytes, str]:
     return data, ctype
 
 
-async def serve(sid: str, token: str, variant: str = "thumb"):
-    """The HTTP answer for GET /api/sessions/{sid}/images/{token}."""
+# A sent file that is not an image: served as itself only for a few plain kinds (shown by the
+# phone), everything else as a download. Never HTML, SVG or script inline.
+_FILE_TYPES = {".pdf": ("application/pdf", True), ".txt": ("text/plain; charset=utf-8", True),
+               ".md": ("text/plain; charset=utf-8", True), ".csv": ("text/plain; charset=utf-8", True),
+               ".log": ("text/plain; charset=utf-8", True), ".json": ("text/plain; charset=utf-8", True),
+               ".mp4": ("video/mp4", True), ".m4v": ("video/mp4", True), ".mov": ("video/quicktime", True),
+               ".mp3": ("audio/mpeg", True), ".m4a": ("audio/mp4", True), ".wav": ("audio/wav", True)}
+
+
+def file_type(name: str) -> tuple[str, str]:
+    """(content type, Content-Disposition) for a sent file by its name."""
+    ext = posixpath.splitext(name.lower())[1]
+    ctype, inline = _FILE_TYPES.get(ext, ("application/octet-stream", False))
+    safe = re.sub(r"[^\w.+-]", "_", name)[:120] or "file"
+    from urllib.parse import quote
+    disp = f"{'inline' if inline else 'attachment'}; filename=\"{safe}\"; filename*=UTF-8''{quote(name[:200])}"
+    return ctype, disp
+
+
+async def read_file(entry: dict) -> bytes:
+    """A sent non-image file's bytes, every rule checked again now."""
+    if entry["kind"] == "local":
+        info = await asyncio.to_thread(validate_local, entry["path"], entry["roots"], None, True, False, True)
+        return info["data"]
+    if entry["kind"] == "remote":
+        p, _ = await _fetch_remote(entry)
+        return await asyncio.to_thread(p.read_bytes)
+    raise ImageError(404, "unknown")
+
+
+async def serve(sid: str, token: str, variant: str = "thumb", who: str = ""):
+    """The HTTP answer for GET /api/sessions/{sid}/images/{token}. v=thumb|full for an image,
+    v=file for a file an agent sent that is not one. Every serve is logged (who, session, file
+    name, size), never what is in it."""
     from fastapi.responses import JSONResponse, Response
     hdr = {"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox"}
     entry = REGISTRY.get(sid, token)
     if entry is None:
         return JSONResponse({"detail": "unknown image"}, status_code=404, headers=hdr)
+    as_file = entry.get("as") == "file"
+    if as_file != (variant == "file"):
+        return JSONResponse({"detail": "unknown image"}, status_code=404, headers=hdr)
     try:
-        data, ctype = await render(entry, "full" if variant == "full" else "thumb")
+        if as_file:
+            data = await read_file(entry)
+            ctype, disp = file_type(entry["name"])
+        else:
+            data, ctype = await render(entry, "full" if variant == "full" else "thumb")
+            disp = "inline"
     except ImageError as e:
+        log.info("serve refused %s", json.dumps({"who": who, "sid": sid[:8], "name": entry["name"][:80],
+                                                  "v": variant, "status": e.status}))
         body = {"detail": str(e)}
         if entry.get("machine"):
             body["machine"] = entry["machine"]
@@ -871,5 +1206,10 @@ async def serve(sid: str, token: str, variant: str = "thumb"):
     except OSError as e:
         log.warning("image %s: %r", token, e)
         return JSONResponse({"detail": "could not read the image"}, status_code=404, headers=hdr)
+    log.info("serve %s", json.dumps({"who": who, "sid": sid[:8], "name": entry["name"][:80], "v": variant,
+                                     "bytes": len(data), "sent": bool(entry.get("sent")),
+                                     "machine": entry.get("machine") or ""}))
+    if ctype == "application/pdf":
+        hdr.pop("Content-Security-Policy")  # a sandboxed PDF does not open in the browser's viewer
     return Response(content=data, media_type=ctype,
-                    headers={**hdr, "Cache-Control": "private, max-age=3600", "Content-Disposition": "inline"})
+                    headers={**hdr, "Cache-Control": "private, max-age=3600", "Content-Disposition": disp})

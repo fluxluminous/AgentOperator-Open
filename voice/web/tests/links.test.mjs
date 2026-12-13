@@ -26,8 +26,8 @@ let passed = 0;
 function test(name, fn) { fn(); passed++; console.log(`ok - ${name}`); }
 
 test("bare URL in a reply", () => {
-  assert.equal(md("See https://www.example.org/maps/B00EXAMPLE for it"),
-    '<p>See <a href="https://www.example.org/maps/B00EXAMPLE">https://www.example.org/maps/B00EXAMPLE</a> for it</p>');
+  assert.equal(md("See https://www.amazon.com/dp/B00EXAMPLE for it"),
+    '<p>See <a href="https://www.amazon.com/dp/B00EXAMPLE">https://www.amazon.com/dp/B00EXAMPLE</a> for it</p>');
 });
 
 test("trailing punctuation stays outside the link", () => {
@@ -51,17 +51,17 @@ test("long query strings stay whole", () => {
 });
 
 test("markdown link [text](url)", () => {
-  assert.equal(md("Read [the trail map](https://www.example.org/maps/B00EXAMPLE) today"),
-    '<p>Read <a href="https://www.example.org/maps/B00EXAMPLE">the trail map</a> today</p>');
+  assert.equal(md("Buy [the cable](https://www.amazon.com/dp/B00EXAMPLE) today"),
+    '<p>Buy <a href="https://www.amazon.com/dp/B00EXAMPLE">the cable<span> (https://www.amazon.com/dp/B00EXAMPLE)</span></a> today</p>');
   assert.equal(md('[Wiki](https://en.wikipedia.org/wiki/Foo_(bar) "title")'),
-    '<p><a href="https://en.wikipedia.org/wiki/Foo_(bar)">Wiki</a></p>');
-  // the label keeps its formatting but is never a second link
-  assert.equal(md("[**https://a.com**](https://b.com)"), '<p><a href="https://b.com/"><strong>https://a.com</strong></a></p>');
+    '<p><a href="https://en.wikipedia.org/wiki/Foo_(bar)">Wiki<span> (https://en.wikipedia.org/wiki/Foo_(bar))</span></a></p>');
+  // the label keeps its formatting but is never a second link, and never hides the real target
+  assert.equal(md("[**https://a.com**](https://b.com)"), '<p><a href="https://b.com/"><strong>https://a.com</strong><span> (https://b.com)</span></a></p>');
 });
 
 test("links inside list items, bold and tables", () => {
   assert.equal(md("- one https://a.com/x\n- [two](https://b.com)"),
-    '<ul><li>one <a href="https://a.com/x">https://a.com/x</a></li><li><a href="https://b.com/">two</a></li></ul>');
+    '<ul><li>one <a href="https://a.com/x">https://a.com/x</a></li><li><a href="https://b.com/">two<span> (https://b.com)</span></a></li></ul>');
   assert.equal(md("**see https://a.com**"), '<p><strong>see <a href="https://a.com/">https://a.com</a></strong></p>');
   assert.match(md("| a | b |\n|---|---|\n| x | https://a.com |"), /<td><a href="https:\/\/a.com\/">https:\/\/a.com<\/a><\/td>/);
 });
@@ -83,18 +83,18 @@ test("bad schemes are never links", () => {
   for (const bad of ["javascript:alert(1)", "JavaScript:alert(1)", "data:text/html,x", "file:///etc/passwd", "https://", "http:// x", "mailto:", "//evil.com", "vbscript:x"]) {
     assert.equal(safeHref(bad), null, bad);
   }
-  assert.equal(safeHref("mailto:owner@example.com"), "mailto:owner@example.com");
+  assert.equal(safeHref("mailto:casey@example.com"), "mailto:casey@example.com");
   assert.equal(plain("write mailto:a@b.co."), 'write <a href="mailto:a@b.co">mailto:a@b.co</a>.');
 });
 
 test("escaping: nothing in the text becomes markup", () => {
-  assert.equal(md('[<img src=x onerror=alert(1)>](https://a.com)'), '<p><a href="https://a.com/">&lt;img src=x onerror=alert(1)></a></p>');
+  assert.equal(md('[<img src=x onerror=alert(1)>](https://a.com)'), '<p><a href="https://a.com/">&lt;img src=x onerror=alert(1)><span> (https://a.com)</span></a></p>');
   assert.equal(plain('https://a.com/"><script>alert(1)</script>'), '<a href="https://a.com/">https://a.com/</a>&quot;>&lt;script>alert(1)&lt;/script>');
   // a quote inside the href is percent-encoded by URL, never an attribute break
   assert.equal(safeHref("https://a.com/x\"y"), "https://a.com/x%22y");
 });
 
-test("The owner's own bubbles: plain text, links only", () => {
+test("Casey's own bubbles: plain text, links only", () => {
   assert.equal(plain("look **at** https://a.com/x and *this*"), 'look **at** <a href="https://a.com/x">https://a.com/x</a> and *this*');
   assert.equal(plain("no links here"), "no links here");
 });
@@ -110,21 +110,21 @@ test("bareOnly (replay sentence spans): same characters; the URL of a markdown l
 test("hasLink / hasMarkdown route a plain reply with a URL to the renderer", () => {
   assert.equal(hasLink("see https://a.com"), true);
   assert.equal(hasLink("http is a protocol"), false);
-  assert.equal(hasMarkdown("Here: https://www.example.org/maps/B00EXAMPLE"), true);
+  assert.equal(hasMarkdown("Here: https://www.amazon.com/dp/B00EXAMPLE"), true);
   assert.equal(hasMarkdown("Just a sentence."), false);
 });
 
 test("speech: label for markdown links, 'link to host' for bare URLs", () => {
-  assert.equal(speakLinks("Read [the trail map](https://www.example.org/maps/B00EXAMPLE) today."), "Read the trail map today.");
-  assert.equal(speakLinks("It is at https://www.example.org/maps/B00EXAMPLE."), "It is at link to example.org.");
+  assert.equal(speakLinks("Buy [the cable](https://www.amazon.com/dp/B00EXAMPLE) today."), "Buy the cable today.");
+  assert.equal(speakLinks("It is at https://www.amazon.com/dp/B00EXAMPLE."), "It is at link to amazon.com.");
   assert.equal(speakLinks("Mail mailto:a@b.co now"), "Mail email link to a@b.co now");
   assert.equal(speakLinks("run `x` now"), "run `x` now");
 });
 
 test("replay reads a URL as one phrase, not dot by dot", () => {
-  const t = "Here it is: https://www.example.org/maps/B00EXAMPLE. Want more?";
-  assert.deepEqual(splitSentences(t).map((s) => s.text), ["Here it is: https://www.example.org/maps/B00EXAMPLE.", "Want more?"]);
-  assert.deepEqual(planFrom([t]).map((p) => p.text), ["Here it is: link to example.org.", "Want more?"]);
+  const t = "Here it is: https://www.amazon.com/dp/B00EXAMPLE. Want more?";
+  assert.deepEqual(splitSentences(t).map((s) => s.text), ["Here it is: https://www.amazon.com/dp/B00EXAMPLE.", "Want more?"]);
+  assert.deepEqual(planFrom([t]).map((p) => p.text), ["Here it is: link to amazon.com.", "Want more?"]);
   assert.deepEqual(splitSentences("Version 3.5 shipped. Next.").map((s) => s.text), ["Version 3.5 shipped.", "Next."]);
 });
 
@@ -154,6 +154,62 @@ test("openExternal: the Mac shell's opener answering false (or failing) falls ba
   assert.equal(openExternal("file:///etc/passwd", mac(Promise.resolve(true)), onFail), false);
   await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(failed, ["https://a.com/no", "mailto:x@y.com"]);
+});
+
+// ---- Dec 8, 2026: [the owner's words, omitted] (links-2026-12-08) ----
+test("a markdown link whose label is its own address shows it once", () => {
+  assert.equal(md("[example.com](https://example.com)"), '<p><a href="https://example.com/">example.com</a></p>');
+  assert.equal(md("[https://a.com/x](https://a.com/x)"), '<p><a href="https://a.com/x">https://a.com/x</a></p>');
+  assert.equal(plain("[docs](https://a.com/d)"), '<a href="https://a.com/d">docs<span> (https://a.com/d)</span></a>');
+});
+
+test("www. addresses are links (opened as https); bare words, domains and paths are not", () => {
+  assert.equal(md("Try www.amazon.com/dp/B0D."), '<p>Try <a href="https://www.amazon.com/dp/B0D">www.amazon.com/dp/B0D</a>.</p>');
+  assert.equal(plain("(www.example.com)"), '(<a href="https://www.example.com/">www.example.com</a>)');
+  for (const t of ["see example.com now", "open ~/code/x.js", "edit voice/web/app.js", "the www folder", "www.", "foo.www.bar.com", "file:///etc/passwd"]) {
+    assert.equal(plain(t), esc(t), t);
+    assert.equal(md(t), `<p>${esc(t)}</p>`, t);
+  }
+  assert.equal(hasLink("go to www.example.com"), true);
+  assert.equal(hasLink("www is a word"), false);
+  // speech is untouched: speakLinks leaves a www address for speechnoise.js, exactly as before
+  assert.equal(speakLinks("go to www.example.com/a now"), "go to www.example.com/a now");
+});
+
+test("javascript:, data: and other schemes never become links, also as markdown", () => {
+  for (const t of ["[x](javascript:alert(1))", "[x](data:text/html,hi)", "javascript:alert(1)", "data:text/html;base64,PHNjcmlwdD4=", "[x](JaVaScRiPt:alert(1))", "[x](vbscript:x)"]) {
+    assert.ok(!/<a /.test(md(t)), t);
+    assert.ok(!/<a /.test(plain(t)), t);
+  }
+});
+
+test("HTML in reply text stays text", () => {
+  const t = '<img src=x onerror=alert(1)> https://a.com/"><script>x</script>';
+  const out = md(t);
+  assert.ok(!/<img|<script/.test(out), out);
+  assert.ok(out.includes('<a href="https://a.com/">https://a.com/</a>'), out);
+});
+
+test("a very long URL stays one whole link, its text the full address", () => {
+  const u = `https://example.com/${"a1b2c3/".repeat(120)}end?x=${"9".repeat(300)}`;
+  assert.equal(plain(`at ${u}.`), `at <a href="${u}">${u}</a>.`);
+});
+
+test("two URLs in one sentence: two links, the words between stay text", () => {
+  assert.equal(md("Compare https://a.com/x and https://b.org/y, then decide."),
+    '<p>Compare <a href="https://a.com/x">https://a.com/x</a> and <a href="https://b.org/y">https://b.org/y</a>, then decide.</p>');
+});
+
+test("a URL split across streamed chunks: the bubble's full text renders it as one link", () => {
+  // A streaming reply is drawn again from its whole text on every chunk (app.js setBubbleText).
+  const chunks = ["The page is https://exa", "mple.com/docs/inst", "all. Next step."];
+  let shown = "";
+  let last = "";
+  for (const c of chunks) {
+    shown += c;
+    last = md(shown);
+  }
+  assert.equal(last, '<p>The page is <a href="https://example.com/docs/install">https://example.com/docs/install</a>. Next step.</p>');
 });
 
 console.log(`${passed} passed`);

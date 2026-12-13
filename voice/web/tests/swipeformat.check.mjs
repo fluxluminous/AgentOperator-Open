@@ -1,13 +1,14 @@
 // Headless check: swiping left and right through a reply while it is spoken never damages its
-// formatting (swipes during playback used to break it, tables most of all). A reply with a heading, bold words, a table, a list and a code
+// formatting. Casey, 2026-11-24: [the owner's words, omitted]
+//
+// . A reply with a heading, bold words, a table, a list and a code
 // block is played; several scrubs go ahead and back (across the table, and a quick back and
 // forth in one gesture). After each, during playback and when the reply ends, the rendered
 // message must be exactly what it was before playing, apart from the highlight marks.
 //   node web/tests/swipeformat.check.mjs
 // Needs Chrome and node 22. Silent: headless, --mute-audio, no microphone.
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -22,7 +23,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const profile = mkdtempSync(join(tmpdir(), "swipefmt-"));
+const profile = checkTemp("swipefmt");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${profile}`,
   "--autoplay-policy=no-user-gesture-required", "--mute-audio", "--window-size=393,852", "--no-first-run", "about:blank"], { stdio: "ignore" });
@@ -66,26 +67,26 @@ const ev = async (expr) => {
 
 const VOICE = "11111111-aaaa-4bbb-8ccc-000000000001";
 const REPLY = [
-  "## The morning bake list",
+  "## The garden plan",
   "",
-  "Here is the bake list for the back kitchen tomorrow. It has **three parts** and a short list.",
+  "Here is the plan for the garden this spring. It has **three parts** and a short list.",
   "",
-  "| Item | Trays | Oven |",
+  "| Plant | Water | Light |",
   "|---|---|---|",
-  "| Rye loaves | Four | Deck oven |",
-  "| Croissants | Six trays | Convection |",
-  "| Baguettes | Three | Deck |",
-  "| Scones | Two | Deck oven |",
+  "| Tomato | Daily | Full sun |",
+  "| Basil | Twice a week | Partial shade |",
+  "| Mint | Weekly | Shade |",
+  "| Rosemary | Rarely | Full sun |",
   "",
-  "- First, check the flour in the back kitchen.",
-  "- Second, shape the **rye loaves** before six.",
-  "- Third, glaze the *croissants* once they cool.",
+  "- First, buy the seeds this weekend.",
+  "- Second, water the **tomatoes** every morning.",
+  "- Third, pick the *basil* before it flowers.",
   "",
   "```bash",
-  "echo bake list ready",
+  "echo water the garden",
   "```",
   "",
-  "That is all for the list. The oven schedule is set. Tell me if you want more detail.",
+  "That is all for the plan. Enjoy the garden this year. Tell me if you want more detail.",
 ].join("\n");
 const history = [];
 for (let i = 1; i <= 3; i++) {
@@ -130,7 +131,7 @@ const shape = `(() => {
   const marks = c.querySelectorAll('mark.speaking').length;
   for (const m of c.querySelectorAll('mark.speaking')) m.replaceWith(...m.childNodes);
   c.normalize();
-  return { html: c.outerHTML, marks, raw: /\\|\\s*Item\\s*\\|/.test(b.textContent) };
+  return { html: c.outerHTML, marks, raw: /\\|\\s*Plant\\s*\\|/.test(b.textContent) };
 })()`;
 const lit = `(() => { const m = [...document.querySelectorAll('#transcript mark.speaking')]; return m.map((x) => x.textContent).join(' / ').slice(0, 60); })()`;
 
@@ -144,6 +145,7 @@ let cellsLit = 0;
 const seen = new Set();
 const drag = async (x0, y, dxs) => {
   await cdp("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x0, y }] });
+  await sleep(320); // held still a quarter of a second first: the scrub arms (scrubhold.js ARM_MS)
   for (const dx of dxs) {
     await cdp("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x0 + dx, y }] });
     await sleep(30);

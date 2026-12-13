@@ -1,9 +1,10 @@
-// cutoff.js: a recording cut off by something other than the user (the app went to the
+// cutoff.js: a recording cut off by something other than the owner (the app went to the
 // background, the phone locked, an audio interruption, the microphone stopped) is kept and
-// sent, marked, never dropped. Surviving such transitions, the lock screen included, is
-// critical, and a failed send keeps retrying. The page side is in app.js (cutCapture, deliverCut).
+// sent, marked, never dropped. The owner 2026-11-10: [the owner's words, omitted]
+// , and "If it fails to send
+// should keep trying to send." The page side is in app.js (cutCapture, deliverCut).
 
-/** What the agent sees after the owner's words: the message may stop mid-sentence. */
+/** What the agent sees after his words: the message may stop mid-sentence. */
 export const CUT_SUFFIX = " [recording cut off]";
 
 const LABELS = {
@@ -15,12 +16,12 @@ const LABELS = {
   "hold-lost": "cut off when the hold was interrupted",
 };
 
-/** The small plain marker on the owner's bubble. */
+/** The small plain marker on his bubble. */
 export function cutLabel(cause) {
   return LABELS[cause] || "cut off";
 }
 
-/** The owner's words as they are, then the plain suffix. */
+/** His words as they are, then the plain suffix. */
 export function cutAgentText(words) {
   return `${String(words || "").trim()}${CUT_SUFFIX}`;
 }
@@ -44,7 +45,7 @@ const RELEASE_CAUSES = new Set(["background", "closed", "focus-lost"]);
  *         interruption, a stopped mic). Otherwise only a press is cut (its finger is gone).
  *   hold.button: a Bluetooth button holds the press. It still holds when the app leaves the
  *         screen and its release still arrives, so leaving the app cuts it only when capture
- *         really stops (otherwise a button hold is sent half-said on a switch
+ *         really stops (the owner, 2026-11-22: his button hold was sent half-said when he switched
  *         to another app mid-sentence).
  * Returns "hold" | "seg" | "dict" | "release" (the press is not a hold yet, or was swiped:
  * the ordinary release handles it, as before) | null (nothing to keep).
@@ -67,8 +68,8 @@ export function cutChecksWake(it) {
   return Boolean(it && it.kind === "hold" && !it.prefix && it.relayFrom == null && !it.early);
 }
 
-// A cut hold that began "Hey <agent>" (otherwise a button hold cut by a tap is sent as text
-// to the session on screen). Within this long of the cut it is the wake
+// A cut hold that began "Hey <agent>" (the owner, 2026-11-12: at 13:41 his button hold [the owner's words, omitted]
+// was cut by a tap and sent as text to OperatorLab). Within this long of the cut it is the wake
 // it would have been on release; later (a retry after a reload, the network back) only the words
 // after the name go to that agent, with no switch.
 export const CUT_WAKE_FRESH_MS = 30000;

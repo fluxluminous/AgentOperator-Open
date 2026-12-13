@@ -19,7 +19,7 @@ import outputs_sync as osync  # noqa: E402
 
 FAKE_SSH = """#!/bin/sh
 echo "$*" >> "{log}"
-[ -f "{down}" ] && {{ echo "ssh: connect to host workmac port 22: Operation timed out" >&2; exit 255; }}
+[ -f "{down}" ] && {{ echo "ssh: connect to host bluemac port 22: Operation timed out" >&2; exit 255; }}
 while [ $# -gt 0 ]; do case "$1" in -o|-l|-p|-i) shift 2;; -*) shift;; *) shift; break;; esac; done
 cd "{home}" && exec /bin/sh -c "$*"
 """
@@ -39,7 +39,7 @@ def env(tmp_path):
     ssh.write_text(FAKE_SSH.format(log=tmp_path / "ssh.log", down=tmp_path / "DOWN", home=home))
     ssh.chmod(0o755)
     cfg = {
-        "enabled": True, "remote_host": "workmac", "ssh": str(ssh),
+        "enabled": True, "remote_host": "bluemac", "ssh": str(ssh),
         "remote_base": "~/Library/CloudStorage/GoogleDrive-x/My Drive/Agent Outputs",
         "source_root": str(root), "max_file_mb": 1, "timeout_s": 60,
     }
@@ -151,14 +151,14 @@ def test_scan_skips_and_reasons(env):
 
 
 def test_scan_root_agents_loose_files_and_repo_agent(env):
-    put(env.root, "AtlasBot/a.md")
+    put(env.root, "DeskBot/a.md")
     put(env.root, "Repoish/.git/HEAD")
     put(env.root, "Repoish/b.md")
     put(env.root, "loose.md")
     os.symlink(env.tmp, env.root / "Linked")
     agents, files, skipped, loose = osync.scan_root(str(env.root), 1 << 20)
-    assert agents == ["AtlasBot", "Operator", "Repoish"]
-    assert [f[0] for f in files] == ["AtlasBot/a.md"]
+    assert agents == ["DeskBot", "Operator", "Repoish"]
+    assert [f[0] for f in files] == ["DeskBot/a.md"]
     why = dict(skipped)
     assert why["Repoish/"] == "source is a code repo (holds .git)"
     assert why[".README.txt"] == "dotfile" and why["Linked"] == "symlink (not followed)"
@@ -307,7 +307,7 @@ def test_his_edit_is_kept_and_new_version_written_beside(env, edit):
     env.run()
     mine = env.dest / "plan.md"
     if edit == "size":
-        mine.write_text("owner rewrote this on workmac")
+        mine.write_text("casey rewrote this on bluemac")
     else:
         mine.write_text("agent V1")                 # same size, different bytes
         os.utime(mine, (T0 + 100, T0 + 100))
@@ -321,14 +321,14 @@ def test_his_edit_is_kept_and_new_version_written_beside(env, edit):
     led = env.led()
     assert led["files"]["Operator/plan.md"]["dest"] == f"Operator/plan (agent update {DAY}).md"
     assert led["beside_count"] == 1
-    assert f"wrote beside Operator/plan (agent update {DAY}).md (their edit kept" in env.log.read_text()
+    assert f"wrote beside Operator/plan (agent update {DAY}).md (his edit kept" in env.log.read_text()
     # the agent changes it again: the beside copy (untouched) is replaced in place
     put(env.src, "plan.md", "agent v3", mtime=T0 + 120)
     env.run()
     assert beside.read_text() == "agent v3" and mine.read_bytes() == his
     assert len(env.files()) == 2
     _, out = env.run("--status")
-    assert "written beside (their edit kept, or a different file already there): 1" in out
+    assert "written beside (his edit kept, or a different file already there): 1" in out
 
 
 def test_changed_source_after_he_deleted_it_is_written_at_the_same_name(env):
@@ -383,7 +383,7 @@ def test_lost_or_corrupt_ledger_never_overwrites(env, damage):
     # same version already there: recorded, not copied again, no beside copy
     assert (env.dest / "same.md").read_text() == "sent before"
     assert not (env.dest / f"same (agent update {DAY}).md").exists()
-    # the owner's edit: untouched, ours beside it
+    # his edit: untouched, ours beside it
     assert (env.dest / "edited.md").read_text() == "his edit"
     assert (env.dest / f"edited (agent update {DAY}).md").read_text() == "sent before"
     led = env.led()
@@ -423,14 +423,14 @@ def test_transfer_done_but_not_recorded_is_adopted_not_duplicated(env):
 
 def test_new_agent_folder_is_picked_up_and_root_files_ignored(env):
     put(env.root, "loose in root.md", "x")
-    put(env.root, "NotesBot/first.md", "hi", mtime=T0)
+    put(env.root, "NewBot/first.md", "hi", mtime=T0)
     env.run()
-    assert (env.base / "NotesBot" / "first.md").read_text() == "hi"
+    assert (env.base / "NewBot" / "first.md").read_text() == "hi"
     assert not (env.base / "loose in root.md").exists()
     assert not (env.base / ".README.txt").exists()
     _, out = env.run("--status")
     assert "ignored (directly in the root, not in an agent folder): loose in root.md" in out
-    assert "agents: NotesBot, Operator" in out
+    assert "agents: NewBot, Operator" in out
 
 
 def test_exclusions_and_size_cap_enforced(env):
@@ -549,7 +549,7 @@ def test_local_dry_run_lists_actions_without_contacting(env):
     rc, out = env.run("--local-dry-run")
     assert rc == 0
     assert "send new (written beside if a file is already at that name)  Operator/a b.md" in out
-    assert "send changed (replace in place, or write beside if the owner edited it)  Operator/sent.md" in out
+    assert "send changed (replace in place, or write beside if he edited it)  Operator/sent.md" in out
     assert "skip (excluded: dotfile)  .README.txt" in out
     assert "skip (excluded: secret-looking name)  Operator/.env" in out
     assert "hello" not in out
@@ -571,7 +571,7 @@ def test_remote_dry_run_reports_exact_actions_and_copies_nothing(env):
     assert rc == 0
     assert "skip (already sent)  Operator/same.md" in out
     assert "replace in place  Operator/untouched.md" in out
-    assert f"write beside (their edit kept)  Operator/edited.md  ->  Operator/edited (agent update {DAY}).md" in out
+    assert f"write beside (his edit kept)  Operator/edited.md  ->  Operator/edited (agent update {DAY}).md" in out
     assert "send new  Operator/new.md" in out
     assert {f: (env.base / f).read_bytes() for f in env.files()} == snapshot
     assert env.ledger.read_text() == led_before

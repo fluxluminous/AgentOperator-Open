@@ -1,6 +1,6 @@
 // Run: node voice/web/tests/clipbudget.test.mjs
-// The time budget for a clip at the head of the queue (audio.js CLIP_BUDGET; the status
-// must never stay stuck on "getting audio"): a slow clip is reported, asked
+// The time budget for a clip at the head of the queue (audio.js CLIP_BUDGET, 2026-11-12, Casey:
+// "the text says 'getting audio', and then just stays stuck there"): a slow clip is reported, asked
 // once more alongside the first ask, then given up (unheard, ESLOW) so the next sentence plays;
 // two given up in a row drop the rest; paused time does not count. Budgets are scaled down.
 import assert from "node:assert/strict";
@@ -159,7 +159,7 @@ await test("a flush while waiting ends the wait at once, nothing is reported", a
   assert.deepEqual(log.slow, ["A.:slow"]);
 });
 
-await test("a clip whose audio never came is marked failed (the link dropped); one he skipped is not", async () => {
+await test("a clip whose audio never came is marked failed (the link dropped); one he skipped is not (2026-11-13)", async () => {
   const failed = [];
   const { q, log } = setup((t) => (t === "B." ? Infinity : 5));
   const done0 = q.onDone;
@@ -195,7 +195,7 @@ await test("prefetch ahead within a small budget of words: always the next two, 
 });
 
 await test("a reply after the queue went quiet asks for its first clip alone, the rest once it sounds", async () => {
-  // the phone voice makes clips side by side, so asking for four sentences at the
+  // 2026-11-28: the phone voice makes clips side by side, so asking for four sentences at the
   // start of a reply made the first one two to three times slower to arrive. Only a flush used
   // to start a run cold; a queue that ran dry kept fetching four at once.
   const asks = [];

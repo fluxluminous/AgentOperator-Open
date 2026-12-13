@@ -19,9 +19,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import fleet  # noqa: E402
 import handoff  # noqa: E402
 
-# The block exactly as announced to the fleet. Never reword it.
+# The block exactly as announced to the fleet (2026-11-28), plus the announcement after a clear
+# (2026-12-07, F-085). Reword it only on Casey's word, and keep each bullet's opening words so an
+# older copy in an agent's CLAUDE.md is still recognized and updated in place.
 ANNOUNCED = """## Session handoff (fleet standard)
-- On a fresh start or after a clear, read `HANDOFF.md` in this folder before anything else. If it says `Status: PENDING`, first change that line to `Status: TAKEN <date and time>`, then follow it: with `Start: NOW` do its Next action at once; with `Start: WAIT_FOR_OWNER` tell the owner in one sentence what is waiting.
+- On a fresh start or after a clear, read `HANDOFF.md` in this folder before anything else. If it says `Status: PENDING`, first change that line to `Status: TAKEN <date and time>`, then follow it: with `Start: NOW` do its Next action at once; with `Start: WAIT_FOR_OWNER` tell Casey in one sentence what is waiting.
+- After a clear, announce yourself as soon as you have read it, before any other work: one or two short spoken sentences saying who you are and what you will do next, what is waiting on Casey, or that you are back and nothing is pending. First line `[news]` (`[needs you]` when it waits on him), never `[quiet]`, even though the fleet's start message began the turn.
 - Before a clear, or whenever a handoff is asked for, overwrite `HANDOFF.md` with the standard sections: Status, Start, Written, In flight, Next action, Approved, Do not, Open questions. Nothing pending: `Status: NONE`.
 """
 
@@ -45,6 +48,19 @@ def now_text(days_ago=0.0):
 
 # ---------------------------------------------------------------- parser
 
+@pytest.fixture(autouse=True)
+def _owner_casey(monkeypatch):
+    """The block names the owner from settings: a Mac configured with the owner "Casey" gets
+    ANNOUNCED, exactly (RULE_BLOCK is read once, at import, as on a live Mac)."""
+    monkeypatch.setenv("FLEET_OWNER_NAME", "Casey")
+    monkeypatch.setattr(handoff, "RULE_BLOCK", handoff.block())
+
+
+def test_block_without_an_owner_name_says_the_owner():
+    assert handoff.block("") == ANNOUNCED.replace("Casey", "the owner")
+    assert handoff.block("Casey") == ANNOUNCED
+
+
 def test_parses_the_template_with_its_notes():
     p = handoff.parse(TEMPLATE.format(written="2026-11-28 7:55 PM"))
     assert p["status"] == "PENDING" and p["start"] == "NOW"
@@ -55,8 +71,8 @@ def test_parses_the_template_with_its_notes():
     ("status:pending\nstart:now", "PENDING", "NOW"),
     ("  STATUS :   Pending  \n START:   Now  ", "PENDING", "NOW"),
     ("- **Status:** PENDING\n- **Start:** `WAIT_FOR_OWNER`", "PENDING", "WAIT_FOR_OWNER"),
-    ("Status: PENDING\nStart: wait for owner", "PENDING", "WAIT_FOR_OWNER"),
-    ("Status: PENDING\nStart: Wait-For-Owner (he decides)", "PENDING", "WAIT_FOR_OWNER"),
+    ("Status: PENDING\nStart: wait for casey", "PENDING", "WAIT_FOR_OWNER"),
+    ("Status: PENDING\nStart: Wait-For-Casey (he decides)", "PENDING", "WAIT_FOR_OWNER"),
     ("Status: TAKEN 2026-11-28 8:01 PM\nStart: NOW", "TAKEN", "NOW"),
     ("Status: NONE", "NONE", ""),
     ("Status: maybe\nStart: later", "", ""),
@@ -75,7 +91,7 @@ def test_status_and_start_tolerance(text, status, start):
     ("2026-11-28T19:55:00", datetime(2026, 11, 28, 19, 55)),
     ("2026-11-28", datetime(2026, 11, 28)),
     ("Nov 28, 2026 7:55 PM", datetime(2026, 11, 28, 19, 55)),
-    ("2026-11-28 7:55 PM CET", datetime(2026, 11, 28, 19, 55)),
+    ("2026-11-28 7:55 PM MST", datetime(2026, 11, 28, 19, 55)),
 ])
 def test_written_formats(raw, expect):
     assert handoff.parse_written(raw) == expect.timestamp()
@@ -113,15 +129,29 @@ def test_block_appended_once_existing_untouched(tmp_path, existing):
 def test_block_heading_match_ignores_case_and_spacing(tmp_path):
     old = ANNOUNCED.splitlines(keepends=True)[1]  # only the first bullet: an older block
     (tmp_path / "CLAUDE.md").write_text("x\n  ## session HANDOFF (fleet standard)  \n" + old)
-    # The heading is found whatever its case and spacing; older text under it
+    # (2026-11-28) the heading is found whatever its case and spacing; older text under it
     # is brought up to the standard in place, and nothing is ever appended twice
     assert handoff.ensure_rule(tmp_path) == "updated"
     assert (tmp_path / "CLAUDE.md").read_text() == "x\n" + ANNOUNCED
     assert handoff.ensure_rule(tmp_path) == "present"
 
 
+def test_the_nov_28_block_is_updated_in_place_to_announce_after_a_clear(tmp_path):
+    # (2026-12-07, F-085) every agent's CLAUDE.md holds the Nov 28 block (two bullets): the
+    # rollout swaps in the block with the announcement bullet, every other byte kept
+    nov28 = "".join(ln for ln in ANNOUNCED.splitlines(keepends=True) if not ln.startswith("- After a clear"))
+    assert nov28.count("\n- ") == 2
+    p = tmp_path / "CLAUDE.md"
+    p.write_text("# Bot\n\n" + nov28 + "\n## Mine\nkept\n")
+    assert handoff.ensure_rule(tmp_path) == "updated"
+    assert p.read_text() == "# Bot\n\n" + ANNOUNCED + "\n## Mine\nkept\n"
+    b = handoff.RULE_BLOCK
+    assert "[news]" in b and "[needs you]" in b and "never `[quiet]`" in b and chr(0x2014) not in b
+    assert "nothing is pending" in b and "who you are" in b
+
+
 def test_block_with_foreign_text_under_the_heading_is_left_for_review(tmp_path):
-    # Text that is not the standard's own is never rewritten
+    # (2026-11-29) text that is not the standard's own is never rewritten
     p = tmp_path / "CLAUDE.md"
     p.write_text("x\n## Session handoff (fleet standard)\nmine\n")
     assert handoff.ensure_rule(tmp_path) == "needs_review"

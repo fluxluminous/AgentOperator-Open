@@ -1,6 +1,6 @@
 """handoff: the fleet standard for passing work across a /clear or a restart.
 
-Why this exists: the owner once cleared an agent whose handoff said the fresh session
+Why this exists (2026-11-28): the owner cleared an agent whose handoff said the fresh session
 would start work. A cleared session runs nothing until a first message arrives, so it sat
 idle for 80 minutes. The standard: each agent keeps HANDOFF.md at the root of its folder,
 its CLAUDE.md says to read it on a fresh start, and the fleet kicks a fresh session whose
@@ -28,16 +28,44 @@ from pathlib import Path
 FILE = "HANDOFF.md"
 STALE_DAYS = 7
 RULE_HEADING = "## Session handoff (fleet standard)"
-RULE_BLOCK = (
+# (2026-12-07, F-085) the middle bullet: the owner, [the owner's words, omitted]
+# Keep each
+# bullet's opening words: update_block recognizes an older copy by them.
+# {owner} is replaced by the owner's name from settings ("the owner" when none is set).
+# WAIT_FOR_OWNER is the HANDOFF.md protocol token (parse, decide), not a name: it stays.
+_BLOCK_TEMPLATE = (
     "## Session handoff (fleet standard)\n"
     "- On a fresh start or after a clear, read `HANDOFF.md` in this folder before anything "
     "else. If it says `Status: PENDING`, first change that line to `Status: TAKEN <date and "
     "time>`, then follow it: with `Start: NOW` do its Next action at once; with "
-    "`Start: WAIT_FOR_OWNER` tell the owner in one sentence what is waiting.\n"
+    "`Start: WAIT_FOR_OWNER` tell {owner} in one sentence what is waiting.\n"
+    "- After a clear, announce yourself as soon as you have read it, before any other work: "
+    "one or two short spoken sentences saying who you are and what you will do next, what is "
+    "waiting on {owner}, or that you are back and nothing is pending. First line `[news]` "
+    "(`[needs you]` when it waits on him), never `[quiet]`, even though the fleet's start "
+    "message began the turn.\n"
     "- Before a clear, or whenever a handoff is asked for, overwrite `HANDOFF.md` with the "
     "standard sections: Status, Start, Written, In flight, Next action, Approved, Do not, "
     "Open questions. Nothing pending: `Status: NONE`.\n"
 )
+
+
+def _owner(owner: str | None = None) -> str:
+    if owner is None:
+        try:
+            import ownername
+            owner = ownername.name()
+        except ImportError:  # pragma: no cover
+            owner = ""
+    return " ".join(str(owner or "").split()) or "the owner"
+
+
+def block(owner: str | None = None) -> str:
+    """The CLAUDE.md block, naming the owner (from settings when owner is None)."""
+    return _BLOCK_TEMPLATE.replace("{owner}", _owner(owner))
+
+
+RULE_BLOCK = block()
 KICK_TEXT = ("Fleet: your HANDOFF.md has pending work marked Start: NOW. Read it, mark it "
              "TAKEN, and continue.")
 
@@ -60,7 +88,7 @@ def parse_written(v: str):
     v = re.sub(r"\s+", " ", (v or "").strip()).replace("a.m.", "AM").replace("p.m.", "PM")
     v = re.sub(r"(?i)\b(am|pm)\b", lambda m: m.group(1).upper(), v)
     v = re.sub(r"(?i)(\d)(am|pm)\b", lambda m: m.group(1) + " " + m.group(2).upper(), v)
-    v = re.sub(r"\s+(?!(?:AM|PM)$)[A-Z]{2,5}$", "", v)  # a trailing zone ("CET") is ignored
+    v = re.sub(r"\s+(?!(?:AM|PM)$)[A-Z]{2,5}$", "", v)  # a trailing zone ("MST") is ignored
     for fmt in _DATE_FORMATS:
         try:
             return datetime.strptime(v, fmt).timestamp()
@@ -115,7 +143,7 @@ def decide(parsed, digest_: str, last: dict = None, now: float = None,
         return {"action": "skip", "why": f"status {parsed.get('status') or 'unreadable'}",
                 "record": False}
     if parsed.get("start") == "WAIT_FOR_OWNER":
-        return {"action": "skip", "why": "Start: WAIT_FOR_OWNER (the session tells the owner)",
+        return {"action": "skip", "why": f"Start: WAIT_FOR_OWNER (the session tells {_owner()})",
                 "record": False}
     if parsed.get("start") != "NOW":
         return {"action": "skip", "why": "Start is not NOW", "record": False}
@@ -139,7 +167,7 @@ class Unbounded(ValueError):
     """The block under a fleet standard heading cannot be bounded with confidence."""
 
 
-# An update once ran from the heading to the next `## ` heading and deleted
+# (2026-11-29) An update once ran from the heading to the next `## ` heading and deleted
 # seven `###` sections an agent had written after its open loops block. A block is now only
 # the heading plus the contiguous bullet run directly under it, and every bullet in that
 # run must be one of the standard's own (same opening words); anything else is left alone.
@@ -170,6 +198,37 @@ def update_block(text: str, block: str):
     rule or end of file; every byte from there on is kept. Unbounded when: the heading
     appears more than once, no bullet follows it directly, a bullet is not one of the
     standard's own, a nested list sits inside the run, or text runs on right after it."""
+    span = _span(text, block)
+    if span is None:
+        return None
+    lines, start, end = span
+    nl = "\r\n" if lines[start].endswith("\r\n") else "\n"
+    new = block.replace("\n", nl) if nl != "\n" else block
+    old = "".join(lines[start:end])
+    if old.rstrip("\r\n") == new.rstrip("\r\n"):
+        return text
+    if not old.endswith(("\n", "\r")) and end == len(lines):
+        new = new.rstrip("\r\n")  # the file ended inside the block without a newline
+    return "".join(lines[:start]) + new + "".join(lines[end:])
+
+
+def remove_block(text: str, block: str):
+    """text with its fleet standard block (bounded as in update_block, `block` being any
+    version of it) taken out, with the one blank line that set it apart; None when the heading
+    is absent. Raises Unbounded when the old block cannot be bounded with confidence."""
+    span = _span(text, block)
+    if span is None:
+        return None
+    lines, start, end = span
+    rest = lines[end:]
+    if start and not lines[start - 1].strip() and (not rest or not rest[0].strip()):
+        start -= 1  # the blank line before it, when a blank line or the end follows
+    return "".join(lines[:start] + rest)
+
+
+def _span(text: str, block: str):
+    """(lines, start, end) of the fleet standard block in text, None when its heading is
+    absent; raises Unbounded (see update_block)."""
     heading = block.splitlines()[0]
     lines = text.splitlines(keepends=True)
     hits = [i for i, ln in enumerate(lines) if ln.strip().casefold() == heading.casefold()]
@@ -201,14 +260,7 @@ def update_block(text: str, block: str):
         nxt = lines[end].rstrip("\r\n")
         if nxt.strip() and not _EDGE.match(nxt):
             raise Unbounded("text runs on right after the block, no blank line between")
-    nl = "\r\n" if lines[start].endswith("\r\n") else "\n"
-    new = block.replace("\n", nl) if nl != "\n" else block
-    old = "".join(lines[start:end])
-    if old.rstrip("\r\n") == new.rstrip("\r\n"):
-        return text
-    if not old.endswith(("\n", "\r")) and end == len(lines):
-        new = new.rstrip("\r\n")  # the file ended inside the block without a newline
-    return "".join(lines[:start]) + new + "".join(lines[end:])
+    return lines, start, end
 
 
 def backup_dir() -> Path:
@@ -248,7 +300,8 @@ def ensure_block_detail(folder, block: str, update: bool = True) -> dict:
     the file as it was), "present" (already current, or update False) or "needs_review"
     (the old block cannot be bounded with confidence, or no backup could be made: the file
     is untouched and "why" says what). Writes only that one file (plus the backup).
-    The one inserter for every fleet standard block (handoff, open loops, human files)."""
+    The one inserter for every fleet standard block (handoff, open loops, human files,
+    screen control)."""
     d = Path(folder).expanduser()
     if not d.is_dir():
         raise FileNotFoundError(f"no such folder: {d}")
@@ -282,6 +335,35 @@ def ensure_block_detail(folder, block: str, update: bool = True) -> dict:
            else "\n\n")  # one blank line before the block
     _write_atomic(real, (raw + sep + block).encode("utf-8"))  # appended: no byte changes
     return {"status": "added"}
+
+
+def remove_block_detail(folder, block: str) -> dict:
+    """Take a fleet standard block (any version of `block`) out of folder/CLAUDE.md.
+    {"status": ...}: "absent" (no file or no heading: nothing written), "removed" (that block
+    alone is gone, every other byte kept, and "backup" names a copy of the file as it was) or
+    "needs_review" (it cannot be bounded with confidence, or no backup could be made: the file
+    is untouched and "why" says what)."""
+    p = Path(folder).expanduser() / "CLAUDE.md"
+    if not p.is_file():
+        return {"status": "absent"}
+    real = p.resolve()
+    try:
+        raw_bytes = real.read_bytes()
+        raw = raw_bytes.decode("utf-8")
+    except UnicodeDecodeError:
+        return {"status": "needs_review", "why": "CLAUDE.md is not UTF-8"}
+    try:
+        new = remove_block(raw, block)
+    except Unbounded as e:
+        return {"status": "needs_review", "why": str(e)}
+    if new is None:
+        return {"status": "absent"}
+    try:
+        backup = _backup(real, raw_bytes)
+    except OSError as e:
+        return {"status": "needs_review", "why": f"no backup could be made ({e})"}
+    _write_atomic(real, new.encode("utf-8"))
+    return {"status": "removed", "backup": str(backup)}
 
 
 def ensure_block(folder, block: str, update: bool = True) -> str:

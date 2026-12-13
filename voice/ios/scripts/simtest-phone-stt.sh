@@ -2,8 +2,8 @@
 # Simulator check of on-phone transcription (NativeTranscriber.swift, web/phonestt.js) against
 # the mock bridge (web/dev/mock_server.py, this checkout's web/), no live bridge needed.
 #   ios/scripts/simtest-phone-stt.sh <clip.wav> [--no-build]
-# clip.wav: 16 kHz mono 16-bit speech saying "Hey AtlasBot, read me the overdue list" (any
-# recording with "AtlasBot" and "overdue" in it). FV_ENGINES (default "apple,parakeet") picks the engines; Parakeet
+# clip.wav: 16 kHz mono 16-bit speech saying "Hey FitBot ... sleep ..." (the 2026-11-10
+# evaluation's u1.wav). FV_ENGINES (default "apple,parakeet") picks the engines; Parakeet
 # downloads its model (about 460 MB) into the simulator app's container on the first run.
 # SIM: simulator udid (default: the first shut-down iPhone, so a booted one in use is left
 # alone); it is shut down afterwards if this script booted it. Never uses the microphone.

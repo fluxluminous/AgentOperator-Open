@@ -26,6 +26,7 @@ import importlib.util
 import json
 import os
 import sys
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -122,6 +123,34 @@ class Live:
         return f"[fleet: the newest fleet code failed to load ({self.error}); this answer came from the last good version]"
 
 
+async def in_thread(fn, label: str = "fleet tool"):
+    """Run fn() on its own thread and await its result. The fleet's tools are plain
+    functions, and FastMCP runs a plain function inline on the event loop, so one call
+    that never returns (goldmac, Dec 9 2026: publish_file waiting on a macOS iCloud
+    Drive dialog) froze the whole shim and every later fleet tool of that session hung
+    too. On its own thread a stuck call blocks only itself. One thread per call, not a
+    pool: a stuck one never uses up a slot."""
+    loop = asyncio.get_running_loop()
+    fut = loop.create_future()
+
+    def settle(ok, value):
+        if not fut.done():
+            fut.set_result(value) if ok else fut.set_exception(value)
+
+    def run():
+        try:
+            out = (True, fn())
+        except BaseException as e:  # noqa: BLE001  handed to the awaiting call
+            out = (False, e)
+        try:
+            loop.call_soon_threadsafe(settle, *out)
+        except RuntimeError:
+            pass  # the loop is gone (the session ended)
+
+    threading.Thread(target=run, name=label, daemon=True).start()
+    return await fut
+
+
 def tool_key(tools) -> list:
     return sorted(json.dumps(t.model_dump(mode="json"), sort_keys=True) for t in tools)
 
@@ -151,7 +180,9 @@ def make_server(live: Live):
         live.refresh()
         if live.mcp is None:
             return types.CallToolResult(content=[types.TextContent(type="text", text=live.note())], isError=True)
-        result = await live.mcp.call_tool(name, arguments or {})
+        mcp = live.mcp
+        result = await in_thread(lambda: asyncio.run(mcp.call_tool(name, arguments or {})),
+                                 f"fleet tool {name}")
         note = live.note()
         if note:
             content = list(result[0] if isinstance(result, tuple) else result)

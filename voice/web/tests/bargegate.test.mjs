@@ -29,7 +29,7 @@ test("not enough voiced time yet: wait, never a pause", () => {
   const d = run(() => tone(140, 0.08, [1, 2, 3]), 10); // 320 ms
   assert.deepEqual([d.ok, d.reason], [false, "wait"]);
 });
-test("room hum: periodic hum at -60 dBFS (the measured false triggers) is rejected", () => {
+test("shop noise: periodic hum at -60 dBFS (the 15:03 false triggers) is rejected", () => {
   const d = run(() => tone(120, 0.0014, [1, 2]), 40);
   assert.equal(d.ok, false);
   assert.equal(d.reason, "quiet");
@@ -54,8 +54,8 @@ test("noise-floor margin applies only when the floor is trustworthy", () => {
   assert.deepEqual([run(mk, 20, -30).ok, run(mk, 20, -30).reason], [false, "no-margin"]);
   assert.equal(run(mk, 20, -45).ok, true);
 });
-test("measured values: the 9 room-hum false triggers all fail, the real barge-ins pass", () => {
-  // speech-frame level (dBFS) and peak from client.log samples of a humming room
+test("measured values: the 9 shop false triggers all fail, the real barge-ins pass", () => {
+  // speech-frame level (dBFS) and peak from client.log / samples, 13:30 to 15:09
   const falses = [[-57.7, -45.6], [-62.8, -47.8], [-58.1, -44.2], [-60, -45.8], [-57.8, -43.7], [-58.7, -44.8], [-63.7, -44.9], [-57.5, -43.5], [-64.5, -46]];
   const reals = [[-26.1, -7.5], [-28, -12], [-30, -13], [-31, -14], [-33, -10], [-35, -13]];
   const mk = ([lv, pk]) => ({ n: 30, sum: 30 * 10 ** (lv / 10), peak: 10 ** (pk / 20), zc: 30 * 0.06, pitch: 30 * 0.5, voiced: 20, ms: 960 });

@@ -286,7 +286,7 @@ final class LinkRuntime: NSObject, WKScriptMessageHandler {
         let info: [String: Any] = ["enabled": on, "port": on ? Int(LinkWire.proxyPort) : 0]
         let infoJSON = (try? JSONSerialization.data(withJSONObject: info)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
         var js = "if (window.fvNative) { window.fvNative.link = \(infoJSON);"
-        if on, let otaBase = LinkOTA.base(Self.tailscaleURL) {
+        if on, !ShellSettings.storeBuild, let otaBase = LinkOTA.base(Self.tailscaleURL) {
             // App updates install from an https address the system itself fetches: always the
             // Tailscale URL, never the local proxy (voice/web/native-update.js). None: no updates.
             let ota = (try? JSONSerialization.data(withJSONObject: [otaBase])).flatMap { String(data: $0, encoding: .utf8) } ?? "[\"\"]"
@@ -739,7 +739,7 @@ struct LinkWelcome: View {
     }
 }
 
-/// The camera, asked for only here (after the owner taps Scan).
+/// The camera, asked for only here (after he taps Scan).
 struct LinkScanSheet: View {
     let done: (String?) -> Void
     @State private var access: AVAuthorizationStatus = AVCaptureDevice.authorizationStatus(for: .video)

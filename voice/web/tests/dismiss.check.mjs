@@ -4,9 +4,8 @@
 // re-render and a reload; a new reply shows a new notice; a tap still opens the session.
 //   node web/tests/dismiss.check.mjs     (W=1280 H=800 for desktop; SHOTS=/dir saves screenshots)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -25,7 +24,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "dismiss-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("dismiss")}`,
   "--mute-audio", "--autoplay-policy=no-user-gesture-required", `--window-size=${W},${H}`, "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
 process.on("exit", cleanup);
@@ -62,9 +61,9 @@ const shot = async (name) => {
 };
 
 
-const ATLAS = "55555555-aaaa-4bbb-8ccc-000000000005";
-const HELD = "44444444-aaaa-4bbb-8ccc-000000000004"; // Agent Operator: attachable in the mock
-const LONG = "Agent Operator spring newsletter trail report and map scan review";
+const HEALTH = "55555555-aaaa-4bbb-8ccc-000000000005";
+const BIZ = "44444444-aaaa-4bbb-8ccc-000000000004"; // Agent Operator: attachable in the mock
+const LONG = "Agent Operator quarterly revenue reconciliation and invoicing";
 if (PHONE) await cdp("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
 await cdp("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceScaleFactor: 2, mobile: PHONE });
 
@@ -72,22 +71,23 @@ async function open(clear) {
   await cdp("Page.navigate", { url: `http://127.0.0.1:${PORT}/?mock=1&quiet=1` });
   await sleep(2500);
   if (clear) { await ev("localStorage.clear(), true"); return open(false); }
-  await ev(`(__fv.selectSession(${JSON.stringify(ATLAS)}), true)`);
-  for (let i = 0; i < 40 && (await ev("__fv.state.activeId")) !== ATLAS; i++) await sleep(200);
+  await ev(`(__fv.selectSession(${JSON.stringify(HEALTH)}), true)`);
+  for (let i = 0; i < 40 && (await ev("__fv.state.activeId")) !== HEALTH; i++) await sleep(200);
   await sleep(1500);
-  await ev(`(() => { const s = __fv.state.sessions.find((x) => x.session_id === ${JSON.stringify(HELD)}); if (s) s.name = ${JSON.stringify(LONG)}; __fv.renderHeldChips(); return true; })()`);
+  await ev(`(() => { const s = __fv.state.sessions.find((x) => x.session_id === ${JSON.stringify(BIZ)}); if (s) s.name = ${JSON.stringify(LONG)}; __fv.renderHeldChips(); return true; })()`);
 }
-const reply = (tid, text = "The trail report is drafted and two map scans need your look before the meetup.") =>
-  ev(`(__fv.otherSessionReply({ sid: ${JSON.stringify(HELD)}, turn_id: ${JSON.stringify(tid)}, index: 0, text: ${JSON.stringify(text)} }), true)`);
-const chip = () => ev(`(() => { const w = document.querySelector('#heldChips .held-chip-wrap[data-sid="${HELD}"]'); if (!w) return null;
+// News (reply kinds: three sentences, no question), so it has a notice; a short one is an acknowledgement and has none.
+const reply = (tid, text = "The invoices for October are reconciled and two need your approval before Friday. Both are in the shared folder. The rest are paid.") =>
+  ev(`(__fv.otherSessionReply({ sid: ${JSON.stringify(BIZ)}, turn_id: ${JSON.stringify(tid)}, index: 0, text: ${JSON.stringify(text)} }), true)`);
+const chip = () => ev(`(() => { const w = document.querySelector('#heldChips .held-chip-wrap[data-sid="${BIZ}"]'); if (!w) return null;
   const r = (e) => { const b = e.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom, w: b.width, h: b.height }; };
   const x = w.querySelector(".notice-x"), c = w.querySelector(".held-chip");
   const tr = (e) => { const g = document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect().right; };
   return { wrap: r(w), x: x && r(x), label: x?.getAttribute("aria-label"), focusable: x ? x.tabIndex >= 0 : false,
     textRight: Math.max(Math.min(tr(c.querySelector("strong")), c.querySelector("strong").getBoundingClientRect().right), Math.min(tr(c.querySelector("span")), c.querySelector("span").getBoundingClientRect().right)) }; })()`);
-const keep = () => ev(`(() => { const o = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.includes(${JSON.stringify(HELD)}) || /sessionHeld/.test(k)) o[k] = localStorage.getItem(k); } return JSON.stringify(o); })()`);
+const keep = () => ev(`(() => { const o = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.includes(${JSON.stringify(BIZ)}) || /sessionHeld/.test(k)) o[k] = localStorage.getItem(k); } return JSON.stringify(o); })()`);
 const mark = () => ev(`(() => { const row = [...document.querySelectorAll("#sessionList button.session")].find((b) => b.textContent.includes("Agent Operator"));
-  return { row: row ? /reply for you/.test(row.textContent) : null, held: (__fv.state.sessionHeld[${JSON.stringify(HELD)}] || []).length, active: __fv.state.activeId }; })()`);
+  return { row: row ? /reply for you/.test(row.textContent) : null, held: (__fv.state.sessionHeld[${JSON.stringify(BIZ)}] || []).length, active: __fv.state.activeId }; })()`);
 
 async function tap(x, y) {
   if (PHONE) {
@@ -123,7 +123,7 @@ check("X: aria-label Dismiss, focusable, target at least 32 px", c.label === "Di
 check("X sits in the upper right, inside the notice", c.x.r <= c.wrap.r + 1 && c.x.t >= c.wrap.t - 1 && c.x.r > c.wrap.r - 12, JSON.stringify(c));
 check("X does not overlap the text (long name)", c.textRight <= c.x.l + 8, JSON.stringify({ text: c.textRight, x: c.x.l }));
 await shot("1-notice");
-// The notices sit above the transcript, never over its text (a screenshot showed the overlap).
+// The notices sit above the transcript, never over its text (2026-11-11 screenshot).
 const lap = await ev(`(() => { const box = document.getElementById('heldChips').getBoundingClientRect();
   const t = document.getElementById('transcript').getBoundingClientRect();
   const m = [...document.querySelectorAll('#transcript .msg')].find((e) => { const r = e.getBoundingClientRect(); return r.height && r.bottom > t.top; });
@@ -144,7 +144,7 @@ await open(false);
 check("reload: stays dismissed", !(await chip()));
 check("reload: still held", (await mark()).held > 0);
 
-await reply("d2", "A new reply from the operator.");
+await reply("d2", "A new reply from the operator. It has more news. Read it when you can.");
 await sleep(400);
 c = await chip();
 check("a new reply shows a new notice", !!c);
@@ -153,25 +153,25 @@ await drag(x, y, -15, 0);
 check("small drag: stays", !!(await chip()));
 await drag(x, y, 8, 120);
 check("vertical drag: stays", !!(await chip()));
-check("no session switch from drags", (await mark()).active === ATLAS);
+check("no session switch from drags", (await mark()).active === HEALTH);
 await drag(x, y, -(c.wrap.w * 0.6), 6);
 check("swipe left removes it", !(await chip()));
-await reply("d3", "And another.");
+await reply("d3", "And another reply. With more news. And a third sentence.");
 await sleep(400);
 c = await chip();
 [x, y] = mid(c);
 await drag(x, y, c.wrap.w * 0.6, -6);
 check("swipe right removes it", !(await chip()));
-check("swipes: still held, no switch", (await mark()).held > 0 && (await mark()).active === ATLAS);
+check("swipes: still held, no switch", (await mark()).held > 0 && (await mark()).active === HEALTH);
 check("no X anywhere but held notices (approvals, failures untouched)", await ev(`[...document.querySelectorAll(".notice-x")].every((e) => e.closest(".held-chip-wrap"))`));
 
-await reply("d4", "Last one.");
+await reply("d4", "Last one. It also has news. And one more sentence.");
 await sleep(400);
 c = await chip();
 await tap(c.wrap.l + 30, c.wrap.t + c.wrap.h / 2);
 await sleep(1500);
 const m4 = await mark();
-check("tapping the notice still opens that session and plays its held replies", m4.active === HELD && m4.held === 0, JSON.stringify(m4));
+check("tapping the notice still opens that session and plays its held replies", m4.active === BIZ && m4.held === 0, JSON.stringify(m4));
 console.log(fails ? `SOME FAILED (${fails})` : "ALL PASS");
 cleanup();
 process.exit(fails ? 1 : 0);

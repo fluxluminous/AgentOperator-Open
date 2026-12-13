@@ -486,7 +486,7 @@ mod tests {
             relay: Some("https://use1-1.relay.n0.iroh.link./".parse().unwrap()),
             relay_custom: false,
             secret: new_pairing_secret().unwrap(),
-            name: "The owner's Mac mini & co".into(),
+            name: "Casey's Mac mini & co".into(),
             expires: 1_800_000_000,
         };
         let s = p.encode();

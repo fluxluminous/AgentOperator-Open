@@ -1,4 +1,4 @@
-// Headless check (from a phone report): a reply that is playing or paused when the app
+// Headless check (2026-11-12 13:30, his phone): a reply that is playing or paused when the app
 // goes to the background or the lock screen goes on in the page, in the same clip and voice,
 // when the page stays awake (a live conversation: native audio is kept); it is not handed to the
 // shell's background voice (which cut it, re-fetched it 2 to 7 s later, or for a replay said
@@ -7,9 +7,7 @@
 // the switch off, hands over as before; after a reply ends the card lingers, and Play there plays
 // the bar's Play. Real app.js in mock mode, a faked shell (AgentAudio, BgVoice, NowPlaying), muted.
 //   node web/tests/keepspeaking.check.mjs        (needs Chrome and node 22)
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -26,7 +24,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "keepspeak-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("keepspeak")}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
   "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
@@ -225,8 +223,8 @@ await ev(`(__np.remote({ cmd: "stop", act: "stop", id: 12, appActive: false }), 
 await sleep(1500);
 check("K4: Stop: the card goes", (await lastNp())?.state === "none" && !(await ev("__fv.queue.isActive")), JSON.stringify(await lastNp()));
 
-// K7 (simtest-actionbutton J). A user turn in flight while a reply of another turn
-// is kept: the kept reply finishes on the page, then the shell takes the user's turn (thinking sound,
+// K7 (simtest-actionbutton J, 2026-11-12). A turn of his in flight while a reply of another turn
+// is kept: the kept reply finishes on the page, then the shell takes his turn (thinking sound,
 // its reply), as at any hide. A reply of a third turn that comes while kept also goes to the shell.
 await ev("(__setVis('visible'), __fv.queue.flush(), __bg.arms.length = 0, true)");
 await sleep(800);

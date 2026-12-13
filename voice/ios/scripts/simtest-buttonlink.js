@@ -50,8 +50,8 @@
     const s1 = fv.state.sessions.filter((s) => s.attachable !== false)[0];
     if (fv.state.activeId !== s1.session_id) await fv.selectSession(s1.session_id);
 
-    // 1. A scan in the lab: suggestions and a "Use as my button" on the row; nothing connected.
-    const sc = await LAB.run({ op: "scan", args: { seconds: 1.5 }, agent: "The owner", source: "owner" });
+    // 1. His scan in the lab: suggestions and a [the owner's words, omitted] on the row; nothing connected.
+    const sc = await LAB.run({ op: "scan", args: { seconds: 1.5 }, agent: "the owner", source: "owner" });
     check(sc.ok && (sc.data.devices || []).some((d) => d.name === "PTT-M1A2B"), "lab scan finds PTT-M1A2B");
     const sug = await until(async () => { const s = await B.status(); return s.suggested.some((x) => x.id === PRYME) ? s : null; }, 4000);
     check(Boolean(sug) && sug.devices.length === 0, "suggested as a talk button, not connected");
@@ -60,7 +60,7 @@
     const u = await B.use({ id: PRYME, name: "" });
     check(u.ok === true, "Use as my button: allowed");
     const conn = await until(async () => { const s = await B.status(); const d = s.devices[0]; return d?.connected && d.subscribed.includes("FFE1") ? d : null; }, 5000);
-    check(Boolean(conn) && conn.confidence === "confirmed", "connected, subscribed to FFE1, profile confirmed (tested on a real unit): " + JSON.stringify(conn || {}).slice(0, 200));
+    check(Boolean(conn) && conn.confidence === "confirmed", "connected, subscribed to FFE1, profile confirmed (his device, 2026-11-12): " + JSON.stringify(conn || {}).slice(0, 200));
     const box = await until(() => document.getElementById("btnLab"), 3000);
     check(Boolean(box) && /PTT-M1A2B: Connected, recognised/.test(box.textContent) && !/untested/.test(box.textContent), "lab screen lists it: " + (box?.textContent || "").slice(0, 120));
     const mapSec = await until(() => { fv.buttonMap?.refresh?.(); return /PTT-M1A2B/.test(document.getElementById("buttonsSection")?.textContent || ""); }, 4000);
@@ -68,8 +68,8 @@
 
     // 2b. No switch: pairing joined lock screen talk by itself; Settings shows a line, no toggle.
     check(Boolean(await until(async () => (await PTT.status()).joined, 5000)), "button paired: lock screen talk joined by itself");
-    check(!document.getElementById("lockTalkToggle") && /Lock screen talk is on/.test(document.getElementById("lockTalkSection")?.textContent || ""),
-          "Settings: no switch, a line: " + (document.getElementById("lockTalkSection")?.textContent || "").slice(0, 100));
+    check(!document.getElementById("lockTalkToggle") && !document.getElementById("lockTalkSection"),
+          "Settings: no switch, no status-only Lock screen section (removed 2026-12-12)");
     // 3. App in front: the page's own hold path (joined or not, 2026-11-12).
     bev.length = 0;
     await B.simulate({ op: "send", hex: "01" });
@@ -116,7 +116,7 @@
     document.dispatchEvent(new Event("visibilitychange"));
     check(Boolean(await until(async () => !(await PTT.pending()).items.some((i) => i.uid === rec?.uid), 10000)), "the page took the recording");
 
-    // 4b. The phone's background case: the recording on an engine of its
+    // 4b. The phone's background case (11:50 PM 2026-11-16): the recording on an engine of its
     // own (VoiceCore not capturing). The cue plays on that engine's node at full volume.
     await mock("mock/stt", { text: "Button test message one b." });
     await PTT.simulate({ op: "ownEngine", seconds: 1 });
@@ -135,8 +135,8 @@
           "own engine: the cue played on the capture engine's node at full volume: " + JSON.stringify(lc2.result || null));
     const muted2 = (await PTT.status()).lastMutedMs;
     check(muted2 >= lc2.cueMs && muted2 <= lc2.muteMs + 40, "own engine: the cue kept out of the recording (" + muted2 + " ms silent)");
-    // Fifteenth build: the listening loop after the cue, only once the mic is live,
-    // until the release; the recording in "standard" mode has the user's voice.
+    // Fifteenth build (2026-11-18): the listening loop after the cue, only once the mic is live,
+    // until the release; the recording in "standard" mode has his voice.
     check(during2.cueMode === "standard", "cue mode is standard with no lockCueMode set (page and native defaults) (" + during2.cueMode + ")");
     check(lc2.how === "live" && lc2.micAfterActiveMs >= 0 && lc2.result?.listenLoop === true,
           "listening loop scheduled with the cue, after the capture went live (gate " + lc2.how + ", mic " + lc2.micAfterActiveMs + " ms after the activation, loop " + lc2.result?.listenLoop + ")");
@@ -148,11 +148,11 @@
     document.dispatchEvent(new Event("visibilitychange"));
     check(Boolean(await until(async () => !(await PTT.pending()).items.some((i) => i.uid === rec2?.uid), 10000)), "own engine: the page took the recording");
 
-    // 4c. VoiceCore's input stalls during the press (a seen case): its watchdog must not
+    // 4c. VoiceCore's input stalls during the press (the 11:06 PM case): its watchdog must not
     // restart its engine while the transmission records on its own; afterwards it works again.
     const AA = window.Capacitor.Plugins.AgentAudio;
     const stall = (what) => window.webkit.messageHandlers.fvlog.postMessage("simulate:" + what);
-    fv.voiceOn("selftest"); // VoiceCore capturing (Waiting for Hey), as when a phone had the app's mic on
+    fv.voiceOn("selftest"); // VoiceCore capturing (Waiting for Hey), as when his phone had the app's mic on
     const a0 = (await until(async () => { const s = await AA.status(); return s.capture && s.running ? s : null; }, 15000)) || (await AA.status());
     check(a0.capture === true && a0.running === true, "4c: VoiceCore is capturing before the press (capture " + a0.capture + ", running " + a0.running + ")");
     log("voicecore before 4c " + JSON.stringify({ capture: a0.capture, owned: a0.owned, running: a0.running, engine: a0.engine, restarts: a0.coreRestarts, rebuilds: a0.rebuilds }));
@@ -271,7 +271,7 @@
     const sev = [];
     B.addListener("select", (e) => sev.push(e));
     const press = async () => { await B.simulate({ op: "send", hex: "01" }); await sleep(80); await B.simulate({ op: "send", hex: "00" }); await sleep(150); };
-    // 5b (9e4709d, build 15b): a double press swaps to the agent talked to before and back,
+    // 5b (9e4709d, build 15b): a double press swaps to the agent he talked to before and back,
     // decided by the app (in the simulator the app reads as inactive: the page-frozen path).
     // In the simulator the app decides natively; its kept selection is applied on the next wake.
     const two = fv.state.sessions.filter((s) => s.attachable !== false).slice(0, 2);
@@ -395,7 +395,7 @@
     check(u2.ok, "Mystery Btn allowed");
     check(Boolean(await until(async () => (await B.status()).devices.find((d) => d.id === MYSTERY)?.connected, 5000)), "Mystery Btn connected, not recognised");
     // "connected" shows a few ms before its services are found, and learnStart needs the services
-    // (not_connected until then): try again for up to 3 s, as a user would.
+    // (not_connected until then): try again for up to 3 s, as he would.
     const ls = (await until(async () => { const r = await B.learnStart({ id: MYSTERY, presses: 3 }); return r.ok ? r : null; }, 3000)) || {};
     check(ls.ok, "learn started");
     await sleep(300);

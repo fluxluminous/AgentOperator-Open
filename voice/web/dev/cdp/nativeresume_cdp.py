@@ -1,4 +1,4 @@
-"""Back from another app with the native audio engine (a reported freeze).
+"""Back from another app with the native audio engine (2026-11-09 15:14 freeze).
 
 The page runs with a fake shell (window.fvNative + Capacitor.Plugins.AgentAudio) that
 behaves like AgentAudio.swift: capture frames, players that end, starts refused in the
@@ -139,7 +139,7 @@ async def scenario_fixed(c):
     check("hands-free on (native frames)", await setup(c), await c.ev("JSON.stringify({on: __fv.state.micOn, calls: __fake.calls.length})"))
     await go_away(c)
     hidden_starts = await c.ev("__fake.calls.filter(x => x[0] === 'captureStart' && x[1] === 'hidden').length")
-    check("no mic start while hidden (the reported case had two refused)", hidden_starts == 0, hidden_starts)
+    check("no mic start while hidden (15:13:49 and 15:13:53 had two refused)", hidden_starts == 0, hidden_starts)
     # Visible, app not active yet: the shell holds capture starts and plays.
     await c.ev("""(() => { __fake.captureMode = "wait"; __fake.playMode = "wait"; window.__mark = __fake.calls.length; __setVis("visible");
       const fl = __fv.queue.flush.bind(__fv.queue); __fv.queue.flush = (...a) => { (window.__flush ||= []).push(new Error().stack.split(String.fromCharCode(10)).slice(2, 6).join(" | ")); return fl(...a); };
@@ -182,7 +182,7 @@ async def scenario_hung(c):
     check("the reply played through WebKit and the queue moved on", done and "native-audio-fallback" in await c.ev("JSON.stringify(window.__clog)"),
           await c.ev("JSON.stringify({ms: Date.now() - __t0, active: __fv.queue.isActive, clog: window.__clog.filter(e => /stall|kick|fallback|speech-failed/.test(e))})"))
     n = await c.ev("window.__clog.filter(e => e === 'play-stalled').length")
-    # The 8 s kick does not force a rebuild while a capture start is still
+    # Since 2026-11-10 the 8 s kick does not force a rebuild while a capture start is still
     # running (slow, not hung), so WebKit takes over at the 20 s fallback: about 4 stall reports.
     check("play-stalled stopped counting (old code: 27 in 135 s)", n <= 5, n)
 

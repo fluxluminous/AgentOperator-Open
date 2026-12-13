@@ -1,5 +1,5 @@
 // Headless check: the page never rebuilds a native engine that is not proven dead
-// (mic step 1). The iPhone shell is faked (fvNative + a Capacitor AgentAudio
+// (2026-11-10 mic step 1). The iPhone shell is faked (fvNative + a Capacitor AgentAudio
 // plugin that records every call and can take 4.2 s to start capture, as a Bluetooth
 // headset did). Checks, on the real app.js in mock mode:
 //  1. a tap while the slow start runs: no rebuild, no stop, no second start; "Starting..."
@@ -9,9 +9,7 @@
 // Muted, fake media devices only (no real microphone), closes what it starts.
 //   node web/tests/micfunnel.check.mjs        (needs Chrome and node 22)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -27,7 +25,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "mf-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("mf")}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
   "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
@@ -67,7 +65,7 @@ const waitFor = async (expr, ms = 20000) => {
 
 // The fake shell, installed before app.js runs.
 const FAKE = `(() => {
-  // A phone that has used the mic before (a first launch starts in Mic off and asks
+  // A phone that has used the mic before (2026-11-11: a first launch starts in Mic off and asks
   // for no mic until a touch; these checks are about the warm mic of a phone in use).
   try { localStorage.setItem("fleetvoice.micGranted", "true"); } catch {}
   const L = {}, calls = [];
@@ -120,7 +118,7 @@ check("tap during a slow start: says it is starting", /Starting/i.test(during.la
 
 // The start lands; frames flow; listening comes on.
 check("frames flow after the slow start", await waitFor("__fake.frames && __fv.state.micOn && __fv.state.micHealth === 'ok'", 15000));
-// The launch restore (Waiting for Hey comes back by itself) checks for audio
+// The launch restore (Waiting for Hey comes back by itself since 2026-11-11) checks for audio
 // 2 s after its start; let it finish before frames are cut, or it takes the recovery itself.
 await waitFor("(window.__clog || []).includes('update-restored')", 10000);
 
@@ -143,7 +141,7 @@ await ev("(__fake.frames = true, true)");
 check("an outage is logged when audio returns", await waitFor("(window.__clog || []).includes('mic-outage')", 8000));
 
 // 4. Listening, the shell stops capture (an interruption), the page asks for it again and
-// the shell is slow (11 s); the mic shows as stalled; the user taps. Before: rearmMic("tap")
+// the shell is slow (11 s); the mic shows as stalled; he taps. Before: rearmMic("tap")
 // rebuilt the engine under the start. Now: the tap waits for the start and says so.
 check("listening again", await waitFor("__fv.state.micOn && __fv.state.micHealth === 'ok'", 8000));
 await ev("(__fake.startMs = 11000, true)");
@@ -159,7 +157,7 @@ check("tap while a slow start is in flight: says it is starting", /Starting/i.te
 check("frames back once the slow start lands", await waitFor("__fake.frames === true", 12000));
 
 // 5. An outage that began while the page was hidden counts only from when it is seen
-// (seen once: an update reload in the background, a mic start refused there, logged
+// (2026-11-11 14:54: an update reload in the background, a mic start refused there, logged
 // as a 313 s visible failure; the app had been in front for under 2 s of it). A page frozen
 // in the background runs its timers before its visibilitychange event, so the watchdog sees
 // "visible" first.

@@ -2,8 +2,8 @@
 // Pure helpers (tested in tests/readstate.test.mjs); app.js wires them to the page.
 // A reply is read when: played to the end; at least half its sentences played and then
 // stop or next; it stayed mostly in view long enough to read it (scaled to its length);
-// the owner replied to it; or the owner tapped it. The state is kept per session in localStorage, with
-// the caught-up marker: the owner's newest message to the session; only replies after it are ever
+// he replied to it; or he tapped it. The state is kept per session in localStorage, with
+// the caught-up marker: his newest message to the session; only replies after it are ever
 // spoken by themselves as unheard (afterMarker).
 
 export const READ_MAX_KEYS = 200;
@@ -38,7 +38,7 @@ export function replyKeys(turnId, text) {
 }
 
 /** Playback decision for one reply. done/total are sentences played and sentences in the
- * reply; ended says the reply is complete (so total is final); stopped says the owner hit stop
+ * reply; ended says the reply is complete (so total is final); stopped says he hit stop
  * or next. Returns "played", "half-played" or null. */
 export function playDecision({ done = 0, total = 0, ended = true, stopped = false } = {}) {
   if (total <= 0 || done <= 0) return null;
@@ -58,7 +58,7 @@ export function mostlyVisible(rect, box, frac = VISIBLE_FRAC) {
 
 /** Dwell per reply: items are {id, words}; a reply is read once it has accumulated
  * dwellNeededMs(words) mostly in view with the page in the foreground. Progress is kept
- * when the owner scrolls away or the page goes to the background (it resumes, never resets).
+ * when he scrolls away or the page goes to the background (it resumes, never resets).
  * tick returns the ids that just became read; progress(id) is 0..1. */
 export class ReadDwell {
   constructor() {
@@ -102,27 +102,54 @@ export class ReadDwell {
   }
 }
 
-/** The caught-up marker: in each session only replies that arrived
- * AFTER the user's newest message to that session (voice, typed, relayed or a follow-up) may be
- * spoken as unheard. An unheard reply older than the user's last message is never auto-spoken
+/** The caught-up marker (the owner, 2026-11-10): in each session only replies that arrived
+ * AFTER his newest message to that session (voice, typed, relayed or a follow-up) may be
+ * spoken as unheard. An unheard reply older than his last message is never auto-spoken
  * (load, reconnect, reload, relaunch, switch, voice on); a tap still plays it. at and
  * marker are ms; an unknown arrival time (null) is not held back. */
 export const afterMarker = (at, marker) => at == null || !marker || Number(at) > marker;
 
-/** The arrival time the marker judges a held item by ({text, meta} or {at}). A reply held
- * because the user was talking when it came (meta.whileTalking: a reply that came during a
- * recording must still be played) is never held back:
- * the user's own message moved the marker past it before it could be heard. It is said after that
- * message, led by "From earlier:" (unheard.js heldPlan). */
-// Same for one caught up after the link came back (meta.outage, catchup.js): it came
-// while the user was out of reach, so a message queued meanwhile (sent on the way back, newer) does
-// not count as caught up; catchUpPlan judged it by the last message as it was at the drop.
-export const markerAt = (x) => (x?.meta?.whileTalking || x?.meta?.outage ? null : x?.at ?? x?.meta?.at ?? null);
+/** The arrival time the marker judges a held item by ({text, meta} or {at}). A reply caught up
+ * after the link came back (meta.outage, catchup.js) is judged there, by his messages at the drop
+ * and sent while away (catchUpPlan sentDuring), on this phone's clock: the marker here may have
+ * moved to the bridge's delivery time of a message he queued. A reply held while he talked
+ * (meta.whileTalking) is judged by when it came, with the named exception below
+ * (heldNeverHeard). */
+export const markerAt = (x) => (x?.meta?.outage ? null : x?.at ?? x?.meta?.at ?? null);
+
+/** The named exception to mayPlayGeneral, on a held item ({meta}). Set by app.js only on a reply
+ * that first came while he was recording and of which nothing had played here (heldNeverHeardNow). */
+export const heldNeverHeardOf = (x) => Boolean(x?.meta?.heldNeverHeard);
+
+/** THE rule for every control and path that is not a reply's own play button (the owner,
+ * 2026-12-03): once he has sent a message in a session, every reply of that agent from before it
+ * is old, and old replies are never played or resumed by Play, a tap or press, the lock screen,
+ * CarPlay, a hey-word, auto-play, a catch-up or a reopen; only replies newer than his last sent
+ * message are. r is what is known of the reply:
+ *   userAfter  one of his messages sits after it in the conversation on screen (true or false), or
+ *              null when it is not on screen. When known it decides: the page's order is the
+ *              conversation's own (order.js keeps a reply below the message it answers even when
+ *              a Mac's clock runs fast), so it never depends on two clocks agreeing.
+ *   at         otherwise: when it came, or for a paused reply when it started playing (ms; null
+ *              unknown: never held back).
+ *   heldNeverHeard  THE ONE EXCEPTION, for two automatic paths only (the owner, 2026-11-12, kept on
+ *              2026-12-03 until he decides): a reply he has not heard at all (nothing of it
+ *              started playing) that came while he was recording (after his talk began, before
+ *              his message went: app.js releaseHeld, said once after it, led by "From earlier:")
+ *              or while the link was down (catchup.js catchUpPlan). It may play although his
+ *              message is newer. A reply on screen before his talk began, or one that had started
+ *              playing (paused or interrupted), never has it. General controls never pass it.
+ * marker: his newest message to its session (ms, 0: none; ReadStore.sentAt). */
+export function mayPlayGeneral({ userAfter = null, at = null, heldNeverHeard = false } = {}, marker = 0) {
+  if (heldNeverHeard) return true;
+  if (userAfter != null) return !userAfter;
+  return afterMarker(at, marker);
+}
 
 /** Split replies into the ones that may be auto-spoken and the ones skipped by the marker. */
 export function splitByMarker(items, marker, atOf = (x) => x.at) {
   const speak = [], skip = [];
-  for (const x of items || []) (afterMarker(atOf(x), marker) ? speak : skip).push(x);
+  for (const x of items || []) (mayPlayGeneral({ at: atOf(x), heldNeverHeard: heldNeverHeardOf(x) }, marker) ? speak : skip).push(x);
   return { speak, skip };
 }
 
@@ -133,7 +160,7 @@ export function toMs(ts) {
   return Number.isFinite(n) ? n : null;
 }
 
-/** Per-session read keys: {baseline, keys, sent}. sent is the caught-up marker (ms of the owner's
+/** Per-session read keys: {baseline, keys, sent}. sent is the caught-up marker (ms of his
  * newest message to the session, see afterMarker). Replies older than the baseline (the moment
  * this store was first created for the session) count as read, so an upgrade does not
  * light up every old bubble. Pruned to the newest READ_MAX_KEYS keys. */
@@ -171,12 +198,12 @@ export class ReadStore {
     return this._load(sid).baseline;
   }
 
-  /** The owner's newest message to this session (ms), or 0 when none is known. */
+  /** His newest message to this session (ms), or 0 when none is known. */
   sentAt(sid) {
     return (sid && this._load(sid).sent) || 0;
   }
 
-  /** The owner sent a message to this session at tsMs (live, or found in its transcript): the
+  /** He sent a message to this session at tsMs (live, or found in its transcript): the
    * marker only moves forward. Returns true if it moved. */
   noteSent(sid, tsMs = this.now()) {
     const t = toMs(tsMs);
@@ -188,9 +215,10 @@ export class ReadStore {
     return true;
   }
 
-  /** May a reply that arrived at `at` (ms) be spoken by itself as unheard? */
-  autoSpeakable(sid, at) {
-    return afterMarker(at, this.sentAt(sid));
+  /** May a reply that arrived at `at` (ms) be spoken by itself as unheard? heldNeverHeard: the
+   * exception of mayPlayGeneral (a held reply never heard, app.js speak's backstop). */
+  autoSpeakable(sid, at, heldNeverHeard = false) {
+    return mayPlayGeneral({ at, heldNeverHeard }, this.sentAt(sid));
   }
 
   /** True if any of the keys is stored, or the reply (ts ms) predates the baseline. */
@@ -212,7 +240,7 @@ export class ReadStore {
   }
 
   /** Unread count among held items {turn_id, text}: distinct turns not read. Replies that
-   * arrived before the owner's newest message to the session do not count (afterMarker). */
+   * arrived before his newest message to the session do not count (afterMarker). */
   unreadHeld(sid, items) {
     const seen = new Set();
     for (const it of items || []) {

@@ -1,8 +1,8 @@
 // Run: node web/tests/typingmic.test.mjs
-// Typing lets go of the mic (web/typingmic.js): focus begins once (after a capture
+// Typing lets go of the mic (web/typingmic.js, 2026-11-11): focus begins once (after a capture
 // still finishing), blur / send / a press / the shell end it once, with the mode to go back to.
 import assert from "node:assert/strict";
-import { TypingMic, typingMicSetting, typingPrior, TYPING_KEY, TYPING_RETRY_MS, TYPING_SETTLE_MS } from "../typingmic.js";
+import { TypingMic, typingMicSetting, typingPrior, TYPING_KEY, TYPING_RETRY_MS, TYPING_SETTLE_MS, TYPING_WAIT_MAX_MS } from "../typingmic.js";
 
 let fails = 0;
 const test = (name, fn) => {
@@ -54,6 +54,7 @@ function rig(opts = {}) {
     prior: () => prior,
     onBegin: (t) => log.push(["begin", t.prior]),
     onEnd: (why, t) => log.push(["end", why, t.prior, t.ms]),
+    onWait: (d) => opts.waitLog && log.push(["wait", d.phase, d.why, d.ms]),
     now: c.now,
     timer: c.timer,
     clear: c.clear,
@@ -174,6 +175,46 @@ test("a failing handler does not wedge the state", () => {
   tm.blur();
   console.warn = warn;
   assert.equal(tm.active, null);
+});
+
+test("A20: a focus stuck behind a hung mic start begins anyway after the limit, logged", () => {
+  const { tm, c, log, setBusy } = rig({ waitLog: true });
+  setBusy("starting");
+  tm.focus();
+  assert.deepEqual(log[0], ["wait", "start", "starting", 0]);
+  c.advance(TYPING_WAIT_MAX_MS - 100);
+  assert.equal(tm.active, null, "still waiting");
+  c.advance(400);
+  assert.ok(tm.active, "the keyboard's dictation gets the mic");
+  assert.equal(log.filter((l) => l[0] === "begin").length, 1);
+  const over = log.find((l) => l[0] === "wait" && l[1] === "over");
+  assert.ok(over && over[2] === "starting" && over[3] >= TYPING_WAIT_MAX_MS, JSON.stringify(log));
+});
+
+test("A20: a hold or a dictation still finishing is never cut: the wait goes on, logged once", () => {
+  const { tm, c, log, setBusy } = rig({ waitLog: true });
+  setBusy("hold");
+  tm.focus();
+  c.advance(TYPING_WAIT_MAX_MS * 4);
+  assert.equal(tm.active, null);
+  assert.equal(log.filter((l) => l[0] === "wait").length, 1);
+  setBusy(false);
+  c.advance(TYPING_RETRY_MS);
+  assert.ok(tm.active);
+});
+
+test("A20: the spell's end says what reached the field (keys vs chunks)", () => {
+  const c = clock();
+  let got = null;
+  const tm = new TypingMic({ onEnd: (why, t) => (got = t), now: c.now, timer: c.timer, clear: c.clear });
+  tm.noteInput(5); // before a spell: not counted
+  tm.focus();
+  tm.noteInput(1);
+  tm.noteInput(1);
+  tm.noteInput(12); // a dictated phrase
+  tm.noteInput(-3);
+  tm.blur();
+  assert.deepEqual(got.input, { events: 4, added: 14, chunks: 1 });
 });
 
 console.log(fails ? `${fails} failed` : "all passed");

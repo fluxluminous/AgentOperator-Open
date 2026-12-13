@@ -1,5 +1,5 @@
-"""Self clear: a session asks the fleet to clear its own context (request_clear), with the owner's
-permission (a standing allowance only the owner can grant, or one approval card), and the fleet types
+"""Self clear: a session asks the fleet to clear its own context (request_clear), with Casey's
+permission (a standing allowance only he can grant, or one approval card), and the fleet types
 the native /clear into that session's own pane once it is idle.
 
 Everything runs in temp folders with fake panes; no real session, pane or agent is touched.
@@ -36,9 +36,11 @@ def fl(tmp_path, monkeypatch):
                        "AUTOWAKE_STATE": d / "autowake.json", "SELF_CLEAR": d / "self-clear.json",
                        "SELF_CLEAR_LOG": d / "self-clear.jsonl",
                        "SELF_CLEAR_ALLOW": d / "self-clear-allow.json",
+                       "SELF_CLEAR_ONCE": d / "self-clear-once.json",
                        "APPROVALS_LOG": d / "approvals.jsonl"}.items():
         monkeypatch.setattr(fleet, name, path)
     monkeypatch.setattr(fleet, "_this_machine", lambda: "testmac")
+    monkeypatch.setenv("FLEET_OWNER_NAME", "Casey")  # the owner's name comes from settings
     folder = tmp_path / "Bot"
     folder.mkdir()
     reg = {SID: {"name": "Bot", "pane": "%5", "cwd": str(folder)},
@@ -48,7 +50,7 @@ def fl(tmp_path, monkeypatch):
     fleet.OPERATOR.write_text(json.dumps({"machine": "testmac", "persona": "operator"}))
     s = {"folder": folder, "spawned": [], "typed": [], "woken": [], "alerts": [],
          "succ": {}, "record": {"status": "idle", "startedAt": 0}, "pane": "ready",
-         "held": ([], []), "pane_ok": ("%5", "")}
+         "held": ([], []), "pane_ok": ("%5", ""), "tokens": 250_000}
     monkeypatch.setattr(fleet, "_spawn_self_clear", lambda n, op="run": s["spawned"].append((op, n)))
     monkeypatch.setattr(fleet, "_spawn_autowake", lambda sid, watch=False: s["woken"].append(sid))
     monkeypatch.setattr(fleet, "_ensure_autowake_watch", lambda sid: True)
@@ -60,6 +62,7 @@ def fl(tmp_path, monkeypatch):
     monkeypatch.setattr(fleet, "_self_clear_held_tasks", lambda sid, now: s["held"])
     monkeypatch.setattr(fleet, "_follow", lambda sid: [sid] + ([s["succ"][sid]] if sid in s["succ"] else []))
     monkeypatch.setattr(fleet, "_alert_owner", lambda *a, **k: s["alerts"].append(a))
+    monkeypatch.setattr(fleet, "_self_clear_context_tokens", lambda sid: s["tokens"])
     monkeypatch.setattr(selfclear, "CONFIRM_S", 0.0)
 
     def typed(pane, text, sid="", **k):
@@ -78,7 +81,9 @@ def me(sid=SID):
 
 def write_handoff(fl, status="PENDING", start="NOW", age_s=0, nxt="Run the tests."):
     p = fl._s["folder"] / "HANDOFF.md"
-    p.write_text(f"# Handoff\nStatus: {status}\nStart: {start}\nWritten: 2026-11-28 7:55 PM\n"
+    # Written today: a fixed date became "over 7 days ago" (stale, no kick) on 2026-12-06.
+    written = time.strftime("%Y-%m-%d %I:%M %p")
+    p.write_text(f"# Handoff\nStatus: {status}\nStart: {start}\nWritten: {written}\n"
                  f"## In flight\nx\n## Next action\n{nxt}\n## Do not\n")
     t = time.time() - age_s
     os.utime(p, (t, t))
@@ -101,7 +106,7 @@ def inbox(fl, sid=SID):
 
 
 def allow(fl, name="Bot"):
-    fl.SELF_CLEAR_ALLOW.write_text(json.dumps({"personas": {name: {"set": 1, "by": "The owner"}}}))
+    fl.SELF_CLEAR_ALLOW.write_text(json.dumps({"personas": {name: {"set": 1, "by": "Casey"}}}))
 
 
 # ---------------------------------------------------------------- refusal table
@@ -117,7 +122,7 @@ def allow(fl, name="Bot"):
     (lambda f: f.update(mtime=1000 - 16 * 60), "16 minutes ago"),
     (lambda f: f.update(kicked_hash="abc"), "already took this exact handoff"),
     (lambda f: f.update(pending={"state": "asking"}), "already pending"),
-    (lambda f: f.update(tasks=["MAPSCAN watch, every 2 hours"]), "MAPSCAN watch"),
+    (lambda f: f.update(tasks=["FABCO watch, every 2 hours"]), "FABCO watch"),
 ])
 def test_refusal_table(change, needle):
     f = {"trust": "verified", "sid": SID, "persona": {"name": "Bot"}, "pane": "%5",
@@ -138,8 +143,8 @@ def test_glue_refusals_are_logged_and_queue_nothing(fl):
     assert "only a fleet persona" in fl._self_clear_request(me("44444444-4444-4444-4444-444444444444"))["why"]
     assert "could not establish" in fl._self_clear_request({"trust": "unverified"})["why"]
     write_handoff(fl)
-    fl._s["held"] = (["MAPSCAN watch, every 2 hours"], [])
-    assert "MAPSCAN watch" in fl._self_clear_request(me())["why"]
+    fl._s["held"] = (["FABCO watch, every 2 hours"], [])
+    assert "FABCO watch" in fl._self_clear_request(me())["why"]
     assert not fl.SELF_CLEAR.exists() or fl._json_file(fl.SELF_CLEAR) == {}
     assert {r["event"] for r in log(fl)} == {"refused"} and fl._s["spawned"] == []
 
@@ -153,11 +158,11 @@ def test_a_handoff_the_kick_already_used_is_refused(fl):
 # ---------------------------------------------------------------- only the caller itself
 
 def test_request_clear_takes_no_session_argument():
-    """The tool has one parameter, reason: there is nothing to name another session with."""
+    """The tool takes reason and owner_quote (his words, Dec 8): nothing names another session."""
     import ast
     tree = ast.parse((Path(fleet.__file__)).read_text())
     fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "request_clear")
-    assert [a.arg for a in fn.args.args] == ["reason"] and not fn.args.kwonlyargs
+    assert [a.arg for a in fn.args.args] == ["reason", "owner_quote"] and not fn.args.kwonlyargs
     assert "LAST act of your turn" in ast.get_docstring(fn)
     if not __import__("importlib").util.find_spec("mcp.server.fastmcp"):
         return
@@ -166,7 +171,7 @@ def test_request_clear_takes_no_session_argument():
     except ModuleNotFoundError:  # mcp 2 has no FastMCP: the source check above stands
         return
     rc = next(t for t in tools if t.name == "request_clear")
-    assert set((rc.inputSchema or {}).get("properties") or {}) == {"reason"}
+    assert set((rc.inputSchema or {}).get("properties") or {}) == {"reason", "owner_quote"}
 
 
 def test_request_is_keyed_to_the_caller_and_types_only_into_its_pane(fl):
@@ -203,7 +208,7 @@ def test_grant_gate(fl, monkeypatch):
     # an agent (any session but the operator) can never grant, itself or anyone
     assert fl._self_clear_grant("Bot", True, me())["ok"] is False
     assert fl._self_clear_grant("Other", True, me())["ok"] is False
-    # the operator only in a turn the owner started
+    # the operator only in a turn Casey started
     human["v"] = "fleet"
     assert fl._self_clear_grant("Bot", True, op)["ok"] is False
     human["v"] = "human"
@@ -212,11 +217,11 @@ def test_grant_gate(fl, monkeypatch):
     assert fl._self_clear_allowed("bot") is not None
     assert fl._self_clear_grant("Bot", False, op)["ok"] is True
     assert fl._self_clear_allowed("Bot") is None
-    # The owner at this Mac's terminal; never a bare caller over ssh, never an unknown persona
+    # Casey at this Mac's terminal; never a bare caller over ssh, never an unknown persona
     term = {"trust": "unverified", "machine": "testmac"}
     assert fl._self_clear_grant("Bot", True, term)["ok"] is True
     assert fl._self_clear_grant("Nobody", True, term)["ok"] is False
-    assert fl._self_clear_grant("Bot", True, dict(term, over_ssh=True, from_host="workmac"))["ok"] is False
+    assert fl._self_clear_grant("Bot", True, dict(term, over_ssh=True, from_host="bluemac"))["ok"] is False
     # carried from another Mac: only its operator, and only with that turn's origin human
     monkeypatch.setattr(fl, "_sender_is_operator", lambda s, mode="local": mode == "fleet" and s.get("operator"))
     remote = {"trust": "remote", "session_id": "X", "name": "operator", "operator": True}
@@ -239,7 +244,7 @@ def test_request_clear_never_grants(fl):
     (dict(handoff="TAKEN"), "no longer PENDING"),
     (dict(ended=False), "turn has not ended"),
     (dict(record="busy"), "reports it busy"),
-    (dict(record="shell"), "reports it shell"),
+    (dict(record="shell", background=["Wait for run, task id b1"]), "TaskStop"),
     (dict(record=""), "not running here"),
     (dict(background=["general-purpose"]), "background work"),
     (dict(inbox=2), "2 unread"),
@@ -255,6 +260,16 @@ def test_idle_table(change, needle):
     assert needle in selfclear.idle_why(dict(f, **change))
 
 
+def test_a_leftover_shell_alone_does_not_hold_a_clear():
+    """Claude's record says "shell" while any background shell of the process lives, also one
+    an earlier conversation left behind (a native /clear does not stop it). With no
+    unfinished work of this conversation the session is idle (Sketch2CNC, 2026-12-01)."""
+    f = {"same_session": True, "handoff": "PENDING", "ended": True, "record": "shell",
+         "background": [], "inbox": 0, "pane_state": "ready"}
+    assert selfclear.idle_why(f) == ""
+    assert "reports it busy" in selfclear.idle_why(dict(f, record="busy"))
+
+
 def approved(fl, ago=0):
     write_handoff(fl)
     allow(fl)
@@ -266,6 +281,8 @@ def approved(fl, ago=0):
 @pytest.mark.parametrize("setup,needle", [
     (lambda s: s["record"].update(status="busy"), "busy"),
     (lambda s: s.update(held=([], ["a background agent"])), "background"),
+    (lambda s: (s["record"].update(status="shell"),
+                s.update(held=([], ["Wait for router run 1, task id bojmnsbv1"]))), "bojmnsbv1"),
     (lambda s: s.update(pane="typed"), "unsent text"),
 ])
 def test_waits_while_not_idle_and_types_nothing(fl, setup, needle):
@@ -317,7 +334,39 @@ def test_not_idle_within_20_minutes_cancels_and_tells(fl):
     out = fl._self_clear_try("Bot")
     assert out["state"] == "timed_out" and fl._s["typed"] == []
     assert "not idle within 20 minutes" in inbox(fl)[-1]["text"]
-    assert fl._json_file(fl.SELF_CLEAR) == {} and log(fl)[-1]["event"] == "timed_out"
+    assert fl._json_file(fl.SELF_CLEAR) == {} and [r["event"] for r in log(fl)][-2:] == [
+        "timed_out", "owner_told"]
+    assert "Bot is still finishing its reply" in log(fl)[-1]["line"]
+
+
+def test_shell_record_with_no_work_of_its_own_clears(fl):
+    approved(fl)
+    stop(fl)
+    fl._s["record"]["status"] = "shell"
+    assert fl._self_clear_try("Bot")["state"] == "cleared" and fl._s["typed"]
+
+
+def test_shell_timeout_names_the_work_holding_it(fl):
+    # A job held it, so the wait runs to the job wait (60 minutes), not 20 (2026-12-07).
+    approved(fl, ago=61 * 60)
+    stop(fl)
+    fl._s["record"]["status"] = "shell"
+    fl._s["held"] = ([], ["Wait for router run 1, task id bojmnsbv1"])
+    out = fl._self_clear_try("Bot")
+    text = inbox(fl)[-1]["text"]
+    assert out["state"] == "timed_out" and fl._s["typed"] == []
+    assert "bojmnsbv1" in text and "TaskStop" in text and "reports it shell" not in text
+
+
+def test_unreadable_history_counts_as_unfinished_work(monkeypatch, tmp_path):
+    import fleet as fleet_mod, holds
+    monkeypatch.setattr(fleet_mod, "_claude_record", lambda sid: {})
+    monkeypatch.setattr(holds, "check", lambda sid, now, since: {
+        "tasks": [], "background": [{"id": "b9", "kind": "command", "name": "Poll"}], "unreadable": []})
+    monkeypatch.setattr(holds, "transcripts", lambda sid: [])
+    tasks, bg = fleet_mod._self_clear_held_tasks(SID, time.time())
+    assert tasks == [] and bg[0]["id"] == "b9" and bg[0]["class"] == "job"
+    assert "could not be read" in bg[1]  # a plain string: counted as a job
 
 
 def test_typed_but_not_confirmed_is_reported(fl):
@@ -326,6 +375,7 @@ def test_typed_but_not_confirmed_is_reported(fl):
     fl._s["clear_works"] = False
     out = fl._self_clear_try("Bot")
     assert out["state"] == "not_confirmed" and "did not take" in inbox(fl)[-1]["text"]
+    assert "Nothing else was done; tell Casey if you still need a clear." in inbox(fl)[-1]["text"]
 
 
 # ---------------------------------------------------------------- approval path
@@ -336,7 +386,8 @@ def test_approval_allow_then_clear(fl, monkeypatch):
     stop(fl)
     asked = {}
 
-    def ask(q, timeout=None, kind="", title="", requested_by="", all_macs=False, screen_dialog=True):
+    def ask(q, timeout=None, kind="", title="", requested_by="", all_macs=False, screen_dialog=True,
+            external=None):
         asked.update(q=q, timeout=timeout, kind=kind, title=title, by=requested_by, dialog=screen_dialog)
         return {"outcome": "allow", "via": "app", "device": {"name": "iPhone"}}
     monkeypatch.setattr(fl, "_ask_approval", ask)
@@ -344,12 +395,13 @@ def test_approval_allow_then_clear(fl, monkeypatch):
     assert out["state"] == "cleared" and fl._s["typed"] == [("%5", "/clear", SID)]
     assert asked["timeout"] == 30 * 60 and asked["dialog"] is False and asked["by"] == "Bot"
     assert "Bot" in asked["q"] and "big context" in asked["q"] and "Run the tests." in asked["q"]
-    assert [r["event"] for r in log(fl)] == ["requested", "approved", "cleared"]
+    assert "about 250K tokens" in asked["q"]
+    assert [r["event"] for r in log(fl)] == ["requested", "operator_told", "approved", "cleared"]
 
 
 @pytest.mark.parametrize("outcome,event,words", [
-    ("deny", "denied", "The owner denied it"),
-    ("no_answer", "no_answer", "did not answer within 30 minutes"),
+    ("deny", "denied", "not carried out: Casey denied it. Nothing"),
+    ("no_answer", "no_answer", "not carried out: Casey did not answer within 30 minutes. Nothing"),
     ("error", "not_asked", "could not be asked"),
 ])
 def test_denied_or_unanswered_does_nothing_and_tells(fl, monkeypatch, outcome, event, words):
@@ -358,7 +410,7 @@ def test_denied_or_unanswered_does_nothing_and_tells(fl, monkeypatch, outcome, e
     monkeypatch.setattr(fl, "_ask_approval", lambda *a, **k: {"outcome": outcome, "detail": "d"})
     out = fl._self_clear_ask("Bot")
     assert out["state"] == event and fl._s["typed"] == []
-    assert words in inbox(fl)[-1]["text"] and fl._s["woken"] == [SID]
+    assert words in inbox(fl)[-1]["text"] and fl._s["woken"] == [OP, SID]
     assert fl._json_file(fl.SELF_CLEAR) == {}
 
 
@@ -413,3 +465,202 @@ def test_view_lists_allowances_and_pending(fl):
     approved(fl)
     v = fl._self_clear_view()
     assert v["standing_allowed"][0]["agent"] == "Bot" and v["pending"][0]["state"] == "approved"
+
+
+# ---------------------------------------------------------------- 2026-11-30: size, voice answers
+
+def opr(fl, monkeypatch, origin="human"):
+    """The operator session, in a turn of the given origin."""
+    monkeypatch.setattr(fl, "_turn_origin", lambda sid: origin)
+    return {"trust": "verified", "session_id": OP, "name": "operator", "machine": "testmac"}
+
+
+def test_a_small_context_is_refused_with_its_size(fl):
+    f = {"trust": "verified", "sid": SID, "persona": {"name": "Bot"}, "pane": "%5",
+         "handoff": {"status": "PENDING"}, "mtime": 1000 - 60, "tokens": 108_000}
+    assert "about 108K tokens, under 120K" in selfclear.request_refusal(f, 1000)
+    f["tokens"] = None  # not measurable: not refused for size
+    assert selfclear.request_refusal(f, 1000) == ""
+    write_handoff(fl)
+    fl._s["tokens"] = 108_000
+    r = fl._self_clear_request(me(), "context is full")
+    assert r["ok"] is False and "108K" in r["why"] and fl._s["spawned"] == []
+    assert log(fl)[-1]["event"] == "refused" and log(fl)[-1]["tokens"] == 108_000
+    fl._s["tokens"] = 251_000
+    r = fl._self_clear_request(me())
+    assert r["ok"] and r["context_tokens"] == 251_000
+    assert fl._json_file(fl.SELF_CLEAR)["Bot"]["tokens"] == 251_000
+
+
+def test_the_operator_gets_a_quiet_note_per_card(fl, monkeypatch):
+    write_handoff(fl)
+    rid = fl._self_clear_request(me(), "big context")["id"]
+    monkeypatch.setattr(fl, "_ask_approval", lambda *a, **k: {"outcome": "no_answer"})
+    fl._self_clear_ask("Bot")
+    note = inbox(fl, OP)[0]
+    assert note["priority"] == 1 and not note.get("quiet")
+    for want in ("Bot", "big context", "about 250K tokens", rid, "self_clear_answer"):
+        assert want in note["text"]
+    assert OP in fl._s["woken"], "woken like other operator mail (held while Casey talks with it)"
+
+
+def test_the_operators_own_request_note_never_holds_its_clear(fl, monkeypatch):
+    req = {"id": "abc", "name": "operator", "sid": OP, "machine": "testmac", "tokens": 300_000}
+    out = fl._self_clear_tell_operator(req)
+    assert out["sent"] and out["quiet"] is True
+    assert inbox(fl, OP)[0]["quiet"] is True and fl._s["woken"] == []
+
+
+def _deliver_op(fl, capsys, monkeypatch):
+    monkeypatch.setattr(fl, "_predecessors", lambda sid, succ=None: [])
+    fl._deliver_inbox(OP)
+    out = capsys.readouterr().out.strip()
+    return json.loads(out)["hookSpecificOutput"]["additionalContext"] if out else ""
+
+
+def test_a_held_note_for_an_approved_clear_is_dropped_at_delivery(fl, monkeypatch, capsys):
+    """The ask ledger (2026-12-02): a note about a clear the owner already approved on the
+    card must not reach the operator afterwards as a question for him."""
+    write_handoff(fl)
+    rid = fl._self_clear_request(me(), "big context")["id"]
+    out = fl._self_clear_tell_operator(fl._json_file(fl.SELF_CLEAR)["Bot"])
+    assert out["sent"]
+    note = inbox(fl, OP)[0]
+    assert note["ref"]["self_clear"] == rid and note["ask_ids"]
+    ledger = fl._json_file(fl.FLEET_DIR / "asks.json")["asks"]
+    assert ledger[note["ask_ids"][0]]["kind"] == "approval"  # mirrored in the ledger
+    fl._self_clear_edit(lambda d: d["Bot"].update(state="approved", approved=time.time()))
+    ctx = _deliver_op(fl, capsys, monkeypatch)
+    assert "big context" not in ctx and "dropped" in ctx and "already approved" in ctx
+
+
+def test_a_held_note_for_a_clear_still_asking_is_delivered(fl, monkeypatch, capsys):
+    write_handoff(fl)
+    fl._self_clear_request(me(), "big context")
+    fl._self_clear_tell_operator(fl._json_file(fl.SELF_CLEAR)["Bot"])
+    ctx = _deliver_op(fl, capsys, monkeypatch)
+    assert "big context" in ctx and "dropped" not in ctx
+
+
+def test_a_held_note_for_a_finished_clear_is_dropped(fl, monkeypatch, capsys):
+    write_handoff(fl)
+    rid = fl._self_clear_request(me(), "big context")["id"]
+    fl._self_clear_tell_operator(fl._json_file(fl.SELF_CLEAR)["Bot"])
+    fl._self_clear_end("Bot", "denied", "Casey denied it", rid=rid)
+    ctx = _deliver_op(fl, capsys, monkeypatch)
+    assert "big context" not in ctx and "already denied" in ctx
+    fl._asks_pass({}, set())  # the heartbeat closes the ledger's mirror of it too
+    rec = next(iter(fl._json_file(fl.FLEET_DIR / "asks.json")["asks"].values()))
+    assert rec["state"] == "answered" and "already denied" in rec["why"]
+
+
+def test_only_the_operator_in_owners_turn_can_answer(fl, monkeypatch):
+    write_handoff(fl)
+    rid = fl._self_clear_request(me())["id"]
+    assert fl._self_clear_answer(rid, "", True, me())["ok"] is False  # the agent itself
+    assert fl._self_clear_answer(rid, "", True, {"trust": "unverified"})["ok"] is False  # a terminal
+    assert fl._self_clear_answer(rid, "", True, opr(fl, monkeypatch, "fleet"))["ok"] is False
+    assert "voice" not in fl._json_file(fl.SELF_CLEAR)["Bot"]
+    assert [r["event"] for r in log(fl)].count("answer_refused") == 3
+    monkeypatch.setattr(fl, "_sender_is_operator", lambda s, mode="local": mode == "fleet" and s.get("operator"))
+    remote = {"trust": "remote", "session_id": "X", "name": "operator", "operator": True}
+    assert fl._self_clear_answer(rid, "", True, remote, driven="fleet")["ok"] is False
+    assert fl._self_clear_answer(rid, "", True, remote, driven="human")["ok"] is True
+
+
+def test_a_voice_yes_settles_the_card_and_clears(fl, monkeypatch):
+    write_handoff(fl)
+    rid = fl._self_clear_request(me())["id"]
+    stop(fl)
+    fl._self_clear_edit(lambda d: d["Bot"].update(asker=os.getpid()))  # the asker is alive
+    out = fl._self_clear_answer(rid, "", True, opr(fl, monkeypatch))
+    assert out["ok"] and out["decision"] == "allow" and fl._s["typed"] == []  # the asker acts
+
+    def ask(q, timeout=None, external=None, **k):
+        v = external()
+        return {"outcome": v["decision"], "via": "voice", "device": None}
+    monkeypatch.setattr(fl, "_ask_approval", ask)
+    assert fl._self_clear_ask("Bot")["state"] == "cleared"
+    rows = log(fl)
+    assert [r["event"] for r in rows] == ["requested", "answered", "operator_told", "approved", "cleared"]
+    ans = rows[1]
+    assert ans["via"] == "voice" and "Casey by voice, relayed by the operator" in ans["by"]
+    assert rows[3]["via"] == "voice" and rows[3]["permission"] == "voice"
+
+
+def test_a_voice_no_with_no_asker_alive_is_carried_out_and_told(fl, monkeypatch):
+    write_handoff(fl)
+    r = fl._self_clear_request(me())
+    assert r["message"].startswith("queued, waiting for permission: Casey gets an approval card in the app "
+                                   "and the operator may ask him by voice (30 minutes; no answer means no). "
+                                   "End your turn now.")
+    rid = r["id"]
+    fl._self_clear_edit(lambda d: d["Bot"].update(asker=999999))
+    out = fl._self_clear_answer(rid, "", False, opr(fl, monkeypatch))
+    assert out["ok"] and fl._json_file(fl.SELF_CLEAR) == {}
+    assert log(fl)[-1]["event"] == "denied" and log(fl)[-1]["via"] == "voice"
+    assert "not carried out: Casey denied it by voice. Nothing was cleared." in inbox(fl)[-1]["text"]
+    assert fl._s["typed"] == [] and log(fl)[-1]["why"] == "Casey denied it by voice"
+
+
+def test_the_heartbeat_applies_a_voice_answer_whose_asker_died(fl, monkeypatch):
+    write_handoff(fl)
+    fl._self_clear_request(me())
+    stop(fl)
+    fl._self_clear_edit(lambda d: d["Bot"].update(asker=999999, voice={"decision": "allow", "by": "B"}))
+    fl._self_clear_sweep()
+    assert fl._s["typed"] == [("%5", "/clear", SID)] and log(fl)[-1]["event"] == "cleared"
+
+
+def test_only_a_waiting_request_can_be_answered(fl, monkeypatch):
+    op = opr(fl, monkeypatch)
+    approved(fl)  # a standing permission already approved it
+    rid = fl._json_file(fl.SELF_CLEAR)["Bot"]["id"]
+    r = fl._self_clear_answer(rid, "", True, op)
+    assert r["ok"] is False and "not waiting" in r["why"]
+    r = fl._self_clear_answer("nosuchid", "", True, op)
+    assert r["ok"] is False and r["found"] is False
+    fl._self_clear_edit(lambda d: d["Bot"].update(state="asking", asker=os.getpid()))
+    assert fl._self_clear_answer("", "bot", False, op)["ok"] is True  # by agent: its open request
+    assert "already answered" in fl._self_clear_answer(rid, "", True, op)["why"]
+
+
+def test_a_voice_preapproval_covers_one_next_request_for_an_hour(fl, monkeypatch):
+    op = opr(fl, monkeypatch)
+    out = fl._self_clear_answer("", "bot", True, op)
+    assert out["ok"] and out["agent"] == "Bot" and "one use" in out["message"]
+    assert not fl.SELF_CLEAR_ALLOW.exists(), "never a standing allowance"
+    write_handoff(fl)
+    r = fl._self_clear_request(me())
+    assert r["state"] == "approved" and r["message"].startswith(
+        "queued, will clear when idle (Casey approved it by voice beforehand, for this one request). "
+        "End your turn now.")
+    assert fl._json_file(fl.SELF_CLEAR)["Bot"]["permission"] == "voice_preapproved"
+    assert fl._s["spawned"] == [] and fl._json_file(fl.SELF_CLEAR_ONCE) == {}
+    assert [r["event"] for r in log(fl)][-2:] == ["requested", "preapproval_used"]
+    # used up: the next request asks again
+    fl._self_clear_end("Bot", "cleared")
+    write_handoff(fl, nxt="Something else.")
+    assert fl._self_clear_request(me())["state"] == "asking"
+
+
+def test_a_preapproval_expires_and_can_be_withdrawn(fl, monkeypatch):
+    op = opr(fl, monkeypatch)
+    assert fl._self_clear_answer("", "Bot", True, op, now=time.time() - 61 * 60)["ok"]
+    write_handoff(fl)
+    assert fl._self_clear_request(me())["state"] == "asking"  # an hour and a minute later
+    fl._self_clear_end("Bot", "cancelled")
+    fl._self_clear_answer("", "Bot", True, op)
+    assert fl._self_clear_view()["preapproved"][0]["agent"] == "Bot"
+    assert fl._self_clear_answer("", "Bot", False, op)["message"] == "pre-approval withdrawn"
+    assert fl._self_clear_view()["preapproved"] == []
+    assert fl._self_clear_answer("", "Nobody", True, op)["found"] is False
+
+
+def test_self_clear_answer_tool_shape():
+    import ast
+    tree = ast.parse((Path(fleet.__file__)).read_text())
+    fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "self_clear_answer")
+    assert [a.arg for a in fn.args.args] == ["request_id", "allow", "agent", "machine"]
+    doc = ast.get_docstring(fn)
+    assert "operator only" in doc and "one-use" in doc and "Never a standing allowance" in doc

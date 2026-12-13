@@ -5,7 +5,11 @@ in memory (we keep only its sha256), then long-polls /wait with that nonce while
 dialog is also open. Whichever answers first wins:
   - a paired device taps Allow or Deny (POST /answer with "Authorization: Device <token>"),
     fleet's /wait returns the decision and fleet closes the dialog; or
-  - the dialog is clicked (or times out) and fleet posts /resolved, which dismisses the card.
+  - the dialog is clicked (or times out) and fleet posts /resolved, which dismisses the card;
+  - or the owner answered by voice through the operator (fleet's self_clear_answer): fleet posts
+    /resolved with via "voice". A request with screen false has no dialog at all.
+A bridge restart drops the book; fleet notices the 404 on /wait and registers again (same id
+and nonce, the time left), so the card comes back.
 
 Rules (do not weaken): only an explicit answer from a paired device counts; nothing is
 approved by default or on timeout; an answer to a request that is no longer pending or has
@@ -57,7 +61,7 @@ class ApprovalBook:
 
     def public(self, r: dict) -> dict:
         out = {k: r[k] for k in ("id", "kind", "title", "question", "machine", "requested_by",
-                                 "timeout", "created", "state")}
+                                 "timeout", "created", "state", "screen")}
         out["remaining"] = max(0, round(r["expires"] - self.clock(), 1))
         if r["state"] != "pending":
             out.update(outcome=r.get("outcome"), via=r.get("via"), device=r.get("device"))
@@ -85,16 +89,19 @@ class ApprovalBook:
 
     # -- fleet side ------------------------------------------------------------------
     def register(self, aid: str, nonce: str, kind: str, title: str, question: str,
-                 machine: str, requested_by: str, timeout: int) -> dict:
+                 machine: str, requested_by: str, timeout: int, screen: bool = True) -> dict:
         self.sweep()
         if aid in self.records:
             raise KeyError("an approval with this id already exists")
         if sum(1 for r in self.records.values() if r["state"] == "pending") >= MAX_PENDING:
             raise OverflowError("too many approvals waiting")
         timeout = max(10, min(int(timeout), MAX_TIMEOUT))
+        from . import shownnames  # the card names agents as he knows them, whatever Mac asked (Dec 12)
+        title, question = shownnames.shown(title, "approval"), shownnames.shown(question, "approval")
         r = {"id": aid, "nonce_sha256": _sha(nonce), "kind": kind, "title": title or question[:80],
              "question": question, "machine": machine, "requested_by": requested_by,
              "timeout": timeout, "created": time.time(), "expires": self.clock() + timeout,
+             "screen": bool(screen),  # False: no dialog on any Mac (app card only)
              "state": "pending", "event": asyncio.Event()}
         self.records[aid] = r
         log.info("approval %s registered: %s on %s", aid, kind, machine)
@@ -128,7 +135,7 @@ class ApprovalBook:
             return None
         if outcome not in OUTCOMES:
             outcome = "error"
-        via = via if via in ("dialog", "app", "timeout", "error") else "dialog"
+        via = via if via in ("dialog", "app", "voice", "timeout", "error") else "dialog"
         # Fleet confirming what was already broadcast (usually the app answer) is quiet.
         changed = r["state"] == "pending" or (r.get("outcome"), r.get("via")) != (outcome, via)
         r.update(state="resolved", outcome=outcome, via=via)
@@ -195,6 +202,7 @@ class RegisterReq(BaseModel):
     machine: str = Field(default="", max_length=64)
     requested_by: str = Field(default="", max_length=120)
     timeout: int = 300
+    screen: bool = True   # an older fleet always opened a dialog too
 
 
 class ResolvedReq(BaseModel):
@@ -217,7 +225,7 @@ async def approvals_list(request: Request):
 async def approvals_register(req: RegisterReq, request: Request):
     try:
         return _book(request).register(req.id, req.nonce, req.kind, req.title, req.question,
-                                       req.machine, req.requested_by, req.timeout)
+                                       req.machine, req.requested_by, req.timeout, req.screen)
     except KeyError as e:
         return JSONResponse(status_code=409, content={"detail": str(e).strip("'")})
     except OverflowError as e:

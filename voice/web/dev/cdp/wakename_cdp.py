@@ -1,8 +1,9 @@
-"""The agent's name after "Hey <agent>": talking on after the name means the agent does not
-announce itself; it announces itself only after a pause. A confirmation sound always marks that
-the switch to that agent happened.
+"""The agent's name after "Hey <agent>" (Casey, 2026-11-12): [the owner's words, omitted]
 
-  1. keep talking, one breath with a comma pause: the wake tone while the user talks, no name said, every
+and [the owner's words, omitted]
+
+
+  1. keep talking, one breath with a comma pause: the wake tone while he talks, no name said, every
      word after the name sent
   2. keep talking, the name as its own clip and the words in the next one (opened before the wake
      check came back): the wake tone, no name said, the words sent
@@ -10,7 +11,7 @@ the switch to that agent happened.
      about the pause after it (not after the 2.5 s message pause), nothing sent
   4. a pause after a bare "Hey X" clip (the classic path): the name once
   5. the agent already on screen, keep talking: the wake tone, no name, the words sent
-  6. the pause is a setting (wakeNamePauseSec, 1 s by default) with a slider in Settings
+  6. the pause is a setting (wakeNamePauseSec, 1 s by default), set by agents (no slider since Dec 12)
 
 The clip is fed frame by frame in real time (__fv.openSeg / segFrames / closeSeg) with the real
 detector muted (__fvNoVad), as wakecue_cdp.py. The mock STT answers wake checks after a phone round
@@ -18,7 +19,7 @@ trip and matches with the bridge's own matcher."""
 import asyncio, json, os, sys, httpx, websockets
 URL = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8031/?mock=1"
 BASE = URL.split("/?")[0]
-OP, RB = "44444444-aaaa-4bbb-8ccc-000000000004", "55555555-aaaa-4bbb-8ccc-000000000005"
+OP, HB = "44444444-aaaa-4bbb-8ccc-000000000004", "55555555-aaaa-4bbb-8ccc-000000000005"
 RTT = 250
 
 
@@ -77,7 +78,7 @@ async def main():
         clogs = lambda ev: c.ev("(window.__clogData||[]).filter(e=>e.ev===%s)" % json.dumps(ev))
 
         async def frames(ms, voiced=True):
-            """Frames in real time (96 ms batches): the user's voice, or the quiet of a pause."""
+            """Frames in real time (96 ms batches): his voice, or the quiet of a pause."""
             p = 0.95 if voiced else 0.02
             await c.ev("window.__talk && clearInterval(__talk); window.__talk = setInterval(()=>__fv.segFrames(96, %s), 96); true" % p)
             await asyncio.sleep(ms / 1000)
@@ -92,10 +93,10 @@ async def main():
             await c.ev("__fv.enterStandby('test'); true"); await wait_mic()
             await asyncio.sleep(3.2)  # the same wake twice within 3 s is one wake
 
-        await fresh(RB)
-        check("6: the name pause is 1 s by default, with a slider in Settings",
-              await c.ev("__fv.wakeCfg.namePauseSec === 1 && document.getElementById('wakeNamePause')?.value === '1' && /1 s/.test(document.getElementById('wakeNamePauseOut').textContent)"),
-              await c.ev("[__fv.wakeCfg.namePauseSec, document.getElementById('wakeNamePause')?.value]"))
+        await fresh(HB)
+        check("6: the name pause is 1 s by default (a setting agents set; its slider left Settings on Dec 12)",
+              await c.ev("__fv.wakeCfg.namePauseSec === 1 && !document.getElementById('wakeNamePause')"),
+              await c.ev("[__fv.wakeCfg.namePauseSec]"))
 
         # 1) "Hey operator, <comma pause> check the build and the tests" in one breath
         s0, t0 = len(sends()), len(tts())
@@ -115,24 +116,24 @@ async def main():
         check("1: decided 'talking'", dec[-1:] and dec[-1]["decision"] == "talking", dec[-2:])
         await asyncio.sleep(5.5)  # the follow-up window closes
 
-        # 2) "Hey operator" as its own clip, and the user goes straight on in the next one
-        await fresh(RB)
+        # 2) "Hey operator" as its own clip, and he goes straight on in the next one
+        await fresh(HB)
         s0, t0 = len(sends()), len(tts())
         hear("Hey operator", delay=400)
         await c.ev("__fv.inject(1.0, {}); __fv.openSeg()")  # the name clip ended; the next clip opens at once
         await frames(500)
-        hear("what did you find")  # the wake check has its answer; the rest of the breath is the message
+        hear("how did I sleep")  # the wake check has its answer; the rest of the breath is the message
         await frames(1300)
         await c.ev("__fv.closeSeg()")
         await asyncio.sleep(3.5)
         ch = await names()
         check("2: name clip then words: the wake tone", ch[:1] == ["wake"], ch)
         check("2: name clip then words: no name said", named(tts()[t0:]) == [] and not await c.ev("__said.some(x=>x.name)"), [tts()[t0:], await c.ev("__said")])
-        check("2: the words sent to the agent woken", sends()[s0:] == [(OP, "what did you find")], sends()[s0:])
+        check("2: the words sent to the agent woken", sends()[s0:] == [(OP, "how did I sleep")], sends()[s0:])
         await asyncio.sleep(5.5)
 
         # 3) "Hey operator" and a pause, the clip still open from the early check
-        await fresh(RB)
+        await fresh(HB)
         s0, t0 = len(sends()), len(tts())
         hear("Hey operator")
         await c.ev("__fv.openSeg()")
@@ -150,13 +151,13 @@ async def main():
         dec = await clogs("wake-name")
         check("3: decided 'announce' while the clip was open", dec[-1:] and dec[-1]["decision"] == "announce" and dec[-1].get("early"), dec[-2:])
 
-        # 4) the classic path: a bare "Hey AtlasBot" clip, then silence
+        # 4) the classic path: a bare "Hey FitBot" clip, then silence
         await fresh(OP)
         t0 = len(tts())
-        hear("Hey atlas bot.")
+        hear("Hey fit bot.")
         await c.ev("__fv.inject(1.2, {}); true")
         await asyncio.sleep(2.5)
-        check("4: a bare clip and silence: the wake tone and the name once", (await names())[:1] == ["wake"] and named(tts()[t0:]) == [LINE["AtlasBot"]], [await names(), tts()[t0:]])
+        check("4: a bare clip and silence: the wake tone and the name once", (await names())[:1] == ["wake"] and named(tts()[t0:]) == [LINE["FitBot"]], [await names(), tts()[t0:]])
 
         # 5) the agent already on screen: the tone still says it took, no name, the words sent
         await fresh(OP)

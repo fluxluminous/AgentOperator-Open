@@ -1,13 +1,11 @@
-// Headless check (background audio): a page reloaded during a live conversation
+// Headless check (2026-11-11, background audio): a page reloaded during a live conversation
 // adopts the shell's state, so a hide keeps native audio (no WebKit hand-off, which let iOS
 // freeze the page: the thinking sound and the reply stopped). Also: a reload while hidden
 // boots hidden and keeps; nothing live hands off as before; an update reload waits for the
 // return. Real app.js in mock mode, a faked VoiceCore shell, muted, no real microphone.
 //   node web/tests/livesync.check.mjs        (needs Chrome and node 22)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,7 +22,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "livesync-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("livesync")}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
   "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
@@ -63,10 +61,13 @@ const waitFor = async (expr, ms = 20000) => {
 };
 
 
-// A VoiceCore shell as on a phone (builds 2611111238 / 2611111351): configure, conversation,
+// A VoiceCore shell as on his phone (builds 2611111238 / 2611111351): configure, conversation,
 // status().live (a boolean). The shell outlives a page reload, so its conversation state and
 // the app's visibility are kept in storage across reloads.
 const FAKE = `(() => {
+  // The page only: injected scripts run in every frame, and the usage sheet's sandboxed frame
+  // (index.html tokenPageFrame since Dec 9, no allow-same-origin) throws on sessionStorage.
+  if (window !== window.top) return;
   try { localStorage.setItem("fleetvoice.micGranted", "true"); } catch {}
   let vis = sessionStorage.getItem("__fakeVis") || "visible";
   Object.defineProperty(Document.prototype, "visibilityState", { get: () => vis, configurable: true });

@@ -83,16 +83,16 @@ test("moving an item above the bottom goes through keep (the reader's place); ap
 });
 
 test("every arrival order of a mixed set renders in time order (with the one reply exception)", () => {
-  // History (workmac, about 100 s fast): the user's 1:03 message, its reply stamped before it, a note.
+  // History (bluemac, about 100 s fast): his 1:03 message, its reply stamped before it, a note.
   const history = [
     { role: "user", text: "Are you there?", ts: new Date(T(1, 3, 40)).toISOString() },
-    { role: "assistant", text: "Yes, I'm here.", ts: new Date(T(1, 2, 5)).toISOString() }, // skewed: before the user's message
+    { role: "assistant", text: "Yes, I'm here.", ts: new Date(T(1, 2, 5)).toISOString() }, // skewed: before his message
     { role: "compaction", text: "summary", ts: new Date(T(1, 0, 0)).toISOString() },
   ];
   const sent = new SentTimes(null, { now: () => T(1, 10) }); // a fixed clock: the 3-day window is relative to now
-  sent.note("s", "Are you there?", T(1, 3, 37)); // the phone's send time (on the user's bubble)
+  sent.note("s", "Are you there?", T(1, 3, 37)); // the phone's send time (on his bubble)
   const times = historyTimes(history, sent.matcher("s"));
-  assert.equal(times[0], T(1, 3, 37)); // the user's message: the phone's time, not the transcript's
+  assert.equal(times[0], T(1, 3, 37)); // his message: the phone's time, not the transcript's
   assert.equal(times[1], T(1, 3, 37) + 1); // the reply never above the message it answers
   const items = [
     { name: "compaction", at: times[2] },
@@ -116,9 +116,9 @@ test("every arrival order of a mixed set renders in time order (with the one rep
   assert.equal(n, 720);
 });
 
-test("regression: his pending 1:05 message never sits above his delivered 1:03 one", () => {
+test("regression, TIDE OS 1:05 AM PST 2026-11-19: his pending 1:05 message never sits above his delivered 1:03 one", () => {
   // The sequence that drew it wrong: the history load (an empty answer) kept what was drawn
-  // while it loaded (the 1:05 message, sending), then redrew the delivered 1:03 message.
+  // while it loaded (his 1:05 message, sending), then redrew his delivered 1:03 message.
   const box = new Box();
   const none = place(box, new El("No history yet."), { at: 0 });
   const pending = place(box, new El("1:05 sending"), { at: T(1, 5, 21) });

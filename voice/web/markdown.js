@@ -2,12 +2,14 @@
 // createElement/textContent only (never innerHTML), so nothing in a reply can inject markup.
 // Supports: paragraphs, headings, **bold**, *italic*, `inline code`, fenced code blocks,
 // bullet and numbered lists, tables, blockquotes, [links](https://...) and bare URLs
-// (links.js; never inside code). Speech always reads the plain text.
-import { MD_LINK_SRC, BARE_URL_SRC, linkFromMatch, makeLink, hasLink } from "./links.js";
+// (links.js; never inside code). Speech always reads the plain text. A fenced block tagged
+// `copy` (copyblock.js) is a copy card: its text as written, in the reading font, wrapped.
+import { MD_LINK_SRC, SHOWN_URL_SRC, linkFromMatch, makeLink, showDest, hasLink } from "./links.js";
+import { isCopyFence } from "./copyblock.js";
 
 // Groups: 1 inline code, 2-3 markdown link (label, url), 4 bare URL, 5 bold, 6 italic.
 const INLINE_RE = new RegExp(
-  String.raw`(\x60[^\x60\n]+\x60)|${MD_LINK_SRC}|(${BARE_URL_SRC})|(\*\*[^*\n]+?\*\*|__[^_\n]+?__)|(\*[^*\s][^*\n]*?\*|(?<![A-Za-z0-9])_[^_\s][^_\n]*?_(?![A-Za-z0-9]))`,
+  String.raw`(\x60[^\x60\n]+\x60)|${MD_LINK_SRC}|(${SHOWN_URL_SRC})|(\*\*[^*\n]+?\*\*|__[^_\n]+?__)|(\*[^*\s][^*\n]*?\*|(?<![A-Za-z0-9])_[^_\s][^_\n]*?_(?![A-Za-z0-9]))`,
   "g",
 );
 
@@ -29,7 +31,10 @@ function inline(parent, text, doc, links = true) {
         continue;
       }
       el = makeLink(doc, l.href, m[2] != null ? null : l.label);
-      if (m[2] != null) inline(el, m[2], doc, false);
+      if (m[2] != null) {
+        inline(el, m[2], doc, false);
+        showDest(doc, el, m[2], l.url); // a link never hides its address (links.js)
+      }
     } else if (m[1]) {
       el = doc.createElement("code");
       el.textContent = m[0].slice(1, -1);
@@ -68,10 +73,20 @@ export function renderMarkdown(text, doc = document) {
     const line = lines[i];
     if (/^\s*```/.test(line)) {
       flush();
+      const copy = isCopyFence(line);
       const buf = [];
       i++;
       while (i < lines.length && !/^\s*```/.test(lines[i])) buf.push(lines[i++]);
       i++;
+      if (copy) {
+        // Text to hear and copy: shown as written (no markdown read into it, so the copy is
+        // exactly what he sees); copycode.js adds its Copy button.
+        const card = doc.createElement("div");
+        card.className = "md-copy";
+        card.textContent = buf.join("\n");
+        root.append(card);
+        continue;
+      }
       const pre = doc.createElement("pre");
       const code = doc.createElement("code");
       code.textContent = buf.join("\n");

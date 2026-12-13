@@ -18,7 +18,7 @@ class CDP:
         return r.get("result", {}).get("value")
 
 async def main():
-    SCR = __import__("os").environ.get("CDP_SHOTS", __import__("tempfile").gettempdir())
+    SCR = "/private/tmp/claude-501/-Users-redmac--agentoperator-operator/0c38e754-0000-ccc4-f29e-c60029dee120/scratchpad"
     tab = httpx.put("http://127.0.0.1:%s/json/new?about:blank" % __import__("os").environ.get("CDP_PORT", "9333")).json()
     async with websockets.connect(tab["webSocketDebuggerUrl"], max_size=None) as ws:
         c = CDP(ws); asyncio.create_task(c.reader())
@@ -32,7 +32,7 @@ async def main():
                            if e["method"] == "Network.requestWillBeSent" and e["params"]["request"]["url"].endswith("/api/tts")]
         await c.ev("localStorage.clear(); true"); await c.call("Page.reload"); await asyncio.sleep(3)
         await c.ev("(()=>{const b=[...document.querySelectorAll('#sessionList button.session')].find(b=>b.getAttribute('aria-disabled')==='false'); b && b.click(); return !!b})()"); await asyncio.sleep(2)
-        # three unheard replies in the receipts; the user touched the app just now, talk-back on
+        # three unheard replies in the receipts; he touched the app just now, talk-back on
         await c.ev("""(()=>{ const now=Date.now()/1000; const mk=(id,ago,t)=>({turn_id:id,sentences:1,texts:[t],heard:0,muted:false,ended:true,ts:now-ago});
           const rec=[mk('u3',10,'Third unheard.'),mk('u1',300,'First unheard.'),mk('u2',100,'Second unheard.')];
           const f=window.fetch; window.fetch=(u,x)=>String(u).endsWith('/receipts')&&(!x||!x.method||x.method==='GET')?Promise.resolve(new Response(JSON.stringify(rec),{headers:{'content-type':'application/json'}})):f(u,x);
@@ -43,11 +43,11 @@ async def main():
             await asyncio.sleep(0.5)
             if len(tts()) - n0 >= 4 and not await c.ev("__fv.queue.isActive"): break
         got = tts()[n0:]
-        # Nothing from the user since these replies, so none is "from earlier": no preface.
+        # Casey, 2026-11-11: nothing of his since these replies, so none is [the owner's words, omitted]: no preface.
         check("unheard autoplay chains all 3 in order with no preface, no tap", got == ["First unheard.", "Second unheard.", "Third unheard."], got)
         def ttsv(): return [json.loads(e["params"]["request"].get("postData") or "{}") for e in c.events
                             if e["method"] == "Network.requestWillBeSent" and e["params"]["request"]["url"].endswith("/api/tts")]
-        # A run (long press on play) over an earlier unheard reply, the user's message, and the reply to it.
+        # A run (long press on play) over an earlier unheard reply, his message, and the reply to it.
         async def run_case(bubbles):
             await c.ev("""(()=>{ const sid=__fv.state.activeId; __fv.state.voiceBy[sid]={voice:'am_preface',speed:1.1};
               const t=document.getElementById('transcript'); t.querySelectorAll('.msg').forEach(m=>m.remove()); const now=Date.now(); const out=[];

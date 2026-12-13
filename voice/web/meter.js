@@ -11,9 +11,9 @@ export class LevelMeter {
     this.g = canvas.getContext("2d");
     this.levels = new Float32Array(BARS);
     // The loudest frame since the last drawn bar. A running peak, not a list: while the page
-    // is hidden rAF stops but frames keep coming (native capture in the background), and once
-    // a 92-minute background left ~170k levels queued, so Math.max(...list) blew
-    // the stack on every tick after return (a "Something went wrong" banner).
+    // is hidden rAF stops but frames keep coming (native capture in the background), and on
+    // 2026-11-16 a 92-minute background left ~170k levels queued, so Math.max(...list) blew
+    // the stack on every tick after return ("Something went wrong" banner, 3:12 PM).
     this.peak = -1;
     this.lastFrame = 0;
     this.lastDraw = 0;

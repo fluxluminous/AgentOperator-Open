@@ -1,0 +1,19 @@
+[49m                                                                                                             [48;5;235m [1m2 files[0m[48;5;235m changed [38;5;72m+26[39m [38;5;174m-3[39m                                                               [38;5;246m✕[39m
+[49m                                                                                                             [48;5;235m
+[49m[38;5;246m⏺[39m Downloading the catalog pages for the check.                                                               [48;5;235m [38;5;246mdocs/notes/catalog-review-2026-03-14.md[39m
+[49m                                                                                                             [48;5;235m [38;5;246mdocs/rooms/sample-room.md[39m                                                      [38;5;72m+26[39m [38;5;174m-3[39m
+[49m[38;5;153m─────────────────────────────────────────────────────────────────────────────────────────────────────────────[39m[48;5;235m [38;5;246m──────────────────────────────────────────────────────────────────────────────────────[39m
+[49m [1m[38;5;153mBash command[0m                                                                                                [48;5;235m [1mdocs/rooms/sample-room.md[0m[48;5;235m
+[49m [38;5;246mDownload the catalog pages again[39m                                                                            [48;5;235m [38;5;246m──────────────────────────────────────────────────────────────────────────────────────[39m
+[49m[38;5;239m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌[39m[48;5;235m [2m[38;5;231m  9 [0m[38;5;231m[48;5;235m **Use:** Storage for the garden tools.[39m
+[49m cd /private/tmp/demo-run/-Users-sam-code-atlas/0000/tmpwork/check; rm -f *                                  [48;5;235m [38;5;77m[48;5;22m 10 +[38;5;231m## Spring Plan[39m[48;5;235m
+[49m for u in "items.json?limit=100|items.json" "tags.json|tags.json" "|index.html"; do                          [48;5;235m [38;5;77m[48;5;22m 11 +[38;5;231mRepaint the shelves before the spring fair. Not needed for the weekend mark[39m[48;5;235m
+[49m p=${u%%|*}; f=${u##*|}; curl -sL "https://atlas.example.io/$p" -o $f; echo "$f $(wc -c <$f)"; sleep 1; done [48;5;235m [38;5;77m[48;5;22m    +[38;5;231met stall this month.[39m[48;5;235m
+[49m[38;5;239m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌[39m[48;5;235m
+[49m Do you want to proceed?                                                                                     [48;5;235m [38;5;77m[48;5;22m 12 +[38;5;231mTalks about the neighbours' shared shed plans. Was told about the price of[39m[48;5;235m
+[49m [38;5;153m❯[39m [38;5;246m1. [38;5;153mYes[39m                                                                                                    [48;5;235m [38;5;77m[48;5;22m    +[38;5;231ms shared shed plans. Was told about the price of the new paint in town too[39m[48;5;235m
+[49m   [38;5;246m2. [39mNo                                                                                                     [48;5;235m [38;5;77m[48;5;22m    +[38;5;231m - no strong opinion (neither for nor against it yet).[39m[48;5;235m
+[49m                                                                                                             [48;5;235m [2m[38;5;231m 13 [0m[48;5;235m
+[49m [38;5;246mEsc to cancel · Tab to amend[39m                                                                                [48;5;235m
+
+

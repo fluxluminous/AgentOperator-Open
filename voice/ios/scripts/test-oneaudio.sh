@@ -1,6 +1,6 @@
 #!/bin/bash
 # Unit test of the one audio owner (build 18, OwnMicPure.swift: AudioLock, SessionPlan, SessionLedger,
-# PTTTapGate, StemPress, RouteDuringPress), compiled alone for macOS. Includes the count the brief
+# PTTTapGate, RouteDuringPress), compiled alone for macOS. Includes the count the brief
 # asks for: arming, 10 presses in front, the app to the background, 10 presses there, 3 quick taps,
 # mute, unmute, a reply spoken and a replay, through the same decisions the shell makes
 # (AudioSessionGuard.configure: the shape wanted from role, lock and setting, applied only when it
@@ -41,8 +41,9 @@ for l in AudioLock.allCases {
     check(SessionPlan.shape(.muted, lock: l, outside: .always) == SessionShape(category: .playback, mode: .default, mix: true),
           "\(l.rawValue): muted is a plain mixable playback session (no HFP: the headset goes back to A2DP)")
     check(!l.label.isEmpty && l.detail.count > 30 && !l.detail.contains("\u{2014}"), "\(l.rawValue): a label and a one-line detail, no em dash")
-    check((l.mixes && l.detail.contains("go to the music app")) || (!l.mixes && l.detail.contains("presses talk")),
-          "\(l.rawValue): its detail says where AirPods presses go")
+    check((l.mixes && l.detail.contains("keeps playing")) || (!l.mixes && l.detail.contains("stops")),
+          "\(l.rawValue): its detail says whether other apps' music keeps playing")
+    check(!l.detail.contains("presses"), "\(l.rawValue): its detail says nothing about AirPods presses (removed 2026-12-03)")
     check(SessionPlan.shape(.armed, lock: l, outside: .always).voiceProcessing == (SessionPlan.shape(.armed, lock: l, outside: .always).mode == .voiceChat),
           "\(l.rawValue): voice processing exactly with voiceChat (the engine and the session agree)")
 }
@@ -54,9 +55,19 @@ check(lg.change(from: nil, to: call, reason: "arm") && lg.changes == 1 && lg.une
 lg.arm()
 check(lg.change(from: call, to: call, reason: "restore") && lg.changes == 1, "the same shape is no change")
 check(!lg.change(from: call, to: music, reason: "restore") && lg.unexpected == 1, "armed: a change with no deliberate reason is counted as unexpected")
-for r in ["mute", "unmute", "lock", "setting", "ptt fallback", "rearm", "media reset"] {
+for r in ["mute", "unmute", "lock", "setting", "ptt fallback", "rearm", "media reset", "pause others"] {
     var l2 = SessionLedger(); l2.arm()
     check(l2.change(from: call, to: music, reason: r) && l2.unexpected == 0, "armed: \(r) is a deliberate change")
+}
+// Loop L-114 (2026-12-03): a talk button's single tap pauses another app's media by interrupting it.
+check(OtherMediaPause.plan(category: "other", mixes: true) == .init(change: true), "a mixable lock (call, callPlain, music, muted): mixWithOthers off for a moment, then back")
+check(OtherMediaPause.plan(category: "other", mixes: false) == .init(change: false), "a non-mixable lock (callSolo, musicSolo, the fallback): only activate")
+check(OtherMediaPause.plan(category: "ambient", mixes: false) == .init(change: true) && OtherMediaPause.plan(category: "soloAmbient", mixes: false) == .init(change: false),
+      "not armed yet: ambient becomes soloAmbient for a moment; soloAmbient only activates")
+check(OtherMediaPause.restoreSec > 0 && OtherMediaPause.restoreSec <= 0.5, "the one configuration comes back within half a second")
+for l in AudioLock.allCases {
+    let sh = SessionPlan.shape(.armed, lock: l, outside: .always)
+    check(OtherMediaPause.plan(category: "other", mixes: sh.mix).change == l.mixes, "\(l.rawValue): the pause changes the session only when it mixes")
 }
 var lr = SessionLedger(); lr.arm()
 check(lr.rebuild("mute") && lr.rebuild("unmute: page") && lr.rebuild("lock: voice processing off") && lr.rebuild("media services reset")
@@ -164,27 +175,13 @@ check(pf.session == call && pf.ledger.unexpected == 0 && pf.ledger.changes == 3,
 var ps = Shell(lock: .callSolo); ps.launch(); ps.toBackground(); ps.role = .fallback; ps.configure("ptt fallback")
 check(ps.ledger.changes == 1, "a lock that does not mix: the fallback changes nothing")
 
-// MARK: route during a press, the tap gate, AirPods presses
+// MARK: route during a press, the tap gate
 check(RouteDuringPress.act(engineStopped: true, pressOpen: true, wantsRebuild: false) == .restartSame, "headset change mid-press: the same engine restarts")
 check(RouteDuringPress.act(engineStopped: false, pressOpen: true, wantsRebuild: true) == .rebuildAfterPress, "a rebuild wanted mid-press waits for the press to end")
 check(RouteDuringPress.act(engineStopped: false, pressOpen: false, wantsRebuild: false) == .nothing, "no stop, no press: nothing")
 check(!PTTTapGate.begins(heldMs: 100, released: true) && !PTTTapGate.begins(heldMs: 249, released: false) && PTTTapGate.begins(heldMs: 250, released: false),
       "tap gate: a press opens a transmission only after 250 ms held")
-check([14.0, 93, 174].allSatisfy { !PTTTapGate.begins(heldMs: $0, released: true) }, "the reported taps (14, 93, 174 ms) open no transmission")
-check(StemPress.gesture("toggle") == .single && StemPress.gesture("play") == .single && StemPress.gesture("pause") == .single
-      && StemPress.gesture("next") == .double && StemPress.gesture("previous") == .triple && StemPress.gesture("stop") == .other, "stem commands to gestures")
-let s1 = StemPress.events(.single, open: false), s2 = StemPress.events(.single, open: true)
-check(s1.count == 1 && s1[0].down && s2.count == 1 && !s2[0].down, "single: down to start talking, up to finish and send")
-let d0 = StemPress.events(.double, open: false)
-check(d0.map(\.down) == [true, false, true, false] && zip(d0, d0.dropFirst()).allSatisfy { $1.atMs - $0.atMs >= 40 && $1.atMs - $0.atMs < 450 },
-      "double: two quick presses (spaced over the 40 ms debounce, under the 450 ms gap)")
-let t0 = StemPress.events(.triple, open: false)
-check(t0.filter(\.down).count == 3 && t0.count == 6, "triple: three quick presses")
-let d1 = StemPress.events(.double, open: true)
-check(d1.first?.down == false && d1.first?.atMs == 0 && d1.filter(\.down).count == 2, "double while talking: the talk ends first, then the presses")
-check(StemPress.held(open: true, sinceMs: 0, nowMs: 239_000) && !StemPress.held(open: true, sinceMs: 0, nowMs: 240_000)
-      && StemPress.capMs < OwnMicPress.maxOpenMs, "a toggled talk is held for 4 min, then left open (kept unsent), before the 5 min cap that sends")
-check(StemPress.held(open: false, sinceMs: nil, nowMs: 1), "no toggle: held as the button says")
+check([14.0, 93, 174].allSatisfy { !PTTTapGate.begins(heldMs: $0, released: true) }, "the 11:02 AM taps (14, 93, 174 ms) open no transmission")
 
 // MARK: fuzz: random use never changes the session outside a deliberate act
 var rng = SystemRandomNumberGenerator()

@@ -1,19 +1,19 @@
 """Add a Mac to the fleet from the app, with no terminal (the "Add a Mac" sheet, web/addmac.js).
 
-The owner names the Mac and how this Mac reaches it (account@name). The bridge then works through
+He names the Mac and how this Mac reaches it (account@name). The bridge then works through
 plain steps and reports each one in plain words:
 
   check     the name, never this Mac, never a Mac flagged as a live installation, never one
             already in the fleet (all decided here, before any connection is made)
-  reach     ssh in with this Mac's key. No key there yet: the owner types that Mac's login password
+  reach     ssh in with this Mac's key. No key there yet: he types that Mac's login password
             once in the app and this Mac adds its own public key there (KEY EXCHANGE below)
   inspect   read only: a live-installation marker there, Apple's command line tools, the
             Xcode license, Claude Code, tmux, an existing checkout
   github    that Mac can fetch Agent Operator from GitHub. If GitHub refuses it, a read-only key
             is made for it in fleet's own folder and shown, and this Mac can add it to the repo
-            as a deploy key on the owner's tap (gh)
+            as a deploy key on his tap (gh)
   clone     git clone into ~/code/AgentOperator (left alone when already there)
-  claude    Claude Code is installed there; if not, the owner's tap runs the official installer
+  claude    Claude Code is installed there; if not, his tap runs the official installer
   install   fleet/install.sh (hooks, MCP, dashboard and revive LaunchAgents)
   updater   fleet/install_updater.sh (updates itself from main every 2 minutes)
   register  hosts.json on both Macs (fleet.py hosts add), and the approvals URL there
@@ -33,7 +33,7 @@ stored, put in a command line or an environment variable. The ssh it answers run
 command: append this Mac's public key to ~/.ssh/authorized_keys if it is not there.
 
 SIGN-IN. `claude auth login` (or `claude setup-token`) runs in a hidden tmux session on that
-Mac; its sign-in link goes to the phone, the code the owner gets back goes into that session through a
+Mac; its sign-in link goes to the phone, the code he gets back goes into that session through a
 tmux buffer (stdin, never argv). A token read off that screen stays in memory, goes into that
 Mac's login keychain through `security -i` on stdin, and the session is killed at once so its
 screen is gone. Nothing secret is written to a file or a log.
@@ -371,8 +371,8 @@ class Job:
 
 
 class AddMac:
-    """One add at a time. The steps run in a task; a step that needs the owner stops the task with
-    job.need set, and the owner's answer starts it again from that step."""
+    """One add at a time. The steps run in a task; a step that needs him stops the task with
+    job.need set, and his answer starts it again from that step."""
 
     def __init__(self, mgr, transport=None, here_cmd=None, pusher=None):
         self.m = mgr
@@ -487,14 +487,18 @@ class AddMac:
             return self._fail(job, "inspect", "That Mac says it is a live installation (it has "
                                               "~/.agentoperator/live-installation). Nothing was installed.")
         if sec.get("CLT", "").strip() in ("", "none"):
-            return self._fail(job, "inspect", "Apple's command line tools are not on that Mac yet. They install "
-                                              "from a window Apple shows only on that Mac's screen, where only a "
-                                              "person can click Install. Ask the operator to bring that window up "
-                                              "on that Mac, click Install there, then try again.")
+            if site.stock_operator():
+                return self._fail(job, "inspect", "Apple's command line tools are not on that Mac yet. They "
+                                                  "install from a window Apple shows only on that Mac's screen, "
+                                                  "where only a person can click Install. Ask the operator to bring "
+                                                  "that window up on that Mac, click Install there, then try again.")
+            return self._fail(job, "inspect", "Apple's command line tools are not on that Mac, so it has no git. "
+                                              "They install from a window Apple shows only on that Mac's screen: "
+                                              "at that Mac, open Terminal once and type git, then click Install.")
         if "license" in sec.get("GIT", "").lower() or "license" in sec.get("PY", "").lower():
             return self._fail(job, "inspect", "The Xcode license is not accepted on that Mac, so git and python3 do "
                                               "not run there. It needs an administrator once, at that Mac: open "
-                                              "the Xcode app and click Agree, then try again.")
+                                              "Xcode and accept its license.")
         origin = sec.get("REPO", "").strip()
         ours = await self._origin()
         if origin == "other" or (origin and gh_repo(origin) != gh_repo(ours)):
@@ -507,7 +511,7 @@ class AddMac:
                  "Claude Code is installed" if job.facts["claude"] else "Claude Code is not installed yet",
                  "Agent Operator is already there" if origin else "no Agent Operator yet"]
         if not job.facts["tmux"]:
-            notes.append("a helper program agents need is missing there; the install step adds it when it can")
+            notes.append("a program agents need is not installed there yet; the install step tries to add it")
         self._set(job, "inspect", "ok", "; ".join(notes) + ".")
         return True
 
@@ -676,7 +680,7 @@ class AddMac:
         job.need, job.state = None, "running"
         job.task = asyncio.get_running_loop().create_task(self._go(job))
 
-    # -- the owner's answers -------------------------------------------------------------------
+    # -- his answers -------------------------------------------------------------------
     async def answer(self, job: Job, a: "Answer") -> dict:
         need = job.need or {}
         if a.kind == "retry":
@@ -756,7 +760,7 @@ class AddMac:
         if method not in ("login", "token"):
             return {"error": "Choose how to sign in."}
         if not job.facts.get("tmux", True):
-            return {"ok": False, "why": "A helper program the sign-in needs is not on that Mac yet. Finish the install step first, then sign in."}
+            return {"ok": False, "why": "A program agents need is not on that Mac yet, so the sign-in cannot run there."}
         cmd = "claude auth login --claudeai" if method == "login" else "claude setup-token"
         # BROWSER=true: nothing opens on that Mac's screen; the link goes to the phone instead.
         script = (f"tmux kill-session -t ={SIGNIN_TMUX} 2>/dev/null; tmux new-session -d -s {SIGNIN_TMUX} -x 250 -y 60 "

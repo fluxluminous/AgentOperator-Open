@@ -1,4 +1,4 @@
-"""Tests can never touch live fleet state.
+"""Tests can never touch live fleet state (2026-11-25).
 
 A bridge test (voice/bridge/tests/test_priority.py) wrote 686 synthetic rows ("bot", "sid1")
 into the live ~/.agentoperator/fleet/messages.jsonl over two weeks: it moved INBOX_DIR to a

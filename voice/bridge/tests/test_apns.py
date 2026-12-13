@@ -1,6 +1,6 @@
 """Apple push sender for Push to Talk replies (app/apns.py), with Apple's endpoint mocked.
 
-Covers: the key read only through the secret helper (faked here), "not configured" without it, the
+Covers: the key read only through secureShare (faked here), "not configured" without it, the
 JWT (ES256, kid, iss, reused 50 min), the exact request (host per aps-environment, topic,
 push type, priority, expiry), success, an expired device token, a bad or refused key,
 throttling, retries only when Apple refused the first try, and the curl transport (nothing
@@ -87,7 +87,7 @@ def sender(transport, values=None, clock=None, tmp_path=None, config=None):
 
 
 def send(s, env="production", payload=None):
-    return asyncio.run(s.send_ptt(TOKEN, env, BUNDLE, payload or {"aps": {}, "activeSpeaker": "Atlas"}))
+    return asyncio.run(s.send_ptt(TOKEN, env, BUNDLE, payload or {"aps": {}, "activeSpeaker": "Pip"}))
 
 
 # -- the key ---------------------------------------------------------------------------
@@ -160,7 +160,7 @@ def test_unreadable_key_reports_bad_key():
 def test_success_request_shape_production():
     t = FakeTransport((200, ""))
     s, _ = sender(t)
-    res = send(s, payload={"aps": {}, "activeSpeaker": "Atlas", "sid": "s1", "turn": "t1"})
+    res = send(s, payload={"aps": {}, "activeSpeaker": "Pip", "sid": "s1", "turn": "t1"})
     assert res.ok and res.status == 200 and res.attempts == 1 and res.apns_id == "A-1"
     (r,) = t.requests
     assert r["url"] == f"https://api.push.apple.com/3/device/{TOKEN}"
@@ -168,7 +168,7 @@ def test_success_request_shape_production():
     assert h["apns-push-type"] == "pushtotalk"
     assert h["apns-topic"] == BUNDLE + ".voip-ptt"
     assert h["apns-priority"] == "10" and h["apns-expiration"] == "0"
-    assert json.loads(r["body"]) == {"aps": {}, "activeSpeaker": "Atlas", "sid": "s1", "turn": "t1"}
+    assert json.loads(r["body"]) == {"aps": {}, "activeSpeaker": "Pip", "sid": "s1", "turn": "t1"}
     token = h["authorization"].split()[1]
     assert jwt.get_unverified_header(token) == {"alg": "ES256", "kid": "KEY1234567", "typ": "JWT"}
     claims = jwt.decode(token, KEY.public_key(), algorithms=["ES256"])  # signed by the key
@@ -292,7 +292,7 @@ def test_curl_transport_takes_everything_on_stdin_and_parses_http2():
         seen["argv"], seen["stdin"] = argv, stdin.decode()
         return 0, (b"HTTP/2 200 \r\napns-id: 1F2E\r\napns-unique-id: x\r\n\r\n")
     t = apns.CurlTransport(runner=runner)
-    body = json.dumps({"aps": {}, "activeSpeaker": 'Atlas "the" agent\\'}).encode()
+    body = json.dumps({"aps": {}, "activeSpeaker": 'Pip "the" agent\\'}).encode()
     r = asyncio.run(t.post("https://api.push.apple.com/3/device/" + TOKEN,
                            {"authorization": "bearer SECRETJWT", "apns-push-type": "pushtotalk"}, body))
     assert r.status == 200 and r.headers["apns-id"] == "1F2E" and r.body == b""

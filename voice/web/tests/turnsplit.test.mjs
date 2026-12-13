@@ -19,9 +19,9 @@ test("his message after a reply bubble is found; activity lines and replies are 
 });
 
 test("the newest bubble shows only what the earlier ones do not", () => {
-  const full = "Reading the catalogue.\n\nShelf 2 holds 5 new arrivals.\n\nGot it.";
-  assert.equal(restAfter("Reading the catalogue.", full), "Shelf 2 holds 5 new arrivals.\n\nGot it.");
-  assert.equal(restAfter("Reading the catalogue.\n\nShelf 2 holds 5 new arrivals.", full), "Got it.");
+  const full = "Watching the stream.\n\nHold button 2 for 5 seconds.\n\nGot it.";
+  assert.equal(restAfter("Watching the stream.", full), "Hold button 2 for 5 seconds.\n\nGot it.");
+  assert.equal(restAfter("Watching the stream.\n\nHold button 2 for 5 seconds.", full), "Got it.");
   assert.equal(restAfter("", full), full);
   assert.equal(restAfter(undefined, full), full);
   assert.equal(restAfter("Something else", full), full); // never drops words
@@ -31,8 +31,8 @@ test("the newest bubble shows only what the earlier ones do not", () => {
 
 test("a continuation bubble starts without the blank lines between blocks", () => {
   assert.equal(continuationText("", "\n\n", true), "");
-  assert.equal(continuationText("", "Shelf 2 is full.", true), "Shelf 2 is full.");
-  assert.equal(continuationText("Shelf", " two", true), " two");
+  assert.equal(continuationText("", "Hold button 2.", true), "Hold button 2.");
+  assert.equal(continuationText("Hold", " button", true), " button");
   assert.equal(continuationText("", "  indented first words", false), "  indented first words");
 });
 

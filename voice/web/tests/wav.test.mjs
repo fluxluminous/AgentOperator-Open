@@ -47,24 +47,24 @@ test("resampleLinear 48k to 16k keeps duration", () => {
 });
 
 test("parseSwitchCommand", () => {
-  assert.equal(parseSwitchCommand("Switch to DesignBot."), "DesignBot");
+  assert.equal(parseSwitchCommand("Switch to Sketch2CNC."), "Sketch2CNC");
   assert.equal(parseSwitchCommand("talk to voice test"), "voice test");
-  assert.equal(parseSwitchCommand("Okay, switch over to the TrailBot session."), "TrailBot");
+  assert.equal(parseSwitchCommand("Okay, switch over to the DeskBot session."), "DeskBot");
   assert.equal(parseSwitchCommand("what is two plus two"), null);
   assert.equal(parseSwitchCommand("I want to switch to a new approach in the code"), null);
 });
 
 test("matchSession fuzzy matches spoken names", () => {
   const sessions = [
-    { session_id: "1", name: "DesignBot", cwd: "/Users/x/code/DesignBot" },
+    { session_id: "1", name: "Sketch2CNC", cwd: "/Users/x/code/Sketch2CNC" },
     { session_id: "2", name: "voice test", cwd: "/Users/x/code/AgentOperator/voice/scratch/voice-test" },
-    { session_id: "3", name: "TrailBot", cwd: "/Users/x/code/TrailBot" },
+    { session_id: "3", name: "DeskBot", cwd: "/Users/x/code/DeskBot" },
   ];
-  assert.equal(matchSession("design Bot", sessions).session.session_id, "1");
-  assert.equal(matchSession("design bought", sessions).session.session_id, "1");
+  assert.equal(matchSession("sketch two CNC", sessions).session.session_id, "1");
+  assert.equal(matchSession("sketch to p c b", sessions).session.session_id, "1");
   assert.equal(matchSession("voice test", sessions).session.session_id, "2");
-  assert.equal(matchSession("trail bot", sessions).session.session_id, "3");
-  assert.equal(matchSession("atlas bot", sessions)?.session.session_id ?? null, null);
+  assert.equal(matchSession("desk bot", sessions).session.session_id, "3");
+  assert.equal(matchSession("fit bot", sessions)?.session.session_id ?? null, null);
 });
 
 test("looksLikeEcho", () => {

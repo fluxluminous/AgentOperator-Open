@@ -1,5 +1,5 @@
 // settings.js: the page's settings shared through the bridge (GET/PUT /api/settings, bridge
-// app/settings.py), so agents can read and set them for the user and the user's devices agree.
+// app/settings.py), so agents can read and set them for the owner and his devices agree.
 // (Pure apart from the storage and request functions it is given; node tested.)
 //
 // localStorage stays the page's own copy: an old bridge (404) or no bridge changes nothing, and
@@ -14,12 +14,17 @@
 
 export const PREFIX = "fleetvoice.";
 export const META_KEY = "fleetvoice.settingsSync";
+// The bridge's defaults from its last answer ({key: default}), so a page that starts before the
+// first sync still knows them (the userName default is this install's owner name: app.js userName).
+export const DEFAULTS_KEY = "fleetvoice.settingsDefaults";
 
 /** Synced keys and their scope kind (the bridge's SCHEMA says the same). */
 export const SYNCED = {
   rosterSort: "global",
   showTest: "global",
-  shareSeenStateWithAgents: "global", // tell agents what the owner saw or heard (receipts.py); off by default
+  developerMode: "global", // shows the technical items ([data-dev]; devmode.js); off for a new install, on for one that existed (bridge settings.py)
+  shareSeenStateWithAgents: "global", // tell agents what he saw or heard (receipts.py); off by default
+  showWorkTimer: "global", // the working timer and the stalled / Anthropic trouble sign (workclock.js); off by default
   drivingMode: "global", // driving mode (driving.js): short spoken replies; the phone's motion, a Shortcut or an agent switch it
   drivingAuto: "global", // the phone's motion detector owns drivingMode while on (default; bridge driving.py)
   wakeEndPhrases: "global",
@@ -31,13 +36,50 @@ export const SYNCED = {
   commandWake: "global", // "Hey Command": only a message that starts with it is a command (commands.js)
   sttMode: "device",
   pauseSec: "device",
-  viewReturnSec: "global", // seconds the owner's own scroll holds the view before a spoken reply comes back (viewfollow.js)
+  viewReturnSec: "global", // seconds his own scroll holds the view before a spoken reply comes back (viewfollow.js)
+  scrubHoldMs: "device", // ms a still press on the playing reply holds before the sentence scrub arms; 0: a clear swipe (scrubhold.js)
+  scrubBuzz: "device", // how strong the scrub's buzz per sentence is: light, medium, strong (default; scrubhold.js)
   blockedVoice: "global", // trial: the system voice says a session is blocked on a prompt, in a gap (blockedvoice.js)
-  liveHandoff: "global", // trial: an agent passes the owner to another session; "next" brings them back (livehandoff.js)
+  touchSwitchName: "global", // trial, on by default: a switch by touch says the agent's name first (blindname.js TOUCH)
+  updateAnnounce: "global", // "Updating, one moment." and "Updated." said aloud on headphones or a speaker he hears (updatevoice.js); on by default
+  menuCardPlain: "global", // trial, off by default: a terminal menu card shows the screen's own words as text (needsyou.js); not in the UI
+  explainPrompts: "global", // a fresh helper explains a permission prompt in plain words on the card (bridge explain.py); on by default
+  replySummaries: "global", // catch-up summary bubble of three or more unheard replies (pile.js, pileview.js, bridge pilesum.py); off since Dec 10, 2026 at his request; not in the UI
+  permissionSummary: "global", // the agent's own description and Claude Code's reason line at the top of a permission card (bridge permsummary.py); on by default; not in the UI
+  attentionVoice: "global", // spoken attention requests: on, urgent (only urgent ones) or off (attention.js)
+  liveHandoff: "global", // trial: an agent passes him to another session; "next" brings him back (livehandoff.js)
+  macDialogCards: "global", // macOS system dialogs waiting on a Mac shown as cards (bridge macdialogs.py, macdialogs.js); on by default since Dec 9
+  macDialogPress: "global", // the dialog's own buttons on its card: his tap has Fleet Helper press it (bridge macdialogs.py); on by default
+  handoffAuto: "global", // agents may pass him to another agent on their own; off: only when he asks (bridge livehandoff.py)
+  somedayReview: "global", // how often someday items come back to him in the weekly review: monthly (default), weekly, never (fleet/reviewlists.py)
+  feedbackSession: "global", // who gets his feedback notes (a hold on the agent's name in the header; feedback.js, bridge feedback.py); empty: the hold does nothing; not in the UI
+  fastAck: "global", // the quick acknowledgement: one short line in the agent's voice the moment he sends (bridge fastack.py, fastack.js); on by default
+  fastAckDelayMs: "global", // the quick line waits at least this long after his send (bridge fastack.py floor_ms, default 1500); not in the UI
+  noticeFreshSec: "global", // a notice with something new sits on top this many seconds, then takes its priority place (noticemotion.js; default 20, 0 off); not in the UI
+  noticeOrder: "global", // the notices' order: recent (default: newest first, only the newest shown) or priority (as before; noticeorder.js); not in the UI
+  rapidFire: "global", // Lightning round (first called rapid fire mode): the app takes him from one agent that has something for him to the next (rapidfire.js); off by default
+  rapidAgent: "global", // the selected agents' round (the bolt's second state, H-048): a session id (one agent, agentround.js), "pick" (several, roundpick.js), or "off"; not in the UI
+  roundPick: "global", // who is in the selected round: first (the agent on screen), all, only:..., except:... (roundpick.js); the sheet the bolt's hold opens in that state
+  afterthought: "global", // Lightning round: a message he starts right after his send moved him goes to the agent he answered (afterthought.js; on by default, Dec 10); not in the UI
+  afterthoughtMs: "global", // ... until this long after the new agent starts speaking (default 1000; afterthought.js); not in the UI
+  roundAutoNextAfterNews: "global", // TRIAL (Dec 10): an update-only Lightning round stop moves on by itself after its speech (roundautonext.js; on by default for the trial); not in the UI
+  roundAutoNextBeatMs: "global", // ... this long after the speech ends (default 700; roundautonext.js); not in the UI
+  rapidLoops: "global", // Lightning round also brings open loops that wait on him: off, due (only loops due within dueSoonDays), all (default since Dec 6, 9:47 AM; loopround.js, bridge loopfeed.py); not in the UI
+  dueSoonDays: "global", // a loop's due date is urgent only this close (default 7): overdue, today, tomorrow, within it (loopslist.js dueTier, fleet loopfeed.py due_tier); not in the UI
+  contextFilter: "global", // Lightning round and the list round bring only loops whose Context: fits where he is (bridge herenow.py, loopround.js ctxHeld; on by default, GTD pass 1b); not in the UI
+  rapidExcludeOperator: "global", // Lightning round leaves the operator out: never a stop, the next agent or in the bolt's number (rapidfire.js withoutOperator; on by default); not in the UI
+  roundCompleteSound: "global", // the sound when Lightning round is complete: a to h or off (default off; roundsound.js); not in the UI
+  roundToggleSound: "global", // the sound when he turns Lightning round on or off: e, i, j, k, l or off (default j; roundsound.js, Dec 10); Settings > Sounds plays and picks it
+  roundToggleExit: "global", // the switch sound on exit: same (default) or lower (roundsound.js); not in the UI
+  roundListWeave: "global", // no effect since Dec 9, 7:55 PM: no list item is a round stop (its agent prepares); until then Lightning round wove his lists in (listweave.js, H-047); not in the UI
+  roundEndSound: "global", // his next in Lightning round with stops still counted and nobody to go to at that instant: a, b, c or off (default a; roundend.js, H-046); a cleared round plays roundCompleteSound instead (Dec 10); not in the UI
   phoneAlerts: "device", // silent pop-ups for the fleet's priority 2 and 3 alerts (phonealerts.js)
   pressSounds: "device", // a remote button's press and release sounds (presssound.js)
   doublePressNext: "device", // while a reply plays, a double press is the next message (buttonmap.js talkPressAction)
+  pauseOtherMedia: "device", // away from the app, a single tap pauses another app's music or video (the app's SingleTap)
   buttonHoldBackSec: "device", // a remote button's talk waits this long after release (holdback.js)
+  slipWindowSec: "device", // trial: after a talk of 3 s or more, a re-press this soon continues it (holdback.js); not in the UI
+  stuckHoldMin: "device", // minutes a Bluetooth talk button may stay held before it is taken as stuck (default 30; never ends on silence; stuckguard.js); not in the UI
   buttonMap: "device", // what each Bluetooth button does (buttonmap.js; the bridge checks it against buttonactions.js)
   talkMuted: "device", // mute: mic and voice off on this device (mutemic.js); agents can set it
   outsideCapture: "device", // a Bluetooth button outside the app: "always" (the always-on mic) or "ptt"
@@ -48,15 +90,24 @@ export const SYNCED = {
   lockListenGainDb: "global", // plain gain on the listening tone while a locked press transmits (0 to 30 dB); not in the UI
   lockCueMode: "global", // how a locked press's engine plays the listening cue (vp, standard, begin); not in the UI
   lockThinkingGainDb: "global", // plain gain on the pad handed to the shell (0 to 33 dB, peak <= -12 dBFS); not in the UI
-  // Once this device's own; synced so agents can read and set them (app.js applySettings).
+  cueLouderThinkingDb: "global", // trial: the thinking loop this much louder on a loudspeaker or in driving mode (cueplan.js, 0 to 30, default 6); not in the UI
+  cueLouderListeningDb: "global", // trial: the listening loop this much louder on a headset in driving mode (cueplan.js, 0 to 30, default 6); not in the UI
+  pauseForNav: "global", // the reply pauses while a navigation app says a direction (iPhone, NavPause.swift): driving (default), always, off; not in the UI
+  // This device's own until 2026-11-26; synced so agents can read and set them (app.js applySettings).
   speakHere: "device",
   bargeIn: "device",
+  handedness: "device", // the playback row's order for the hand holding the phone: left (default) or right (handedness.js)
   interruptOnSpeak: "device",
   cuesOn: "device",
   cuesDb: "device",
   listenSound: "device",
+  thinkListenDb: "device", // the thinking and listening sounds' own volume, dB (loopvolume.js; 0 as before)
+  thinkListenNoise: "device", // those two louder in noisy places (loopvolume.js); off by default
   backOnlineSay: "device",
   linkLostSec: "device",
+  // This device's own until 2026-12-12 (their sliders left Settings); synced so agents can set them.
+  speechThreshold: "device", // speech detection threshold (vad.js), 0.6 by default
+  minSpeechMs: "device", // minimum speech, ms (vad.js), 400 by default
 };
 // Not here: the iPhone shell's own settings (linkEnabled, linkMode, linkStatus, keepAwake) live in
 // the shell; link.js reports and applies them (PUT api/settings/native), not this localStorage sync.
@@ -124,6 +175,17 @@ export class SettingsSync {
   /** get(): the bridge's {scopes}; put(scope, values): its answer {values: {key: {value, updated}}};
    *  both throw on failure (err.status for an HTTP error). onChange(keys): keys (as prefs names,
    *  "readAll.<sid>" for a session key) whose value here changed from the bridge. */
+  /** The bridge's default for a key (from its last answer, kept across page loads), or undefined. */
+  defaultOf(key) {
+    if (this.schema?.[key]) return this.schema[key].default;
+    try {
+      const kept = JSON.parse(this.storage.getItem(DEFAULTS_KEY) || "{}");
+      return kept && typeof kept === "object" ? kept[key] : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   constructor({ storage, get, put, deviceId = () => null, onChange = () => {}, log = () => {} }) {
     Object.assign(this, { storage, get, put, deviceId, onChange, log });
     this.busy = null;
@@ -179,6 +241,13 @@ export class SettingsSync {
       if (err?.status === 404 || err?.status === 405) this.off = true;
       return { ok: false, why: String(err?.message || err) };
     }
+    if (bridge?.schema) {
+      this.schema = bridge.schema; // its defaults, e.g. this install's owner name
+      try {
+        const defaults = Object.fromEntries(Object.entries(bridge.schema).map(([k, v]) => [k, v?.default]));
+        this.storage.setItem(DEFAULTS_KEY, JSON.stringify(defaults));
+      } catch {}
+    }
     const deviceId = this.deviceId();
     const meta = this.meta();
     const { pushes, take } = plan({ storage: this.storage, bridgeScopes: bridge?.scopes || {}, meta, deviceId });
@@ -207,11 +276,20 @@ export class SettingsSync {
       const values = { ...all };
       while (Object.keys(values).length) {
         try {
+          const sent = Object.fromEntries(Object.keys(values).map((key) => [key, this.storage.getItem(keyOf(key))]));
           const out = await this.put(scope, values);
           for (const key of Object.keys(values)) {
             const v = out?.values?.[key];
             if (!v) continue;
             const json = JSON.stringify(v.value);
+            // Changed here while the request was out (Lightning round off, then on again at once):
+            // the newer value stays and goes out on the next pass; the bridge's echo of the older
+            // one never overwrites it (Dec 10: it switched the round off again, "rapid-left synced").
+            if (this.storage.getItem(keyOf(key)) !== sent[key]) {
+              meta[keyOf(key)] = { v: json, u: v.updated };
+              this.again = true;
+              continue;
+            }
             setLocal(keyOf(key), json); // the bridge's tidy form (phrases lower-cased, steps rounded)
             meta[keyOf(key)] = { v: json, u: v.updated };
             pushed.push(key);

@@ -17,14 +17,14 @@ test("short but clearly spoken is kept", () => {
   assert.equal(judgeUtterance("Not now.", { meanProb: 0.98, speechMs: 576 }).noise, false);
 });
 test("longer sentences are kept even if weak", () => {
-  assert.equal(judgeUtterance("Can you check the trail report status for me", { meanProb: 0.6, speechMs: 500 }).noise, false);
+  assert.equal(judgeUtterance("Can you check the board status for me", { meanProb: 0.6, speechMs: 500 }).noise, false);
 });
 test("segment stats from detector frames", () => {
   const s = segmentStats([0.1, 0.2, 0.9, 0.95, 0.4, 0.92, 0.1, 0.05], 0.6);
   assert.equal(s.speechMs, 3 * 32);
   assert.equal(s.meanProb, Math.round(((0.9 + 0.95 + 0.4 + 0.92) / 4) * 100) / 100);
 });
-test("noise transcribed as a fluent sentence while a reply played (a recorded sample)", () => {
+test("noise transcribed as a fluent sentence while a reply played (22:20 sample)", () => {
   const s = { speechMs: 832, meanProb: 0.77, frames: 108 };
   assert.equal(judgeUtterance("I'm looking for the screen open.", { ...s, nearPlayback: true }).noise, true);
   // the same numbers away from playback stay (a quiet real remark is not dropped there)
@@ -37,7 +37,7 @@ test("near playback: weak and brief is noise, the real ones from the same night 
   const np = { nearPlayback: true };
   assert.equal(judgeUtterance("Music something", { speechMs: 896, meanProb: 0.65, ...np }).noise, true);
   assert.equal(judgeUtterance("Music is something we could add later", { speechMs: 896, meanProb: 0.65, ...np }).noise, true);
-  // real, near playback: 672 ms at 0.98; 10 s at 0.8
+  // real, near playback, 22:22: 672 ms at 0.98; 22:24: 10 s at 0.8
   assert.equal(judgeUtterance("Okay. I thought it would be not sneaker.", { speechMs: 1504, meanProb: 0.5, ...np }).noise, true);
   assert.equal(judgeUtterance("Yes, go ahead.", { speechMs: 672, meanProb: 0.98, ...np }).noise, false);
   assert.equal(judgeUtterance("Okay so the next thing I want is to look at the deploy log", { speechMs: 10368, meanProb: 0.8, ...np }).noise, false);

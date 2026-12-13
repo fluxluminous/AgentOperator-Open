@@ -52,6 +52,15 @@
       var b = document.getElementById("muteBtn");
       if (b) b.click();
     },
+    // The page runs (web/app.js, every 15 s): a page that stops saying so for 90 s while its
+    // window is shown, or when the window is opened again, gets a fresh start (lib.rs, I-071).
+    alive: function () { return invoke("page_alive", {}); },
+    // The page cannot reach the Mac (web/stallwatch.js): the shell drops WebKit's network process
+    // (its dead connections with it) and goes back to the loader page, which waits for the bridge.
+    // Resolves true when the shell started that, false when it refused (too soon after the last).
+    recoverNetwork: function (why) {
+      return invoke("recover_network", { why: String(why || "") }).then(function (ok) { return ok === true; });
+    },
   };
   // Keep the menu bar "Mute (mic and voice off)" checkmark in step with the page's mute button.
   function watchMute() {

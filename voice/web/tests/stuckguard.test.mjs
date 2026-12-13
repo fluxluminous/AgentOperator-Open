@@ -1,8 +1,9 @@
 // Run: node web/tests/stuckguard.test.mjs
-// A failing Bluetooth button (stuckguard.js, buttonmap.js silentCheck): a logged fault pattern
-// (client.log, native times) replayed, and normal use left alone.
+// A failing Bluetooth button (stuckguard.js, buttonmap.js capCheck): the real pattern of
+// 2026-11-26 (client.log, native times) replayed, and normal use left alone. Since 2026-12-10 a
+// held talk never ends on silence (he holds while he thinks); only the 30 minute cap ends it.
 import assert from "node:assert/strict";
-import { ButtonGuard, holdIsSilent, SILENT_HOLD_MS, QUIET_AFTER_STUCK_MS } from "../stuckguard.js";
+import { ButtonGuard, holdIsSilent, capEnd, stuckHoldMin, stuckHoldMs, STUCK_HOLD_MS, STUCK_HOLD_DEFAULT_MIN, QUIET_AFTER_STUCK_MS } from "../stuckguard.js";
 import { mountButtonMap } from "../buttonmap.js";
 
 let failed = 0;
@@ -33,63 +34,63 @@ function replay(seq, g = new ButtonGuard(), k = "d1|b1") {
 }
 
 /** Every real multi-press of three or more presses in the raw Bluetooth log before the fault
- *  (voice/bridge/config/ble-log.jsonl, two weeks of use, state changes with how
+ *  (voice/bridge/config/ble-log.jsonl, 2026-11-12 to 2026-11-26 1:26 PM, state changes with how
  *  long each state lasted, from the run's first down), and the two double presses a flip-timing
  *  rule (three flips of 20 to 120 ms in a row) tripped on. That rule tripped on 4 of these runs,
- *  so it was removed. [count, run label, device id prefix, sequence] */
+ *  so it was removed. [count, when, device id prefix, sequence] */
 const REAL_RUNS = [
-  ["n3", "run 1", "1A2B3C4D", "D0 U1 D0 U388 D0"],
-  ["n4", "run 2", "1A2B3C4D", "D389 U1 D0 U0 D389 U0 D0"],
-  ["n4", "run 3", "1A2B3C4D", "D0 U0 D389 U1 D0 U390 D0"],
-  ["n4", "run 4", "0000BEEF", "D0 U1 D0 U0 D0 U113 D62"],
-  ["n3", "run 5", "0000BEEF", "D193 U99 D194 U98 D97"],
-  ["n7", "run 6", "0000BEEF", "D291 U0 D98 U97 D98 U98 D97 U97 D97 U0 D98 U200 D0"],
-  ["n3", "run 7", "0000BEEF", "D596 U0 D7 U86 D0"],
-  ["n3", "run 8", "0000BEEF", "D179 U91 D179 U92 D178"],
-  ["n3", "run 9", "0000BEEF", "D6 U1 D0 U0 D299"],
-  ["n3", "run 10", "0000BEEF", "D291 U115 D232 U43 D1"],
-  ["n3", "run 11", "0000BEEF", "D179 U91 D180 U89 D270"],
-  ["n3", "run 12", "0000BEEF", "D209 U90 D209 U61 D120"],
-  ["n3", "run 13", "0000BEEF", "D0 U0 D0 U0 D0"],
-  ["n3", "run 14", "0000BEEF", "D1 U0 D0 U0 D0"],
-  ["n4", "run 15", "0000BEEF", "D0 U0 D0 U0 D0 U0 D0"],
-  ["n3", "run 16", "1A2B3C4D", "D384 U395 D384 U0 D2"],
-  ["n3", "run 17", "1A2B3C4D", "D73 U1 D14 U2 D7"],
-  ["n3", "run 18", "0000BEEF", "D178 U180 D181 U179 D271"],
-  ["n3", "run 19", "0000BEEF", "D359 U90 D270 U89 D180"],
-  ["n3", "run 20", "0000BEEF", "D179 U183 D178 U182 D87"],
-  ["n3", "run 21", "0000BEEF", "D157 U367 D355 U365 D176"],
-  ["n3", "run 22", "0000BEEF", "D86 U181 D270 U181 D89"],
-  ["n5", "run 23", "0000BEEF", "D179 U180 D180 U90 D180 U184 D85 U181 D180"],
-  ["n4", "run 24", "0000BEEF", "D180 U179 D179 U92 D179 U181 D179"],
-  ["n3", "run 25", "0000BEEF", "D178 U90 D180 U180 D0"],
-  ["n3", "run 26", "0000BEEF", "D178 U180 D179 U182 D268"],
-  ["n3", "run 27", "0000BEEF", "D359 U0 D180 U182 D179"],
-  ["n6", "run 28", "0000BEEF", "D0 U0 D0 U0 D0 U0 D0 U0 D77 U88 D178"],
-  ["n3", "run 29", "0000BEEF", "D38 U89 D182 U180 D179"],
-  ["n3", "run 30", "0000BEEF", "D268 U90 D271 U89 D180"],
-  ["n4", "run 31", "0000BEEF", "D178 U180 D180 U90 D270 U111 D70"],
-  ["n3", "run 32", "0000BEEF", "D176 U91 D269 U0 D270"],
-  ["n3", "run 33", "0000BEEF", "D179 U181 D179 U179 D272"],
-  ["n3", "run 34", "0000BEEF", "D209 U210 D120 U181 D149"],
-  ["n3", "run 35", "0000BEEF", "D192 U98 D292 U99 D194"],
-  ["n3", "run 36", "0000BEEF", "D179 U120 D240 U60 D210"],
-  ["n4", "run 37", "0000BEEF", "D178 U271 D179 U181 D179 U361 D179"],
-  ["n3", "run 38", "0000BEEF", "D261 U88 D181 U89 D180"],
-  ["n3", "run 39", "0000BEEF", "D206 U152 D208 U124 D206"],
-  ["n4", "run 40", "0000BEEF", "D290 U198 D192 U199 D191 U200 D190"],
-  ["n4", "run 41", "0000BEEF", "D192 U1 D96 U99 D96 U0 D195"],
-  ["n3", "run 42", "0000BEEF", "D193 U98 D195 U99 D96"],
-  ["n3", "run 43", "0000BEEF", "D196 U95 D196 U97 D195"],
-  ["n4", "run 44", "0000BEEF", "D194 U98 D195 U2 D192 U98 D97"],
-  ["n4", "run 45", "0000BEEF", "D194 U98 D295 U95 D194 U98 D195"],
-  ["n3", "run 46", "0000BEEF", "D193 U97 D194 U100 D95"],
-  ["n3", "run 47", "0000BEEF", "D195 U97 D195 U98 D97"],
-  ["n3", "run 48", "0000BEEF", "D191 U98 D196 U194 D97"],
-  ["n3", "run 49", "0000BEEF", "D267 U0 D180 U92 D179"],
-  ["n4", "run 50", "0000BEEF", "D179 U89 D180 U91 D179 U91 D89"],
-  ["n2", "run 51", "0000BEEF", "D98 U97 D195"],
-  ["n2", "run 52", "0000BEEF", "D95 U99 D96"],
+  ["n3", "11/12, 12:36:28 PM", "B4FAFAE4", "D0 U1 D0 U388 D0"],
+  ["n4", "11/12, 12:36:32 PM", "B4FAFAE4", "D389 U1 D0 U0 D389 U0 D0"],
+  ["n4", "11/12, 5:11:54 PM", "B4FAFAE4", "D0 U0 D389 U1 D0 U390 D0"],
+  ["n4", "11/16, 1:37:55 PM", "834FED08", "D0 U1 D0 U0 D0 U113 D62"],
+  ["n3", "11/16, 3:27:33 PM", "834FED08", "D193 U99 D194 U98 D97"],
+  ["n7", "11/16, 3:27:44 PM", "834FED08", "D291 U0 D98 U97 D98 U98 D97 U97 D97 U0 D98 U200 D0"],
+  ["n3", "11/16, 5:46:23 PM", "834FED08", "D596 U0 D7 U86 D0"],
+  ["n3", "11/16, 5:46:27 PM", "834FED08", "D179 U91 D179 U92 D178"],
+  ["n3", "11/16, 10:52:25 PM", "834FED08", "D6 U1 D0 U0 D299"],
+  ["n3", "11/16, 11:05:43 PM", "834FED08", "D291 U115 D232 U43 D1"],
+  ["n3", "11/18, 10:35:32 AM", "834FED08", "D179 U91 D180 U89 D270"],
+  ["n3", "11/18, 11:47:21 AM", "834FED08", "D209 U90 D209 U61 D120"],
+  ["n3", "11/19, 11:02:30 AM", "834FED08", "D0 U0 D0 U0 D0"],
+  ["n3", "11/19, 11:02:39 AM", "834FED08", "D1 U0 D0 U0 D0"],
+  ["n4", "11/19, 11:02:47 AM", "834FED08", "D0 U0 D0 U0 D0 U0 D0"],
+  ["n3", "11/21, 5:54:11 PM", "B4FAFAE4", "D384 U395 D384 U0 D2"],
+  ["n3", "11/21, 9:00:54 PM", "B4FAFAE4", "D73 U1 D14 U2 D7"],
+  ["n3", "11/22, 3:11:15 PM", "834FED08", "D178 U180 D181 U179 D271"],
+  ["n3", "11/22, 3:14:32 PM", "834FED08", "D359 U90 D270 U89 D180"],
+  ["n3", "11/22, 3:26:01 PM", "834FED08", "D179 U183 D178 U182 D87"],
+  ["n3", "11/22, 3:41:30 PM", "834FED08", "D157 U367 D355 U365 D176"],
+  ["n3", "11/22, 4:28:38 PM", "834FED08", "D86 U181 D270 U181 D89"],
+  ["n5", "11/22, 4:28:42 PM", "834FED08", "D179 U180 D180 U90 D180 U184 D85 U181 D180"],
+  ["n4", "11/22, 4:28:48 PM", "834FED08", "D180 U179 D179 U92 D179 U181 D179"],
+  ["n3", "11/22, 4:29:30 PM", "834FED08", "D178 U90 D180 U180 D0"],
+  ["n3", "11/22, 5:20:01 PM", "834FED08", "D178 U180 D179 U182 D268"],
+  ["n3", "11/22, 5:29:51 PM", "834FED08", "D359 U0 D180 U182 D179"],
+  ["n6", "11/22, 5:51:45 PM", "834FED08", "D0 U0 D0 U0 D0 U0 D0 U0 D77 U88 D178"],
+  ["n3", "11/22, 5:51:49 PM", "834FED08", "D38 U89 D182 U180 D179"],
+  ["n3", "11/22, 6:43:16 PM", "834FED08", "D268 U90 D271 U89 D180"],
+  ["n4", "11/22, 6:43:19 PM", "834FED08", "D178 U180 D180 U90 D270 U111 D70"],
+  ["n3", "11/22, 7:02:32 PM", "834FED08", "D176 U91 D269 U0 D270"],
+  ["n3", "11/22, 7:02:35 PM", "834FED08", "D179 U181 D179 U179 D272"],
+  ["n3", "11/22, 7:16:56 PM", "834FED08", "D209 U210 D120 U181 D149"],
+  ["n3", "11/22, 7:32:59 PM", "834FED08", "D192 U98 D292 U99 D194"],
+  ["n3", "11/23, 9:15:36 AM", "834FED08", "D179 U120 D240 U60 D210"],
+  ["n4", "11/23, 10:27:13 AM", "834FED08", "D178 U271 D179 U181 D179 U361 D179"],
+  ["n3", "11/23, 10:30:37 AM", "834FED08", "D261 U88 D181 U89 D180"],
+  ["n3", "11/23, 11:34:27 PM", "834FED08", "D206 U152 D208 U124 D206"],
+  ["n4", "11/23, 11:34:34 PM", "834FED08", "D290 U198 D192 U199 D191 U200 D190"],
+  ["n4", "11/24, 9:27:26 PM", "834FED08", "D192 U1 D96 U99 D96 U0 D195"],
+  ["n3", "11/25, 11:04:58 AM", "834FED08", "D193 U98 D195 U99 D96"],
+  ["n3", "11/25, 11:05:02 AM", "834FED08", "D196 U95 D196 U97 D195"],
+  ["n4", "11/25, 11:05:05 AM", "834FED08", "D194 U98 D195 U2 D192 U98 D97"],
+  ["n4", "11/25, 11:05:08 AM", "834FED08", "D194 U98 D295 U95 D194 U98 D195"],
+  ["n3", "11/25, 11:47:59 AM", "834FED08", "D193 U97 D194 U100 D95"],
+  ["n3", "11/25, 2:10:02 PM", "834FED08", "D195 U97 D195 U98 D97"],
+  ["n3", "11/25, 3:14:56 PM", "834FED08", "D191 U98 D196 U194 D97"],
+  ["n3", "11/26, 11:38:24 AM", "834FED08", "D267 U0 D180 U92 D179"],
+  ["n4", "11/26, 11:38:26 AM", "834FED08", "D179 U89 D180 U91 D179 U91 D89"],
+  ["n2", "11/24, 9:27:25 PM", "834FED08", "D98 U97 D195"],
+  ["n2", "11/25, 2:44:09 PM", "834FED08", "D95 U99 D96"],
 ];
 
 // --- pure rules ---
@@ -103,16 +104,43 @@ await test("silent: under 1 s of voiced audio since the down (the phantom holds:
   assert.equal(holdIsSilent(null), false, "nothing to judge by: never cut");
   assert.equal(holdIsSilent({}), false);
 });
+await test("the cap: 30 minutes by default, the setting stuckHoldMin in whole minutes 1 to 120", () => {
+  assert.equal(STUCK_HOLD_DEFAULT_MIN, 30);
+  assert.equal(STUCK_HOLD_MS, 30 * 60_000);
+  for (const bad of [undefined, null, "", "x", true, NaN, Infinity]) assert.equal(stuckHoldMin(bad), 30, String(bad));
+  assert.equal(stuckHoldMin(0), 1);
+  assert.equal(stuckHoldMin(-5), 1);
+  assert.equal(stuckHoldMin(10.4), 10);
+  assert.equal(stuckHoldMin("45"), 45);
+  assert.equal(stuckHoldMin(999), 120);
+  assert.equal(stuckHoldMs(5), 300_000);
+});
+await test("at the cap: said something (or nothing to judge by) sends; silent all along cancels", () => {
+  assert.equal(capEnd({ voicedMs: 0 }), "cancel");
+  assert.equal(capEnd({ voicedMs: 928 }), "cancel");
+  assert.equal(capEnd({ voicedMs: 4000 }), "send");
+  assert.equal(capEnd({ rmsDb: -30, minRmsDb: -55 }), "send");
+  assert.equal(capEnd({ rmsDb: -70, minRmsDb: -55 }), "cancel");
+  assert.equal(capEnd(null), "send", "a finger holds it too: never dropped");
+});
 await test(`replay: none of the ${REAL_RUNS.length} real multi-press runs (${REAL_RUNS.filter((r) => r[0] !== "n2").length} triple or more) turns multi-presses off`, () => {
   for (const [n, when, dev, seq] of REAL_RUNS) assert.deepEqual(replay(seq, new ButtonGuard(), `${dev}|1`), [], `${n} at ${when}: ${seq}`);
   assert.ok(REAL_RUNS.some((r) => r[0] === "n7") && REAL_RUNS.filter((r) => r[0] === "n4").length >= 12);
 });
-await test("replay: the fault's two flips and a deliberate pin 1 then pin 3 alike: timing alone never acts", () => {
+await test("replay: the fault's flips (1:27 and 1:32 PM) and his 11:38 AM pin 1 then pin 3 alike: timing alone never acts", () => {
   for (const seq of [
-    "D1259 U359 D179 U90 D90 U181 D899", // the first flip, the phantom double press
-    "D1000 U90 D89 U89", // the second flip
-    "D449 U90 D180 U1441 D181 U88 D180 U91 D180 U90 D90 U1801", // deliberate
+    "D1259 U359 D179 U90 D90 U181 D899", // 1:27 PM, the phantom double press
+    "D1000 U90 D89 U89", // 1:32:43 PM
+    "D449 U90 D180 U1441 D181 U88 D180 U91 D180 U90 D90 U1801", // 11:38 AM, deliberate
   ]) assert.deepEqual(replay(seq), [], seq);
+});
+await test("capped after he talked: ignored until its up, but no quiet window after it", () => {
+  const g = new ButtonGuard();
+  g.event("d1|b1", "down", 0);
+  g.stuck("d1|b1", { quiet: false });
+  assert.equal(g.event("d1|b1", "down", 100).ignore, true);
+  assert.equal(g.event("d1|b1", "up", 1000).released, true);
+  assert.equal(g.multiOff("d1|b1", 1001), false);
 });
 await test("stuck: ignored until an up; that up ends it and quiets multi-presses 30 s; the next down is fresh", () => {
   const g = new ButtonGuard();
@@ -149,7 +177,7 @@ function clock() {
 globalThis.localStorage = { _: {}, getItem(k) { return this._[k] ?? null; }, setItem(k, v) { this._[k] = String(v); } };
 globalThis.document = { visibilityState: "visible", addEventListener() {} };
 const TALK = [{ key: "b1", label: "Talk", main: true }];
-async function rig({ silence = () => ({ via: "vad", voicedMs: 0 }) } = {}) {
+async function rig({ silence = () => ({ via: "vad", voicedMs: 0 }), capMs = null } = {}) {
   localStorage._ = {};
   const listeners = {};
   const P = {
@@ -174,6 +202,7 @@ async function rig({ silence = () => ({ via: "vad", voicedMs: 0 }) } = {}) {
     agentInfo: (sid) => ({ sid, name: sid }),
     speech: () => speech,
     holdSilence: () => measure(),
+    ...(capMs ? { stuckHoldMs: () => capMs } : {}),
     actions: {
       talkBegin: () => calls.push(["begin"]),
       talkEnd: () => calls.push(["end"]),
@@ -201,33 +230,66 @@ async function rig({ silence = () => ({ via: "vad", voicedMs: 0 }) } = {}) {
   };
 }
 
-await test("the 43, 93 and 69 s phantom holds: each ended 20 s in, nothing sent, the unit ignored until its up, said once", async () => {
+await test("Dec 10, 9:15 AM: a hold silent 20 s and more while he thinks is never cut; his release sends it", async () => {
+  // client.log: held 20.1 s with 0 ms voiced, ended by the old 20 s guard 4.5 s before his release.
+  for (const [voiced, held] of [[0, 24_700], [928, 60_000], [0, 10 * 60_000], [0, STUCK_HOLD_MS - 1000]]) {
+    const r = await rig({ silence: () => ({ via: "vad", voicedMs: voiced }) });
+    r.speech = "playing";
+    r.ev("down", 0);
+    r.c.until(held - 1);
+    assert.equal(r.did("stuck"), 0, `not cut at ${held} ms (voiced ${voiced})`);
+    r.ev("up", held);
+    assert.equal(r.did("end"), 1, `his release at ${held} ms sends`);
+    assert.equal(r.guardLogs().filter((l) => l.act === "ended").length, 0);
+    assert.equal(r.calls.filter((x) => x[0] === "flash").length, 0, "nothing said on screen");
+  }
+});
+await test("a phantom stuck hold (silent, never let go) is ended at 30 minutes, nothing sent, ignored until its up, said once", async () => {
   const r = await rig();
   r.speech = "playing";
-  // down, up 42.6 s later; down 323 ms after; up 92.8 s later; down again, never up.
   let t = 0;
-  for (const [held, gap, voiced] of [[42614, 323, 0], [92751, 1000, 448], [69022, 0, 0]]) {
-    r.measure = () => ({ via: "vad", voicedMs: voiced });
+  for (let i = 0; i < 2; i++) {
     r.ev("down", t);
     const before = r.did("stuck");
-    r.c.until(t + SILENT_HOLD_MS - 1);
-    assert.equal(r.did("stuck"), before, "not before 20 s");
-    r.c.until(t + SILENT_HOLD_MS);
-    assert.equal(r.did("stuck"), before + 1, `ended at 20 s (hold of ${held} ms)`);
-    r.ev("down", t + 30000); // the unit's repeated down while stuck: ignored
-    if (gap) r.ev("up", t + held); // its real up ends the stuck state
-    t += held + gap;
+    r.c.until(t + STUCK_HOLD_MS - 1);
+    assert.equal(r.did("stuck"), before, "not before 30 minutes");
+    r.c.until(t + STUCK_HOLD_MS);
+    assert.equal(r.did("stuck"), before + 1, "ended at 30 minutes");
+    r.ev("down", t + STUCK_HOLD_MS + 1000); // the unit's repeated down while stuck: ignored
+    r.ev("up", t + STUCK_HOLD_MS + 2000); // its real up ends the stuck state
+    t += STUCK_HOLD_MS + 60_000;
   }
-  assert.equal(r.did("stuck"), 3);
   assert.equal(r.did("end"), 0, "nothing sent");
-  assert.equal(r.did("begin"), 3, "only the three downs after a release talked");
+  assert.equal(r.did("begin"), 2, "only the downs after a release talked");
   assert.equal(r.calls.filter((x) => x[0] === "flash").length, 1, "said once");
   assert.match(r.calls.find((x) => x[0] === "flash")[1], /looks stuck/);
   const ended = r.guardLogs().filter((l) => l.act === "ended");
-  assert.equal(ended.length, 3);
-  assert.deepEqual(ended.map((l) => [l.guard, l.key, l.heldMs, l.voicedMs]), [["silent-hold", "b1", 20000, 0], ["silent-hold", "b1", 20000, 448], ["silent-hold", "b1", 20000, 0]]);
+  assert.deepEqual(ended.map((l) => [l.guard, l.key, l.end, l.heldMs, l.voicedMs]), [["stuck-hold", "b1", "cancel", STUCK_HOLD_MS, 0], ["stuck-hold", "b1", "cancel", STUCK_HOLD_MS, 0]]);
   assert.ok(r.guardLogs().some((l) => l.act === "ignored"));
   assert.ok(r.guardLogs().some((l) => l.act === "released"));
+});
+await test("held 30 minutes after talking: sent whole at the cap as a release would; the button's up then does nothing; presses work at once", async () => {
+  const r = await rig({ silence: () => ({ via: "vad", voicedMs: 90_000 }) });
+  r.ev("down", 0);
+  r.c.until(STUCK_HOLD_MS);
+  assert.equal(r.did("end"), 1, "sent at the cap");
+  assert.equal(r.did("stuck"), 0, "never dropped");
+  assert.match(r.calls.filter((x) => x[0] === "flash").pop()[1], /held for 30 minutes, so what you said was sent/);
+  r.ev("up", STUCK_HOLD_MS + 5000);
+  assert.equal(r.did("end"), 1, "its late up sends nothing more");
+  r.listeners.presses({ device: "d1", button: "b1", n: 2 });
+  assert.ok(!r.guardLogs().some((l) => l.act === "presses ignored"), "no quiet window after a capped talk");
+  const b = r.did("begin");
+  r.ev("down", STUCK_HOLD_MS + 8000);
+  assert.equal(r.did("begin"), b + 1, "the next hold talks");
+});
+await test("the cap follows the setting (stuckHoldMin 5: ended 5 minutes in)", async () => {
+  const r = await rig({ silence: () => ({ via: "vad", voicedMs: 5000 }), capMs: stuckHoldMs(5) });
+  r.ev("down", 0);
+  r.c.until(300_000 - 1);
+  assert.equal(r.did("end"), 0);
+  r.c.until(300_000);
+  assert.equal(r.did("end"), 1);
 });
 await test("a real 30 s dictation with a 5 s pause is not cut; its release sends", async () => {
   const r = await rig({ silence: () => ({ via: "vad", voicedMs: 13000 }) });
@@ -236,7 +298,7 @@ await test("a real 30 s dictation with a 5 s pause is not cut; its release sends
   r.ev("up", 30000);
   assert.equal(r.did("stuck"), 0);
   assert.equal(r.did("end"), 1, "sent at his release");
-  assert.ok(r.guardLogs().some((l) => l.act === "kept" && l.voicedMs === 13000));
+  assert.equal(r.guardLogs().length, 0, "the guard does not even look before the cap");
 });
 await test("recording without the detector: judged by its level, the silent-hold-dropped measure", async () => {
   const r = await rig({ silence: () => ({ via: "level", rmsDb: -40, minRmsDb: -55 }) });
@@ -245,10 +307,12 @@ await test("recording without the detector: judged by its level, the silent-hold
   assert.equal(r.did("stuck"), 0);
   const q = await rig({ silence: () => ({ via: "level", rmsDb: -63.1, minRmsDb: -55 }) });
   q.ev("down", 0);
-  q.c.until(SILENT_HOLD_MS);
-  assert.equal(q.did("stuck"), 1);
+  q.c.until(20_000);
+  assert.equal(q.did("stuck"), 0, "silence is never cut");
+  q.c.until(STUCK_HOLD_MS);
+  assert.equal(q.did("stuck"), 1, "silent all along: cancelled at the cap");
 });
-await test("nothing to judge (a finger holds it too, no measure): never cut", async () => {
+await test("nothing to judge (a finger holds it too, no measure): never cut before the cap", async () => {
   const r = await rig({ silence: () => null });
   r.ev("down", 0);
   r.ev("up", 60000);
@@ -256,10 +320,10 @@ await test("nothing to judge (a finger holds it too, no measure): never cut", as
   assert.equal(r.did("end"), 1);
 });
 await test("after the stuck release: the phantom double press 450 ms on does not switch agents (app's presses and pick ignored)", async () => {
-  const r = await rig();
+  const r = await rig({ capMs: 20_000 }); // the 2026-11-26 timings, with a 20 s cap
   r.speech = "playing";
   r.ev("down", 0);
-  r.c.until(SILENT_HOLD_MS);
+  r.c.until(20_000);
   r.ev("up", 42614);
   // 450 ms later: down, up, down, up: the app counts a double press and picks pinned agent 1.
   r.ev("down", 43064);
@@ -288,14 +352,14 @@ await test("after the stuck release: the phantom double press 450 ms on does not
   r.listeners.presses({ device: "d1", button: "b1", n: 2 });
   assert.ok(r.calls.some((x) => x[0] === "select" && x[1].sid === "op"), "pinned agent 1 again");
 });
-await test("a stuck button quiets only itself; a real fast quadruple press on another button still picks", async () => {
-  const r = await rig();
+await test("a stuck button quiets only itself; his real fast quadruple press (11/24 9:27 PM) on another button still picks", async () => {
+  const r = await rig({ capMs: 20_000 });
   r.ev("down", 0);
-  r.c.until(SILENT_HOLD_MS);
+  r.c.until(20_000);
   r.ev("up", 21000); // d1 released: its multi-presses off for 30 s
   r.listeners.presses({ device: "d1", button: "b1", n: 2 });
   assert.equal(r.did("select"), 0, "the stuck button picks nothing");
-  // The other button, the owner's real quadruple press timings: D192 U1 D96 U99 D96 U0 D195 U99 D100.
+  // The other button, his real quadruple press timings: D192 U1 D96 U99 D96 U0 D195 U99 D100.
   let t = 25000;
   let phase = "down";
   r.ev(phase, t, "d2");

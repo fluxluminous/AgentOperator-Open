@@ -1,7 +1,8 @@
-// Headless check: following the spoken words never jitters up and down on WebKit (a few
-// pixels of fast up-and-down scroll made the whole message display look like it was vibrating).
-// Phone size (430 x 932, touch, DPR 3), muted, against the mock. Chrome stands in for
-// WebKit with the two WebKit behaviors measured in WebKit 18.2 (Playwright):
+// Headless check: following the spoken words never jitters up and down on WebKit (Casey,
+// 2026-11-17: "it will scroll with a fast jitter up and down as it's dictating, it only moves up
+// and down a few pixels but ... the whole message display looks like it's vibrating up and
+// down"). Phone size (430 x 932, touch, DPR 3), muted, against the mock. Chrome stands in for
+// WebKit with the two WebKit behaviors measured in WebKit 18.2 (Playwright) on 2026-11-17:
 //  - scrollTop is stored as an integer and a write is truncated (100.7 reads back 100). The
 //    follower wrote fractions, took the truncation for a layout shift and corrected it: +1, -1,
 //    +1 ... every frame while the sentence sat in its band (19 to 70 reversals in 30 s).
@@ -15,9 +16,8 @@
 //  4. it does follow (the view moved down) and the sentence was lit
 // FRAMES=dir saves the samples (JSON).
 //   node web/tests/speechjitter.check.mjs        (WEB_ROOT=dir runs another copy of voice/web)
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { writeFileSync, mkdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -33,7 +33,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "sj-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("sj")}`,
   "--mute-audio", "--autoplay-policy=no-user-gesture-required", "--window-size=430,932", "--no-first-run", "about:blank"]);
 process.on("exit", () => { mock.kill(); chrome.kill(); });
 

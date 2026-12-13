@@ -1,4 +1,4 @@
-"""A fleet standard block update replaces only the block's own lines.
+"""(2026-11-29) A fleet standard block update replaces only the block's own lines.
 
 The bug: `standard-rules` on an agent folder replaced everything from `## Open loops (fleet
 standard)` down to the next `## ` heading, deleting seven `###` sections the agent had
@@ -16,40 +16,40 @@ import loops
 
 OWNER = "Alex"
 NEW_LOOPS = loops.block(OWNER)
-OLD_LOOPS = NEW_LOOPS.rsplit("- To put a loop aside", 1)[0]  # the block before the defer line was added
+OLD_LOOPS = NEW_LOOPS.rsplit("- To put a loop aside", 1)[0]  # the block before 2026-11-28
 
 TAIL = """
-### Trail report
+### No dialogs on the screen (2026-11-25)
 
-Added after the first newsletter review.
+The owner, after repeated password dialogs: "please make sure this does not happen again."
 
-- Short paragraphs.
-- Plain words only.
+- Nothing you run may raise a dialog on the screen.
+- Git over existing SSH keys only.
 
-### Meetup sign-ups
+### Scheduled checkups (set 2026-10-27)
 
-- **One list per meetup.**
-- **Preview first:** run it with `--dry-run`.
+- **One check-in: 9:00 AM, Monday to Friday.**
+- **Test without sending:** `tools/checkup.sh --dry-run`.
 
-### Map scans
+### One-shot reminders (added 2026-11-04)
 
-- Kept in a queue file.
+- Queue lives in `state/reminders.json`.
 
-### Spring issue
-
-- Read only.
-
-### Photos
+### Notes integration (added 2026-10-30)
 
 - Read only.
 
-### Local preview
+### Tasks integration (added 2026-11-06)
 
-- Runs on a local port.
+- Read only.
 
-### Archive
+### List API (added 2026-11-05)
 
-- One way.
+- The list API runs on port 8000.
+
+### Mirror (re-integrated 2026-10-29)
+
+- Mirrors one way.
 
 ---
 
@@ -60,7 +60,7 @@ Added after the first newsletter review.
 Use the namespaced state dir.
 """
 
-FIXTURE = ("# Bot\n\nA short description.\n\n---\n\n## Standing rules\n\n"
+FIXTURE = ("# Bot\n\nA short description.\n\n---\n\n## Standing rules (set 2026-10-27)\n\n"
            "- **Voice-first replies.** Short spoken prose.\n\n" + handoff.RULE_BLOCK + "\n"
            + OLD_LOOPS + TAIL)
 
@@ -177,7 +177,8 @@ def test_every_caller_keeps_the_tail(folder, monkeypatch, capsys):
             and NEW_LOOPS in text and handoff.RULE_BLOCK in text)
     assert fleet._ensure_standard_rules(str(folder)) == {
         "handoff": "present", "open_loops": "present", "human_files": "present",
-        "system_steps": "present"}
+        "screen_control": "present", "reply_kinds": "present", "speak_first": "present",
+        "system_asks": "present", "other_agents": "present"}
 
 
 def test_standard_rules_reports_needs_review(folder, monkeypatch):

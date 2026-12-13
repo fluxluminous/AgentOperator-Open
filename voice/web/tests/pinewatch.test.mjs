@@ -71,19 +71,19 @@ await test("thinking is held for HOLD_MS with no reply, then idle", () => {
 await test("switching agent starts over at idle; each reply buzzes", () => {
   const { w, out } = rig();
   w.replied("Operator", "x");
-  w.sync({ name: "DevBot" });
-  assert.deepEqual(out.at(-1), { name: "DevBot", state: "idle" });
-  w.replied("DevBot", "y");
-  w.replied("DevBot", "y");
+  w.sync({ name: "OperatorLab" });
+  assert.deepEqual(out.at(-1), { name: "OperatorLab", state: "idle" });
+  w.replied("OperatorLab", "y");
+  w.replied("OperatorLab", "y");
   assert.equal(out.filter((m) => m.cue === "replied").length, 3);
 });
 
 await test("turnEnded: a reply only while waiting on his message, for that agent", () => {
   const { w, out } = rig();
   w.sync({ ...A });
-  assert.equal(w.turnEnded("Operator", "a background turn"), false); // idle: not the owner's reply
+  assert.equal(w.turnEnded("Operator", "a background turn"), false); // idle: not his reply
   w.sync({ ...A, thinking: true });
-  assert.equal(w.turnEnded("DevBot", "x"), false); // another agent
+  assert.equal(w.turnEnded("OperatorLab", "x"), false); // another agent
   w.sync({ ...A }); // the first sentence stopped the thinking sound
   assert.equal(w.turnEnded("Operator", "Done."), true);
   assert.deepEqual(out.at(-1), { name: "Operator", state: "replied", cue: "replied", preview: "Done." });

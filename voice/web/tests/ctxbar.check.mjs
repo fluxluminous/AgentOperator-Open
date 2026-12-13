@@ -1,15 +1,15 @@
 // Headless check: the usage sheet ends with the open session's context, drawn as the same bar
 // as the plan usage rows (.q-row > .q-win + .q-bar > i), through the real fetch path (the
 // page's GET api/sessions/<id>/context is answered here), at phone and desktop size.
-// The usage menu had stopped showing a session's context. Root cause: a session on another Mac got no context from the bridge and the
+// Casey (2026-11-11): [the owner's words, omitted]
+// . Root cause: a session on another Mac got no context from the bridge and the
 // sheet then drew nothing at all. Now: numbers when known, "Checking context" while loading,
 // "Context not available for this session" when not, nothing with no session open.
 // Needs Chrome and node 22 (global WebSocket); starts the mock server itself.
 //   node web/tests/ctxbar.check.mjs   (SHOT_DIR=/dir saves ctx-phone.png and ctx-desktop.png)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,7 +24,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const profile = mkdtempSync(join(tmpdir(), "ctxbar-"));
+const profile = checkTemp("ctxbar");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", "--mute-audio", `--remote-debugging-port=${DBG}`, `--user-data-dir=${profile}`,
   "--autoplay-policy=no-user-gesture-required", "--window-size=393,852", "--no-first-run", "about:blank"], { stdio: "ignore" });
@@ -101,7 +101,7 @@ const desc = `(() => { const rows = [...document.querySelectorAll('#quotaBody .q
     n: r.querySelectorAll(':scope > .q-bar').length };
   return { usage: d(u), ctx: d(c), last: rows[rows.length - 1] === c }; })()`;
 
-/** Open the sheet as a user does (tap the pill) with the bridge answering `reply`. */
+/** Open the sheet as Casey does (tap the pill) with the bridge answering `reply`. */
 async function sheetWith(reply, { clear = true } = {}) {
   ctxReply = reply;
   await ev(`(() => { document.getElementById('quotaSheet').hidden = true; ${clear ? "__fv.state.context = null;" : ""} document.getElementById('quotaPill').click(); return true; })()`);

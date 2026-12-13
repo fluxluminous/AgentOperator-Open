@@ -3,8 +3,8 @@
 // and into the widget extension AgentOperatorLive (voice/ios/live), which draws it.
 // Apple requires it: an app that records through AudioRecordingIntent must show a Live
 // Activity for as long as it records, or the recording stops (AppIntents docs).
-// Nothing private on the Lock Screen: the state, the time and the agent's name (so the user
-// knows which agent is listening), never words.
+// Nothing private on the Lock Screen: the state, the time and the agent's name (the owner,
+// 2026-11-11: [the owner's words, omitted]), never words.
 
 import ActivityKit
 import Foundation

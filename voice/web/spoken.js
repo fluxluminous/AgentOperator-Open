@@ -2,13 +2,14 @@
 // (replay, read from here, runs); the bridge's half is bridge/app/spoken.py (live replies) and
 // the two say the same words. tests/spoken-cases.json holds cases both test suites load.
 //
-// The phone's own voice (Kokoro-82M in Core ML, no number normalizer) read version numbers and
-// times as letters, letter-digit names as one odd word, and misread some names. So: 15.8.3 "fifteen
-// point eight point three", 12:27 PM "twelve twenty seven P M", QZ32 "Q Z thirty two", $47
-// "forty seven dollars", 11/18/2026 "November eighteenth, twenty twenty six", and
+// The owner (2026-11-18): the phone's own voice (Kokoro-82M in Core ML, no number normalizer) said
+// "macOS 15.8.3" and "12:27" as "ex, ex, ex", ESP32 "esp-air", Owen "seen". So: 15.8.3 "fifteen
+// point eight point three", 12:27 PM "twelve twenty seven P M", ESP32 "E S P thirty two", $599
+// "five hundred ninety nine dollars", 11/18/2026 "November eighteenth, twenty twenty six", and
 // names from one dictionary (voice/pronounce.txt, served by the bridge at api/pronounce).
 // Plain numbers, years, ordinals and other words are left for the engines. Shown text never
 // changes; the read-along finds a spelled sentence through spellMapped (replay.js).
+import { unfenceCopy } from "./copyblock.js";
 
 const ONES = ("zero one two three four five six seven eight nine ten eleven twelve thirteen " +
   "fourteen fifteen sixteen seventeen eighteen nineteen").split(" ");
@@ -152,8 +153,27 @@ function token(tok) {
 const MONTH_FULL = Object.fromEntries(MONTHS.map((m) => [m.slice(0, 3), m]));
 const UNIT_SRC = Object.keys(UNITS).sort((a, b) => b.length - a.length).join("|");
 
+// Present-tense "read" said "reed" (the owner, 2026-12-05: [the owner's words, omitted]
+// ), only in clear patterns; a past "read" stays "red". spoken.py
+// _READ_PRE, _READ_ALOUD and _READ_ONLY say the same.
+const reed = (w) => (w === w.toUpperCase() ? "REED" : w[0] + "eed");
+const READ_SUBJ = "(?:you|i|we|they|he|she|it|someone|anyone|everyone|somebody|anybody|everybody)";
+const READ_PRE = new RegExp(
+  String.raw`\b((?:to|please|let(?:['’]s|\s+(?:me|us|him|her|them))|[a-z]+['’]ll` +
+    String.raw`|(?:will|would|can|could|should|shall|may|might|must|cannot|can['’]t|won['’]t` +
+    String.raw`|wouldn['’]t|couldn['’]t|shouldn['’]t|do|does|did|don['’]t|doesn['’]t` +
+    String.raw`|didn['’]t)(?:\s+not)?(?:\s+${READ_SUBJ})?)\s+)(read)(?![\w'’])`, "gi");
+const READ_PAST_BEFORE = ["was", "were", "been", "being", "has", "had", "have", "is", "are", "be", "he", "she", "it",
+  "who", "just", "already"].map((w) => String.raw`(?<!\b${w} )`).join("") + String.raw`(?<!['’]ve )(?<!['’]d )`;
+const READ_ALOUD = new RegExp(READ_PAST_BEFORE + String.raw`\b(read)(?=\s+(?:(?:it|them|this|that|these|those)\s+)?(?:aloud|out\s+loud)\b` +
+  String.raw`|\s+(?:it|them|this|that|these|those)\s+out\b)`, "gi");
+const READ_ONLY = /\b(read)(?=-(?:only|write)\b)/gi;
+
 // The rules, in order (spoken.py _RULES). Each: [regex, (match, ...groups) => spoken].
 const RULES = [
+  [READ_PRE, (m, pre, w) => pre + reed(w)],
+  [READ_ALOUD, (m, w) => reed(w)],
+  [READ_ONLY, (m, w) => reed(w)],
   [/(?<![\w/.-])(\d{4})-(\d{2})-(\d{2})(?![\w/-]|[.,]\d)/g, (m, y, mo, d) => date(+mo, +d, y) || m],
   [/(?<![\w/.-])(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2})(?![\w/]|[.,]\d)/g, (m, mo, d, y) => date(+mo, +d, y) || m],
   [/\b(Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.?(?= \d{1,2}\b)/g, (m, mon) => MONTH_FULL[mon.slice(0, 3)]],
@@ -235,6 +255,9 @@ function apply(state, re, fn) {
     if (rep === m) {
       out += m;
       for (let i = at; i < at + m.length; i++) omap.push(map[i]);
+    } else if (rep.length === m.length) {
+      out += rep; // same length ("can you read" said "can you reed"): letter for letter
+      for (let i = at; i < at + m.length; i++) omap.push(map[i]);
     } else {
       out += rep;
       for (let i = 0; i < rep.length; i++) omap.push(i === 0 ? map[at] : map[at + m.length - 1]);
@@ -257,7 +280,9 @@ export function spellMapped(text) {
 }
 
 /** Dates, times, money, percentages, versions, speeds, letter-digit names and dictionary names
- *  said in words. Running it twice changes nothing more. spoken.py spell_for_speech. */
+ *  said in words. Running it twice changes nothing more. spoken.py spell_for_speech.
+ *  A copy block's fence lines in a raw line (an opening an agent wrote) are not said; its
+ *  words are (copyblock.js unfenceCopy). */
 export function spellForSpeech(text) {
-  return spellMapped(text).s;
+  return spellMapped(unfenceCopy(text)).s;
 }

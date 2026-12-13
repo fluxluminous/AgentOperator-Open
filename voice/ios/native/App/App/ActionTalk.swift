@@ -1,13 +1,13 @@
-// ActionTalk.swift: talk from the iPhone's Action button, also locked in a pocket.
+// ActionTalk.swift: talk from the iPhone's Action button, also locked in a pocket (2026-11-11).
 //
 // The Action button runs one Shortcut per press (press and hold; iOS has no double press for
-// it). That Shortcut, generated for the user (voice/ios/shortcuts), runs "Talk button pressed"
+// it). That Shortcut, generated for him (voice/ios/shortcuts), runs "Talk button pressed"
 // (ActionTalkIntent below) and toggles the flashlight when the intent answers "flashlight".
 // The intent runs in this app's process without opening it, also locked
 // (authenticationPolicy alwaysAllowed). The presses go through the press cycle and its slots
 // (ActionSlots.swift, ActionSlotsPure.swift; the list is set in Settings > Action button):
-// presses before the user speaks choose a slot (each says its name: an agent, or an action such
-// as the flashlight), a press after speech sends; an action slot runs when no further press
+// presses before he speaks choose a slot (each says its name: an agent, or an action such as the
+// flashlight), a press after he has spoken sends; an action slot runs when no further press
 // comes. The start-only intents (Start talking, Siri) keep the spacing rule of
 // ActionTalkPure.swift: a second run stops and sends, a quick one cancels.
 //
@@ -21,18 +21,18 @@
 //     an intent adopting LiveActivityIntent. So the intent adopts both, the Live Activity
 //     starts first (widget extension AgentOperatorLive), then the session and the engine.
 //     A developer forum report says iOS still refuses this from the background
-//     ("Target is not foreground"); a real phone will tell (telemetry action-capture / action-fail).
+//     ("Target is not foreground"); his phone will tell (telemetry action-capture / action-fail).
 //  3. Refused: the failure cue (sound and four vibrations) and the answer "failed". Never silent.
 // The recording itself is PushToTalkLink's (externalBegin): the same WAV store on disk, the
 // same delivery (the page takes it when in front, else the app transcribes and sends it with
 // the same message id), so a frozen page, a crash or no network never loses the words.
 //
-// Feedback by ear and touch only (the phone may be in a pocket): start, sent, cancelled
+// Feedback by ear and touch only (he may have the phone in a pocket): start, sent, cancelled
 // and failed each have their own sound (the page's cue files, bundled) and number of
 // vibrations (1, 2, 3, 4). The reply is spoken here (ActionReply) when the app is not in front:
 // the session stays active with a silent loop until the reply has been said (at most 15 min).
 //
-// Every recording has a guaranteed end (in the first phone test "Start talking" from the
+// Every recording has a guaranteed end (first phone test, 2026-11-11: "Start talking" from the
 // Action button ran silently to the 5 min cap). Start-only intents ("Start talking", Siri) end
 // by themselves at the end of speech (native, on the recording's own levels, so a frozen page
 // does not matter), and pressing again stops and sends (quick: cancels). The app coming to the
@@ -129,7 +129,7 @@ struct TalkToAgentIntent: AudioRecordingIntent, LiveActivityIntent {
     }
 }
 
-/// A session the user can talk to, by its spoken name (and alternates, as synonyms). The list is the
+/// A session he can talk to, by its spoken name (and alternates, as synonyms). The list is the
 /// page's roster (sent with the settings), else the bridge's, cached for offline use.
 struct AgentEntity: AppEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Agent"
@@ -240,8 +240,8 @@ final class ActionTalk {
     private var machine = ActionPressMachine()
     let cues = ActionCues()
     let names = ActionNames()
-    // The press cycle (ActionSlots.swift, ActionSlotsPure.swift): presses before the user speaks
-    // choose a slot, a press after speech sends.
+    // The press cycle (ActionSlots.swift, ActionSlotsPure.swift): presses before he speaks choose
+    // a slot, a press after he has spoken sends.
     var cycle = SlotCycle()
     var slots = ActionSlotStore.load()
     let words = ActionWords()
@@ -325,6 +325,12 @@ final class ActionTalk {
         sounds.refresh()
     }
 
+    /// The headset went away (SpeakerGuard.stopAll): the loops, chimes and cues stop now.
+    func speakerHeld() {
+        sounds.speakerHeld()
+        cues.stopAll()
+    }
+
     /// A recording went out natively: the sending chime stops; the thinking sound plays until the
     /// reply speaks when this side speaks it (BgVoice, when it owns the reply, plays its own).
     private func sent(_ item: PTTItem) {
@@ -362,7 +368,7 @@ final class ActionTalk {
         sounds.set { $0.sending = false; $0.thinking = false }
         // A Bluetooth button's hold dropped as silence: the app's sound for it, the page's
         // btn_nothing thud (presssound.js: "a held talk dropped as silence"), with the same
-        // vibrations as before. One sound per meaning. The Action button's
+        // vibrations as before. One sound per meaning (the owner, 2026-11-18). The Action button's
         // own drop keeps action_cancelled.
         if item.source == "ble" {
             cues.vibrate(Self.cancelledBuzzes)
@@ -476,7 +482,7 @@ final class ActionTalk {
         starting = true
         pendingEnd = nil
         defer { starting = false }
-        reply.cancel(why: "new recording") // the user's turn now
+        reply.cancel(why: "new recording") // his turn now
         VoiceBarge.now(why: "action-\(via)", since: t0) // every voice stops before the mic and the name
         lastPath = "none"
         if PushToTalkLink.shared.transmitting { return fail("ptt-busy", step: "check") }
@@ -683,7 +689,7 @@ final class ActionTalk {
         sounds.set { $0.recording = false; $0.sending = self.sendingUid != nil; $0.thinking = false }
         if !quiet { cues.play(cue == .sent ? .sent : cue == .failed ? .failed : .cancelled) } // quiet: on to the next slot
         // One speaker per reply (ReplySpeech): BgVoice when it is armed for this session (it adopted the turn).
-        // Talk-back muted on the page (talkBack): the reply is not spoken here either.
+        // Talk-back muted on the page (talkBack, 2026-11-17): the reply is not spoken here either.
         let speakLater = out == .sent && !silent && settings.replyAloud && settings.talkBack && UIApplication.shared.applicationState != .active
             && ReplySpeech.shared.holder(r.sid) == "action"
         if speakLater {
@@ -786,7 +792,8 @@ final class ActionRing {
 
 // MARK: - barge: a recording starts, every voice stops
 
-/// Starting a recording stops every voice at once, as the in-app mic button does. Every start of a recording (Action
+/// The owner, 2026-11-11: [the owner's words, omitted]
+/// . Every start of a recording (Action
 /// button, Start talking, Siri, the Lock Screen control, Push to Talk and Bluetooth buttons)
 /// stops what is being said at once: VoiceCore's players pause where they are (the page's clips
 /// and BgVoice's, replayable, never resumed by this), BgVoice's plan ends, the Action button's and
@@ -797,7 +804,7 @@ final class ActionRing {
 /// keepHeld (the always-on mic's press over a reply paused at that press or before it, OwnMicPress):
 /// the paused reply keeps the floor and its place (its holder is not told to stop, BgVoice's plan
 /// stays, the Action button's reply stays), so the next Play goes on from where it was; the rest
-/// is as above. Without this (locked design), a single tap paused the reply, this barge at the same
+/// is as above. The owner, 2026-11-19 (locked): a single tap paused the reply, this barge at the same
 /// down stopped it for good, and the next tap's Play went to another reply from its start.
 enum VoiceBarge {
     static func now(why: String, since t0: Date = Date(), keepHeld: Bool = false) {
@@ -805,7 +812,7 @@ enum VoiceBarge {
             SpeechOwner.shared.revokeAll(why: why) // the floor is free; the next voice waits for this silence
             BgVoice.shared.barge(why: why)
         }
-        StatusCues.on { $0.barge() } // the thinking pad gives way to the recording
+        StatusCues.on { $0.barge() } // the thinking pad gives way to his recording
         NativeAudio.shared.pauseAllPlayers(why: why) { n in
             let ms = Int(Date().timeIntervalSince(t0) * 1000)
             DispatchQueue.main.async {
@@ -819,7 +826,7 @@ enum VoiceBarge {
         }
     }
 
-    /// The reply a keepHeld barge left paused stops for good: the user's words went out (as the plain
+    /// The reply a keepHeld barge left paused stops for good: his words went out (as the plain
     /// barge does at the press). No player is touched here (it is paused already; the send's cue
     /// plays now).
     static func stopHeld(why: String) {
@@ -952,10 +959,10 @@ final class ActionCues {
         return ms
     }
 
-    /// The Push to Talk listening cue: through the engine that
+    /// The Push to Talk listening cue (thirteenth build, 2026-11-17): through the engine that
     /// records, at full node volume. The transmission's own capture engine (PTTCapture, the
     /// background case), else VoiceCore's engine (it has the input, with voice processing), else
-    /// a plain player at playerVolume (PTTCueLevel). In an earlier build the plain
+    /// a plain player at playerVolume (PTTCueLevel). On the 11:50 PM presses (build 12) the plain
     /// player ran (position 38 ms) and was not heard on AirPods in HFP. Returns the cue's length
     /// in ms (0: not playable). report as once's, plus nodeVolume, vp and ducking.
     @discardableResult
@@ -963,12 +970,15 @@ final class ActionCues {
         guard let buf = try? NativeAudio.decode(data), buf.format.sampleRate > 0 else { return 0 }
         let ms = Double(buf.frameLength) / buf.format.sampleRate * 1000
         // Then the page's listening loop until the transmission ends, as in the app (where it plays
-        // while the mic takes the user's voice): the same samples (state_listening.wav), the same switches
+        // while the mic takes his voice): the same samples (state_listening.wav), the same switches
         // (statesound.js pickLoop: wait sounds on, talk-back not muted, listening sound on) and level.
+        // On a loudspeaker the mic would record the loop: none there, only the bloop (CueLoud,
+        // 2026-11-30); on a headset in driving mode it is louder.
         let st = ActionStore.load()
         var loop: AVAudioPCMBuffer?
-        if st.listenSound, st.waitSounds, st.talkBack, let url = ActionOut.bundled("state_listening"), let d = try? Data(contentsOf: url) {
-            loop = (try? NativeAudio.decode(d)).map { PTTCapture.amplified($0, db: LockTalkSettings.toneGainDb) } // lockListenGainDb, 0: as in the app
+        let lp = st.listenSound && st.waitSounds && st.talkBack ? CueLoudNow.plan(.listening, who: "ptt-listen") : (play: false, gainDb: 0)
+        if lp.play, let url = ActionOut.bundled("state_listening"), let d = try? Data(contentsOf: url) {
+            loop = (try? NativeAudio.decode(d)).map { PTTCapture.amplified($0, db: LockTalkSettings.toneGainDb + lp.gainDb) } // lockListenGainDb, 0: as in the app
         }
         if PushToTalkLink.shared.playCueOnCapture(buf, volume: 1, loop: loop, loopGain: st.soundVolume, report: report) {
             ActionTalk.tele("action-cue", ["cue": "ptt_listen", "how": "capture", "listenLoop": loop != nil])
@@ -1007,6 +1017,8 @@ final class ActionCues {
     }
 
     private func player(_ data: Data, volume: Float, speech: Bool = false, report: (([String: Any]) -> Void)? = nil) {
+        // The speaker gate (SpeakerGate.swift): also the fallback when VoiceCore held the cue.
+        guard SpeakerGuard.shared.allows("action-cue") else { report?(["how": "player", "ok": false, "err": "speaker held"]); return }
         guard let p = try? AVAudioPlayer(data: data) else { report?(["how": "player", "ok": false, "err": "no player"]); return }
         p.volume = volume
         players.append(p)
@@ -1022,6 +1034,12 @@ final class ActionCues {
             if speech { SpeechOwner.shared.sound("cue", on: false) }
             self?.players.removeAll { $0 === p }
         }
+    }
+
+    /// The headset went away (SpeakerGuard.stopAll): every cue sounding stops now.
+    func stopAll() {
+        for p in players { p.stop() }
+        players.removeAll()
     }
 }
 
@@ -1072,7 +1090,7 @@ final class ActionNames {
                     }
                     let p = self.pin(sid, name)
                     let url = self.dir.appendingPathComponent(p.clipKey + ".audio")
-                    PTTHTTP.tts(base: base, text: "\(name).", voice: p.voice, speed: p.speed) { data in
+                    PTTHTTP.tts(base: base, text: "\(name).", voice: p.voice, speed: p.speed, path: "native-name-clip") { data in
                         DispatchQueue.main.async {
                             MainActor.assumeIsolated {
                                 self.fetching.remove(sid)
@@ -1129,9 +1147,11 @@ final class ActionSounds {
         stop()
         playing = want
         ActionTalk.tele("action-sound", ["loop": want.rawValue])
-        switch want {
-        case .listening: loop("state_listening")
-        case .thinking: loop("state_thinking")
+        switch want { // by route and driving mode (CueLoud): no listening loop on a loudspeaker, louder loops
+        case .listening:
+            let p = CueLoudNow.plan(.listening, who: "action-loop")
+            if p.play { loop("state_listening", db: p.gainDb) }
+        case .thinking: loop("state_thinking", db: CueLoudNow.plan(.thinking, who: "action-loop").gainDb)
         case .sending: chime(0)
         case .none: break
         }
@@ -1139,6 +1159,13 @@ final class ActionSounds {
 
     /// The app came to the front (the page plays its own) or went away (ours, if any are due).
     func refresh() { set { _ in } }
+
+    /// The headset went away (SpeakerGuard.stopAll): the loop and chimes stop now; the next ones
+    /// ask the gate.
+    func speakerHeld() {
+        stop()
+        playing = .none
+    }
 
     private func stop() {
         gen += 1
@@ -1159,11 +1186,13 @@ final class ActionSounds {
         return (b, d)
     }
 
-    private func loop(_ name: String) {
-        guard let (buf, data) = buffer(name) else { return }
+    private func loop(_ name: String, db: Double = 0) {
+        guard let (plain, plainData) = buffer(name) else { return }
+        let buf = CueLoudNow.louder(plain, db: db)
+        let data = db > 0 ? CueLoudNow.louderData(plainData, db: db) : plainData
         let vol = settings().soundVolume
         let my = gen
-        let key = "action-\(name)"
+        let key = "action-\(name)\(db > 0 ? "+\(db)" : "")"
         NativeAudio.shared.async("action loop") { [weak self] in
             let na = NativeAudio.shared
             var engine = false
@@ -1181,7 +1210,7 @@ final class ActionSounds {
                         if engine { NativeAudio.shared.async("action loop stop") { NativeAudio.shared.stop(id: "action-loop") } }
                         return
                     }
-                    if !engine, let p = try? AVAudioPlayer(data: data) {
+                    if !engine, SpeakerGuard.shared.allows("action-loop"), let p = try? AVAudioPlayer(data: data) {
                         p.numberOfLoops = -1
                         p.volume = 0
                         p.play()
@@ -1215,7 +1244,7 @@ final class ActionSounds {
 /// shh, the first-failure stumble, delivered, failed, done) and its thinking pad, played here
 /// while the page is away: another app in front, the app in the background, the phone locked (or,
 /// in a selftest, the page deaf). In front the page plays its own and this starts nothing.
-/// One sound per meaning in every context; the in-app sound is the one.
+/// The owner, 2026-11-18 to 19: one sound per meaning in every context; the in-app sound is the one.
 ///
 /// What tells it (no new events from the bridge):
 ///  - PushToTalkLink, for a recording it keeps and sends itself (Push to Talk, a Bluetooth
@@ -1230,7 +1259,7 @@ final class ActionSounds {
 ///    one plays once, here, never twice.
 /// Where: VoiceCore's engine when it runs, else a player on a session that is already active
 /// (Push to Talk's, or the Action button's). Never an activation of our own from the background
-/// (StatusPlan.canSound): our session is not mixable and would stop the user's music; with nothing live
+/// (StatusPlan.canSound): our session is not mixable and would stop his music; with nothing live
 /// the sound is skipped and the telemetry says so (status-cue, why "no-output").
 @MainActor
 final class StatusCues {
@@ -1283,7 +1312,7 @@ final class StatusCues {
     static var away: Bool { UIApplication.shared.applicationState != .active || PushToTalkLink.shared.pageDeaf }
 
     private var settings: ActionSettings { ActionStore.load() }
-    /// The user is being recorded, or a voice (anything but a cue) has the floor.
+    /// He is being recorded, or a voice (anything but a cue) has the floor.
     /// The always-on mic's press (OwnMic.swift) records too: no tick into it.
     private var busy: Bool {
         let h = SpeechOwner.shared.holder
@@ -1384,7 +1413,7 @@ final class StatusCues {
         }
     }
 
-    /// A confirm-only turn of the user's ended (BgVoice's stream): the done cue.
+    /// A confirm-only turn of his ended (BgVoice's stream): the done cue.
     func quietTurnEnded(_ turn: String) {
         guard Self.away else { return }
         play(.done, key: "turn:\(turn)")
@@ -1401,6 +1430,9 @@ final class StatusCues {
 
     /// A new recording starts (VoiceBarge): the pad gives way, as the page's listening outranks it.
     func barge() { stopThinking(why: "recording") }
+
+    /// The headset went away (SpeakerGuard.stopAll): the pad stops now.
+    func speakerHeld() { stopThinking(why: "speaker held") }
 
     /// Muted ("Muted: mic and voice off", OwnMicLink.setMuted): the pad stops now, as the page's
     /// thinking sound follows mute (statesound.js); the ticks check mute at each tick.
@@ -1515,15 +1547,18 @@ final class StatusCues {
         let st = settings
         guard thinkSid == nil else { return }
         guard StatusPlan.thinkingAllowed(waitOn: st.waitSounds, muted: mutedNow(st)), !busy, outputLive,
-              let url = ActionOut.bundled("state_thinking"), let data = try? Data(contentsOf: url) else {
+              let url = ActionOut.bundled("state_thinking"), let plainData = try? Data(contentsOf: url) else {
             return note(["loop": "thinking", "played": false, "output": outputLive])
         }
         thinkSid = sid
         let vol = st.soundVolume
-        note(["loop": "thinking", "played": true])
+        let db = CueLoudNow.plan(.thinking, who: "status-think").gainDb // louder on a loudspeaker or in driving mode
+        note(["loop": "thinking", "played": true, "gainDb": db])
         holdApp()
         NativeAudio.decodeQueue.async {
-            guard let buf = try? NativeAudio.decode(data) else { return }
+            let data = CueLoudNow.louderData(plainData, db: db)
+            guard let plain = try? NativeAudio.decode(plainData) else { return }
+            let buf = CueLoudNow.louder(plain, db: db)
             NativeAudio.shared.async("status thinking") {
                 var engine = false
                 if ActionOut.engineReady {
@@ -1541,7 +1576,7 @@ final class StatusCues {
                             return
                         }
                         me.thinkEngine = engine
-                        if !engine, let p = try? AVAudioPlayer(data: data) {
+                        if !engine, SpeakerGuard.shared.allows("status-think"), let p = try? AVAudioPlayer(data: data) {
                             p.numberOfLoops = -1
                             p.volume = 0
                             p.play()
@@ -1708,7 +1743,7 @@ final class ActionReply: NSObject, AVAudioPlayerDelegate {
         waitingUid = nil
         startedAt = Date()
         chunks = 0
-        floorKind = .replay // the user asked for it: it may say a reply again, and takes the floor
+        floorKind = .replay // he asked for it: it may say a reply again, and takes the floor
         floorSid = sid
         floorTurn = ""
         if keepAlive { startSilence() }
@@ -1767,7 +1802,7 @@ final class ActionReply: NSObject, AVAudioPlayerDelegate {
         p.numberOfLoops = -1
         p.volume = 0
         keep = p
-        p.play()
+        p.play() // speaker-gate: exempt (volume 0, one second of silence: it holds the session, never heard)
     }
 
     private func watch(base: URL, sid: String, sentAt: Date) {
@@ -1838,7 +1873,7 @@ final class ActionReply: NSObject, AVAudioPlayerDelegate {
         self.speed = speed
         let text = queue.removeFirst()
         let split = speed.map { NativeSpeakerPure.speedSplit($0) } // up to 4x: made at synth, played at rate
-        PTTHTTP.tts(base: base, text: text, voice: voice, speed: split?.synth) { data in
+        PTTHTTP.tts(base: base, text: text, voice: voice, speed: split?.synth, path: "native-action-talk") { data in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard my == self.token else { return }
@@ -1854,6 +1889,8 @@ final class ActionReply: NSObject, AVAudioPlayerDelegate {
                         self.chunks += 1
                         self.after = { [weak self] in self?.next(base: base, voice: voice, speed: speed, my: my) }
                         if self.paused { return self.npUpdate() } // Pause came while it was fetched: it waits at its start
+                        // The speaker gate (SpeakerGate.swift): his headset went away, not his choice.
+                        guard SpeakerGuard.shared.allows("action-reply") else { return self.cancel(why: "speaker held") }
                         p.play()
                         SpeechOwner.shared.sound("action", on: true)
                         self.npUpdate()
@@ -1911,6 +1948,7 @@ final class ActionReply: NSObject, AVAudioPlayerDelegate {
             paused = false
             guard let f = floor, SpeechOwner.shared.holds("action", f) else { cancel(why: "floor lost"); return .none }
             SpeechOwner.shared.report(f, paused: false)
+            guard SpeakerGuard.shared.allows("action-reply") else { cancel(why: "speaker held"); return .none }
             if let p = player { p.play(); SpeechOwner.shared.sound("action", on: true) }
         case "stop", "next":
             cancel(why: "remote \(act)")

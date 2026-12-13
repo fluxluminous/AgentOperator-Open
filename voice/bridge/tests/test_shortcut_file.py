@@ -1,5 +1,6 @@
 """The Action button Shortcut file route (/shortcuts/<name>.shortcut)."""
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app import main
@@ -19,8 +20,8 @@ def test_shortcut_served_and_names_checked(tmp_path, monkeypatch):
     assert c.get("/shortcuts/..%2Fsecret.shortcut").status_code == 404
 
 
-
-def test_built_shortcut_is_not_committed():
-    # The signed file embeds the builder's Apple team id: it is built locally, never committed.
-    ignore = (main.BRIDGE_DIR.parent / "ios" / ".gitignore").read_text()
-    assert "*.shortcut" in ignore.split()
+def test_committed_shortcut_is_signed():
+    p = main.BRIDGE_DIR.parent / "ios" / "shortcuts" / "AgentOperatorTalk.shortcut"
+    if not p.exists():  # a tree without the signed file (each owner signs their own: make_shortcut.py)
+        pytest.skip("no signed shortcut in this tree")
+    assert p.read_bytes()[:4] == b"AEA1"  # Apple Encrypted Archive: what `shortcuts sign` writes

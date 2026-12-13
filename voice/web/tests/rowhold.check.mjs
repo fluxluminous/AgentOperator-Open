@@ -1,5 +1,5 @@
-// Headless check: press and hold a session's row to talk to THAT session (rowhold.js).
-// The real app.js in mock mode at 393x852, real touches through the DevTools
+// Headless check: press and hold a session's row to talk to THAT session (rowhold.js,
+// 2026-11-11). The real app.js in mock mode at 393x852, real touches through the DevTools
 // protocol (so pointer events, the click and the list's own scroll are the browser's):
 //  1. a tap on row B opens B
 //  2. a press that moves vertically scrolls: nothing recorded, nothing sent, nothing opened
@@ -12,7 +12,7 @@
 //   node web/tests/rowhold.check.mjs        (needs Chrome and node 22)
 import { writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -30,7 +30,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const PROFILE = mkdtempSync(join(tmpdir(), "rowhold-"));
+const PROFILE = checkTemp("rowhold");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${PROFILE}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
@@ -72,7 +72,7 @@ const waitFor = async (expr, ms = 20000) => {
 
 // The fake shell, visibility and network, installed before app.js runs (and on a reload).
 const FAKE = `(() => {
-  // A phone that has used the mic before (a first launch starts in Mic off and asks
+  // A phone that has used the mic before (2026-11-11: a first launch starts in Mic off and asks
   // for no mic until a touch; these checks are about the warm mic of a phone in use).
   try { localStorage.setItem("fleetvoice.micGranted", "true"); } catch {}
   let vis = "visible";

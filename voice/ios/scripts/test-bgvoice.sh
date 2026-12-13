@@ -17,7 +17,7 @@ func says(_ a: [BgAction]) -> [String] { a.compactMap { if case .speak(let s) = 
 func think(_ a: [BgAction]) -> Bool? { for x in a { if case .thinking(let on) = x { return on } }; return nil }
 func fin(_ a: [BgAction]) -> String? { for x in a { if case .finish(let w) = x { return w } }; return nil }
 
-// 1. Awaiting a reply, turn not started yet: thinking, then the first turn_start is the owner's.
+// 1. Awaiting a reply, turn not started yet: thinking, then the first turn_start is his.
 var p = BgTurnPlan(target: nil, awaiting: true, speakOn: true, thinkingOn: true, quiet: [], items: [])
 check(think(p.start()) == true, "awaiting: thinking starts")
 check(p.event("turn_start", turn: "T1").isEmpty, "turn_start adopts the turn, thinking goes on")
@@ -219,7 +219,7 @@ func play(_ who: String, _ sid: String) { if o.mayPlay(who, sid: sid) { players[
 check(o.bgArmed("S") == nil, "arm: nothing displaced")
 check(o.assign(sid: "S", from: "action") == "bgvoice", "send while BgVoice armed: BgVoice speaks the reply")
 play("bgvoice", "S"); play("action", "S"); play("ptt", "S"); play("bgvoice", "S")
-check(players["S"] == ["bgvoice"], "the two-voices case: one player for the reply (\(players["S"] ?? []))")
+check(players["S"] == ["bgvoice"], "6:29 PM case: one player for the reply (\(players["S"] ?? []))")
 // 2. Not armed (cold launch by an intent): the Action button speaks, Push to Talk does not.
 o = ReplySpeechOwners(); players = [:]
 check(o.assign(sid: "S", from: "action") == "action", "not armed: the sender's speaker")
@@ -317,7 +317,7 @@ _ = g.event("begin", uid: "c", kept: nil, now: 0)
 _ = g.event("recording", uid: "c", kept: nil, now: 1000)
 check(g.open(now: 1000 + NativeTalkGate.sendMaxMs) && !g.open(now: 1001 + NativeTalkGate.sendMaxMs), "being sent past 30 s: taken as over")
 _ = g.event("begin", uid: "d", kept: nil, now: 0)
-check(g.open(now: NativeTalkGate.openMaxMs) && !g.open(now: NativeTalkGate.openMaxMs + 1), "recording with no word for 10 min: taken as over")
+check(g.open(now: NativeTalkGate.openMaxMs) && !g.open(now: NativeTalkGate.openMaxMs + 1), "recording with no word for 31 min (past the 30 minute hold cap): taken as over")
 _ = g.event("begin", uid: "e", kept: nil, now: 0)
 _ = g.event("recording", uid: "e", kept: nil, now: 10)
 check(g.done("e"), "the page sent the clip it took: closed")
@@ -328,6 +328,60 @@ check(g.sweep(now: 6000, state: { _ in nil }), "sweep: gone from the store after
 _ = g.event("begin", uid: "h", kept: nil, now: 0)
 check(!g.sweep(now: 100, state: { _ in "uploading" }) && g.talks["h"]?.sending == 100, "sweep: uploading counts as being sent")
 check(g.sweep(now: 200, state: { _ in "sent" }), "sweep: sent: closed")
+
+// Acknowledgements (2026-12-06, web/acksilent.js in the shell): a declared [ack] is never spoken;
+// a guessed one only when it answers his own message.
+check(BgAck.toHisMessage(origin: nil) && BgAck.toHisMessage(origin: "him") && BgAck.toHisMessage(origin: "answer") && !BgAck.toHisMessage(origin: "result"),
+      "his message: origin none, him or answer; a task's report is not")
+check(BgAck.toHisMessage(origin: "agent", followup: true), "a voice follow-up is his")
+check(BgAck.gated(origin: "agent", followup: false, quiet: false, attention: false) && !BgAck.gated(origin: "agent", followup: false, quiet: false, attention: true)
+      && !BgAck.gated(origin: "him", followup: false, quiet: false, attention: false), "gated: not his, not marked for him")
+check(BgAck.isShort(["Got it.", "Will do."]) && !BgAck.isShort(["One.", "Two.", "Three."]) && !BgAck.isShort([String(repeating: "word ", count: 50)]), "short: 200 characters, 2 sentences")
+check(BgAck.isShort(["**Done.**"]), "short: markdown marks folded")
+check(BgAck.asksHim(["Done.", "Want me to deploy it?"]) && !BgAck.asksHim(["I asked Casey whether to deploy?"], name: "Casey") && BgAck.asksHim(["I asked Casey whether to deploy?"]) && !BgAck.asksHim(["Got it."]),
+      "asks him: a question in the last two sentences, not one about him")
+check(!BgAck.asksHim(["Run `ls?` now."]) && !BgAck.asksHim(["See https://x.y/a?b=1 for it."]), "asks him: code and links do not count")
+check(BgAck.asksHim(["Hi Casey, ready?"], name: "Casey"), "asks him: a greeting with his name still asks him")
+// A declared [ack] on the target: silent, the wait ends.
+p = BgTurnPlan(target: "A1", awaiting: true, speakOn: true, thinkingOn: true, quiet: [], items: [])
+_ = p.start()
+a = p.event("sentence", turn: "A1", index: 0, text: "Got it, deferred.", declared: "ack")
+check(says(a).isEmpty && think(a) == false && fin(a) == "nothing awaited", "declared ack on his turn: not spoken, thinking stops, done")
+check(p.silentTurns.contains("A1") && p.ackNotes == [BgTurnPlan.AckNote(turn: "A1", how: "declared", why: "declared")], "declared ack: noted for the log")
+// A headline first (no kind yet), then the turn declares [ack]: the headline was said, the rest is not.
+p = BgTurnPlan(target: "A2", awaiting: true, speakOn: true, thinkingOn: false, quiet: [], items: [])
+_ = p.start()
+check(says(p.event("sentence", turn: "A2", index: 0, text: "Looking now.")) == ["A2:0"], "headline before the kind: spoken")
+check(says(p.event("sentence", turn: "A2", index: 1, text: "Noted, later.", declared: "ack")).isEmpty, "the declared ack after it: silent")
+check(says(p.event("sentence", turn: "A2", index: 2, text: "More.")).isEmpty, "and the rest of that turn")
+check(fin(p.clipEnded(played: true)) == "nothing awaited", "the headline ends, nothing more")
+// A guessed ack on his own turn (no gate: it answers his message): spoken.
+p = BgTurnPlan(target: nil, awaiting: true, speakOn: true, thinkingOn: false, quiet: [], items: [])
+_ = p.start()
+_ = p.event("turn_start", turn: "H1", gated: false)
+check(says(p.event("sentence", turn: "H1", index: 0, text: "Yes, it is deployed.")) == ["H1:0"], "a short answer to his message: spoken")
+// Another turn (speakExternal), not his: a short "got it" stays silent; a longer one, or a question, is said.
+p = BgTurnPlan(target: "T1", awaiting: false, speakOn: true, thinkingOn: false, quiet: [], items: [], speakExternal: true)
+_ = p.start()
+_ = p.event("turn_start", turn: "X1", external: true, gated: true)
+check(says(p.event("sentence", turn: "X1", index: 0, text: "Reminder noted, will do it tomorrow.", external: true)).isEmpty, "other turn, short: held")
+a = p.event("turn_end", turn: "X1", external: true)
+check(says(a).isEmpty && p.ackNotes.last == BgTurnPlan.AckNote(turn: "X1", how: "guessed", why: "not-his-message"), "other turn ends short with no question: silent, guessed")
+_ = p.event("turn_start", turn: "X2", external: true, gated: true)
+check(says(p.event("sentence", turn: "X2", index: 0, text: "Quick check.", external: true)).isEmpty, "other turn, short so far: held")
+check(says(p.event("sentence", turn: "X2", index: 1, text: "Should I ship the PCB order tonight?", external: true)) == ["X2:0"], "it asks him: released in order")
+check(says(p.clipEnded(played: true)) == ["X2:1"], "then the question")
+_ = p.clipEnded(played: true)
+_ = p.event("turn_start", turn: "X3", external: true, gated: true)
+check(says(p.event("sentence", turn: "X3", index: 0, text: "Done.", external: true, declared: "news")).isEmpty, "declared news: the old external rule still holds it while under 40 characters")
+_ = p.event("turn_start", turn: "X4", external: true, gated: true)
+_ = p.event("sentence", turn: "X4", index: 0, text: "Okay, on it now and more after this.", external: true)
+a = p.event("turn_end", turn: "X4", external: true, declared: "ack")
+check(says(a).isEmpty && p.ackNotes.last == BgTurnPlan.AckNote(turn: "X4", how: "declared", why: "declared"), "declared at turn_end: silent")
+_ = p.event("turn_start", turn: "X5", external: true, gated: true)
+let long = "The board order went in at noon, the fab confirmed the stackup, the panel ships Tuesday, and the stencil is included at no extra cost, which saves a week. Tracking comes tomorrow morning. Nothing is needed from you."
+a = p.event("sentence", turn: "X5", index: 0, text: long, external: true)
+check(says(a) == ["X5:0"], "other turn, long: said at once")
 
 print(fails == 0 ? "PASS \(n) checks" : "FAIL \(fails) of \(n)")
 exit(fails == 0 ? 0 : 1)

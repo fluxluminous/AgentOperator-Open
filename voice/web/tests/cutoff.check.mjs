@@ -1,5 +1,5 @@
 // Headless check: a recording cut off by the app leaving the foreground keeps its words
-// (a hands-free sentence was once cut by an app switch). The iPhone shell is faked
+// (2026-11-10 21:40: a hands-free sentence cut by an app switch). The iPhone shell is faked
 // (fvNative + a Capacitor AgentAudio plugin that stops capture when the page hands audio to
 // WebKit, as AgentAudio.swift does). Checks, on the real app.js in mock mode:
 //  1. a hold in progress, then the page hides: one message, marked, delivered to the
@@ -13,9 +13,7 @@
 // Muted, fake media devices only (no real microphone), closes what it starts.
 //   node web/tests/cutoff.check.mjs        (needs Chrome and node 22)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -32,7 +30,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "cut-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("cut")}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
   "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
@@ -72,7 +70,7 @@ const waitFor = async (expr, ms = 20000) => {
 
 // The fake shell, visibility and network, installed before app.js runs (and on a reload).
 const FAKE = `(() => {
-  // A phone that has used the mic before (a first launch starts in Mic off and asks
+  // A phone that has used the mic before (2026-11-11: a first launch starts in Mic off and asks
   // for no mic until a touch; these checks are about the warm mic of a phone in use).
   try { localStorage.setItem("fleetvoice.micGranted", "true"); } catch {}
   let vis = "visible";
@@ -160,7 +158,7 @@ const inOutbox = async (pred, ms = 3000) => {
 const backInFront = async () => { await ev("(__setVis('visible'), true)"); await waitFor("__fake.frames", 5000); };
 
 // 1. Hold, hidden, another session open on return; the transcription finishes late.
-await sttSays("recently shelved several of the");
+await sttSays("recently purchased multiple of the");
 await ev("(__net.sttHold = true, true)");
 await press();
 check("a hold is recording (the detector's own frames)", await waitFor("__fv.state.hold?.confirmed && __fv.state.hold.viaVad", 3000));
@@ -173,9 +171,9 @@ await ev(`__fv.selectSession(${JSON.stringify(B)}).then(() => true)`);
 await backInFront();
 await ev("(__net.release(), true)");
 check("1: delivered once", await settled(1));
-const a1 = await said(A, "recently shelved several of the");
-const b1 = await said(B, "recently shelved several of the");
-check("1: to the session it was recorded for, marked", a1.length === 1 && a1[0] === "recently shelved several of the [recording cut off]", JSON.stringify(a1));
+const a1 = await said(A, "recently purchased multiple of the");
+const b1 = await said(B, "recently purchased multiple of the");
+check("1: to the session it was recorded for, marked", a1.length === 1 && a1[0] === "recently purchased multiple of the [recording cut off]", JSON.stringify(a1));
 check("1: never to the session open now", b1.length === 0, JSON.stringify(b1));
 check("1: the screen stays on the open session", (await ev("__fv.state.activeId")) === B);
 const chip = await ev("[...document.querySelectorAll('.relay-chip')].map((e) => e.textContent).join(' | ')");
@@ -205,7 +203,7 @@ await ev("(__fake.amp = 2000, true)");
 
 // 3. A short hands-free clip cut by the background is kept.
 await sttSays("and then");
-await ev("__fv.enterHandsFree('test').then(() => true, () => true)"); // hands-free only on purpose
+await ev("__fv.enterHandsFree('test').then(() => true, () => true)"); // hands-free only on purpose (2026-11-11)
 check("3: hands-free on", await waitFor("__fv.state.micOn", 8000));
 await ev("(__fv.openSeg() && __fv.segFrames(300), true)");
 await ev("(__setVis('hidden'), true)");
@@ -233,7 +231,7 @@ await ev("(__net.release(), true)");
 check("4a: delivered", await settled(4));
 await sleep(1500);
 check("4a: exactly one send", (await said(A, "the late one")).length === 1, JSON.stringify(await said(A, "the late one")));
-// (b) an ordinary hold, released by the user, transcribing while the replay runs
+// (b) an ordinary hold, released by him, transcribing while the replay runs
 await sttSays("an ordinary hold");
 await ev("(__net.sttHold = true, true)");
 await press();
@@ -285,11 +283,11 @@ check("6: to the session it was recorded for", (await said(A, "after the reload 
   JSON.stringify({ a: await said(A, "after the reload"), b: await said(B, "after the reload") }));
 check("6: the outbox is empty afterwards", (await outboxItems()).length === 0, JSON.stringify(await outboxItems()));
 
-// 7. A cut hold that began "Hey <agent>": the wake it would have been on release.
+// 7. A cut hold that began "Hey <agent>" (2026-11-12 13:41): the wake it would have been on release.
 await ev(`__fv.selectSession(${JSON.stringify(A)}).then(() => true)`);
 const T = await ev(`(() => { const t = __fv.currentWakeTargets().find((x) => x.id !== ${JSON.stringify(A)}); return t && { id: t.id, label: t.label }; })()`);
 check("7: another agent can be woken", Boolean(T), JSON.stringify(await ev("__fv.currentWakeTargets().map((t) => t.label)")));
-await sttSays(`Hey ${T.label}, list the new arrivals`);
+await sttSays(`Hey ${T.label}, log two eggs`);
 await press();
 await waitFor("__fv.state.hold?.confirmed", 2000);
 await sleep(800);
@@ -299,10 +297,10 @@ await backInFront();
 check("7: the cut is a wake", await waitFor(`(window.__clogData || []).some((e) => e.ev === "cut-wake" && e.action === "wake" && e.id === ${JSON.stringify(T.id)})`, 15000),
   JSON.stringify({ wake: await clogs("cut-wake"), cut: (await clogs("cut-capture")).slice(-1) }));
 check("7: switched to that agent", await waitFor(`__fv.state.activeId === ${JSON.stringify(T.id)}`, 5000));
-check("7: the words after the name are its message", await waitFor(`__fv.state.dict?.sid === ${JSON.stringify(T.id)} && JSON.stringify(__fv.state.dict.parts || []).includes("list the new arrivals")`, 5000) ||
-  (await said(T.id, "list the new arrivals")).length === 1, JSON.stringify(await ev("__fv.state.dict && { sid: __fv.state.dict.sid, parts: __fv.state.dict.parts }")));
+check("7: the words after the name are its message", await waitFor(`__fv.state.dict?.sid === ${JSON.stringify(T.id)} && JSON.stringify(__fv.state.dict.parts || []).includes("log two eggs")`, 5000) ||
+  (await said(T.id, "log two eggs")).length === 1, JSON.stringify(await ev("__fv.state.dict && { sid: __fv.state.dict.sid, parts: __fv.state.dict.parts }")));
 await sleep(1000);
-check("7: nothing to the session on screen when it was cut", (await said(A, "list the new arrivals")).length === 0, JSON.stringify(await said(A, "new arrivals")));
+check("7: nothing to the session on screen when it was cut", (await said(A, "log two eggs")).length === 0, JSON.stringify(await said(A, "eggs")));
 
 check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 ws.close();

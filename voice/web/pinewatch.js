@@ -1,16 +1,17 @@
-// pinewatch.js: what a PineTime watch shows (a device dedicated to taking in this data).
+// pinewatch.js: what a PineTime watch shows (2026-11-16). The owner: [the owner's words, omitted]
+// 
 //
 // The watch runs our InfiniTime fork (protocol v1, ButtonLinkPure.swift WatchStatus): its side
 // button and a touch hold on its Agent face are a talk button like the Pryme ring, and it shows
 // the agent's name and state with a vibration per cue. The page says what is true while it
 // runs; with the page frozen the app says it itself (ButtonLink.swift watchNative).
 //
-//   state  listening (the owner's voice is taken) > sending > thinking (the state sounds' own inputs,
-//          statesound.js), replied (the reply to the owner's message ended), failed, idle
+//   state  listening (his voice is taken) > sending > thinking (the state sounds' own inputs,
+//          statesound.js), replied (the reply to his message ended), failed, idle
 //   cue    listening started, sent, reply arrived, failed: each is one vibration pattern on the
 //          watch, so it is sent once, on the change
 //
-// After the owner's message the watch keeps Sending or Thinking until the reply (the thinking sound
+// After his message the watch keeps Sending or Thinking until the reply (the thinking sound
 // stops at the reply's first sentence, before it ends), for at most HOLD_MS. Switching agent
 // starts over at idle. Nothing is sent twice: unchanged and no cue, nothing goes.
 // Older shells have no setWatch: the first refusal turns this off.
@@ -53,12 +54,12 @@ export class PineWatch {
     this.put(nextStatus(this.cur, inp, this.now()));
   }
 
-  /** The reply to the owner's message ended (turn_end). */
+  /** The reply to his message ended (turn_end). */
   replied(name, text = "") {
     this.put({ name: String(name || ""), state: "replied", cue: "replied", preview: String(text || "").replace(/\s+/g, " ").trim().slice(0, 160), at: this.now() });
   }
 
-  /** A turn of this agent ended (turn_end): the reply, if the watch waits on the owner's message
+  /** A turn of this agent ended (turn_end): the reply, if the watch waits on his message
    *  (sending or thinking); any other turn changes nothing. */
   turnEnded(name, text = "") {
     const c = this.cur;

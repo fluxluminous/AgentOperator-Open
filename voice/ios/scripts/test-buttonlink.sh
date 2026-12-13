@@ -3,10 +3,10 @@
 # engine (BLELabCore.swift, the radio's one owner) over FakeButtonRadio: a button scripted like
 # the expected Pryme BT-PTT-Z-SMART ("PTT-M...", FFE0/FFE1, 01 press, 00 release) and an unknown
 # one for "Learn a button". The app side (Push to Talk, the page) is a recorder.
-# Covers: suggestions never connect, the user's Allow, subscribe, press/release -> begin/end once each,
+# Covers: suggestions never connect, his Allow, subscribe, press/release -> begin/end once each,
 # bounce and repeated notifications, quick press, barge-in, release without press, disconnect
 # mid-press (words kept) and reconnect, switch off or not joined (failure cue), the page path,
-# other buttons locked, learn mode, the lab leaving the user's button alone, restore, radio off/on, forget.
+# other buttons locked, learn mode, the lab leaving his button alone, restore, radio off/on, forget.
 #   ios/scripts/test-buttonlink.sh
 set -euo pipefail
 IOS="$(cd "$(dirname "$0")/.." && pwd)"
@@ -63,6 +63,7 @@ func waitUntil(_ s: Double, _ cond: () -> Bool) {
 final class Host: ButtonHost {
     var context = ButtonContext(pageAlive: false, lockTalkOn: true, lockTalkJoined: true)
     var log: [String] = []
+    var downPauses = 0 // every run's first down pauses other media (2026-12-12); counted apart from log
     var speaking = false
     var stoppedWhileSpeaking = 0
     var answer: Bool? = true
@@ -98,8 +99,10 @@ final class Host: ButtonHost {
         case .speedStep(let d): log.append("speed:\(d)")
         case .message(let d): log.append("message:\(d)")
         case .playTop: log.append("play-top")
+        case .pauseOtherMedia: log.append("pause-others")
         case .afterTap: log.append("after-tap")
         case .afterJoin: log.append("after-join")
+        case .pauseOthersAtDown: downPauses += 1
         case .parkSpeaking: log.append("park")
         }
     }
@@ -171,16 +174,18 @@ check(host.asked.last == "Use 'PTT-M1A2B' as your talk button?", "the on-phone q
 check(link.owns(P) && radio.connected.contains(P), "connected after Allow")
 check(radio.notifying[P] == ["FFE1"], "subscribed to FFE1 only (battery left alone)")
 let dev = (link.status()["devices"] as? [[String: Any]])?.first
-check(dev?["confidence"] as? String == "confirmed" && dev?["profile"] as? String == "Pryme BT-PTT-Z-SMART", "the SMART profile, confirmed on a real unit")
+check(dev?["confidence"] as? String == "confirmed" && dev?["profile"] as? String == "Pryme BT-PTT-Z-SMART", "the SMART profile, confirmed on his device")
 check(((link.status()["multipress"] as? [String: Any])?["grammar"] as? Int) == 2 && link.status()["pressSounds"] as? Bool == true, "status: grammar 2 (the page leaves the counting to the app) and the app sounds its own presses")
 check(((dev?["buttons"] as? [[String: Any]]) ?? []).map { $0["key"] as? String ?? "" } == ["ptt", "ch_up", "ch_down"], "its three buttons listed")
 check(!(link.status()["suggested"] as? [[String: Any]] ?? []).contains { $0["id"] as? String == P }, "no longer suggested once his")
 
 // 3. Press and release, switch on and joined (phone locked: the page is frozen)
 _ = take()
+host.downPauses = 0
 send("01", at: 2_000_000)
 send("00", at: 2_001_200)
 check(take() == ["begin", "stop-speaking", "end"], "press, release: begin once, end once; held past 600 ms the reply stops (talking)")
+check(host.downPauses == 1, "the hold's down asked once to pause other media (2026-12-12; \(host.downPauses))")
 
 // 4. Duplicate notifications and a bounce
 send("01", at: 2_010_000, settle: 0.01)
@@ -250,7 +255,7 @@ check(take() == ["page-down:ptt", "page-linklost"], "page path, link lost mid-pr
 radio.reappear(P)
 spin(0.2)
 
-// 10b. Seen on a phone: lock screen talk on and joined, lock, press, unlock, press. In
+// 10b. His phone, 2026-11-12: lock screen talk on and joined, lock, press, unlock, press. In
 // front the page takes the press again (Push to Talk there fought the page's mic: silence).
 host.context = ButtonContext(pageAlive: true, lockTalkOn: true, lockTalkJoined: true)
 send("01", at: 2_093_000)
@@ -385,7 +390,7 @@ send("00", at: 2_170_150)
 send("08", at: 2_170_500) // over 950 ms before Right's next press (the down to down double window)
 send("00", at: 2_170_650)
 l = take(); check(l == ["transport:previous", "transport:next"], "locked: Left goes back, Right skips forward, natively (\(l))")
-// Side keys, the page frozen (SideGesture): a reply speaking, Left / Right
+// Side keys, the page frozen (Casey, 2026-11-19; SideGesture): a reply speaking, Left / Right
 // go a sentence back / on; held, the speed steps 0.5x at 1 s and every 0.8 s after; nothing
 // speaking, a hold does nothing (the thud). Doubles and more: what the map says.
 host.context = ButtonContext(pageAlive: false, lockTalkOn: true, lockTalkJoined: true, speech: .playing)
@@ -429,7 +434,7 @@ send("10", at: 2_178_040)
 send("00", at: 2_178_140)
 advance(to: 2_179_000); flush()
 l = take(); check(l == ["stop-speaking"], "Left double press: Stop (from the map) (\(l))")
-// A real ring: the second down 735 ms after the first release, 777 ms after the
+// His ring (2026-11-21 4:44 PM): the second down 735 ms after the first release, 777 ms after the
 // first down: still a double (the down to down window), though past the 450 ms release gap.
 send("10", at: 2_179_100)
 send("00", at: 2_179_142)
@@ -452,7 +457,7 @@ send("00", at: 2_183_200)
 l = take(); check(l == ["sentence:1", "sentence:1"], "Right has no double set: each press acts at once (\(l))")
 link.setMap([:])
 host.context = ButtonContext(pageAlive: false, lockTalkOn: true, lockTalkJoined: true)
-// Rule C: Left and Right together, the page frozen (a Pryme: both down 2 ms apart,
+// Rule C: Left and Right together, the page frozen (his Pryme, 8:22 PM: both down 2 ms apart,
 // Left's bit drops 40 ms later while both are held, then both up). Hands-free cannot run away
 // from the page: the failure, once; neither key's own action, nor the phantom up's.
 host.sounds = []
@@ -484,7 +489,7 @@ send("08", at: 2_186_642, settle: 0.02)
 send("00", at: 2_187_300)
 l = take(); check(!l.contains { $0.hasPrefix("fail") } && l.filter { $0.hasPrefix("page-down") }.count == 2, "app in front: the page does the chord (\(l))")
 host.context = ButtonContext(pageAlive: false, lockTalkOn: true, lockTalkJoined: true)
-// A saved map: Left press = Previous pinned agent, Right = Next. A reply
+// His saved map (2026-11-21 1:58 AM): Left press = Previous pinned agent, Right = Next. A reply
 // speaking or paused: a single press still skips a sentence (not an agent); holds step the
 // speed; nothing speaking: the saved press (a pin step).
 link.setMap(["map": ["devices": [P: ["buttons": ["ptt": ["hold": "talk"], "ch_up": ["press": "prev", "hold": "speedDown"], "ch_down": ["press": "next", "hold": "speedUp"]]]]]])
@@ -514,7 +519,7 @@ host.context = ButtonContext(pageAlive: true, lockTalkOn: true, lockTalkJoined: 
 send("08", at: 2_200_400)
 send("00", at: 2_200_500)
 l = take(); check(l == ["page-down:ch_down", "page-up:ch_down"], "app in front: the page decides (\(l))")
-// A double press of Left / Right = a message back / on. Speaking: the single
+// A double press of Left / Right = a message back / on (Casey, 2026-11-21). Speaking: the single
 // press acts at its release (no wait), the second inside the gap skips a message; nothing
 // speaking with an agent switch single: the run waits (a double never switches agent first).
 link.setMap(["map": ["devices": [P: ["buttons": ["ptt": ["hold": "talk"], "ch_up": ["press": "prev", "hold": "speedDown", "presses": ["2": "msgPrev"]], "ch_down": ["press": "next", "hold": "speedUp", "presses": ["2": "msgNext"]]]]]]])
@@ -550,7 +555,7 @@ l = take(); check(l == ["transport:previous"], "nothing speaking, a double: the 
 link.setMap(["map": ["devices": [P: ["buttons": ["ptt": ["hold": "talk"], "ch_up": ["press": "prev", "hold": "speedDown"], "ch_down": ["press": "next", "hold": "speedUp"]]]]]])
 link.setMap([:])
 host.context = ButtonContext(pageAlive: false, lockTalkOn: true, lockTalkJoined: true)
-// A Pryme reports one button at a time: holding talk, Left's down comes with talk's up in one
+// His Pryme reports one button at a time: holding talk, Left's down comes with talk's up in one
 // notification (01 -> 10). Left acts on the live talk at its down (since 2026-11-19 it sends it
 // silently, whatever it is mapped to: rule D); when Left goes up (00) the talk ends without
 // sending again; talk reported again starts nothing.
@@ -561,7 +566,7 @@ send("01", at: 2_205_000)
 send("10", at: 2_207_730, settle: 0.005)
 send("00", at: 2_208_120)
 l = take()
-check(l.first == "begin" && l.contains("send-quiet") && !l.contains("cancel") && !l.contains("end") && !l.contains("end-drop"), "a phone report: Left (mapped to Cancel) sends the live talk silently at its down; its late end sends nothing (\(l))")
+check(l.first == "begin" && l.contains("send-quiet") && !l.contains("cancel") && !l.contains("end") && !l.contains("end-drop"), "1:05 PM: Left (mapped to Cancel) sends the live talk silently at its down; its late end sends nothing (\(l))")
 host.context = ButtonContext(pageAlive: false, lockTalkOn: true, lockTalkJoined: true)
 send("01", at: 2_208_200) // the device reports talk again, right after: no new talk
 send("00", at: 2_209_000)
@@ -609,7 +614,7 @@ link.setMap(["map": ["devices": [P: ["buttons": ["ptt": ["press": "talk", "hold"
 check(link.slots(P, "ptt") == ButtonSlots(press: nil, hold: nil), "an action the catalogue does not allow there is nothing")
 link.setMap([:])
 
-// 12. The lab leaves the user's button alone
+// 12. The lab leaves his button alone
 if case .failure(let f) = labRun("disconnect", ["id": P]) { check(f.code == "owned", "agents: refused on his button") } else { check(false, "agents: refused on his button") }
 lab.setStopped(true)
 spin(0.1)
@@ -618,7 +623,7 @@ lab.setStopped(false)
 check(!(lab.status()["connected"] as? [[String: Any]] ?? []).contains { $0["id"] as? String == P }, "the lab does not list it as its own connection")
 check(radio.discoverCalls.filter { $0 == P }.count == radio.connectCalls.filter { $0 == P }.count, "one discovery per connection (the lab does not discover it too)")
 
-// 13. Pairing asked: the user's button is not pairing-stopped by the lab
+// 13. Pairing asked: his button is not pairing-stopped by the lab
 radio.devices[M]!.pairingFor = []
 radio.devices[P]!.pairingFor = ["FFE1"]
 radio.vanish(P); spin(0.05); radio.reappear(P); spin(0.2)

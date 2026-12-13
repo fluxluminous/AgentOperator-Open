@@ -1,15 +1,16 @@
-// routine.js: replies to turns the user did not start (so the user is not flooded by them).
+// routine.js: replies to turns the owner did not start (the owner, 2026-11-11: [the owner's words, omitted]
+// ).
 // The bridge tags each turn with who started it (bridge transcript.prompt_origin): "him",
 // "agent" (another session or fleet typed it) or "routine" (scheduled fire, heartbeat, hook,
 // task or system notification). Absent means an older bridge: today's behaviour.
-// A quiet reply (agent or routine) is shown with a small tag and never spoken by itself; the user can
+// A quiet reply (agent or routine) is shown with a small tag and never spoken by itself; he can
 // tap play on it. Consecutive identical short quiet replies collapse into one line
-// ("silent · 7 times"). A real one (not a no-op, see isNoop) is unheard like one of the user's own
-// replies: outlined, and read by the unheard catch-up. A no-op stays fully
+// ("silent · 7 times"). A real one (not a no-op, see isNoop) is unheard like one of his own
+// replies: outlined, and read by the unheard catch-up (operator, 2026-11-11). A no-op stays fully
 // quiet. localStorage fleetvoice.routineUnheard = "off" makes every quiet reply fully quiet
 // again (61d7bd3). Pure helpers, tested in tests/routine.test.mjs; app.js wires them.
-// The session on screen (otherwise the user's own replies in a session were muted because its
-// sub-agents had just messaged it): there a REAL reply of any origin is a reply to the user, drawn as
+// The session on screen (the owner, 2026-11-11: his own replies in OperatorLab were muted because its
+// sub-agents had just messaged it): there a REAL reply of any origin is a reply to him, drawn as
 // a normal bubble and spoken on arrival by the normal rules. Only no-ops (and collapsed runs) are
 // drawn quiet, and they are quiet everywhere. Sessions off screen: as above.
 
@@ -24,7 +25,7 @@ export const routineUnheardFrom = (raw) => !/^\s*"?off"?\s*$|^\s*false\s*$/i.tes
 export const setRoutineUnheard = (on) => void (unheardOn = Boolean(on));
 export const routineUnheard = () => unheardOn;
 
-/** A reply to a turn the owner did not start. */
+/** A reply to a turn he did not start. */
 export const isQuiet = (origin) => QUIET.has(String(origin || ""));
 
 /** A no-op: very short once punctuation is trimmed (".", "silent", "ok", "no change"). */
@@ -50,7 +51,7 @@ export function receiptRuns(rec) {
 }
 
 /** A bridge receipt row that never counts as unheard: a silent quiet reply (above), unless it
- * was a voice follow-up (a background job asked for by voice reporting back). runs: from
+ * was a voice follow-up (a background job he asked for by voice reporting back). runs: from
  * receiptRuns over the same rows. */
 export const quietReceipt = (t, runs = null) =>
   t?.quiet === true || (quietRow(t) && silentQuiet(t.origin, receiptText(t), Boolean(runs?.has(t.turn_id)))); // quiet: background.js
@@ -127,7 +128,7 @@ export function runLabel(text, n, when = "") {
 }
 
 /** The quiet count beside the transcript, shown only with the override off (61d7bd3): quiet replies worth a look (not short no-ops), newer
- * than the owner's last message, that the owner has not read. items: [{ quiet, text, at, read }]. */
+ * than his last message, that he has not read. items: [{ quiet, text, at, read }]. */
 export function quietCount(items, sentAt = 0) {
   return (items || []).filter((x) => x?.quiet && !x.read && shortKey(x.text) === null && (x.at || 0) > (sentAt || 0)).length;
 }

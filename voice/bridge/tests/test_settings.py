@@ -101,12 +101,13 @@ def test_bad_values_are_refused_and_nothing_is_written(tmp_path, key, value):
 @pytest.mark.parametrize("key", ["pairing", "pairDevice", "approvals", "autoApprove", "permissionMode", "bleAllow",
                                  "bluetoothAllowList", "devices", "deviceTrust", "skipPermissions", "authToken",
                                  "grants", "dangerouslySkip"])
-def test_safety_keys_are_never_settable(tmp_path, key):
+def test_safety_keys_are_never_settable(tmp_path, key, monkeypatch):
+    monkeypatch.setitem(st.site.SITE, "owner_name", "Casey")  # the refusal names this install's owner
     s = store(tmp_path)
     for scope in ("global", "device:d1", "session:s1"):
         with pytest.raises(SettingError) as e:
             s.put(scope, {key: True}, "agent:op")
-        assert e.value.code == "safety" and e.value.status == 403 and "only the owner" in e.value.message
+        assert e.value.code == "safety" and e.value.status == 403 and "only Casey changes it" in e.value.message
 
 
 def test_unknown_and_elsewhere_keys(tmp_path):
@@ -137,7 +138,8 @@ def test_schema_matches_the_page():
     for key, js in [("wakeEndPhrases", "defaultEndPhrases"), ("wakeLeavePhrases", "defaultLeavePhrases")]:
         got = json.loads(re.search(js + r": (\[.*?\])", wake).group(1).replace("'", "'"))
         assert got == st.SCHEMA[key]["default"], key
-    assert f'DEFAULT_USER_NAME = "{st.SCHEMA["userName"]["default"]}"' in wake
+    assert f'DEFAULT_USER_NAME = "{st.NEUTRAL_USER_NAME}"' in wake
+    assert st.SCHEMA["userName"]["default"] in (st.OWNER_NAME, st.NEUTRAL_USER_NAME)
     pause = re.search(r"export const WAKE_PAUSE = \{ defaultSec: ([\d.]+), minSec: ([\d.]+), maxSec: ([\d.]+)", wake)
     spec = st.SCHEMA["wakeNamePauseSec"]
     assert pause and [float(x) for x in pause.groups()] == [spec["default"], spec["min"], spec["max"]]
@@ -145,16 +147,47 @@ def test_schema_matches_the_page():
     for key in st.SCHEMA:
         if st.SCHEMA[key]["scope"] == "session":
             assert f"prefs.get(`{key}.${{" in app, key
+        elif key == "backOnlineSay":  # read through catchup.js backOnlineSayOn, same default
+            catchup = (WEB / "catchup.js").read_text()
+            assert 'prefs.get("backOnlineSay", BACK_ONLINE_SAY_DEFAULT)' in catchup and "backOnlineSayOn(prefs)" in app
+            assert f"BACK_ONLINE_SAY_DEFAULT = {json.dumps(st.SCHEMA[key]['default'])}" in catchup
+        elif key == "developerMode":  # read through devmode.js devModeOn, same default
+            devmode = (WEB / "devmode.js").read_text()
+            assert "prefs?.get?.(SETTING, false) === true" in devmode and "devModeOn(prefs)" in app
+            assert st.SCHEMA[key]["default"] is False
+        elif key == "viewReturnSec":  # its slider left Settings (Dec 12): read by viewfollow.js RETURN_KEY
+            assert 'RETURN_KEY = "viewReturnSec"' in (WEB / "viewfollow.js").read_text()
+        elif key == "shareSeenStateWithAgents":  # its switch left Settings (Dec 12): read by the bridge
+            assert 'SHARE_KEY = "shareSeenStateWithAgents"' in (WEB.parent / "bridge" / "app" / "receipts.py").read_text()
+        elif st.SCHEMA[key].get("retired"):  # no effect any more (roundListWeave, Dec 9): never read
+            assert f'prefs.get("{key}"' not in app, key
+        elif st.SCHEMA[key].get("bridge"):  # read by the bridge only (longAckIsNews, Dec 10: quietmode.py)
+            assert f'"{key}"' in (WEB.parent / "bridge" / "app" / "quietmode.py").read_text(), key
+        elif st.SCHEMA[key].get("fleet"):  # read by the fleet only (somedayReview, Dec 12: reviewlists.py)
+            assert f'"{key}"' in (WEB.parents[1] / "fleet" / "reviewlists.py").read_text(), key
         elif key not in ("sttMode", "buttonMap") and not st.SCHEMA[key].get("native"):  # native: link.js
             assert f'prefs.get("{key}"' in app, key
     assert 'const KEY = "fleetvoice.buttonMap"' in (WEB / "buttonmap.js").read_text()
     assert 'buttonMap: "device"' in (WEB / "settings.js").read_text()
 
 
+def test_notice_order_matches_the_page():
+    """noticeOrder (Casey, Dec 6, 11:30 PM): recent by default, the page's choices and default."""
+    js = (WEB / "noticeorder.js").read_text()
+    spec = st.SCHEMA["noticeOrder"]
+    assert spec["scope"] == "global" and spec["default"] == "recent"
+    assert json.loads(re.search(r"export const ORDERS = (\[.*?\]);", js).group(1)) == spec["values"]
+    assert f'export const ORDER_DEFAULT = "{spec["default"]}"' in js
+    assert 'noticeOrder: "global"' in (WEB / "settings.js").read_text()
+    assert st.check_value("noticeOrder", "priority") == "priority"
+    with pytest.raises(SettingError):
+        st.check_value("noticeOrder", "newest")
+
+
 # --- the Bluetooth button map (checked against voice/web/buttonactions.js) --------------------
 
 SMART_MAP = {"target": "screen", "gapMs": 450, "devices": {"00000000-0000-0000-0000-0000000B0771": {
-    "name": "PTT-TEST1", "buttons": {"ptt": {"press": None, "hold": "talk"}, "ch_up": {"press": "cancel", "hold": None},
+    "name": "PTT-M1A2B", "buttons": {"ptt": {"press": None, "hold": "talk"}, "ch_up": {"press": "cancel", "hold": None},
                                     "ch_down": {"press": "sendQuiet", "hold": None}}}}}
 
 
@@ -194,7 +227,7 @@ def test_button_map_round_trip_and_refusals(tmp_path):
 
 
 def test_button_map_press_counts(tmp_path):
-    """A talk button's quick presses: double = pinned agent 1 by default (version 2);
+    """A talk button's quick presses (2026-11-19): double = pinned agent 1 by default (version 2);
     each count may be any press action, one agent, or nothing; a default is not stored."""
     assert st.default_press(2) == "pin1" and st.default_press(3) == "pin2" and st.default_press(10) == "pin9"
     assert st.default_press(11) is None
@@ -205,27 +238,49 @@ def test_button_map_press_counts(tmp_path):
     m = json.loads(json.dumps(SMART_MAP))
     m["pv"] = 2
     ptt = m["devices"]["00000000-0000-0000-0000-0000000B0771"]["buttons"]["ptt"]
-    ptt["presses"] = {"2": "swap", "3": "stop", "4": None, "5": "agent:trail-1", "6": "pin5"}
+    ptt["presses"] = {"2": "swap", "3": "stop", "4": None, "5": "agent:flow-1", "6": "pin5"}
     v = s.put("device:dev-1", {"buttonMap": m}, "agent:operator")["values"]["buttonMap"]["value"]
     assert v["pv"] == 2
     assert v["devices"]["00000000-0000-0000-0000-0000000B0771"]["buttons"]["ptt"]["presses"] == {
-        "2": "swap", "3": "stop", "4": None, "5": "agent:trail-1"}  # 6 = pin5 is the default
-    for bad in ({"1": "stop"}, {"11": "stop"}, {"2": "talk"}, {"2": "agent:bad id"}, {"x": "stop"}, ["stop"]):
+        "2": "swap", "3": "stop", "4": None, "5": "agent:flow-1"}  # 6 = pin5 is the default
+    for bad in ({"1": "talk"}, {"11": "stop"}, {"2": "talk"}, {"2": "agent:bad id"}, {"x": "stop"}, ["stop"]):
         m2 = json.loads(json.dumps(SMART_MAP))
         m2["devices"]["00000000-0000-0000-0000-0000000B0771"]["buttons"]["ptt"]["presses"] = bad
         with pytest.raises(SettingError):
             s.put("device:dev-1", {"buttonMap": m2}, "agent:operator")
 
 
+def test_talk_button_single_press_is_settable(tmp_path):
+    """B-022 (Casey, Dec 5: [the owner's words, omitted]): a talk
+    button's "1" is stored as chosen (Nothing included); "default" is the built-in rule (not
+    stored); a side button has no "1" count (its single press is its press slot)."""
+    s = store(tmp_path)
+    did = "00000000-0000-0000-0000-0000000B0771"
+
+    def put(presses, key="ptt"):
+        m = json.loads(json.dumps(SMART_MAP))
+        m["pv"] = 2
+        m["devices"][did]["buttons"][key]["presses"] = presses
+        return s.put("device:dev-1", {"buttonMap": m}, "agent:operator")["values"]["buttonMap"]["value"]["devices"][did]["buttons"][key]
+
+    assert put({"1": "swap"})["presses"] == {"1": "swap"}
+    assert put({"1": None})["presses"] == {"1": None}  # Nothing: kept (the default is not Nothing)
+    assert put({"1": "agent:flow-1", "2": "stop"})["presses"] == {"1": "agent:flow-1", "2": "stop"}
+    assert "presses" not in put({"1": "default"})
+    side = next(k for k, b in SMART_MAP["devices"][did]["buttons"].items() if b.get("hold") not in st.TALK_HOLDS)
+    with pytest.raises(SettingError):
+        put({"1": "stop"}, key=side)
+
+
 HIS_MAP = {"target": "screen", "gapMs": 450, "devices": {
-    "1A2B3C4D-0000-4000-8000-000000000001": {"name": "PTT-TEST2", "buttons": {
+    "B4FAFAE4-0000-238F-F7B1-5F2C96C5C2AF": {"name": "PTT-MA28", "buttons": {
         "ptt": {"press": None, "hold": "talk"}, "ch_up": {"press": "prev", "hold": None}, "ch_down": {"press": "next", "hold": None}}},
-    "5E6F7A8B-0000-4000-8000-000000000002": {"name": "PTT-TEST3", "buttons": {"ptt": {"press": None, "hold": "talk"}}}}}
+    "C1DF4286-0000-7B3F-E4BC-2E7EE1412EE1": {"name": "PTT-Z", "buttons": {"ptt": {"press": None, "hold": "talk"}}}}}
 
 
 def test_press_defaults_v2_keep_a_map_saved_before(tmp_path):
-    """Version 2 of the press defaults: a map saved before (no pv, as an older bridge
-    wrote it) keeps double = swap, written out, at startup and as it comes in from a
+    """Version 2 of the press defaults (2026-11-19 evening): a map saved before (no pv, his own
+    from the live bridge) keeps double = swap, written out, at startup and as it comes in from a
     page not yet reloaded; a fresh one gets the new defaults; a map already version 2 is left alone."""
     p = tmp_path / "settings.json"
     p.write_text(json.dumps({"device:dev-927f": {"buttonMap": {"value": HIS_MAP, "updated": 1795114156051, "by": "dev-927f"}}}))
@@ -235,25 +290,25 @@ def test_press_defaults_v2_keep_a_map_saved_before(tmp_path):
     assert v["pv"] == 2
     for did in HIS_MAP["devices"]:
         assert v["devices"][did]["buttons"]["ptt"]["presses"] == {"2": "swap"}
-    assert "presses" not in v["devices"]["1A2B3C4D-0000-4000-8000-000000000001"]["buttons"]["ch_up"]
+    assert "presses" not in v["devices"]["B4FAFAE4-0000-238F-F7B1-5F2C96C5C2AF"]["buttons"]["ch_up"]
     assert s.migrate_press_defaults() == [], "once"
     # A page not yet reloaded saves its version 1 map: still swap.
     r = s.put("device:dev-2", {"buttonMap": HIS_MAP}, "dev-2")["values"]["buttonMap"]["value"]
-    assert r["pv"] == 2 and r["devices"]["5E6F7A8B-0000-4000-8000-000000000002"]["buttons"]["ptt"]["presses"] == {"2": "swap"}
+    assert r["pv"] == 2 and r["devices"]["C1DF4286-0000-7B3F-E4BC-2E7EE1412EE1"]["buttons"]["ptt"]["presses"] == {"2": "swap"}
     # Version 1 with "2": "pin1" chosen by hand: pin1 (now the default, not stored).
     m = json.loads(json.dumps(HIS_MAP))
-    m["devices"]["5E6F7A8B-0000-4000-8000-000000000002"]["buttons"]["ptt"]["presses"] = {"2": "pin1"}
+    m["devices"]["C1DF4286-0000-7B3F-E4BC-2E7EE1412EE1"]["buttons"]["ptt"]["presses"] = {"2": "pin1"}
     r = s.put("device:dev-3", {"buttonMap": m}, "dev-3")["values"]["buttonMap"]["value"]
-    assert "presses" not in r["devices"]["5E6F7A8B-0000-4000-8000-000000000002"]["buttons"]["ptt"]
-    # A version 2 map (a fresh install, or the owner picked the new default later): nothing added.
+    assert "presses" not in r["devices"]["C1DF4286-0000-7B3F-E4BC-2E7EE1412EE1"]["buttons"]["ptt"]
+    # A version 2 map (a fresh install, or he picked the new default later): nothing added.
     m = json.loads(json.dumps(HIS_MAP))
     m["pv"] = 2
     r = s.put("device:dev-4", {"buttonMap": m}, "dev-4")["values"]["buttonMap"]["value"]
-    assert "presses" not in r["devices"]["5E6F7A8B-0000-4000-8000-000000000002"]["buttons"]["ptt"]
+    assert "presses" not in r["devices"]["C1DF4286-0000-7B3F-E4BC-2E7EE1412EE1"]["buttons"]["ptt"]
 
 
 def test_button_map_side_keys(tmp_path):
-    """Side keys: every count from 2 up is nothing by default (not stored), any press
+    """Side keys (2026-11-19): every count from 2 up is nothing by default (not stored), any press
     action may go there; the speed steps go on a press or a hold."""
     assert st.default_press(2, "side") is None and st.default_press(3, "side") is None
     acts = {a["id"]: a for a in st.SCHEMA["buttonMap"]["actions"]}
@@ -272,7 +327,8 @@ def test_button_map_side_keys(tmp_path):
 
 def test_http_round_trip(client):  # noqa: F811
     c, m = client
-    assert c.get("/api/settings").json()["scopes"] == {}
+    first = c.get("/api/settings").json()["scopes"]  # a new install: only its Developer mode decision, off
+    assert first == {"global": {"developerMode": {**first["global"]["developerMode"], "value": False, "by": "migration:developer-mode"}}}
     r = c.put("/api/settings", json={"scope": "global", "values": {"wakeSilenceSec": 30, "showTest": True},
                                      "by": "agent:operator"})
     assert r.status_code == 200 and r.json()["changed"] == ["wakeSilenceSec", "showTest"]
@@ -286,13 +342,45 @@ def test_http_round_trip(client):  # noqa: F811
     r = c.put("/api/settings", json={"scope": "global", "values": {"rosterSort": "nope"}})
     assert r.status_code == 400 and r.json()["code"] == "bad_value"
     lines = [json.loads(x) for x in (m.config_dir / "settings_log.jsonl").read_text().splitlines()]
-    assert [(x["key"], x["by"]) for x in lines] == [("wakeSilenceSec", "agent:operator"), ("showTest", "agent:operator"),
+    assert [(x["key"], x["by"]) for x in lines] == [("developerMode", "migration:developer-mode"), ("wakeSilenceSec", "agent:operator"), ("showTest", "agent:operator"),
                                                     ("sttMode", "dev-1")]
     assert (m.config_dir / "settings.json").exists()
 
 
+def test_every_number_setting_takes_an_int_a_float_and_refuses_a_bool():
+    """Dec 8: a whole step (cuesDb step 1) made round() return an int and int.is_integer() does not
+    exist before Python 3.12, so check_value raised and PUT /api/settings answered 500."""
+    nums = {k: s for k, s in st.SCHEMA.items() if s["type"] == "number"}
+    assert any(isinstance(s.get("step"), int) for s in nums.values())  # the case that broke
+    for k, s in nums.items():
+        for v in (s["min"], s["max"], s["default"], float(s["min"]), float(s["default"])):
+            got = st.check_value(k, v)
+            assert got == pytest.approx(v, abs=(s.get("step") or 0) / 2 + 1e-9), (k, v, got)
+            assert isinstance(got, int) == (isinstance(v, int) and float(got).is_integer()), (k, v, got)
+        for bad in (True, False):
+            with pytest.raises(SettingError):
+                st.check_value(k, bad)
+
+
+def test_the_phone_s_device_settings_save(client):  # noqa: F811
+    """The phone's own request (web/api.js putSettings, settings.js plan): one PUT per scope with
+    every local value the bridge lacks, ints as JSON numbers. On Dec 8 this answered 500."""
+    c, m = client
+    dev = "dev-927fc226b1bf21a1bfeb9f6f"
+    values = {"cuesOn": True, "cuesDb": -24, "listenSound": True, "thinkListenDb": 0,
+              "thinkListenNoise": False, "linkLostSec": 10, "pauseSec": 2.5, "slipWindowSec": 0.5,
+              "talkMuted": False}
+    r = c.put("/api/settings", json={"scope": f"device:{dev}", "values": values, "device": dev})
+    assert r.status_code == 200, r.text
+    got = c.get("/api/settings").json()["scopes"][f"device:{dev}"]
+    assert {k: got[k]["value"] for k in values} == values
+    assert type(got["cuesDb"]["value"]) is int and type(got["pauseSec"]["value"]) is float
+    r = c.put("/api/settings", json={"scope": f"device:{dev}", "values": {"thinkListenDb": 3.0}, "device": dev})
+    assert r.status_code == 200 and c.get("/api/settings").json()["scopes"][f"device:{dev}"]["thinkListenDb"]["value"] == 3
+
+
 def test_the_name_pause_is_a_tidy_tenth():
-    """wakeNamePauseSec: the silence after "Hey <name>" before the agent says its name."""
+    """wakeNamePauseSec (2026-11-12): the silence after "Hey <name>" before the agent says its name."""
     assert st.check_value("wakeNamePauseSec", 0.74) == 0.7
     assert st.check_value("wakeNamePauseSec", 1) == 1
     with pytest.raises(SettingError):
@@ -300,7 +388,7 @@ def test_the_name_pause_is_a_tidy_tenth():
 
 
 def test_audio_lock_music_is_gone_and_a_saved_one_comes_up_as_call(tmp_path):
-    """Music and musicSolo (the iPhone's own mic) are no longer offered; a device that
+    """2026-11-21: music and musicSolo (the iPhone's own mic) are no longer offered; a device that
     saved one comes up as call, once; call, callSolo and callPlain stay."""
     assert st.SCHEMA["audioLock"]["values"] == ["call", "callPlain", "callSolo"]
     assert "musicSolo" not in st.SCHEMA["audioLock"]["label"] and "music:" not in st.SCHEMA["audioLock"]["label"]
@@ -320,6 +408,32 @@ def test_audio_lock_music_is_gone_and_a_saved_one_comes_up_as_call(tmp_path):
     assert s.migrate_audio_lock() == [], "once"
 
 
+def test_double_press_next_is_off_by_default():
+    """Casey, Dec 3: [the owner's words, omitted]
+    (his Nov 30 choice, B-053): off for a device that never set it."""
+    assert st.SCHEMA["doublePressNext"]["default"] is False
+    assert st.SettingsStore(Path("/nonexistent/settings.json")).value("doublePressNext", "device:new") in (False, None)
+
+
+def test_back_online_is_off_by_default_and_a_saved_on_goes_off_once(tmp_path):
+    """Casey, 2026-12-05: [the owner's words, omitted]
+    Off by default; a device saved on before goes off once; on again later stays."""
+    assert st.SCHEMA["backOnlineSay"]["default"] is False
+    p = tmp_path / "settings.json"
+    before, after = st.BACK_ONLINE_OFF_AT - 1000, st.BACK_ONLINE_OFF_AT + 1000
+    p.write_text(json.dumps({
+        "device:a": {"backOnlineSay": {"value": True, "updated": before, "by": "a"}},
+        "device:b": {"backOnlineSay": {"value": False, "updated": before, "by": "b"}},
+        "device:c": {"backOnlineSay": {"value": True, "updated": after, "by": "c"}}}))
+    s = st.SettingsStore(p, log_path=tmp_path / "log.jsonl")
+    assert s.migrate_back_online_off() == ["device:a"]
+    assert s.value("backOnlineSay", "device:a") is False
+    assert s.value("backOnlineSay", "device:b") is False
+    assert s.value("backOnlineSay", "device:c") is True  # turned on after the change: kept
+    assert s.migrate_back_online_off() == [], "once"
+    assert "migration:back-online-off" in (tmp_path / "log.jsonl").read_text()
+
+
 # --- the iPhone shell's own settings (Connection screen, keep awake; link.js applies them) ------
 
 UP = {"switch": True, "enabled": True, "mode": "auto", "state": "direct", "route": "tailscale", "tailscale": True,
@@ -335,8 +449,8 @@ def test_native_report_is_kept_and_taken_as_the_phone_s_values(tmp_path):
     assert d["linkMode"]["value"] == "auto" and d["linkEnabled"]["value"] is True and d["linkMode"]["by"] == "dev-p"
     rep = d["linkStatus"]["value"]
     assert rep["macs"] == [{"id": "m1", "name": "Mac"}] and rep["at"] == 1_000_000_000 and "junk" not in rep and "type" not in rep
-    assert not (tmp_path / "settings_log.jsonl").exists()  # the first report is no change of the owner's
-    # the owner changes the route on the phone: taken, and logged as theirs
+    assert not (tmp_path / "settings_log.jsonl").exists()  # the first report is no change of his
+    # he changes the route on the phone: taken, and logged as his
     c.t += 1
     out = s.report_native("dev-p", {**UP, "mode": "tailscale"})
     assert out["changed"] == ["linkStatus", "linkMode"] and s.value("linkMode", "device:dev-p") == "tailscale"
@@ -464,3 +578,122 @@ def test_native_http_round_trip(client):  # noqa: F811
     r = c.put("/api/settings", json={"scope": "device:dev-p", "values": {"linkStatus": {}}, "by": "agent:op"})
     assert r.status_code == 403 and r.json()["code"] == "read_only"
     assert c.put("/api/settings/native", json={"device": "dev-p", "status": {}}).status_code == 400
+
+
+def test_pause_for_nav_setting():
+    """2026-12-01: the pause for navigation directions (iPhone NavPause.swift), global, hidden,
+    driving by default; driving, always and off only."""
+    spec = st.SCHEMA["pauseForNav"]
+    assert spec["scope"] == "global" and spec["default"] == "driving"
+    assert spec["values"] == ["driving", "always", "off"]
+    for v in ("driving", "always", "off"):
+        assert st.check_value("pauseForNav", v) == v
+    with pytest.raises(SettingError):
+        st.check_value("pauseForNav", "sometimes")
+
+
+def test_thinking_and_listening_volume_round_trip(tmp_path):
+    """The loops' own volume and the noisy-place switch (2026-12-08): per device, defaults as
+    before (0 dB, off), stepped and bounded like the page's slider (web/loopvolume.js)."""
+    s = store(tmp_path)
+    assert st.SCHEMA["thinkListenDb"]["scope"] == "device" and st.SCHEMA["thinkListenNoise"]["scope"] == "device"
+    assert s.value("thinkListenDb", "device:d1") == 0 and s.value("thinkListenNoise", "device:d1") is False
+    out = s.put("device:d1", {"thinkListenDb": 4.4, "thinkListenNoise": True}, "agent:operator")["values"]
+    assert out["thinkListenDb"]["value"] == 4 and out["thinkListenNoise"]["value"] is True
+    assert s.value("thinkListenDb", "device:d1") == 4 and s.value("thinkListenDb", "device:d2") == 0
+    for bad in (-31, 13, "loud"):
+        with pytest.raises(SettingError):
+            s.put("device:d1", {"thinkListenDb": bad}, "agent:operator")
+    with pytest.raises(SettingError):
+        s.put("global", {"thinkListenDb": 0}, "agent:operator")
+    page = (WEB / "loopvolume.js").read_text()
+    assert re.search(r"minDb: -30, maxDb: 12, step: 1, defaultDb: 0", page)
+    assert 'thinkListenDb: "device"' in (WEB / "settings.js").read_text()
+    assert 'thinkListenNoise: "device"' in (WEB / "settings.js").read_text()
+
+
+def test_developer_mode_is_off_for_a_new_install_and_written_once(tmp_path):
+    """Casey, 2026-12-08: [the owner's words, omitted]
+    
+    A fresh install (no settings, no devices) comes up off, and the decision is kept."""
+    assert st.SCHEMA["developerMode"] == {**st.SCHEMA["developerMode"], "scope": "global", "type": "bool", "default": False}
+    p = tmp_path / "settings.json"
+    s = st.SettingsStore(p, log_path=tmp_path / "log.jsonl")
+    assert s.migrate_developer_mode() is False
+    assert s.value("developerMode") is False
+    s.put("global", {"userName": "Sam"}, "dev-a")  # a setting saved later does not make it "existing"
+    assert s.migrate_developer_mode() is None, "once"
+    assert s.value("developerMode") is False
+    assert "migration:developer-mode" in (tmp_path / "log.jsonl").read_text()
+
+
+def test_developer_mode_is_on_for_an_install_that_existed(tmp_path):
+    """Every install from before this change comes up on, so nothing its owner uses disappears:
+    by its settings file, or by a paired device when it has no settings yet. His own choice stands."""
+    p = tmp_path / "settings.json"
+    p.write_text(json.dumps({"device:a": {"pressSounds": {"value": True, "updated": 5, "by": "a"}}}))
+    s = st.SettingsStore(p, log_path=tmp_path / "log.jsonl")
+    assert s.migrate_developer_mode() is True
+    assert s.value("developerMode") is True
+    s.put("global", {"developerMode": False}, "dev-a")
+    assert s.migrate_developer_mode() is None
+    assert s.value("developerMode") is False, "turning it off later stays off"
+    q = tmp_path / "b"
+    q.mkdir()
+    (q / "devices.json").write_text(json.dumps([{"id": "dev-1"}]))
+    s2 = st.SettingsStore(q / "settings.json", log_path=q / "log.jsonl")
+    assert s2.migrate_developer_mode() is True, "a paired device with no settings file yet"
+    r = tmp_path / "c"
+    r.mkdir()
+    (r / "devices.json").write_text("[]")
+    assert st.SettingsStore(r / "settings.json", log_path=r / "log.jsonl").migrate_developer_mode() is False
+
+
+def test_developer_mode_is_synced_by_the_page():
+    assert "developerMode: \"global\"" in (WEB / "settings.js").read_text()
+
+
+def test_round_pick_values():
+    """The selected agents' Lightning round (Dec 8, H-048): roundPick holds the saved selection."""
+    assert st.SCHEMA["roundPick"]["default"] == "first"
+    assert st.check_value("roundPick", "only:deskbot@redmac|cnc@greenmac") == "only:deskbot@redmac|cnc@greenmac"
+    assert st.check_value("roundPick", "only:") == "only:"
+    assert st.check_value("rapidAgent", "pick") == "pick"
+    with pytest.raises(SettingError):
+        st.check_value("roundPick", "x" * 2001)
+
+
+def test_scrub_hold_matches_the_page():
+    """scrubHoldMs (Casey, 2026-12-10 about 4:00 PM: [the owner's words, omitted]
+    ): per device, 0 to 600 ms in steps of 50, default 250, the same as web/scrubhold.js
+    and the Settings slider; an agent can set it, out of range is refused."""
+    spec = st.SCHEMA["scrubHoldMs"]
+    assert (spec["scope"], spec["type"], spec["min"], spec["max"], spec["step"], spec["default"]) == ("device", "number", 0, 600, 50, 250)
+    js = (WEB / "scrubhold.js").read_text()
+    for name, key in [("ARM_MS", "default"), ("HOLD_MIN_MS", "min"), ("HOLD_MAX_MS", "max"), ("HOLD_STEP_MS", "step")]:
+        assert re.search(rf"export const {name} = {spec[key]};", js), name
+    html = (WEB / "index.html").read_text()
+    assert 'id="scrubHoldRange" type="range" min="0" max="600" step="50" value="250"' in html
+    assert 'scrubHoldMs: "device"' in (WEB / "settings.js").read_text()
+    assert st.check_value("scrubHoldMs", 0) == 0 and st.check_value("scrubHoldMs", 600) == 600
+    for bad in (-50, 650, True, "fast"):
+        with pytest.raises(SettingError):
+            st.check_value("scrubHoldMs", bad)
+
+
+def test_scrub_buzz_matches_the_page():
+    """scrubBuzz (Casey, 2026-12-10: [the owner's words, omitted]
+    ): per device, light, medium, strong, default strong, as web/scrubhold.js and
+    the Settings menu."""
+    spec = st.SCHEMA["scrubBuzz"]
+    assert (spec["scope"], spec["type"], spec["values"], spec["default"]) == ("device", "enum", ["light", "medium", "strong"], "strong")
+    js = (WEB / "scrubhold.js").read_text()
+    assert 'export const SCRUB_BUZZ_LEVELS = ["light", "medium", "strong"];' in js
+    assert 'export const SCRUB_BUZZ_DEFAULT = "strong";' in js
+    html = (WEB / "index.html").read_text()
+    menu = re.search(r'<select id="scrubBuzzSel">(.*?)</select>', html).group(1)
+    assert sorted(re.findall(r'value="(\w+)"', menu)) == sorted(spec["values"])
+    assert 'scrubBuzz: "device"' in (WEB / "settings.js").read_text()
+    assert st.check_value("scrubBuzz", "strong") == "strong"
+    with pytest.raises(SettingError):
+        st.check_value("scrubBuzz", "loud")

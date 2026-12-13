@@ -43,6 +43,11 @@ Icon
 .env
 .env.local
 *.local
+.gitnexus
 
 # Fleet private data, never commit
 fleet/data/
+
+# Codex helper run logs (scripts/codex_helper.sh)
+.agent/codex-runs/
+.agent/ship-test.lock/

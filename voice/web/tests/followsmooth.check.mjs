@@ -1,30 +1,30 @@
-// Headless check: following the spoken words is smooth, small and one-directional (no
-// dramatic up-and-down jumps of whole pages; only smooth, very small movements). Phone size
+// Headless check: following the spoken words is smooth, small and one-directional (Casey,
+// 2026-11-12: "it scrolls up and down like dramatically ... jumps what looks like entire page
+// worths ... It should do so smoothly and with very small micro movements"). Phone size
 // (430 x 932, touch, DPR 3), muted, against the mock. A multi-paragraph markdown reply is spoken
-// while (d) a long reply the user stopped sits above, (a) it is still streaming in, (b) the user
-// sends a message mid-reply (new bubbles arrive below; the reply goes on under that message), and (c) its
+// while (d) a long reply he stopped sits above, (a) it is still streaming in, (b) he sends a
+// message mid-reply (new bubbles arrive below; the reply goes on under his message), and (c) its
 // end re-renders the bubbles (markdown). Sampled every frame (in a timeout after each rAF, so
 // after every callback's write):
 //  1. no single frame moves the view more than MAX_STEP px (a same-frame move that keeps the
 //     spoken sentence still on screen while content above re-renders is not a visible move)
 //  2. the view only ever moves down with the speech (no up-and-down)
 //  3. the spoken sentence is highlighted nearly all the time, also in the part of the reply
-//     that goes on below the user's message (d7a4c87: it was never highlighted there)
-//  4. the user's drag stops following at once and nothing moves while held; "Back to speaking" shows
+//     that goes on below his message (d7a4c87: it was never highlighted there)
+//  4. his drag stops following at once and nothing moves while held; "Back to speaking" shows
 //  5. after the return time (Settings > Reading along, set to 3 s here) the view glides back
 //     (eased, several frames), and follows again
 //  6. "Back to speaking" returns at once
-//  7. a sideways scrub across a long reply (scrubbing uses the same scrolling style as
-//     speaking): forward
+//  7. a sideways scrub across a long reply (Casey, 2026-11-12: [the owner's words, omitted]
+//     ): forward
 //     and back, the highlighted sentence stays on screen every frame and settles in the band,
-//     no frame moves more than MAX_STEP px, the scrub is not a user scroll (no hold, no "Back to
+//     no frame moves more than MAX_STEP px, the scrub is not his scroll (no hold, no "Back to
 //     speaking"), and at the lift speech goes on from that sentence with no jump
 //  8. a vertical drag that starts on the text still holds the view (and is no scrub)
 // FRAMES=dir saves the samples (JSON) and SHOTS=dir a strip of screenshots.
 //   node web/tests/followsmooth.check.mjs        (WEB_ROOT=dir runs another copy of voice/web)
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { writeFileSync, mkdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -41,7 +41,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "fs-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("fs")}`,
   "--mute-audio", "--autoplay-policy=no-user-gesture-required", "--window-size=430,932", "--no-first-run", "about:blank"]);
 process.on("exit", () => { mock.kill(); chrome.kill(); });
 
@@ -106,7 +106,9 @@ await ev(`(() => {
     window.__rec.push({ t: Math.round(performance.now()), s: t.scrollTop, max: t.scrollHeight - t.clientHeight, h: t.clientHeight,
       mk: r ? r.top - b.top : null, mb: r ? r.bottom - b.top : null, key: m ? m.textContent.slice(0, 40) : null,
       act: __fv.queue.isActive, ph: window.__phase, jump: !!j && !j.hidden, jl: j && !j.hidden ? j.textContent : null,
-      man: __fv.view.manualAt > 0, tch: __fv.view.touching, sc: !!__fv.state.scrubbing, fr: window.__fr, dirty: muts !== m0 });
+      man: __fv.view.manualAt > 0, tch: __fv.view.touching, sc: !!__fv.state.scrubbing, fr: window.__fr, dirty: muts !== m0,
+      bi: m ? [...t.querySelectorAll('.msg')].indexOf(m.closest('.msg')) : null, nm: t.querySelectorAll('.msg').length,
+      q: __fv.queue.playing ? String(__fv.queue.playing.text || '').slice(0, 30) + ' #' + __fv.queue.playing.meta?.index : null });
   };
   window.__fr = 0;
   const loop = () => { window.__fr++; const m0 = muts; setTimeout(() => sample(m0), 0); requestAnimationFrame(loop); };
@@ -127,7 +129,7 @@ await send("brisk long story please"); // written faster than spoken: the bottom
 await waitFor(`!!document.querySelector('#transcript mark.speaking')`, 20000);
 await sleep(7000);
 await shot("a-streaming");
-// (b) the user sends mid-reply: that message, its reply and the rest of the story arrive below
+// (b) he sends mid-reply: his message, its reply and the rest of the story arrive below
 await phase("b-sent");
 await send("meanwhile, keep going"); // the running turn takes it in (the mock sends no reply of its own)
 await sleep(9000);
@@ -138,7 +140,7 @@ await sleep(12000);
 await shot("c-following");
 const follow = await ev(`window.__rec`);
 
-// 4-6. The user's drag, the hold, the return
+// 4-6. His drag, the hold, the return
 await ev(`(localStorage.setItem('fleetvoice.viewReturnSec', '3'), 0)`);
 await phase("drag");
 const { x, y } = await ev(`(() => { const r = document.getElementById('transcript').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
@@ -184,6 +186,7 @@ const touch = (type, tx, ty) => cdp("Input.dispatchTouchEvent", { type, touchPoi
 const scrub = async (name, x0, x1, steps = 24) => {
   await phase(`scrub-${name}`);
   await touch("touchStart", x0, y);
+  await sleep(320); // held still a quarter of a second first: the scrub arms (scrubhold.js ARM_MS)
   for (let k = 1; k <= steps; k++) { await touch("touchMove", x0 + ((x1 - x0) * k) / steps, y + (k % 2)); await sleep(16); }
   await phase(`scrubheld-${name}`);
   await sleep(1000); // the finger still: the view settles
@@ -197,7 +200,7 @@ await scrub("fwd2", 40, 400);
 await scrub("back1", 400, 30);
 await shot("scrub-back1");
 await scrub("back2", 400, 30);
-// 8. A vertical drag that starts on the text: a user scroll, it holds.
+// 8. A vertical drag that starts on the text: his scroll, it holds.
 await phase("vdrag");
 await touch("touchStart", x, y + 150);
 for (let k = 1; k <= 12; k++) { await touch("touchMove", x + (k % 3), y + 150 - 25 * k); await sleep(16); }
@@ -240,7 +243,11 @@ const moves = (all, painted = false) => {
   return out;
 };
 const followRows = follow.filter((r) => /^[abc]-/.test(r.ph) && r.act);
-const fm = moves(followRows);
+// His send ends the reply he was hearing (sendends.check, "a sent message ends the reply") and
+// takes the view down to his own words (viewVoice): that one move, up to the first sentence lit
+// after his message, is his message coming into view, not the follow.
+const firstLitB = followRows.find((r) => r.ph === "b-sent" && r.key);
+const fm = moves(followRows).filter((m) => !(m.ph === "b-sent" && firstLitB && m.t <= firstLitB.t && m.vis > 0));
 const big = fm.filter((m) => Math.abs(m.vis) > MAX_STEP);
 const maxVis = Math.max(0, ...fm.map((m) => Math.abs(m.vis)));
 check(`1. no frame moves the view more than ${MAX_STEP} px while following`, big.length === 0,

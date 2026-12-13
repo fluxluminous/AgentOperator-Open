@@ -1,0 +1,42 @@
+# The test dictionary of the spoken tests (web/tests/spoken.test.mjs, bridge/tests/test_spoken.py and
+# test_phonemes.py). Same format as voice/pronounce.txt, made-up and everyday words only, so the
+# tests never depend on the dictionary a household keeps (voice/pronounce.txt is its own).
+
+# Words and names
+Gnocchi = nyo kee  # misaki: "guh-NOCK-ee"
+Kokoro = Koh koh roh  # misaki: "kuh-KOR-oh"
+Quinoa = keen wah  # misaki: "kwin-OH-uh"
+Zorvia = Zor vee ah
+
+# Macs, sessions and the fleet
+kitchenmac = kitchen mac
+DevBot = dev bot
+
+# Systems and tools
+launchd = launch D  # misaki: "lawncht"
+securityd = security D  # misaki: "security-teed"
+
+[old phone]
+TideKit = tide kit
+TIDE KIT = tide kit
+TrailCam = trail cam
+PineBuds = pine buds
+PineTime = pine time
+J-Link = J link
+AirPods = air pods
+TestFlight = test flight
+GitHub = git hub
+Xcode = ex code
+workmac = work mac
+studiomac = studio mac
+travelmac = travel mac
+spareMac = spare mac
+OS = O S
+macOS = mac O S
+iPadOS = iPad O S
+nRF = N R F
+tmux = tee mux
+ssh = S S H
+ID = I D
+Tomas = toe mahss
+# Claude = Claude  (said as written: no line)

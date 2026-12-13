@@ -133,4 +133,4 @@ Keep everything personal outside this repo, so you can pull updates freely:
 
 ## Licence
 
-[PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0), see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE). You may read, run, change and share the code for any noncommercial purpose; commercial use needs permission from PhotonicBliss. The source is available, but this is not an OSI open source licence. Third-party components keep their own licences: [`THIRD-PARTY-NOTICES`](THIRD-PARTY-NOTICES).
+[PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0), see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE). You may read, run, change and share the code for any noncommercial purpose; commercial use needs permission from fluxluminous. The source is available, but this is not an OSI open source licence. Third-party components keep their own licences: [`THIRD-PARTY-NOTICES`](THIRD-PARTY-NOTICES).

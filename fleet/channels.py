@@ -1,6 +1,6 @@
 """channels: a restart keeps a session's channel plugins (Telegram, iMessage, Discord).
 
-Why this exists (proved when a PlannerBot restart lost Telegram and iMessage):
+Why this exists (proved 2026-11-12, OKRbot lost Telegram and iMessage on a restart):
 Claude Code keeps one failure cache per Mac, ~/.claude/mcp-needs-auth-cache.json. When a
 plugin's stdio server fails to start in ANY session, it writes {timestamp, id} under the key
 "plugin:<plugin>:<server>", and every session that starts in the next 15 minutes skips that
@@ -60,6 +60,35 @@ def named(line: str) -> set[str]:
                 if m:
                     out.add(m.group(1))
     return out
+
+
+CHANNEL_FORM = re.compile(r"plugin:[\w.-]+@[\w.-]+|server:[\w.-]+")  # same rule as fleet's _channels_flag
+
+
+def values(line: str) -> list[str]:
+    """The --channels values of a launch line, in order, as written
+    ("plugin:telegram@claude-plugins-official", "server:x"). Only the forms fleet itself
+    passes (CHANNEL_FORM); anything else in the flag is left out."""
+    out: list[str] = []
+    on = False
+    for w in (line or "").split():
+        if w.startswith("--channels"):
+            on = True
+            if "=" not in w:
+                continue
+            w = w.split("=", 1)[1]
+        elif w.startswith("-"):
+            on = False
+        if on:
+            out += [p for p in w.split(",") if CHANNEL_FORM.fullmatch(p) and p not in out]
+    return out
+
+
+def server_key(name: str) -> str:
+    """The MCP server name `/mcp reconnect` takes for a channel plugin: the official channel
+    plugins (discord, telegram, imessage) each ship one server named after the plugin, so
+    Claude calls it "plugin:discord:discord"."""
+    return f"plugin:{name}:{name}"
 
 
 def _is_server_plugin(root: str) -> bool:

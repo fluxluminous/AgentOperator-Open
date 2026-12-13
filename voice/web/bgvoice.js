@@ -1,10 +1,10 @@
-// bgvoice.js: the shell speaks for the page while it is away (background audio).
-// Working while in other apps or on the lock screen is the core purpose of this application.
-// Every time the page left the foreground without native
+// bgvoice.js: the shell speaks for the page while it is away (2026-11-11, background audio).
+// The owner: "being able to work while in other apps or while in lock screen is the entire purpose
+// of this application". On his phone, every time the page left the foreground without native
 // audio running, iOS froze it: the thinking sound, the bridge stream and the reply stopped
-// until the user came back. With a shell that has Capacitor.Plugins.BgVoice (BgVoice.swift), a page
+// until he came back. With a shell that has Capacitor.Plugins.BgVoice (BgVoice.swift), a page
 // going hidden with a turn in flight (or a reply playing, when the page would freeze: see
-// keepOnHide) hands the turn to the shell: it plays
+// keepOnHide, 2026-11-12) hands the turn to the shell: it plays
 // the thinking sound, listens to the bridge for the reply, speaks it, and on the return says
 // which sentences it spoke, so the page marks them heard and never says them again. While
 // handed over, the page itself says nothing (no double voice if WebKit keeps it running).
@@ -38,12 +38,12 @@ export function bgTurnWanted({ awaiting, thinking, playing, queued, muted }) {
 }
 
 /**
- * Hand over while already away? The page arms the shell as it goes hidden,
- * but only with a turn in flight. Once the page went hidden idle; the next message went from
+ * Hand over while already away (2026-11-12, report 4)? The page arms the shell as it goes hidden,
+ * but only with a turn in flight. At 10:42 the page went hidden idle; his next message went from
  * the lock screen (Action button), and the page, kept awake by the live mic, took the reply
  * itself: nothing was heard for 40 s. Now a page that is hidden hands over at the moment a turn
- * of the owner's starts (why "thinking"), before it would say an automatic reply itself ("speech"), and
- * when the shell took the floor from it because it was not heard ("silent"). Not for what the owner
+ * of his starts (why "thinking"), before it would say an automatic reply itself ("speech"), and
+ * when the shell took the floor from it because it was not heard ("silent"). Not for what he
  * asked for (a replay, Previous: kind not "reply") or a system line, and not again after the
  * shell refused this absence (the page then speaks as before).
  */
@@ -57,7 +57,7 @@ export function bgArmWhileAway({ hidden, usable, armed, refused, why, kind = "re
 }
 
 /** Switch for keepOnHide (default on): localStorage "fleetvoice.keepSpeaking" = "off" (or
- * ?keepspeaking=0) hands a playing reply to the shell at a hide, as before keepOnHide. */
+ * ?keepspeaking=0) hands a playing reply to the shell at a hide, as before 2026-11-12. */
 export function keepSpeakingOn(get = (k) => localStorage.getItem(k), search = "") {
   try {
     if (/[?&]keepspeaking=0\b/.test(search)) return false;
@@ -68,7 +68,7 @@ export function keepSpeakingOn(get = (k) => localStorage.getItem(k), search = ""
 }
 
 /**
- * Keep the reply on the page as it goes hidden? Handing a reply
+ * Keep the reply on the page as it goes hidden (2026-11-12 13:30, his phone)? Handing a reply
  * that is playing or paused to the shell broke it: the page cut its own clip and the shell had
  * to fetch the sentence again (first sound 1.8 to 6.9 s later), a replay was not handed over at
  * all (silence), and between the two the lock screen card went away, so Play in Control Center
@@ -84,9 +84,9 @@ export function keepOnHide({ active, muted, pageAwake, on = true }) {
 /**
  * Is this still the kept reply (pure)? Asked when the page would say something while hidden
  * (item: the clip at the gate, which is always in the queue, so "the queue is busy" says nothing
- * there) or when a turn of the owner's starts (no item: the kept reply is still playing or paused).
- * Only the kept turn's own sentences stay; another reply, or the owner's next turn, goes to the shell
- * (simtest-actionbutton J: every reply that came while kept stayed on the page).
+ * there) or when a turn of his starts (no item: the kept reply is still playing or paused).
+ * Only the kept turn's own sentences stay; another reply, or his next turn, goes to the shell
+ * (2026-11-12, simtest-actionbutton J: every reply that came while kept stayed on the page).
  */
 export function keptReply({ kept, keptTurn, active, turn }) {
   if (!kept) return false;
@@ -97,8 +97,8 @@ export function keptReply({ kept, keptTurn, active, turn }) {
 /**
  * The kept reply is over (pure): nothing playing or paused, and its turn no longer streaming
  * (a gap between two sentences is not the end). The page then is like any hidden page: a turn
- * of the user's still in flight goes to the shell's background voice, as at a hide (simtest-actionbutton
- * J: the page went on with the thinking sound and the reply by itself,
+ * of his still in flight goes to the shell's background voice, as at a hide (2026-11-12,
+ * simtest-actionbutton J: the page went on with the thinking sound and the reply by itself,
  * which only a page that stays awake can say).
  */
 export function keptDone({ hidden, kept, active, keptTurn, openTurn }) {
@@ -144,7 +144,7 @@ export function handoverPayload(f) {
     voice: f.voice,
     speed: f.speed,
     rate: f.rate,
-    // Side key speed steps while away (BgVoice.sideAct): the speed now, the owner's normal one, and the
+    // Side key speed steps while away (BgVoice.sideAct): the speed now, his normal one, and the
     // turn a step was made on (a later turn goes back to normal).
     ...(Number.isFinite(f.speedNow) ? { speedNow: f.speedNow } : {}),
     ...(Number.isFinite(f.normal) ? { normal: f.normal } : {}),
@@ -160,7 +160,7 @@ export function handoverPayload(f) {
     silentHold: f.silentHold !== false,
     live: Boolean(f.live),
     ...(f.speakExternal ? { speakExternal: true } : {}),
-    // The owner's messages still on their way ({id, quiet}): while the page is away the shell plays their
+    // His messages still on their way ({id, quiet}): while the page is away the shell plays their
     // delivered and failed sounds (StatusCues, ActionTalk.swift; an older shell ignores this).
     ...(f.pending?.length ? { pending: f.pending.map((p) => ({ id: String(p.id), quiet: Boolean(p.quiet) })) } : {}),
   };
@@ -168,7 +168,7 @@ export function handoverPayload(f) {
 
 /** A one-shot status cue of a message (delivered "received", failed "send_failed", the done
  *  "typed", "shh", "send_retry") while the page is hidden: the shell plays it, once per key
- *  across the page and the shell (the same sound in or out of the app, never
+ *  across the page and the shell (2026-11-19, the owner: the same sound in or out of the app, never
  *  twice). True: the shell takes it (the page plays nothing). False: the page plays it itself
  *  (in front, no key, an older shell, or not a status cue). */
 export function shellTakesCue({ hidden, shellCan, key, name }) {
@@ -202,7 +202,7 @@ export class BgVoiceLink {
 
   async arm(payload, queueCopies = []) {
     if (!this.plugin?.arm) return false;
-    // The speaker gate (routewatch.js rule 6): never armed to speak while the owner's headset is away.
+    // The speaker gate (routewatch.js rule 6): never armed to speak while his headset is away.
     if (this.gate && !this.gate()) {
       this.log("bgvoice-arm-held", {});
       return false;

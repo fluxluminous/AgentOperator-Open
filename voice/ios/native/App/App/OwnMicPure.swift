@@ -1,12 +1,12 @@
-// OwnMicPure.swift: the always-on mic (the mic stays on, and the mute button mutes both the
-// microphone and speech). Decision logic only,
+// OwnMicPure.swift: the always-on mic (2026-11-19, the owner: [the owner's words, omitted]
+// ). Decision logic only,
 // compiled alone by ios/scripts/test-ownmic.sh; OwnMic.swift is the shell.
 //
 // Why: with Apple Push to Talk a press away from the app gets Apple's own chimes (not
 // replaceable), our sounds about 30 dB quieter on the speaker, a hand-over of 0.5 to 24 s
 // (median 1.8 s over 30 presses) and a life cycle with its own stuck states. Apple forbids
-// starting the mic from the background (DTS: "we disabled all background recording activation
-// in late-iOS 12"), so the only way to record a background press without Push to Talk is a mic
+// starting the mic from the background (DTS: [the owner's words, omitted]
+// ), so the only way to record a background press without Push to Talk is a mic
 // that was opened in front and never closed. That is this file: once the app has been opened,
 // VoiceCore keeps its input running (the orange dot stays on), the frames are dropped on the
 // phone, and a press records from them at once, with 0.5 s from before the press.
@@ -17,7 +17,7 @@
 // call or Siri took the mic, after a reboot, before the app was first opened).
 //
 // What "mic on" means (the trust rule, test-ownmic.sh checks it): the always-on mic's audio is
-// dropped on the phone unless a talk press is held, or a listening mode the user chose (Waiting for
+// dropped on the phone unless a talk press is held, or a listening mode he chose (Waiting for
 // Hey, Hands-free) is on, exactly as before. The only thing kept is a ring of the last 2.0 s
 // in memory (NativeAudio.preRoll, overwritten continuously, never written or sent) that a press
 // starts from. Always-on never turns on wake word listening and never sends anything.
@@ -45,7 +45,7 @@ enum StandbyInput: String, CaseIterable {
     static func parse(_ s: String?) -> StandbyInput { s == "headset" ? .headset : .phone }
 }
 
-/// THE ONE LINE TO FLIP (a product decision, still to be confirmed): while muted, a deliberate talk press
+/// THE ONE LINE TO FLIP (the owner to confirm, 2026-11-19): while muted, a deliberate talk press
 /// (a Bluetooth button, the Action button, the lock screen Talk button) records nothing: muted
 /// means the mic is off, full stop. It gives the nothing-happened thud and a "muted" vibration.
 /// true: a press while muted records and sends as if unmuted (the reply still is not spoken).
@@ -92,8 +92,8 @@ enum OwnMicRoute {
             // The pendant's own microphone needs no input of ours: its frames, in front or not.
             if w.pendant { return .frames }
             if w.appActive { return .start } // in front: allowed (rare: the page is not alive)
-            // Apple (DTS, forum 812592): "we disabled all background recording activation in
-            // late-iOS 12"; a Bluetooth wake is no exception. Push to Talk is the fallback.
+            // Apple (DTS, forum 812592): [the owner's words, omitted]
+            // ; a Bluetooth wake is no exception. Push to Talk is the fallback.
             return w.pttJoined ? .ptt : .refuse("the microphone is off until you open the app")
         }
     }
@@ -118,17 +118,17 @@ enum OwnMicRoute {
 /// recording (the app's "ptt" events, PushToTalkLink). The page's rule (talkpause.js
 /// nativeTalkVerdict, 03ac9ab and c3ab55c), away: nothing said (too short, no voice, an empty
 /// transcript, noise taken for words, dropped) resumes it where it stopped; words that go out,
-/// or a send that failed after something was said, stop it for good; a recording kept for the
-/// user to look at (stale) or no word for maxMs leaves it paused, where Play goes on from.
+/// or a send that failed after he said something, stop it for good; a recording kept for him to
+/// look at (stale) or no word for maxMs leaves it paused, where Play goes on from.
 struct HeldTalkWait: Equatable {
     enum Act: Equatable { case wait, resume, stop, keep }
     static let maxMs = 180_000.0
 
     private(set) var uid: String?
     let at: Double
-    /// false: the user had paused the reply before the press (talkpause.js talkKeepsPause): a
+    /// false: he had paused the reply himself before the press (talkpause.js talkKeepsPause): a
     /// talk that comes to nothing keeps it paused where it is (never resumes it); only a sent
-    /// message stops it (rule G). true: the press paused it, nothing said resumes it.
+    /// message stops it (rule G, 2026-11-19). true: the press paused it, nothing said resumes it.
     let resumes: Bool
     init(uid: String?, at: Double, resumes: Bool = true) { self.uid = (uid?.isEmpty ?? true) ? nil : uid; self.at = at; self.resumes = resumes }
 
@@ -182,9 +182,9 @@ struct OwnMicPress: Equatable {
     enum Outcome: Equatable { case send, discard, stale(String) }
     enum Effect: Equatable {
         case decide              // ask for the world (VoiceCore status), then decided(path)
-        case barge               // every voice stops: the user's turn (one owner of speech)
+        case barge               // every voice stops: his turn (one owner of speech)
         case bargeKeepHeld       // as barge, but the reply paused at the press keeps the floor and its place
-        case stopHeld            // that paused reply stops for good: the user's words go out
+        case stopHeld            // that paused reply stops for good: his words go out
         case awaitHeld           // the paused reply waits for this recording's fate (HeldTalkWait): sent stops it, nothing said resumes it
         case open(OwnMicPath)    // open the mic this way, then opened() or failed()
         case live                // tell the cue gate the mic records (bloop, then the tone)
@@ -199,7 +199,7 @@ struct OwnMicPress: Equatable {
     static let deadHfpMs = 3000.0 // AirPods give exact zeros in quiet rooms (PTTPress.deadHfpMs)
     static let stallMs = 2000.0   // frames stopped this long while recording: the mic went away
     static let unheldGraceMs = 2000.0 // PTTPress.unheldGraceMs
-    static let maxOpenMs = 300_000.0  // PTTPress.maxOpenMs
+    static let maxOpenMs = 1_800_000.0  // PTTPress.maxOpenMs (30 minutes since 2026-12-10; was 5)
 
     let mode: OutsideCapture
     private(set) var phase: Phase = .idle
@@ -213,8 +213,8 @@ struct OwnMicPress: Equatable {
     private(set) var hfp = false
     private(set) var lastOutcome: Outcome?
     /// A reply was paused at this press (the single tap's pause at the down) or before it: the
-    /// press keeps it paused where it is; only words that go out stop it (locked
-    /// design; before it, a tap paused the reply, the mic's barge at that same down stopped it for good, and
+    /// press keeps it paused where it is; only words that go out stop it (the owner, 2026-11-19,
+    /// locked: a tap paused the reply, the mic's barge at that same down stopped it for good, and
     /// the next tap's Play went to another reply from its start).
     private(set) var replyHeld = false
 
@@ -230,7 +230,8 @@ struct OwnMicPress: Equatable {
     /// A release that sends over a held reply (a hold, not a tap: a tap's capture is dropped and
     /// keeps it paused) does not decide it yet: the reply waits for the recording's fate, set up
     /// before the close (whose end event may come at once), as the page does in the app
-    /// (talkpause.js). The default is to pick up where the voice last stopped: a hold that said nothing
+    /// (talkpause.js). The owner, 2026-11-19: [the owner's words, omitted]
+    /// : a hold that said nothing
     /// resumes the reply away as it does in the app; one whose words go out stops it.
     private mutating func close(_ o: Outcome) -> [Effect] {
         phase = .closed
@@ -342,7 +343,7 @@ struct OwnMicPress: Equatable {
     }
 
     /// Muted while a press records (the page's button, an agent): the mic closes now and what
-    /// was said is kept unsent (it can be put back), like any recording the app had to close.
+    /// was said is kept unsent (he can put it back), like any recording the app had to close.
     mutating func muted() -> [Effect] {
         switch phase {
         case .opening, .live: return close(.stale("muted while recording"))
@@ -368,7 +369,7 @@ struct OwnMicPress: Equatable {
             return close(.stale("the mic was left open"))
         }
         if t - pressAt >= Self.maxOpenMs {
-            // Held past the cap: the user's words, sent as a release would (PTTPress, 4524a2c).
+            // Held past the cap: his words, sent as a release would (PTTPress, 4524a2c).
             return close(held == true ? .send : .stale("the mic was left open"))
         }
         guard phase == .live, let l = liveAt else { return [] }
@@ -587,18 +588,20 @@ enum PreRoll {
     static func takesLive(seq: Int, after last: Int) -> Bool { last < 0 || seq > last }
 }
 
-// MARK: one audio owner (build 18)
+// MARK: one audio owner (2026-11-19, build 18)
 
-/// One audio owner, one session configuration (the main use is with headphones, and good input
-/// and dictation matter more than music quality). VoiceCore (AgentAudio.swift) is the only thing in the app that captures or plays
+/// One audio owner, one session configuration (the owner, 2026-11-19: [the owner's words, omitted]
+///
+/// ). VoiceCore (AgentAudio.swift) is the only thing in the app that captures or plays
 /// while the shell can: the always-on capture and its ring, every cue, the thinking pad and speech.
 /// The session is configured once when the app is armed (opened, not muted) and then left alone:
 /// no flip between the call profile (HFP) and the music profile (A2DP) at a press, a release, a
 /// reply, a mute hand-off, typing, a replay or the app going to and from the background. Every good
-/// call and voice app does this (Apple DTS: "once you go active, don't mess with your audio session").
+/// call and voice app does this (research handoff background-mic-research-2026-11-19.md, sections 1
+/// and 4.3; Apple DTS: "once you go active, don't mess with your audio session").
 ///
-/// The one configuration is chosen by a device setting, audio_lock (locked into call mode, or
-/// locked into music mode, to test each). Each
+/// The one configuration is chosen by a device setting, audio_lock (the owner, 2026-11-19: [the owner's words, omitted]
+/// ). Each
 /// option is a single steady configuration; picking another one is the only reconfiguration while
 /// armed (besides mute and unmute, and the Push to Talk fallback below).
 enum AudioLock: String, CaseIterable {
@@ -617,14 +620,14 @@ enum AudioLock: String, CaseIterable {
         }
     }
 
-    /// One line: the mic, music quality, other apps' music, AirPods presses.
+    /// One line: the mic, music quality, other apps' music.
     var detail: String {
         switch self {
-        case .call: return "AirPods mic, AirPods in call quality, other apps' music keeps playing at call quality, echo cancelling on. AirPods presses go to the music app, not here."
-        case .callSolo: return "AirPods mic, call quality, other apps' music stops while the app is on. AirPods presses talk and send."
-        case .callPlain: return "Lets Maps speak directions. Driving mode uses this. AirPods mic with no voice processing (no echo cancelling: avoid the phone speaker), call quality, other music keeps playing. AirPods presses go to the music app."
-        case .music: return "iPhone mic, AirPods stay in full music quality, other apps' music keeps playing. AirPods presses go to the music app."
-        case .musicSolo: return "iPhone mic, full music quality, other apps' music stops while the app is on. AirPods presses talk and send."
+        case .call: return "AirPods mic, AirPods in call quality, other apps' music keeps playing at call quality, echo cancelling on."
+        case .callSolo: return "AirPods mic, call quality, other apps' music stops while the app is on."
+        case .callPlain: return "Lets Maps speak directions. Driving mode uses this. AirPods mic with no voice processing (no echo cancelling: avoid the phone speaker), call quality, other music keeps playing."
+        case .music: return "iPhone mic, AirPods stay in full music quality, other apps' music keeps playing."
+        case .musicSolo: return "iPhone mic, full music quality, other apps' music stops while the app is on."
         }
     }
 
@@ -632,8 +635,8 @@ enum AudioLock: String, CaseIterable {
     var headsetMic: Bool { self == .call || self == .callSolo || self == .callPlain }
     /// Apple voice processing (echo cancelling) on VoiceCore's input, with the voiceChat mode.
     var voiceProcessing: Bool { self == .call || self == .callSolo }
-    /// Mixes with other apps' audio. Not mixable: the app is the Now Playing app (AirPods presses come
-    /// here) and Push to Talk may activate in the background with no change.
+    /// Mixes with other apps' audio. Not mixable: other apps' music stops while the app is on, and
+    /// Push to Talk may activate in the background with no change.
     var mixes: Bool { self == .call || self == .callPlain || self == .music }
 }
 
@@ -684,9 +687,26 @@ enum SessionPlan {
     /// The reasons a change may happen once the app is armed. Anything else is a fault to count
     /// (the goal: zero in normal use). "arm" is the first configuration of an app life (or after
     /// the app was not armed: a relaunch in the background, a media services reset).
-    static let deliberate: Set<String> = ["arm", "mute", "unmute", "lock", "setting", "ptt fallback", "rearm", "media reset"]
+    static let deliberate: Set<String> = ["arm", "mute", "unmute", "lock", "setting", "ptt fallback", "rearm", "media reset", "pause others"]
 
     static func expected(_ reason: String, armed: Bool) -> Bool { !armed || deliberate.contains(reason) }
+}
+
+/// A talk button's single tap pausing another app's media (2026-12-03, loop L-114;
+/// AudioSessionGuard.pauseOtherMedia). iOS stops another app's audio only by interrupting it: our
+/// session active and not mixable. change: the session mixes now (call, callPlain, music, muted,
+/// or ambient), so mixWithOthers comes off for a moment (ambient becomes soloAmbient) and the one
+/// configuration comes back restoreSec later; a non-mixable session (callSolo, musicSolo, the
+/// Push to Talk fallback, soloAmbient) only activates. Never deactivated with
+/// notifyOthersOnDeactivation, so the other app is never told to resume.
+enum OtherMediaPause {
+    static let restoreSec = 0.3
+    struct Plan: Equatable { var change: Bool }
+    static func plan(category: String, mixes: Bool) -> Plan {
+        if category == "ambient" { return Plan(change: true) } // mixes by nature
+        if category == "soloAmbient" { return Plan(change: false) }
+        return Plan(change: mixes)
+    }
 }
 
 /// Counts every session configuration change and every engine rebuild with its reason (client.log
@@ -738,57 +758,9 @@ enum RouteDuringPress {
 
 /// Push to Talk fallback, a button's quick tap (build 18): a transmission is requested only once the
 /// press has been held gateMs. A tap released before never opens and closes a transmission, so it
-/// never moves the headset between profiles (three quick taps once
+/// never moves the headset between profiles (lockscreen-presses-lost-2026-11-19.md: three quick taps
 /// wedged the audio stack). The press then counts as a tap by its length, as before (minTalkMs 600).
 enum PTTTapGate {
     static let gateMs = 250.0
     static func begins(heldMs: Double, released: Bool) -> Bool { !released && heldMs >= gateMs }
-}
-
-/// AirPods stem presses (one press starts a talk, another finishes and sends it, and the double and
-/// triple taps do what they do elsewhere in the app). iOS gives them as remote commands: play, pause and
-/// togglePlayPause (one press), nextTrack (two), previousTrack (three). They are fed to the
-/// Bluetooth button's own engine as its main talk button: one press is its down (talk starts, as a
-/// hold) and the next one its up (finished and sent); two and three are that many quick presses, so
-/// they do whatever buttonmap.js assigns to the button's double and triple press.
-enum StemPress {
-    enum Gesture: String { case single, double, triple, other }
-    /// A toggled talk left open this long is no longer held: the left-open rule closes it kept,
-    /// unsent, with Put back and Delete (OwnMicPress.unheldGraceMs later). Below the 5 minute cap
-    /// that would send it.
-    static let capMs = 240_000.0
-    /// Spacing of the synthetic presses of a double or triple (the button's gap is 450 ms or more,
-    /// its debounce 40 ms).
-    static let stepMs = 90.0
-
-    static func gesture(_ cmd: String) -> Gesture {
-        switch cmd {
-        case "toggle", "play", "pause": return .single
-        case "next": return .double
-        case "previous": return .triple
-        default: return .other
-        }
-    }
-
-    /// The button events for a gesture: (down, ms after now). down: the toggle is open (talking).
-    static func events(_ g: Gesture, open: Bool) -> [(down: Bool, atMs: Double)] {
-        switch g {
-        case .single: return [(!open, 0)]
-        case .double, .triple:
-            let n = g == .double ? 2 : 3
-            var out: [(Bool, Double)] = []
-            var t = 0.0
-            if open { out.append((false, 0)); t = stepMs * 2 } // the talk ends first, then the quick presses (the button's after-release rule applies)
-            for _ in 0..<n { out.append((true, t)); out.append((false, t + stepMs)); t += stepMs * 2 }
-            return out
-        case .other: return []
-        }
-    }
-
-    /// Still counts as held for the left-open rule: no toggle open (the button says), or one open
-    /// under the cap.
-    static func held(open: Bool, sinceMs: Double?, nowMs: Double) -> Bool {
-        guard open, let s = sinceMs else { return true }
-        return nowMs - s < capMs
-    }
 }

@@ -19,7 +19,7 @@
 //  - the reply to an always-on press, away from the app: asked of the bridge by this app itself
 //    (PTTReplyPush.awaitOwn: no push, so no Push to Talk session that would end the mic).
 //
-// Trust (said in the handoff and the wiki): without a press, or a listening mode the owner turned on in
+// Trust (said in the handoff and the wiki): without a press, or a listening mode he turned on in
 // the page, VoiceCore's frames go nowhere: not to the page, not to the backlog, not to the bridge.
 //
 // Telemetry (client.log): standby-state {text, want, live, appState}, standby-meter (uptime,
@@ -333,7 +333,7 @@ final class OwnMicLink {
     /// ButtonLink's .begin (the page not alive). false: not handled here, the caller uses Push to
     /// Talk as before. true: this press is ours (refused, recorded, or handed to Push to Talk here).
     /// replyHeld: a reply was paused at this press's down (or before it); it keeps its place.
-    /// heldResumes: false when the owner had paused that reply themselves before the press: a talk that
+    /// heldResumes: false when he had paused that reply himself before the press: a talk that
     /// says nothing keeps it paused (rule G); true: the press paused it, nothing said resumes it.
     func begin(quiet q: Bool, t: Double, replyHeld: Bool = false, heldResumes: Bool = true, fromT from: Double? = nil) -> Bool {
         heldResumesNext = heldResumes

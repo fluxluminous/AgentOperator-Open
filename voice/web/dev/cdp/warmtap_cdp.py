@@ -1,5 +1,5 @@
 import asyncio, json, sys, httpx, websockets
-# A race: a (slow) tap while the detector is still warming up after a page
+# 2026-11-09 11:13 race: a (slow) tap while the detector is still warming up after a page
 # load must bring the mic on: no "stale start", no tap-no-reaction pipeline reset, no
 # hold-recorder stop. The detector library is delayed 6 s to stand in for the phone's
 # 7 to 16 s warm-up.

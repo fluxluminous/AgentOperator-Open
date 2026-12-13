@@ -55,7 +55,7 @@ await test("KNOWN_BUTTONS matches the app's ButtonProfiles table (ids, labels, n
 await test("knownButton: names by longest prefix, case ignored; PTT-1 is the BTECH, never a Pryme", () => {
   assert.equal(knownButton("PTT-1")?.id, "btech-bs-ptt");
   assert.equal(knownButton("ptt-1")?.label, "BTECH BS-PTT");
-  assert.equal(knownButton("PTT-Z")?.id, "pryme-z"); // the owner's BT-PTT-ZU ring
+  assert.equal(knownButton("PTT-Z")?.id, "pryme-z"); // his BT-PTT-ZU ring
   assert.equal(knownButton("PTT-U")?.id, "pryme-z");
   assert.equal(knownButton("PTT-M123")?.id, "pryme-smart");
   assert.equal(knownButton("PTT-Z01")?.id, "generic-ffe0");

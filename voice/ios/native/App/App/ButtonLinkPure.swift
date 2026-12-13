@@ -4,7 +4,7 @@
 //   each button's press and release look), each marked confirmed (a published source for this
 //   model or a sibling) or guessed. The Pryme BT-PTT-Z-SMART is in here.
 // - ButtonDecoder: notifications in, "button X down / up" out, per profile.
-// - ButtonLearner: "Learn a button". The user presses and releases one button a few times; from the
+// - ButtonLearner: "Learn a button". He presses and releases one button a few times; from the
 //   notify log it finds the characteristic and the two values that toggle (battery and other
 //   noise ignored) and returns a profile entry for it.
 // - ButtonRoute and ButtonNativePress: where a press goes (the page, or Apple Push to Talk when
@@ -29,7 +29,7 @@ struct ButtonDef: Codable, Equatable {
     var release: String? = nil
     /// Another characteristic than the profile's (a learned button can live elsewhere).
     var characteristic: String? = nil
-    /// "confirmed" (a published source), "guessed", or "learned" (seen on the user's device).
+    /// "confirmed" (a published source), "guessed", or "learned" (seen on his device).
     var confidence: String
 }
 
@@ -80,7 +80,7 @@ enum ButtonProfiles {
         return u
     }
 
-    /// Built in. Sources for each claim: the pryme-prep handoff.
+    /// Built in. Sources for each claim: the pryme-prep handoff (2026-11-11).
     static let builtinJSON = #"""
     [
       {"id": "pryme-smart", "label": "Pryme BT-PTT-Z-SMART", "names": ["PTT-M"],
@@ -94,18 +94,18 @@ enum ButtonProfiles {
                    "FCC XTS-SMART-PTT user manual: advertises as PTT-Mxxx",
                    "PTT 01 press / 00 release: sibling PTT-Z (rallytac/pub, TAK-XVoice, Sonoran docs)",
                    "channel bits 0x10 / 0x08: Zello partner bitmask",
-                   "tested on a real unit: big button 0x01, left 0x10, right 0x08; minus and plus are the phone's volume keys, never on FFE1",
-                   "tested on a real unit: every notification lands on a 390 ms grid (presses measure 0, 390 or 780 ms)"]},
+                   "owner's device, Nov 12 2026: big button 0x01, left 0x10, right 0x08 (his presses at 12:30 PM); minus and plus are the phone's volume keys, never on FFE1",
+                   "owner's device, Nov 12 2026: every notification lands on a 390 ms grid (presses measure 0, 390 or 780 ms)"]},
       {"id": "pryme-z", "label": "Pryme BT-PTT-Z / ZU / Super Mini / Ring", "names": ["PTT-Z", "PTT-U"],
        "service": "FFE0", "characteristic": "FFE1",
        "buttons": [{"key": "ptt", "label": "Talk", "main": true, "mask": 1, "confidence": "confirmed"}],
        "sources": ["Zello Android list.json (PTT-Z, PTT-U)", "rallytac/pub MyBleReader.java: 01 press, 00 release",
-                   "TAK-XVoice hardware notes for the Pryme BT-PTT-Z: services 1800, 1801, FFE0; FFE1 write+notify",
-                   "tested on a real unit: the BT-PTT-ZU ring advertises as PTT-Z, 01 press, 00 release"]},
+                   "TAK-XVoice docs/hardware/pryme-bt-ptt-z.md: services 1800, 1801, FFE0; FFE1 write+notify",
+                   "owner's device, Nov 16 2026: the BT-PTT-ZU ring advertises as PTT-Z, 01 press, 00 release"]},
       {"id": "btech-bs-ptt", "label": "BTECH BS-PTT", "names": ["PTT-1"],
        "service": "FFE0", "characteristic": "FFE1",
        "buttons": [{"key": "ptt", "label": "Talk", "main": true, "press": "0100", "release": "0000", "confidence": "confirmed"}],
-       "sources": ["tested on a real unit: advertises as PTT-1; services 180A, 180F, FFE0, F000FFC0 (TI OAD firmware update, never write), CCC0; FFE1 notify, 0100 press, 0000 release (reads 0000 idle); notifications on a 195 ms grid",
+       "sources": ["owner's device, Nov 16 2026: advertises as PTT-1; services 180A, 180F, FFE0, F000FFC0 (TI OAD firmware update, never write), CCC0; FFE1 notify, 0100 press, 0000 release (reads 0000 idle); notifications on a 195 ms grid",
                    "BTECH BS-PTT user manual (manualslib 3590711): the paired list shows PTT-1"]},
       {"id": "klein-blu-ptt", "label": "Klein Blu-PTT / B02PTT", "names": ["Blu-PTT", "B02PTT", "CODA"],
        "service": "89A8591D-BB19-485B-9F59-58492BC33E24", "characteristic": "894C8042-E841-461C-A5C9-5A73D25DB08E",
@@ -124,14 +124,14 @@ enum ButtonProfiles {
        "display": "A0A00002-6167-4F70-9E2D-506954696D65", "clock": "2A2B",
        "hint": "it runs stock InfiniTime: flash the Agent Operator firmware",
        "buttons": [{"key": "talk", "label": "Side button, or touch and hold the face", "main": true, "mask": 3, "confidence": "confirmed"}],
-       "sources": ["a custom InfiniTime build: mask bit 0x01 side button, 0x02 touch hold on the Agent face; either held is one talk",
+       "sources": ["our own InfiniTime fork (~/code/InfiniTime-AO, branch agent-operator): mask bit 0x01 side button, 0x02 touch hold on the Agent face; either held is one talk",
                    "stock InfiniTime advertises as InfiniTime (Pinetime-JF before 1.0)"]},
       {"id": "omi-cv1", "label": "Omi pendant", "names": ["Omi"],
        "service": "23BA7924-0000-1000-7450-346EAC492E92", "characteristic": "23BA7925-0000-1000-7450-346EAC492E92",
        "encoding": "omi", "audio": "19B10001-E8F2-537E-4F6C-D104768A1214", "haptic": "CAB1AB96-2EA5-4F4D-BB56-874B72CFC984",
        "buttons": [{"key": "ptt", "label": "Pendant button", "main": true, "confidence": "confirmed"}],
        "sources": ["BasedHardware/omi tag Omi_CV1_v3.0.24, omi/firmware/omi/src/lib/core/button.c: service 23BA7924, characteristic 23BA7925 read + notify, 8 bytes (int32 event, int32 0); 1 single tap, 2 double tap, 5 only right after a 1 or 2; no press-down; a 3 s hold powers off",
-                   "a custom Omi firmware: 6 down, 7 up on every edge, the second int32 a sequence from 1 on every notification; power off is a double tap then a third press held 3 s",
+                   "our firmware (branch ptt-button in ~/code/omi-firmware): 6 down, 7 up on every edge, the second int32 a sequence from 1 on every notification; power off is a double tap then a third press held 3 s",
                    "transport.c and config.h: audio 19B10001 notify, Opus 16 kHz mono 20 ms frames, a 3-byte header (uint16 packet id, uint8 fragment index)",
                    "haptic.c: CAB1AB96 write 1 = 100 ms, 2 = 300 ms, 3 = 500 ms"]},
       {"id": "generic-ffe0", "label": "Generic Zello button (PTT-Z01, YPC21)", "names": ["PTT-Z01"],
@@ -321,7 +321,7 @@ final class ButtonDecoder {
 ///    so it is ignored; a hold of 0.3 to 3 s sends nothing, a 3 s hold powers the pendant off: it
 ///    cannot hold to talk. Each 1 or 2 is played as quick presses (a down, then an up 60 ms later;
 ///    two for a double tap), so single and double presses do what the button map gives them.
-///  - A custom Omi firmware keeps those and adds 6 down and 7 up
+///  - Our firmware (our omi firmware fork, branch ptt-button) keeps those and adds 6 down and 7 up
 ///    on every edge, with a sequence number from 1 in the second int32. Then only 6 and 7 count
 ///    (the app counts presses itself, the same as every Bluetooth talk key), and a gap in the
 ///    sequence says events were lost: an up that never came is played before the next down, an
@@ -449,7 +449,7 @@ enum ButtonLearner {
     static let ignoredServices: Set<String> = ["180F", "180A", "1800", "1801", "180D"]
 
     /// The characteristic and the two values that toggled, or nil when no pair toggled at
-    /// least minCycles times. The user was asked to press and release one button `asked` times.
+    /// least minCycles times. He was asked to press and release one button `asked` times.
     static func learn(_ log: [NotifyRecord], asked: Int = 3, minCycles: Int? = nil) -> LearnResult? {
         let need = minCycles ?? max(2, asked - 1)
         var byChar: [String: (svc: String, values: [String])] = [:]
@@ -490,7 +490,7 @@ enum ButtonLearner {
             }
         }
         // Best: most toggles, then the most even counts (a heartbeat is uneven), then a release
-        // of all zeros, then the release is the value the log ends on (learning finishes with the
+        // of all zeros, then the release is the value the log ends on (he finishes with the
         // button up), then the value seen first is the press, then a quieter characteristic.
         let best = cands.sorted { l, r in
             if l.cycles != r.cycles { return l.cycles > r.cycles }
@@ -528,10 +528,10 @@ enum ButtonLearner {
 
 /// Must match voice/web/buttonmap.js (MIN_TALK_MS, HOLD_MS, GAP_MIN_MS).
 ///
-/// minTalkMs is 600, not 350 (the Pryme BT-PTT-Z-SMART): its notifications reach the
+/// minTalkMs is 600, not 350 (2026-11-12, his Pryme BT-PTT-Z-SMART): its notifications reach the
 /// phone only on a 390 ms grid, so a quick press measures 0 ms (down and up in one delivery) or
 /// 390 ms (across one), never its real length, and a real hold a multiple of 390. Every press and
-/// every gap in a test log was 0, 390 or 780 ms. At 350 a quick press read as a hold (a 0.39 s talk,
+/// every gap in his log was 0, 390 or 780 ms. At 350 a quick press read as a hold (a 0.39 s talk,
 /// and no double press ever selected); 600 sits between one step and two. A talk still records
 /// from the down, so it loses nothing.
 enum ButtonTiming {
@@ -541,7 +541,7 @@ enum ButtonTiming {
     /// Multi-press gap floor: one link step and a margin (a fast double press measures 390 ms).
     static let gapMinMs: Double = 450
     /// A side key's hold line and its down to down multi-press window (sidekeys.js SIDE_HOLD_MS,
-    /// SIDE_DOWN_GAP_MS; a Pryme PTT-MA28 ring): quick taps read 43, 430 or 821 ms
+    /// SIDE_DOWN_GAP_MS; his Pryme PTT-MA28 ring, 2026-11-21): quick taps read 43, 430 or 821 ms
     /// held, real holds 1212 ms or more, so 1000 splits them; a double press read 777 ms down to
     /// down (735 ms from the release, past the gap), separate taps 1123 ms or more: 950.
     static let sideHoldMs: Double = 1000
@@ -563,8 +563,8 @@ enum ButtonRoute: Equatable {
 }
 
 /// A Push to Talk capture a button began that brought nothing back is never dropped silently
-/// (in front with AirPods, one came back as pure silence, the next was deactivated
-/// mid-press). Pure silence is the -120 dB floor: not even room noise, a dead input.
+/// (2026-11-12: in front with AirPods, one came back as pure silence, the next was deactivated
+/// under his thumb). Pure silence is the -120 dB floor: not even room noise, a dead input.
 enum PTTCaptureCheck {
     static let floorDb = -119
     /// Why it is dead, in plain words, or nil (fine, not a button's, or a press it dropped).
@@ -577,14 +577,16 @@ enum PTTCaptureCheck {
     }
 }
 
-/// A talk press that failed while the button is still held: an obvious failure sound repeats for
-/// as long as the button is held, reusing the existing fail cue. The press's one fail cue (ButtonLink.fail: two vibrations 0.5 s
+/// A talk press that failed while the button is still held (the owner, 2026-11-28: [the owner's words, omitted]
+///
+///
+/// ). The press's one fail cue (ButtonLink.fail: two vibrations 0.5 s
 /// apart, the btn_nothing thud away from the app) plays again every everyMs while the talk key
 /// stays down. It stops at the release, the moment a recording really starts again, a new talk,
 /// and at the cap (a lost release never buzzes on). Never for a press that records, a muted press
-/// (its own taps say why), an interruption (a call or Siri has the audio) or an AirPods stem
-/// toggle (nothing is held). A hand-over that recovers inside PTTPress.handOverWaitMs never
-/// comes here: it is not a failure. Clock-free: times in ms from the caller.
+/// (its own taps say why) or an interruption (a call or Siri has the audio). A hand-over that
+/// recovers inside PTTPress.handOverWaitMs never comes here: it is not a failure. Clock-free:
+/// times in ms from the caller.
 struct DeadPressRepeat: Equatable {
     /// The cue is about 0.9 s (vibrations at 0 and 0.5 s, each about 0.4 s; the thud 80 ms), then
     /// a 0.3 s gap: the next one never overlaps it.
@@ -595,9 +597,9 @@ struct DeadPressRepeat: Equatable {
     private(set) var count = 0 // cues played again (the first one is fail()'s)
     var on: Bool { since != nil }
 
-    /// A failure now repeats: the talk key is held, not a stem toggle, not muted, not interrupted.
-    static func wanted(held: Bool, stem: Bool, reason: String) -> Bool {
-        held && !stem && reason != "muted" && reason != "interrupted"
+    /// A failure now repeats: the talk key is held, not muted, not interrupted.
+    static func wanted(held: Bool, reason: String) -> Bool {
+        held && reason != "muted" && reason != "interrupted"
     }
 
     /// The failure's own cue just played. false: already repeating.
@@ -636,7 +638,7 @@ struct DeadPressRepeat: Equatable {
 /// with none it goes when the window closes. A tap starting inside the window holds it until its
 /// taps decide (at most extendMs more). The recording may finish (Push to Talk ends a moment
 /// after the release) before or after the verdict: whichever comes second releases it.
-/// A slipped finger (a BTECH button released for 51 ms and pressed again, one thought
+/// A slipped finger (2026-11-22, his BTECH at 7:17 PM: released 51 ms, pressed again, one thought
 /// sent as three messages): the first press inside the window held past the tap line is "join".
 /// The held recording is never released on its own: it is carried (or owed, while it has not
 /// finished) into the next recording, which goes in front of it as one message (takeCarried),
@@ -752,10 +754,10 @@ struct HoldBackGate: Equatable {
     }
 
     /// A recording the gate would take (`takes`) ended without being kept: thrown away (no
-    /// voice, too short, cancelled) or left open. Nothing of it waits (once a
+    /// voice, too short, cancelled) or left open. Nothing of it waits (2026-11-22, 11:11 PM: a
     /// voiceless first press was discarded, the slipped finger after it joined it as "owed", and
     /// the real message then paid that debt and sat carried for a recording that never came,
-    /// sent only when the app was opened 7 minutes later). Owed to a join: the join owes one less.
+    /// sent only when he opened the app 7 minutes later). Owed to a join: the join owes one less.
     /// The window's own: the window closes, so a tap or a slipped finger after it decides
     /// nothing and the next talk is a message of its own.
     mutating func dropped(at t: Double) {
@@ -780,6 +782,85 @@ struct HoldBackGate: Equatable {
         let v = verdict ?? .send
         clearWindow()
         return .release(uid: id, v)
+    }
+}
+
+/// A long talk let go by accident (the owner, 2026-11-30, driving; the page's holdback.js
+/// SLIP_LONG_HOLD_MS): a talk of longMs or more (counted from the first press of a continued
+/// slip) gets a window of at least the slip window after its release, whatever the hold-back
+/// (0 included), so a press held again inside it continues the same message (afterJoin). The page's
+/// hidden setting slipWindowSec (setMap) sets it; 0 turns it off. Shorter talks: the hold-back as before.
+enum HoldSlip {
+    static let longMs: Double = 3000
+    static let defaultMs: Double = 500 // a slip is caught quickly in practice
+    static let maxMs: Double = 2000
+
+    /// Milliseconds from the page's slipWindowSec (nil, or not a number: the default).
+    static func windowMs(sec: Double?) -> Double {
+        guard let s = sec, s.isFinite else { return defaultMs }
+        return min(maxMs, max(0, (s * 10).rounded() / 10 * 1000))
+    }
+
+    static func long(heldMs: Double, slipMs: Double) -> Bool { slipMs > 0 && heldMs >= longMs }
+
+    /// The window after a talk's release: the hold-back, at least the slip window for a long talk.
+    static func releaseWindowMs(heldMs: Double, holdBackMs: Double, slipMs: Double) -> Double {
+        let hb = max(0, holdBackMs)
+        return long(heldMs: heldMs, slipMs: slipMs) ? max(hb, slipMs) : hb
+    }
+}
+
+/// A long talk's end cue (listen_stop), held for its slip window (the page's endCueOnSettle):
+/// it plays when the window lets the message go, or once taps decide it; never for a press held
+/// again that continues it. A press beginning inside the window holds it until that press is
+/// decided (at most HoldBackGate.extendMs). Clock-free: times in ms from the caller.
+struct SlipCue: Equatable {
+    private(set) var until: Double?     // pending: plays at this time (nil: nothing pending)
+    private(set) var pressAt: Double?   // a press began inside the window: wait for its verdict
+
+    var pending: Bool { until != nil }
+
+    /// When `tick` must run, or nil.
+    var deadline: Double? {
+        guard let u = until else { return nil }
+        if let p = pressAt { return max(u, p + HoldBackGate.extendMs) }
+        return u
+    }
+
+    /// A long talk was released: its cue waits ms. An older one still pending plays now (true).
+    mutating func arm(at t: Double, ms: Double) -> Bool {
+        let older = until != nil
+        until = t + ms
+        pressAt = nil
+        return older
+    }
+
+    /// A press began inside the window (afterTap): the cue waits for what it turns out to be.
+    mutating func press(at t: Double) {
+        guard until != nil, pressAt == nil else { return }
+        pressAt = t
+    }
+
+    /// The press held again: the same message goes on; this cue never plays.
+    mutating func join() { until = nil; pressAt = nil }
+
+    /// Decided (taps, a new talk, a side key) or dropped: true when the cue plays now.
+    mutating func flush() -> Bool {
+        let had = until != nil
+        until = nil
+        pressAt = nil
+        return had
+    }
+
+    /// Cancelled: nothing plays (the cancel cue says it).
+    mutating func drop() { until = nil; pressAt = nil }
+
+    /// At the deadline: true when the cue plays now.
+    mutating func tick(at t: Double) -> Bool {
+        guard let d = deadline, t >= d else { return false }
+        until = nil
+        pressAt = nil
+        return true
     }
 }
 
@@ -834,7 +915,7 @@ struct PressGrammar: Equatable {
     struct Timing: Equatable {
         var holdMs: Double = ButtonTiming.minTalkMs // 600: the same line as "a talk under it was a press"
         var gapMs: Double = ButtonTiming.gapMinMs
-        /// 0: every down counts. It was 20 (a contact blip), but on a Pryme a quick press often
+        /// 0: every down counts. It was 20 (a contact blip), but on his Pryme a quick press often
         /// arrives as down and up in the same delivery (0 to 4 ms apart): a real press. A bounce
         /// (up then down within 40 ms) is still merged by ButtonLinkEngine.debounceMs.
         var minPressMs: Double = 0
@@ -924,7 +1005,7 @@ struct PressGrammar: Equatable {
 
 /// Where a capture that begins now goes (ButtonLink .begin). A press count's pin (the runner's
 /// .preview at a down) counts only for the capture that begins at that same down; any later hold
-/// goes to the page's talk target, the session on screen. Without this, three presses the
+/// goes to the page's talk target, the session on screen. The owner, 2026-11-22: three presses the
 /// page decided (pin 2) left pin 1 previewed from the third down, and every later background
 /// hold went to pin 1 (the operator), not the session on screen.
 struct TalkTargetKeeper {
@@ -1010,9 +1091,9 @@ enum ButtonTones {
     static let noSuchAgent: [(Double, Double)] = [(392, 160), (0, 60), (262, 300)]
 }
 
-// MARK: - side keys (Left and Right on a Pryme; any button whose hold does not talk)
+// MARK: - side keys (Left and Right on his Pryme; any button whose hold does not talk)
 
-/// Left and Right get their own single, double, triple and more presses and a
+/// The owner, 2026-11-19: Left and Right get their own single, double, triple and more presses and a
 /// hold, from the one action list. While a reply speaks Left / Right skip a sentence back / on,
 /// and holding them steps the speed by 0.5x for the rest of that reply. The same rules as
 /// voice/web/sidekeys.js (the page does them while it is awake; these with the page frozen).
@@ -1031,14 +1112,14 @@ enum SideKeys {
     }
 
     /// Where a skip goes in a reply: an index, or nil (forward past the last: the reply ends).
-    /// Back is always the sentence before, however far into this one; at
+    /// Back is always the sentence before, however far into this one (the owner, 2026-11-21); at
     /// the first sentence, the first again.
     static func skipTarget(_ dir: Int, index: Int, count: Int) -> Int? {
         if dir > 0 { return index + 1 < count ? index + 1 : nil }
         return max(0, index - 1)
     }
 
-    /// "left" or "right" (a Pryme's Left and Right, by their label, else the channel keys), or
+    /// "left" or "right" (his Pryme's Left and Right, by their label, else the channel keys), or
     /// nil (the same as buttonmap.js sideRole).
     static func role(key: String, label: String?) -> String? {
         let l = (label ?? "").lowercased()
@@ -1047,15 +1128,16 @@ enum SideKeys {
     }
 
     /// A single press of Left or Right while a reply speaks or is paused in place: a sentence back
-    /// (Left, playPrev) or on (Right, playNext), whatever is saved for the plain press (a press while
-    /// a reply speaks is about that reply, even when the map has Previous / Next pinned agent).
+    /// (Left, playPrev) or on (Right, playNext), whatever is saved for the plain press (the owner,
+    /// 2026-11-21: [the owner's words, omitted]; his map had Previous / Next pinned agent).
     /// nil: the saved press runs. The same as sidekeys.js speakingPress.
     static func speakingPress(role: String?, speaking: Bool) -> String? {
         guard speaking else { return nil }
         return role == "left" ? "playPrev" : role == "right" ? "playNext" : nil
     }
 
-    /// While the talk key is held (Left sends quietly, Right cancels), whatever the keys' own gestures are.
+    /// While the talk key is held (the owner, 2026-11-19: [the owner's words, omitted]
+    /// ), whatever the keys' own gestures are.
     static func overTalk(_ role: String?) -> String? { role == "left" ? "sendQuiet" : role == "right" ? "cancel" : nil }
 
     /// A talk key's up this close (ms) to a side key's down is that key's (one button at a time):
@@ -1065,8 +1147,8 @@ enum SideKeys {
     /// Any count from a double press up does something: a single press then waits out the gap.
     static func waitsForMore(_ s: ButtonSlotsLike) -> Bool { (2...10).contains { s.sideCount($0) != nil } }
 
-    /// A message back or on (a double press of Left / Right skips to the next or previous
-    /// message): by reply, never by sentence.
+    /// A message back or on (the owner, 2026-11-21: a double press of Left / Right [the owner's words, omitted]
+    /// ): by reply, never by sentence.
     static let messageActions: Set<String> = ["msgPrev", "msgNext"]
     private static let playbackSingles: Set<String> = ["playPrev", "playNext", "msgPrev", "msgNext"]
 
@@ -1083,8 +1165,8 @@ enum SideKeys {
 }
 
 /// Left and Right together, the page frozen (the same rule as buttonmap.js onButton, CHORD_MS):
-/// two side keys of one device down within `ms` of each other are a chord. On a Pryme
-/// both downs 0 to 2 ms apart, then the first key's bit drops about 40 ms
+/// two side keys of one device down within `ms` of each other are a chord. His Pryme
+/// (2026-11-19 8:22 PM): both downs 0 to 2 ms apart, then the first key's bit drops about 40 ms
 /// later while both are held (the device's own debounce), a phantom up. Neither key's own gesture
 /// runs, nor any up of a chord key. A lone side key whose release comes sooner than `ms` after
 /// its down waits out the rest (at most `ms`), so a second key can still make the chord.

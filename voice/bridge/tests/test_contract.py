@@ -1,4 +1,4 @@
-"""Web-to-bridge contract checks (integration pass)."""
+"""Web-to-bridge contract checks (integration pass, 2026-11-08)."""
 
 import asyncio
 import os

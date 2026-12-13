@@ -1,8 +1,9 @@
 // Run: node web/tests/remotehold.test.mjs
-// The remote button and the screen's mic button hold ONE talk (holdpointers.js).
-// Holding the remote, then pressing the screen button and releasing the remote acts like a
-// two-finger transfer in the app; an action taken on the screen button is the one taken, and
-// the remote's later release does nothing.
+// The remote button and the screen's mic button hold ONE talk (holdpointers.js, 2026-11-12).
+// Casey: [the owner's words, omitted]
+//
+// , and [the owner's words, omitted]
+// .
 //
 // Exact timelines (ms; the Pryme reports on a 390 ms grid) through the same pure pieces app.js
 // runs: holdDown / holdMove / letGo (holdpointers.js), swipeGesture (micstart.js) and the remote's

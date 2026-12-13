@@ -1,6 +1,7 @@
-// Headless check: muted, the mic and mute buttons are one surface (mutehold.js: merged
-// with the mic button into one big surface; press and hold to unmute, and holding on past the
-// unmute starts listening). Real touch input through CDP at phone width, fake media devices, mock bridge:
+// Headless check: muted, the mic and mute buttons are one surface (mutehold.js; Casey 2026-11-23:
+// "it merges into one single button with the mic button ... one big surface to press and hold to
+// unmute, and ... if you press and hold to unmute and then keep holding past the unmute, it should
+// be listening"). Real touch input through CDP at phone width, fake media devices, mock bridge:
 //   1  muted: no mic button, the red mute button is the whole row
 //   2  a hold shorter than 1 s does nothing (still muted, the hint shows, no talk)
 //   3  a hold to 1 s, let go within the grace: unmuted only (no listening sound, nothing sent),
@@ -11,9 +12,7 @@
 //   6  a hold that MUTES, held on: mutes only (no talk)
 // Muted Chrome, mock server. Needs Chrome and node 22.
 //   node web/tests/mutetalk.check.mjs
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -31,7 +30,7 @@ const GRACE = 300; // MUTE_TALK_GRACE_MS
 const PORT = await freePort();
 const DBG = await freePort();
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "mt-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("mt")}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required",
   "--window-size=393,852", "--no-first-run", "about:blank"], { stdio: "ignore" });
 process.on("exit", () => { try { mock.kill(); } catch {} try { chrome.kill(); } catch {} });

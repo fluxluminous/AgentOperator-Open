@@ -1,6 +1,6 @@
 // ActionSlots.swift: the Action button's press cycle, the app side (2026-11-11).
 //
-// ActionSlotsPure.swift decides (SlotCycle: presses before the owner speaks choose, a press after the owner
+// ActionSlotsPure.swift decides (SlotCycle: presses before he speaks choose, a press after he
 // has spoken sends); this file does: the slot list the page sends (kept in UserDefaults, so a
 // locked press with the page frozen has it), each slot resolved at the press, the cycle's
 // effects on ActionTalk (drop, select, send, cancel, run), the settle timer of an action slot,
@@ -64,7 +64,7 @@ final class ActionWords {
         for k in kinds where !k.word.isEmpty && clip(k) == nil && !fetching.contains(k.rawValue) {
             fetching.insert(k.rawValue)
             let url = file(k)
-            PTTHTTP.tts(base: base, text: "\(k.word).", voice: nil, speed: nil) { data in
+            PTTHTTP.tts(base: base, text: "\(k.word).", voice: nil, speed: nil, path: "native-slot-word") { data in
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
                         self.fetching.remove(k.rawValue)
@@ -177,7 +177,7 @@ extension ActionTalk {
 
     /// An agent slot starts listening. Mic starts are serialized: a press that comes while the
     /// previous slot's microphone is still starting waits for it (that start then ends at once,
-    /// dropped), and is skipped itself when the owner has pressed on meanwhile.
+    /// dropped), and is skipped itself when he has pressed on meanwhile.
     private func listen(to s: ActionSlot, via: String, gen: Int) async -> ActionOutcome {
         let prev = beginTask
         let t = Task { @MainActor [weak self] () -> ActionOutcome in

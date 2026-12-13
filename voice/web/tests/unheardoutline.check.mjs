@@ -1,13 +1,12 @@
-// Headless check: a reply the owner has not heard carries a thin static outline (class "unheard",
+// Headless check: a reply he has not heard carries a thin static outline (class "unheard",
 // driven by the persisted heard record in app.js: played to the end, nothing else). A heard reply has none, playing the
 // unheard one to the end removes it, the outline never changes layout, and the state comes
 // back the same after the transcript is rebuilt and after a page reload. Real taps (CDP
 // input), audio muted. Needs Chrome and node 22.
 //   node web/tests/unheardoutline.check.mjs     (W=1280 H=800 for desktop; SHOTS=/dir saves screenshots)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -26,7 +25,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "uo-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("uo")}`,
   "--mute-audio", "--autoplay-policy=no-user-gesture-required", `--window-size=${W},${H}`, "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
 process.on("exit", cleanup);
@@ -62,22 +61,22 @@ const shot = async (name) => {
   writeFileSync(join(process.env.SHOTS, `${TAG}-${name}.png`), Buffer.from(s.result.data, "base64"));
 };
 
-const ATLAS = "55555555-aaaa-4bbb-8ccc-000000000005";
-const HEARD = "The build finished in fifty eight seconds this morning.";
-const UNHEARD = "The tests took seven minutes and twelve seconds, a bit faster than yesterday.";
+const HEALTH = "55555555-aaaa-4bbb-8ccc-000000000005";
+const HEARD = "Your resting heart rate dropped to fifty eight this morning.";
+const UNHEARD = "Sleep was seven hours and twelve minutes, a bit better than yesterday.";
 
 async function open() {
   await cdp("Page.navigate", { url: `http://127.0.0.1:${PORT}/?mock=1&quiet=1` });
   await sleep(2500);
-  await ev(`(__fv.selectSession(${JSON.stringify(ATLAS)}), true)`);
+  await ev(`(__fv.selectSession(${JSON.stringify(HEALTH)}), true)`);
   await sleep(1500);
 }
 /** Rebuild the two replies from scratch, the way a transcript load does (no in-memory flags survive). */
 const build = () => ev(`(() => { __fv.state.talkMuted = false;
   document.querySelectorAll("#uoA, #uoB, .uo-user").forEach((e) => e.remove());
-  __fv.addMessage("user", "What did you find and what are the sources?", Date.now()).classList.add("uo-user");
+  __fv.addMessage("user", "How did I sleep and what is my heart rate?", Date.now()).classList.add("uo-user");
   __fv.addMessage("assistant", ${JSON.stringify(HEARD)}, Date.now()).id = "uoA";
-  __fv.addMessage("user", "And the tests?", Date.now()).classList.add("uo-user");
+  __fv.addMessage("user", "And the sleep?", Date.now()).classList.add("uo-user");
   __fv.addMessage("assistant", ${JSON.stringify(UNHEARD)}, Date.now()).id = "uoB";
   __fv.refreshUnread("load");
   const t = document.getElementById("transcript"); t.scrollTop = t.scrollHeight; return true; })()`);

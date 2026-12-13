@@ -132,3 +132,39 @@ def test_real_fleet_tools_load_through_the_shim():
     res = json.loads(out.stdout.strip().splitlines()[-1])
     assert res["ok"], res
     assert res["tools"] >= 10
+
+
+def test_a_stuck_tool_does_not_block_the_next_call(tmp_path):
+    """goldmac, Dec 9 2026: publish_file waited on a macOS iCloud Drive dialog, and since
+    FastMCP runs a plain function inline on the event loop, every later fleet tool of that
+    session hung too (message_session three times). Each call now runs on its own thread."""
+    gate = tmp_path / "release"
+
+    async def steps(s, src, d, seen, init):
+        src.write_text(textwrap.dedent(f"""
+            import time
+            from pathlib import Path
+            def build_mcp():
+                from mcp.server.fastmcp import FastMCP
+                m = FastMCP("fleet")
+                @m.tool()
+                def stall() -> str:
+                    end = time.time() + 60
+                    while not Path({str(gate)!r}).exists() and time.time() < end:
+                        time.sleep(0.05)
+                    return "released"
+                @m.tool()
+                def ping() -> str:
+                    return "pong"
+                return m
+        """))
+        stuck = asyncio.ensure_future(s.call_tool("stall", {}))
+        await asyncio.sleep(0.3)
+        assert not stuck.done()
+        t0 = asyncio.get_running_loop().time()
+        assert text(await asyncio.wait_for(s.call_tool("ping", {}), 20)) == "pong"
+        assert asyncio.get_running_loop().time() - t0 < 10
+        assert not stuck.done()  # still waiting, on its own thread
+        gate.write_text("go")
+        assert text(await asyncio.wait_for(stuck, 20)) == "released"
+    run(tmp_path, steps)

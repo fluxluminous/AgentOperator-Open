@@ -10,18 +10,18 @@ BUILD="$IOS/build"
 WS="$IOS/native/App/App.xcworkspace"
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
-# Never touch the owner's keychain: if a build ever fetches a package over https, git stays
-# anonymous (no osxkeychain credential helper, no prompt). See LESSONS 2026-11-11 keychain.
-export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/usr/bin/true
-export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0=
+# Never touch the owner's keychain or raise any dialog: git pods come from SSH-fetched mirrors,
+# git and SwiftPM cannot prompt. See scripts/noprompt.sh and LESSONS 2026-11-30.
+. "$(dirname "$0")/noprompt.sh"
 mode="${1:-device}"
 
 cd "$IOS"
 [ -d node_modules/@capacitor/ios ] || npm ci --no-audit --no-fund
 # Idempotent: applies voice/config/site.json (team, bundle id, bridge URL) and repairs the project.
 python3 scripts/patch-native.py --no-icon >/dev/null
+ao_pod_mirrors "$IOS"
 scripts/fetch-iroh.sh                # iroh's Swift binding for the link (pinned, checksummed; a no-op once fetched)
-npx cap sync ios >/dev/null          # www/, capacitor.config.json, pod install (plugins build from node_modules)
+npx cap sync ios >/dev/null; ao_no_swiftpm "$IOS"  # www/, capacitor.config.json, pod install (plugins build from node_modules)
 # The Apple Watch app (target AgentOperatorWatch, voice/ios/watch). Embedded in App.app only
 # with AO_WATCH=1 or site.json "ios": {"watch": true}: device signing needs a registered watch.
 watch_embed=""
@@ -45,12 +45,12 @@ for rt,devs in sorted(d.items(), reverse=True):
         for x in devs:
             if x["name"].startswith("iPhone"): print(x["udid"]); sys.exit()
 ')"
-        xcodebuild -workspace "$WS" -scheme App -configuration Debug \
+        xcodebuild "${NOPROMPT_XCODE[@]}" -workspace "$WS" -scheme App -configuration Debug \
             -destination "platform=iOS Simulator,id=$dest" -derivedDataPath "$BUILD/sim" -quiet build
         echo "build: simulator app at $BUILD/sim/Build/Products/Debug-iphonesimulator/App.app"
         ;;
     device|--device)
-        xcodebuild -workspace "$WS" -scheme App -configuration Release \
+        xcodebuild "${NOPROMPT_XCODE[@]}" -workspace "$WS" -scheme App -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath "$BUILD/dd" \
             -allowProvisioningUpdates -quiet build
         echo "build: device app at $BUILD/dd/Build/Products/Release-iphoneos/App.app"

@@ -1,14 +1,13 @@
-// Headless check: the caught-up marker.
-// Unheard replies from before the user's last message are not spoken; newer ones are. Skipped
+// Headless check: the caught-up marker (Casey, 2026-11-10).
+// Unheard replies from before his last message are not spoken; newer ones are. Skipped
 // replies simply stay silent. The marker survives a reload and is derived from the
 // transcript when storage is missing. An old "[Catch me up] ..." message (the removed
 // feature) renders as an ordinary You bubble.
 // Needs Chrome and node 22; starts the mock server itself.
 //   node web/tests/marker.check.mjs
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,7 +23,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "as-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("as")}`,
   "--autoplay-policy=no-user-gesture-required", "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
 process.on("exit", cleanup);
@@ -64,7 +63,7 @@ const SID = "11111111-aaaa-4bbb-8ccc-000000000001";
 const tts = async () => (await (await fetch(`${BASE}/mock/tts-log`)).json()).map((x) => x.text);
 await ev(`(__fv.selectSession(${JSON.stringify(SID)}), true)`);
 await sleep(1500);
-// Talk-back on, the user is here; receipts are faked so the test controls arrival times.
+// Talk-back on, he is here; receipts are faked so the test controls arrival times.
 await ev(`(() => { window.__rec = [];
   const f = window.fetch;
   window.fetch = (u, x) => {
@@ -77,7 +76,7 @@ await ev(`(() => { window.__rec = [];
 const settle = async (n0, want) => { for (let i = 0; i < 40; i++) { await sleep(250); if ((await tts()).length - n0 >= want && !(await ev(`__fv.queue.isActive`))) break; } await sleep(500); };
 const mk = (id, agoS, text) => `{ turn_id: '${id}', sentences: 1, texts: ['${text}'], heard: 0, muted: false, ended: true, ts: Date.now() / 1000 - 1, t0: Date.now() / 1000 - ${agoS} }`;
 
-// The user sent a message 60 s ago; one unheard reply came 10 s ago (after it): spoken.
+// He sent a message 60 s ago; one unheard reply came 10 s ago (after it): spoken.
 await ev(`(__fv.noteSent(${JSON.stringify(SID)}, Date.now() - 60000), true)`);
 await ev(`(window.__rec = [${mk("n1", 10, "Newer reply one.")}], document.querySelectorAll('#transcript .msg').forEach((m) => m.remove()), true)`);
 let n0 = (await tts()).length;
@@ -86,7 +85,7 @@ await settle(n0, 2);
 let got = (await tts()).slice(n0);
 check("newer unheard reply is spoken", got.includes("Newer reply one."), JSON.stringify(got));
 
-// An unheard reply from before the user's last message (5 min ago) and a newer one (5 s ago).
+// An unheard reply from before his last message (5 min ago) and a newer one (5 s ago).
 await ev(`(window.__rec = [${mk("o1", 300, "Older reply skipped.")}, ${mk("n2", 5, "Newer reply two.")}], true)`);
 n0 = (await tts()).length;
 await ev(`(__fv.checkUnheard('test'), true)`);
@@ -103,7 +102,7 @@ await settle(n0, 1);
 got = (await tts()).slice(n0);
 check("older reply stays silent on the next check too", !got.includes("Older reply skipped."), JSON.stringify(got));
 
-// Per session: the same receipts in another session with no message from the user are spoken.
+// Per session: the same receipts in another session with no message from him are spoken.
 const OTHER = "22222222-aaaa-4bbb-8ccc-000000000002";
 check("marker is per session", (await ev(`__fv.readStore.sentAt(${JSON.stringify(OTHER)})`)) < (await ev(`__fv.readStore.sentAt(${JSON.stringify(SID)})`)) || (await ev(`__fv.readStore.autoSpeakable(${JSON.stringify(OTHER)}, Date.now() - 300000)`)) === true);
 
@@ -112,7 +111,7 @@ await ev(`(__fv.addMessage('user', '[Catch me up] I did not hear your recent rep
 check("old [Catch me up] message renders as a You bubble", (await ev(`(() => { const u = [...document.querySelectorAll('#transcript .msg.user')].pop(); return !!u && u.textContent.includes('[Catch me up]'); })()`)) === true);
 check("no catchup-row is produced", (await ev(`document.querySelectorAll('#transcript .catchup-row').length`)) === 0);
 
-// The user sends a message now (it lands in the mock transcript), then reload: the marker persists.
+// He sends a message now (it lands in the mock transcript), then reload: the marker persists.
 await ev(`(__fv.addMessage('user', 'Quick check.', null), __fv.sendText('Quick check.'), true)`);
 await sleep(1500);
 const marker = await ev(`__fv.readStore.sentAt(${JSON.stringify(SID)})`);

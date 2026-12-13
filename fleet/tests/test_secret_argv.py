@@ -86,6 +86,11 @@ def fl(tmp_path, monkeypatch):
     monkeypatch.setattr(fleet, "_session_owners", lambda: {})
     rec = Rec(stdout="%7")
     monkeypatch.setattr(subprocess, "run", rec.run)  # Popen stays real: REAL_RUN needs it
+
+    def tmux_job(cmd, timeout, tmux=None):  # the login check's detached tmux job
+        rec.calls.append({"argv": [fleet.TMUX, "run-shell", "-b", cmd], "input": None, "env": None})
+        return rec.stdout
+    monkeypatch.setattr(fleet, "_tmux_job_output", tmux_job)
     fleet._rec = rec
     return fleet
 
@@ -148,16 +153,6 @@ def test_adopt_launch_is_clean(fl, monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(fl, "_wait_session_start", lambda *a, **k: "sid-new")
     fl.cmd_adopt(["sid-closed", "adoptee"])
     assert "adopted" in capsys.readouterr().out
-    fl._rec.assert_clean()
-
-
-def test_failover_launch_is_clean(fl, monkeypatch, tmp_path):
-    fl.PERSONAS.write_text(json.dumps({"sid-a": {"name": "a", "pane": "%1",
-                                                 "cwd": str(tmp_path)}}))
-    monkeypatch.setattr(fl, "_resolve", lambda ref: "sid-a")
-    monkeypatch.setattr(fl, "_load_sessions", lambda: {})
-    res = fl._failover("a")
-    assert res.get("created") == "a-codex", res
     fl._rec.assert_clean()
 
 

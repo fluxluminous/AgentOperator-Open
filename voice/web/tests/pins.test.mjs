@@ -1,5 +1,5 @@
 // Run: node web/tests/pins.test.mjs
-// Pinned agents: on top in the owner's order, survive a new session id, persist and sync.
+// Pinned agents: on top in his order, survive a new session id, persist and sync.
 import assert from "node:assert/strict";
 import { sortSessions } from "../roster.js";
 import { applyPins, pinMap, pinIndexOf, addPin, removePin, movePin, refreshPins, resolvePins, dirKey, MAX_PINS, isOperatorRow, operatorFirstPin, pinnedAgents, dropPos, dropPin, pinNumbers } from "../pins.js";
@@ -12,7 +12,7 @@ function test(name, fn) {
   console.log(`ok - ${name}`);
 }
 const now = 1_000_000_000;
-const row = (id, name, extra = {}) => ({ session_id: id, name, machine: "studiomac", cwd: `/h/code/${name}`, live: true, state: "idle", last_active: now, ...extra });
+const row = (id, name, extra = {}) => ({ session_id: id, name, machine: "redmac", cwd: `/h/code/${name}`, live: true, state: "idle", last_active: now, ...extra });
 const S = [
   row("1", "Zed", { last_active: now - 60_000 }),
   row("2", "alpha", { state: "blocked", last_active: now - 3_600_000, persona: "alpha" }),
@@ -55,7 +55,7 @@ test("reorder: move up and down, ends stay put, hidden pins are stepped over", (
   pins = movePin(pins, 2, +1); // bottom cannot go lower
   assert.equal(ids(applyPins(S, pins)).slice(0, 3), "315");
   // A pin whose agent is not listed keeps its slot; moves step over it.
-  const ghost = { persona: "gone", dir: "studiomac:/h/code/Gone", name: "Gone" };
+  const ghost = { persona: "gone", dir: "redmac:/h/code/Gone", name: "Gone" };
   const withGhost = [pins[0], ghost, pins[1], pins[2]];
   const shown = new Set(pinMap(S, withGhost).values());
   const moved = movePin(withGhost, 2, -1, shown);
@@ -70,10 +70,10 @@ test("identity: a new session id for the same persona stays pinned (and in its s
 
 test("identity: no persona falls back to machine plus project dir", () => {
   const pins = addPin([], by("4"), S);
-  assert.equal(pins[0].dir, "studiomac:/h/code/Bee");
+  assert.equal(pins[0].dir, "redmac:/h/code/Bee");
   const restarted = S.map((s) => (s.session_id === "4" ? { ...s, session_id: "4b" } : s));
   assert.equal(applyPins(restarted, pins)[0].session_id, "4b");
-  const otherMac = S.map((s) => (s.session_id === "4" ? { ...s, session_id: "4c", machine: "kitchenmac" } : s));
+  const otherMac = S.map((s) => (s.session_id === "4" ? { ...s, session_id: "4c", machine: "graymac" } : s));
   assert.notEqual(applyPins(otherMac, pins)[0].session_id, "4c");
 });
 
@@ -99,9 +99,9 @@ test("refresh: a dir pin learns the persona; a persona pin follows a failover", 
   const r1 = refreshPins(p0, S.map((s) => (s.session_id === "1" ? { ...s, persona: "zedbot" } : s)));
   assert.equal(r1.changed, true);
   assert.equal(r1.pins[0].persona, "zedbot");
-  const moved = S.map((s) => (s.session_id === "1" ? { ...s, session_id: "1x", persona: "zedbot", machine: "kitchenmac" } : s));
+  const moved = S.map((s) => (s.session_id === "1" ? { ...s, session_id: "1x", persona: "zedbot", machine: "graymac" } : s));
   const r2 = refreshPins(r1.pins, moved);
-  assert.equal(r2.pins[0].dir, "kitchenmac:/h/code/Zed");
+  assert.equal(r2.pins[0].dir, "graymac:/h/code/Zed");
   assert.equal(refreshPins(r2.pins, moved).changed, false);
 });
 
@@ -129,8 +129,8 @@ test("limits and odd rows", () => {
 });
 
 test("voice: pin <name>, unpin <name>", () => {
-  assert.deepEqual(parseVoiceCommand("pin writerbot"), { kind: "pin", name: "writerbot", on: true });
-  assert.deepEqual(parseVoiceCommand("Pin AtlasBot to the top."), { kind: "pin", name: "atlasbot", on: true });
+  assert.deepEqual(parseVoiceCommand("pin sproutbot"), { kind: "pin", name: "sproutbot", on: true });
+  assert.deepEqual(parseVoiceCommand("Pin FitBot to the top."), { kind: "pin", name: "fitbot", on: true });
   assert.deepEqual(parseVoiceCommand("okay unpin the operator"), { kind: "pin", name: "operator", on: false });
   assert.equal(parseVoiceCommand("pin it"), null);
   assert.equal(parseVoiceCommand("pin the version of react to eighteen please"), null);
@@ -142,11 +142,11 @@ test("operator by role: persona or its home folder, never its display name", () 
   assert.equal(isOperatorRow(opRow), true);
   assert.equal(isOperatorRow({ ...opRow, name: "Ops HQ" }), true, "renamed: still the operator");
   assert.equal(isOperatorRow(row("x", "Agent Operator")), false, "the name alone is not the role");
-  assert.equal(isOperatorRow({ session_id: "y", cwd: "/home/robin/.agentoperator/operator/" }), true, "another user's operator");
+  assert.equal(isOperatorRow({ session_id: "y", cwd: "/home/ann/.agentoperator/operator/" }), true, "another user's operator");
 });
 test("never set: the operator is pinned first, once", () => {
   const out = operatorFirstPin({ bridge: { pins: [], updated: null }, pins: [], rows: [...S, opRow], name: (s) => s.name });
-  assert.deepEqual(out, [{ persona: "operator", dir: "studiomac:/Users/x/.agentoperator/operator", name: "Agent Operator" }]);
+  assert.deepEqual(out, [{ persona: "operator", dir: "redmac:/Users/x/.agentoperator/operator", name: "Agent Operator" }]);
 });
 test("cleared by him (the bridge recorded a change): stays empty", () => {
   assert.equal(operatorFirstPin({ bridge: { pins: [], updated: 1700000000000 }, pins: [], rows: [opRow] }), null);

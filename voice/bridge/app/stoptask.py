@@ -2,7 +2,7 @@
 
   POST /api/sessions/{id}/stop   {by?: "agent:<name>"}
 
-What Claude Code does (2.1.322, tried live on a throwaway session):
+What Claude Code does (2.1.322, tried live on a throwaway session, 2026-11-12):
 - One Escape while a turn runs interrupts it: "Interrupted · What should Claude do instead?"
   on screen, "[Request interrupted by user]" in the transcript. The conversation stays.
 - Text half-typed in the box stays in the box.
@@ -24,7 +24,7 @@ Rules (tests/test_stoptask.py):
   in the transcript on this Mac) or the turn visibly ends within CONFIRM_S. Once confirmed the
   turn is over everywhere: the roster reads idle (no Stop hook fires on an interrupt) and the
   relay ends the turn even when the transcript never records it (stopped()).
-- The owner's words are never dropped: a message the relay is typing finishes first (the pane lock);
+- His words are never dropped: a message the relay is typing finishes first (the pane lock);
   one Claude Code queued runs next, at once; one still waiting in the bridge is typed after, as
   the next turn. The answer says so.
 Hosted sessions (the bridge runs Claude through the SDK): the SDK's own interrupt, confirmed by
@@ -57,7 +57,7 @@ log = logging.getLogger("fleetvoice.stoptask")
 
 CONFIRM_S = 6.0     # how long the turn gets to show it stopped
 STEP_S = 0.25
-LOCK_WAIT_S = 8.0   # a message of the owner's being typed finishes first
+LOCK_WAIT_S = 8.0   # a message of his being typed finishes first
 COOLDOWN_S = 3.0    # no second Escape into the same pane this soon (two Escapes open /rewind)
 SDK_INTERRUPT_S = 10.0
 
@@ -195,7 +195,7 @@ async def stop_pane(m, t) -> dict:
             raise Refused(409, why, code=code)
         if pane_running(screen):
             # The pane itself shows a turn running (the spinner, "esc to interrupt"): the CLI's
-            # session list can lag a turn that just started (seen live: idle there,
+            # session list can lag a turn that just started (seen live, 2026-11-12: idle there,
             # "Flambéing… esc to interrupt" on screen).
             working = True
         if working is None:

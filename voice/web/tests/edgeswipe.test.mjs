@@ -42,7 +42,7 @@ test("active not in the list: first for next, last for prev", () => {
 });
 console.log(`${n} passed`);
 
-import { inwardPx, dragOffset, snapDecision } from "../edgeswipe.js";
+import { inwardPx, dragOffset, snapDecision, commitPx } from "../edgeswipe.js";
 test("inwardPx is zero when dragging outward", () => {
   assert.equal(inwardPx(80, "prev"), 80);
   assert.equal(inwardPx(-80, "prev"), 0);
@@ -56,11 +56,14 @@ test("dragOffset follows 1:1 with a neighbor, resists without one", () => {
   assert.equal(dragOffset(-1000, "next", false, W), -60);
   assert.equal(dragOffset(-50, "prev", true, W), 0);
 });
-test("snap: past 35 percent completes, below goes back, flick completes", () => {
-  assert.equal(snapDecision({ inward: 137, v: 0, width: W }), true);
-  assert.equal(snapDecision({ inward: 136, v: 0, width: W }), false);
-  assert.equal(snapDecision({ inward: 60, v: 0.6, width: W }), true);
-  assert.equal(snapDecision({ inward: 60, v: 0.3, width: W }), false);
+test("snap: a quarter of the width completes it, however fast; less goes back", () => {
+  assert.equal(snapDecision({ inward: 98, v: 0, width: 390 }), true); // a quarter of 390 is 97.5
+  assert.equal(snapDecision({ inward: 98, v: 2, width: 390 }), true);
+  assert.equal(snapDecision({ inward: 97, v: 0, width: 390 }), false);
+  assert.equal(snapDecision({ inward: 51, v: 51 / 35, width: 390 }), false); // Dec 12: the 35 ms brush while driving
+  assert.equal(snapDecision({ inward: 60, v: 0.6, width: W }), false); // a flick no longer commits
   assert.equal(snapDecision({ inward: 10, v: 2, width: W }), false);
-  assert.equal(snapDecision({ inward: 100, v: -1, width: W }), false);
+  assert.equal(snapDecision({ inward: 200, v: -1, width: W }), false); // thrown back outward: cancelled
+  assert.equal(snapDecision({ inward: 200, v: 0, width: 0 }), false);
+  assert.equal(commitPx(390), 97.5);
 });

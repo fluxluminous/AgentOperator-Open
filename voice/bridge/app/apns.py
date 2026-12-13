@@ -1,15 +1,13 @@
 """Apple push (APNs) sender for Push to Talk replies (pttpush.py), self-hosted, no service.
 
 One job: post a `pushtotalk` push to one phone's ephemeral Push to Talk token, so iOS wakes
-the app with the agent as the channel's speaker and the app plays the reply.
+the app with the agent as the channel's speaker and the app plays the reply (2026-11-12).
 
 - Token auth: an APNs auth key (.p8, EC P-256) signs a short JWT (ES256, kid = key id,
   iss = team id, iat). The JWT is reused for 50 minutes (Apple: refresh no more than every
   20 and at least every 60 minutes) and made again at once when Apple says it expired.
-- The key is read ONLY through the owner's secret helper: the command named by
-  $AGENT_OPERATOR_SECRET_HELPER, run as `<helper> get apns-ptt-p8` (the key id from
-  `apns-ptt-key-id` or config), which prints the stored value (for example from the
-  Keychain). No helper set: the key reads as missing. Never from a
+- The key is read ONLY from this Mac's login Keychain through secureShare
+  (`secureShare get apns-ptt-p8`; the key id from `apns-ptt-key-id` or config). Never from a
   file in the repo, never logged or printed, never put on a command line. Missing: the sender
   says "not configured" and sends nothing; the rest of the bridge behaves exactly as before.
 - Request: POST https://api.push.apple.com/3/device/<token> (api.sandbox.push.apple.com for a
@@ -46,8 +44,8 @@ log = logging.getLogger("fleetvoice.apns")
 
 PROD_HOST = "api.push.apple.com"
 SANDBOX_HOST = "api.sandbox.push.apple.com"
-KEY_NAME = "apns-ptt-p8"          # secret helper name of the .p8 key (its PEM text)
-KEY_ID_NAME = "apns-ptt-key-id"   # secret helper name of the key's 10-character id
+KEY_NAME = "apns-ptt-p8"          # secureShare name of the .p8 key (its PEM text)
+KEY_ID_NAME = "apns-ptt-key-id"   # secureShare name of the key's 10-character id
 DEFAULT_TEAM = "ABCDE12345"       # the team id in the app's provisioning profile (public)
 JWT_REUSE_S = 50 * 60
 MISSING_RECHECK_S = 60            # "not configured" is asked again at most once a minute
@@ -64,24 +62,27 @@ def host_for(environment: str) -> str:
 
 
 # ---------------------------------------------------------------------------------------
-# The key (through the secret helper)
+# The key (Keychain via secureShare)
 # ---------------------------------------------------------------------------------------
 
 class BadKey(ValueError):
     pass
 
 
-def secret_helper_path() -> str | None:
-    """The secret helper command ($AGENT_OPERATOR_SECRET_HELPER), if set and executable. Any
-    program that prints the value stored under a name for `<helper> get <name>` works."""
-    p = os.path.expanduser(os.environ.get("AGENT_OPERATOR_SECRET_HELPER") or "")
-    return p if p and os.access(p, os.X_OK) else None
+def secureshare_path() -> str | None:
+    env = os.environ.get("FLEETVOICE_SECURESHARE")
+    home = Path.home()
+    for p in ([env] if env else []) + [str(home / "bin" / "secureShare"), "/usr/local/bin/secureShare",
+                                         "/opt/homebrew/bin/secureShare", str(home / "code" / "secureShare" / "secureShare")]:
+        if p and os.access(p, os.X_OK):
+            return p
+    return None
 
 
-def run_secret_helper(name: str, timeout: float = 15.0) -> str | None:
-    """The value stored under `name`, or None (missing, no helper, locked store).
+def run_secureshare(name: str, timeout: float = 15.0) -> str | None:
+    """The value stored under `name`, or None (missing, no secureShare, locked Keychain).
     Only stdout is read; stderr (which never holds the value) is dropped; nothing is logged."""
-    exe = secret_helper_path()
+    exe = secureshare_path()
     if not exe:
         return None
     try:
@@ -164,15 +165,15 @@ class KeySource:
             return None, self._why
         self._next_check = now + MISSING_RECHECK_S
         cfg = self._config()
-        read = self.reader or run_secret_helper  # looked up now, so a test can replace it
+        read = self.reader or run_secureshare  # looked up now, so a test can replace it
         text = read(str(cfg.get("key_name") or KEY_NAME))
         if not text:
-            self._why = "not configured: no APNs key from the secret helper (" + str(cfg.get("key_name") or KEY_NAME) + ")"
+            self._why = "not configured: no APNs key in this Mac's Keychain (secureShare " + str(cfg.get("key_name") or KEY_NAME) + ")"
             return None, self._why
         key_id = str(cfg.get("key_id") or read(str(cfg.get("key_id_name") or KEY_ID_NAME)) or "").strip().upper()
         team_id = str(cfg.get("team_id") or DEFAULT_TEAM).strip().upper()
         if not _ID.match(key_id):
-            self._why = "not configured: no APNs key id (secret helper " + KEY_ID_NAME + " or config key_id)"
+            self._why = "not configured: no APNs key id (secureShare " + KEY_ID_NAME + " or config key_id)"
             return None, self._why
         if not _ID.match(team_id):
             self._why = "not configured: bad team id in config"

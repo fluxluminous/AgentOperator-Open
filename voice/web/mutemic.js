@@ -1,13 +1,14 @@
-// mutemic.js: mute mutes both the microphone and speech. Pure (node tested); app.js acts on it.
+// mutemic.js: mute mutes both the microphone and speech (the owner, 2026-11-19: [the owner's words, omitted]
+// ). Pure (node tested); app.js acts on it.
 //
 // Muted: nothing is spoken (the b2a3ea5 gate, talkback.js) AND the mic is closed: wake word and
 // hands-free off (Mic off), the iPhone's always-on mic stopped and its 2 s ring dropped, the
 // orange dot out. A talk press while muted records nothing (MUTED_PRESS_RECORDS below; the shell
 // has the same switch, MutedPress.records in OwnMicPure.swift). Unmuting brings back the mic
-// state from before (Waiting for Hey or Hands-free; Mic off comes back as Waiting for Hey)
+// state he had before (Waiting for Hey or Hands-free; Mic off comes back as Waiting for Hey)
 // and the always-on mic.
 
-/** THE ONE LINE TO FLIP: false, a press while muted records nothing (muted
+/** THE ONE LINE TO FLIP (the owner to confirm): false, a press while muted records nothing (muted
  * means the mic is off, full stop); true, a press records and sends as if unmuted. */
 export const MUTED_PRESS_RECORDS = false;
 
@@ -33,14 +34,15 @@ export function micStateOf({ voiceOff = false, standby = true } = {}) {
 }
 
 /** At unmute: what to bring back from what was remembered. Mic off comes back as Waiting for
- * Hey: a tap no longer leaves Mic off, and unmuting says "Mic and voice on".
+ * Hey (2026-11-19): a tap no longer leaves Mic off, and unmuting says "Mic and voice on".
  * Unknown or missing (muted before this build): Waiting for Hey, the app's own default. */
 export function restoreTarget(saved) {
   return saved === "handsfree" ? "handsfree" : "standby";
 }
 
-// Mute keeps the reply's place (mute, unmute, then play picks up where the voice last stopped;
-// resuming where it left off is the general rule). Before, mute flushed the queue:
+// Mute keeps the reply's place (the owner, 2026-11-19: [the owner's words, omitted]
+//
+// ). Before, mute flushed the queue:
 // the reply was gone and the next Play went to the newest unheard reply from its start. Now mute
 // pauses an agent's reply where it is (the clip keeps its position, the rest stays queued) and
 // silences it; unmute leaves it paused (nothing speaks by itself, as before); Play, a single

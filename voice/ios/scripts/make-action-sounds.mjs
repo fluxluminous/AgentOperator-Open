@@ -10,7 +10,7 @@
 //    remote buttons (ButtonLink.pressSound), shh, send_failed, link_* and the rest for any
 //    native path that wants them.
 //  - action_*: the Action button's cues, the palette's designs 4 dB over the palette's common
-//    loudness (the owner must not miss them on AirPods or the speaker with the phone in a pocket, first
+//    loudness (he must not miss them on AirPods or the speaker with the phone in a pocket, first
 //    phone test 2026-11-11): start = listen_start (mic open), sent = sending (whoosh),
 //    cancelled = cancel (crumple, falling), failed = send_failed (the final bwomp).
 //  - ptt_listen: the listening cue of a talk a Bluetooth button began through Push to Talk with

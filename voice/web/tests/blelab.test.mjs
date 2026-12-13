@@ -46,7 +46,7 @@ await test("banner gate: dismiss holds for the session; new session, new connect
   g.dismiss(on("A", ["d1"]));
   g.onStatus(on("A", ["d1"]));
   assert.equal(g.hidden, true);
-  g.onLog({ kind: "write", agent: "The owner" });
+  g.onLog({ kind: "write", agent: "the owner" });
   assert.equal(g.hidden, true, "the owner's own write does not count");
   g.onLog({ kind: "write", agent: "A" });
   assert.equal(g.hidden, false, "started writing");
@@ -255,7 +255,7 @@ await test("lab section: status, allow list with Remove, log; no radio started b
   assert.deepEqual(api.got.removed, ["abc12345-1"]);
   P.fire({ kind: "log", entry: { seq: 9, t: 0, kind: "notify", name: "Test Ring", char: "FFE1", hex: "01" } });
   assert.match(sec.querySelector("#bleLog").textContent, /notify {2}Test Ring {2}FFE1 {2}01/);
-  sec.querySelector("#bleScanBtn").click(); // The owner's own scan
+  sec.querySelector("#bleScanBtn").click(); // the owner's own scan
   await settle();
   const scan = P.calls.find((c) => c[0] === "run")[1];
   assert.deepEqual([scan.op, scan.source], ["scan", "owner"]);
@@ -298,10 +298,10 @@ await test("Dismiss hides the indicator without stopping; a new session shows it
   const lab = mountBleLab(ctxFor(card, fakeApi()), P);
   await settle();
   lab.pump.stop();
-  const active = { ...P.status, radio: "poweredOn", agentActive: true, agent: "operator" };
+  const active = { ...P.status, radio: "poweredOn", agentActive: true, agent: "OperatorLab" };
   P.fire({ kind: "state", status: active });
   const b = document.getElementById("bleBanner");
-  assert.equal(b.firstChild.textContent, "operator is using this iPhone's Bluetooth");
+  assert.equal(b.firstChild.textContent, "OperatorLab is using this iPhone's Bluetooth");
   b.children[2].click(); // Dismiss
   await settle();
   assert.equal(b.hidden, true);
@@ -309,7 +309,7 @@ await test("Dismiss hides the indicator without stopping; a new session shows it
   assert.equal(card.querySelector("#bleAgentsToggle").checked, true, "Settings still offers the switch");
   P.fire({ kind: "state", status: { ...active, scanning: true } });
   assert.equal(b.hidden, true, "stays hidden for that session");
-  P.fire({ kind: "log", entry: { seq: 1, kind: "write", agent: "operator", id: "x", char: "FFE1", hex: "01" } });
+  P.fire({ kind: "log", entry: { seq: 1, kind: "write", agent: "OperatorLab", id: "x", char: "FFE1", hex: "01" } });
   assert.equal(b.hidden, false, "back when it starts writing");
   b.children[2].click();
   P.fire({ kind: "state", status: { ...active, agentActive: false } });

@@ -140,7 +140,7 @@ await test("a reset on the bridge removes it here (the app's default applies)", 
   assert.deepEqual(changes, ["showTest"]);
   await s.sync(); // stays reset; nothing pushed back
   assert.equal(b.scopes.global.showTest.value, null);
-  st.setItem("fleetvoice.showTest", "true"); // turned on again here: pushed
+  st.setItem("fleetvoice.showTest", "true"); // he turns it on again here: pushed
   await s.sync();
   assert.equal(b.scopes.global.showTest.value, true);
 });
@@ -190,9 +190,9 @@ await test("a value the bridge refuses stays here, the others still go, and it i
   b.puts.length = 0;
   await s.sync();
   assert.equal(b.puts.length, 0);
-  st.setItem("fleetvoice.userName", J("Jordan")); // changed: offered again
+  st.setItem("fleetvoice.userName", J("Casey P")); // changed: offered again
   await s.sync();
-  assert.equal(b.scopes.global.userName.value, "Jordan");
+  assert.equal(b.scopes.global.userName.value, "Casey P");
 });
 
 await test("no bridge: nothing changes here; an old bridge (404) stops the asking", async () => {
@@ -238,6 +238,27 @@ await test("plan is pure: storage untouched", () => {
   assert.deepEqual(p.pushes, { global: { rosterSort: "name" } });
   assert.deepEqual(p.take, [{ lsKey: "fleetvoice.showTest", json: "true", u: 5 }]);
   assert.equal(J([...st.m]), before);
+});
+
+await test("a change here while its push is out is never overwritten by the bridge's echo (Dec 10)", async () => {
+  // Lightning round off, then on again before the bridge answered the off: the answer (off) must
+  // not switch it off again here; the newer value goes out on the next pass.
+  const st = new Storage({ "fleetvoice.rapidFire": "true" });
+  const b = new Bridge();
+  const { s, changes } = make(st, b);
+  await s.sync();
+  st.setItem("fleetvoice.rapidFire", "false");
+  const put = b.put.bind(b);
+  b.put = async (sc, v) => {
+    const out = await put(sc, v);
+    if (v.rapidFire === false) st.setItem("fleetvoice.rapidFire", "true"); // his tap while it was out
+    return out;
+  };
+  await s.sync();
+  await s.sync(); // the pass it asked for (sync() runs it by itself; awaited here to be sure)
+  assert.equal(st.getItem("fleetvoice.rapidFire"), "true", "his newer value stays here");
+  assert.equal(b.scopes.global.rapidFire.value, true, "and reached the bridge");
+  assert.ok(!changes.includes("rapidFire"), "the app is never told to switch it back");
 });
 
 console.log(`${passed} passed`);

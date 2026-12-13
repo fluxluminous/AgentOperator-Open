@@ -1,5 +1,5 @@
 // Run: node web/tests/agentswitch.test.mjs
-// An agent puts the user on the line (web/agentswitch.js): only the user's device page acts, once; it
+// An agent puts Casey on the line (web/agentswitch.js): only his device's page acts, once; it
 // waits for a dictation or talk hold to end; it claims before switching; a frozen page that
 // wakes asks for its command; the switch is a blind one with by "agent" that says the name and
 // does not play the agent's waiting replies (blindname.js, app.js switchTo).
@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { verdict, mountAgentSwitch, TTL_MS } from "../agentswitch.js";
+import { verdict, mountAgentSwitch, TTL_MS, opens } from "../agentswitch.js";
 import { speaksName, arrivalPlaysHeld } from "../blindname.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -22,7 +22,7 @@ async function test(name, fn) {
   }
 }
 
-const ev = (o = {}) => ({ type: "switch_session", id: "c1", session_id: "s-trail", name: "TrailBot", device: "dev-phone", by: "agent:operator", ttl_ms: 60000, ...o });
+const ev = (o = {}) => ({ type: "switch_session", id: "c1", session_id: "s-zest", name: "Zest", device: "dev-phone", by: "agent:operator", ttl_ms: 60000, ...o });
 
 function rig({ busy = () => false, claim = true, pending = null } = {}) {
   let t = 0;
@@ -49,8 +49,22 @@ await test("only the named device's page acts, and only once", async () => {
   assert.equal(await sw.onEvent(ev({ device: "dev-ipad" })), "other-device");
   assert.equal(await sw.onEvent(ev()), "switched");
   assert.equal(await sw.onEvent(ev()), "dup");
-  assert.deepEqual(calls.apply, ["s-trail"]);
+  assert.deepEqual(calls.apply, ["s-zest"]);
   assert.deepEqual(calls.claim, ["c1"]);
+});
+
+await test("A18: the operator's open_needs_you opens that session's Needs you card, not a switch", async () => {
+  assert.equal(opens(ev({ open: "needs" })), "needs");
+  assert.equal(opens(ev()), "switch");
+  assert.equal(opens(ev({ open: "other" })), "switch", "an unknown kind is never a card");
+  const { sw, calls } = rig();
+  await sw.onEvent(ev({ id: "c9", open: "needs" }));
+  assert.deepEqual(calls.claim, ["c9"], "claimed once, like a switch");
+  assert.equal(calls.logs.at(-1).open, "needs", "logged as an open");
+  const src = readFileSync(join(here, "..", "app.js"), "utf8");
+  const fn = src.slice(src.indexOf("async function applyAgentSwitch"), src.indexOf("async function applyAgentSwitch") + 2000);
+  assert.match(fn, /switchOpens\(ev\) === "needs"[\s\S]*needsYou\.open\(ev\.session_id\)[\s\S]*return "needs-opened"/, "the page opens the card and does not switch");
+  assert.ok(fn.indexOf("needs-opened") < fn.indexOf("switchTo("), "before any switch");
 });
 
 await test("waits while he is dictating or holding a button, then switches", async () => {
@@ -58,7 +72,7 @@ await test("waits while he is dictating or holding a button, then switches", asy
   const { sw, calls, at } = rig({ busy: () => talking-- > 0 });
   assert.equal(await sw.onEvent(ev()), "switched");
   assert.ok(at() > 0, "it waited");
-  assert.deepEqual(calls.apply, ["s-trail"]);
+  assert.deepEqual(calls.apply, ["s-zest"]);
   assert.equal(calls.logs.at(-1).waited, true);
 });
 
@@ -93,7 +107,7 @@ await test("app.js applies it through switchTo with by \"agent\", gated on arriv
   assert.match(src, /case "switch_session":[^\n]*\n\s*agentSwitch\?\.onEvent\(ev\)/);
   assert.match(src, /await switchTo\(s, "agent"(, \{ opening: [^}]+\})?\)/); // a live handoff's prepared opening skips the name
   assert.match(src, /const plays = arrivalPlaysHeld\(by\)/);
-  assert.match(src, /if \(plays\) playSessionHeld\(s\.session_id\)/);
+  assert.match(src, /if \(plays\) playSessionHeld\(s\.session_id, by\)/); // by: one arrival plan per route (arrival.js)
   // the busy test is the typing mic's: a hold, a dictation, a segment, Push to Talk, a mic start
   // (a live handoff's switch also waits for a gap in speech: livehandoff.js waitForGap)
   assert.match(src, /busy: \(ev, waited\) => Boolean\(state\.hold \|\| state\.dict \|\| state\.seg \|\| ptt\.recording \|\| state\.micStarting\) \|\| handoffGapWait\(ev, waited\),\n\s*claim:/);

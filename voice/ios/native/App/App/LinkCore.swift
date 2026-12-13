@@ -178,6 +178,7 @@ actor LinkEngine {
     let mac: LinkMac
     private let key: Data
     private let onState: @Sendable (LinkState) -> Void
+    private let onPath: @Sendable (String?) -> Void   // the selected direct path's IP (LinkLAN.pathIP)
     private let log: @Sendable (String) -> Void
     private var endpoint: Endpoint?
     private var conn: Connection?
@@ -193,10 +194,13 @@ actor LinkEngine {
     private var watchdog = LinkWatchdog()
     private(set) var state: LinkState = .connecting
 
-    init(mac: LinkMac, key: Data, log: @escaping @Sendable (String) -> Void, onState: @escaping @Sendable (LinkState) -> Void) {
+    init(mac: LinkMac, key: Data, log: @escaping @Sendable (String) -> Void,
+         onPath: @escaping @Sendable (String?) -> Void = { _ in },
+         onState: @escaping @Sendable (LinkState) -> Void) {
         self.mac = mac
         self.key = key
         self.log = log
+        self.onPath = onPath
         self.onState = onState
     }
 
@@ -320,6 +324,9 @@ actor LinkEngine {
 
     private func paths(_ list: [PathSnapshot], of c: Connection) {
         guard conn === c, c.closeReason() == nil else { return }
+        onPath(list.first(where: { $0.isSelected }).flatMap {
+            LinkLAN.pathIP(selected: true, isIp: $0.isIp, isRelay: $0.isRelay, remoteAddr: $0.remoteAddr)
+        })
         set(LinkState.from(paths: list.map { (selected: $0.isSelected, relay: $0.isRelay, rttMs: $0.rttMs) }))
     }
 
@@ -742,9 +749,33 @@ final class LinkService: @unchecked Sendable {
         let key = self.key
         lock.unlock()
         guard let mac, let key else { return nil }
-        return LinkEngine(mac: mac, key: key, log: log) { [weak self] st in
-            self?.update { $0.link = st }
+        return LinkEngine(mac: mac, key: key, log: log,
+                          onPath: { [weak self] ip in self?.update { $0.pathIP = ip } },
+                          onState: { [weak self] st in self?.update { $0.link = st } })
+    }
+
+    /// This phone's own Wi-Fi address "ip/prefix" (en0, IPv4), or nil. getifaddrs: no permission.
+    static func wifiAddress() -> String? {
+        var head: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&head) == 0, let first = head else { return nil }
+        defer { freeifaddrs(head) }
+        func text(_ sa: UnsafeMutablePointer<sockaddr>) -> String? {
+            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            guard getnameinfo(sa, socklen_t(sa.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 else { return nil }
+            return String(cString: host)
         }
+        for p in sequence(first: first, next: { $0.pointee.ifa_next }) {
+            let i = p.pointee
+            guard String(cString: i.ifa_name) == "en0", let a = i.ifa_addr, a.pointee.sa_family == UInt8(AF_INET),
+                  let m = i.ifa_netmask, let ip = text(a), let mask = text(m) else { continue }
+            return LinkLAN.cidr(ip: ip, netmask: mask)
+        }
+        return nil
+    }
+
+    private func refreshWifi() {
+        let w = Self.wifiAddress()
+        update { $0.wifi = w }
     }
 
     private func update(_ f: (inout LinkStatus) -> Void) {
@@ -767,6 +798,7 @@ final class LinkService: @unchecked Sendable {
     /// Open the local port. False when it is taken (then the shell stays on its plain URL).
     func start() -> Bool {
         guard proxy.start() else { return false }
+        refreshWifi()
         Task { await router.checkTailscale() }
         var first = true
         monitor.pathUpdateHandler = { [weak self] _ in
@@ -784,6 +816,7 @@ final class LinkService: @unchecked Sendable {
     }
 
     private func networkChanged() {
+        refreshWifi()
         Task {
             await router.checkTailscale()
             await router.currentEngine()?.kick(fresh: false)
@@ -793,6 +826,7 @@ final class LinkService: @unchecked Sendable {
     /// The app came to the front. `suspended`: it was frozen in between.
     func foreground(suspended: Bool) {
         if suspended { proxy.restart() }
+        refreshWifi()
         Task {
             await router.checkTailscale()
             await router.currentEngine()?.kick(fresh: suspended)

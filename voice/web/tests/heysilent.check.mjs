@@ -1,15 +1,15 @@
-// Headless check: "Hey X" switches without playing X's waiting reply (invoking an agent by
-// "Hey" and its name must not start playing where it left off). The real app.js in mock mode:
-//  1. a bare "Hey AtlasBot" from another agent: it switches and listens; AtlasBot's waiting
+// Headless check: "Hey X" switches without playing X's waiting reply (Casey, 2026-11-25: [the owner's words, omitted]
+//
+// ). The real app.js in mock mode:
+//  1. a bare "Hey FitBot" from another agent: it switches and listens; FitBot's waiting
 //     reply is not spoken and keeps its place (still held, unread)
 //  2. a single tap with nothing speaking then plays it (the normal play control)
-//  3. "Hey AtlasBot, list the new arrivals": the message is sent; the waiting reply is not spoken
+//  3. "Hey FitBot, log two eggs": the message is sent; the waiting reply is not spoken
 //  4. unchanged: a tap switch (selectSession by tap) still plays the waiting reply on arrival
 // Muted, fake media devices only (no real microphone), closes what it starts.
 //   node web/tests/heysilent.check.mjs        (needs Chrome and node 22)
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -25,7 +25,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const PROFILE = mkdtempSync(join(tmpdir(), "heysilent-"));
+const PROFILE = checkTemp("heysilent");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${PROFILE}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
@@ -67,7 +67,7 @@ const waitFor = async (expr, ms = 20000) => {
 
 // The fake shell, visibility and network, installed before app.js runs (and on a reload).
 const FAKE = `(() => {
-  // A phone that has used the mic before (a first launch starts in Mic off and asks
+  // A phone that has used the mic before (2026-11-11: a first launch starts in Mic off and asks
   // for no mic until a touch; these checks are about the warm mic of a phone in use).
   try { localStorage.setItem("fleetvoice.micGranted", "true"); } catch {}
   let vis = "visible";
@@ -168,7 +168,7 @@ async function wakeWith(text) {
 }
 
 
-const RB = await sidOf("AtlasBot"), OP = await sidOf("Agent Operator");
+const HB = await sidOf("FitBot"), OP = await sidOf("Agent Operator");
 const said = (turn) => ev(`__said.some((x) => x.turn === ${JSON.stringify(turn)})`);
 const heldHas = (sid, turn) => ev(`(__fv.state.sessionHeld[${JSON.stringify(sid)}] || []).some((x) => x.meta?.turn_id === ${JSON.stringify(turn)} && !x.heard)`);
 const mark = () => ev("(window.__clogData || []).length");
@@ -180,27 +180,27 @@ async function fromOperator() {
   await ev("(__fv.queue.flush(), true)");
 }
 
-// 1. A bare "Hey AtlasBot" while AtlasBot has a reply waiting.
+// 1. A bare "Hey FitBot" while FitBot has a reply waiting.
 await fromOperator();
-await reply(RB, "hs1", "A reply that waited for him.");
-check("1: AtlasBot's notice shows", await waitFor(`!!document.querySelector('.held-chip[data-sid="${RB}"]')`, 5000));
+await reply(HB, "hs1", "A reply that waited for him. It has news in it. And a third sentence, so it is not an acknowledgement.");
+check("1: FitBot's notice shows", await waitFor(`!!document.querySelector('.held-chip[data-sid="${HB}"]')`, 5000));
 await standby();
 await clear();
 let m = await mark();
-await wakeWith("Hey AtlasBot");
-check("1: the bare wake switches", await waitFor(`__fv.state.activeId === ${JSON.stringify(RB)}`, 8000));
+await wakeWith("Hey FitBot");
+check("1: the bare wake switches", await waitFor(`__fv.state.activeId === ${JSON.stringify(HB)}`, 8000));
 await sleep(4000);
 check("1: its waiting reply is not spoken", !(await said("hs1")), JSON.stringify(await ev("__said")));
 check("1: no arrival autoplay", (await autoplayEnter(m)) === 0);
-check("1: the reply keeps its place (still held, unread)", await heldHas(RB, "hs1"));
+check("1: the reply keeps its place (still held, unread)", await heldHas(HB, "hs1"));
 check("1: nothing but the name is said (as before)", (await ev("__said.slice()")).every((x) => x.name || /^Hey, /.test(x.text)), JSON.stringify(await ev("__said")));
 
 // 2. A tap with nothing speaking plays it (the normal control). The wake's message window is
-// still open with nothing said: a first tap ends it ("Nothing to send"), as it would for the user.
+// still open with nothing said: a first tap ends it ("Nothing to send"), as it would for him.
 if (await ev("!!__fv.state.dict")) await ev("(__fv.tapAction('tap'), true)");
 await waitFor("!__fv.state.dict", 8000);
 await sleep(1500); // past the tap gap: the next tap is a new single press
-check("2: the reply still waits after the window closes", !(await said("hs1")) && (await heldHas(RB, "hs1")), JSON.stringify(await ev("__said")));
+check("2: the reply still waits after the window closes", !(await said("hs1")) && (await heldHas(HB, "hs1")), JSON.stringify(await ev("__said")));
 await waitFor("!__fv.queue.isActive", 8000);
 await clear();
 m = await mark();
@@ -209,27 +209,27 @@ check("2: a tap then plays the waiting reply", await waitFor(`__said.some((x) =>
   JSON.stringify(await ev(`[__said, (window.__clogData || []).slice(${m}).map((e) => e.ev + (e.why ? ":" + e.why : ""))]`)));
 await ev("(__fv.queue.flush(), true)");
 
-// 3. "Hey AtlasBot, list the new arrivals" while a reply waits: the message goes, the reply stays.
+// 3. "Hey FitBot, log two eggs" while a reply waits: the message goes, the reply stays.
 await fromOperator();
-await reply(RB, "hs3", "Another reply that waited for him.");
+await reply(HB, "hs3", "Another reply that waited for him.");
 await standby();
 await clear();
 m = await mark();
-await wakeWith("Hey AtlasBot, list the new arrivals");
-check("3: the wake opens a message to AtlasBot", await waitFor(`__fv.state.activeId === ${JSON.stringify(RB)}`, 8000));
+await wakeWith("Hey FitBot, log two eggs");
+check("3: the wake opens a message to FitBot", await waitFor(`__fv.state.activeId === ${JSON.stringify(HB)}`, 8000));
 check("3: sent", await waitFor(`(window.__clogData || []).slice(${m}).some((e) => e.ev === "send")`, 10000));
 await sleep(3000);
 check("3: its waiting reply is not spoken", !(await said("hs3")), JSON.stringify(await ev("__said")));
 check("3: no arrival autoplay", (await autoplayEnter(m)) === 0);
 
 // 4. Unchanged: a tap switch still plays the waiting reply on arrival.
-await sleep(4000); // the mock's reply to "list the new arrivals" streams in
+await sleep(4000); // the mock's reply to "log two eggs" streams in
 await fromOperator();
-await reply(RB, "hs4", "A reply for a tap switch.");
+await reply(HB, "hs4", "A reply for a tap switch.");
 await sleep(300);
 await clear();
-await ev(`__fv.selectSession(${JSON.stringify(RB)}).then(() => true)`);
-check("4: the tap switch arrives", await arrive(RB));
+await ev(`__fv.selectSession(${JSON.stringify(HB)}).then(() => true)`);
+check("4: the tap switch arrives", await arrive(HB));
 check("4: a tap switch still plays the waiting reply", await waitFor(`__said.some((x) => x.turn === "hs4")`, 6000), JSON.stringify(await ev("__said")));
 
 check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));

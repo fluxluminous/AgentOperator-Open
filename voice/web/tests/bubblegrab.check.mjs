@@ -1,6 +1,8 @@
-// Headless check: the expanded dictation card can be grabbed anywhere on it (during a
-// Bluetooth hold, the live text grows the button on screen; the grab and drag area must cover
-// the whole expanded size, not only the button's original size).
+// Headless check: the expanded dictation card can be grabbed anywhere on it (Casey, 2026-11-25:
+// "When you are holding with the Bluetooth button and with the new text that starts getting
+// added to the actual button, it expands the size of the display button on the screen. It
+// currently limits your ability to grab and drag within the dimensions of the original size of
+// the button... make it so that you can actually grab up to and including the expanded size").
 // On the real app.js in mock mode, iPhone 16 Pro Max size (440 x 956), touch:
 //  - a Bluetooth button's hold, words in the card: a finger on the button takes the gestures
 //    (baseline, unchanged); a finger on the card's far top edge, outside the button's own
@@ -12,9 +14,7 @@
 //  - no hold: the card takes no touch; its text is never selectable (as before)
 // Muted, fake media devices only (no real microphone), closes what it starts.
 //   node web/tests/bubblegrab.check.mjs            (needs Chrome and node 22)
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -31,7 +31,7 @@ const W = 440, H = 956;
 const PORT = await freePort();
 const DBG = await freePort();
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "bg-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("bg")}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required",
   `--window-size=${W},${H}`, "--no-first-run", "about:blank"], { stdio: "ignore" });
 process.on("exit", () => { try { mock.kill(); } catch {} try { chrome.kill(); } catch {} });
@@ -75,7 +75,7 @@ await cdp("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints:
 await cdp("Page.addScriptToEvaluateOnNewDocument", { source: `try { localStorage.setItem("fleetvoice.micGranted", "true"); } catch {}` });
 await cdp("Page.navigate", { url: `http://127.0.0.1:${PORT}/?mock=1&quiet=1` });
 await waitFor("!!window.__fv", 15000);
-await ev(`(()=>{const b=[...document.querySelectorAll('#sessionList button.session')].find(b=>b.getAttribute('aria-disabled')==='false' && /DesignBot/.test(b.textContent)) || [...document.querySelectorAll('#sessionList button.session')].find(b=>b.getAttribute('aria-disabled')==='false'); b && b.click(); return !!b})()`);
+await ev(`(()=>{const b=[...document.querySelectorAll('#sessionList button.session')].find(b=>b.getAttribute('aria-disabled')==='false' && /Sketch2CNC/.test(b.textContent)) || [...document.querySelectorAll('#sessionList button.session')].find(b=>b.getAttribute('aria-disabled')==='false'); b && b.click(); return !!b})()`);
 await sleep(1500);
 await ev(`(()=>{ window.__chimes=[]; const f=__fv.cues.chime.bind(__fv.cues); __fv.cues.chime=(n,o)=>{__chimes.push(n); return f(n,o)}; return true })()`);
 await ev("(__fv.voiceOn('test'), true)");
@@ -83,9 +83,9 @@ await waitFor("__fv.state.micOn", 10000);
 await ev("(__fv.stopPlayback?.(), true)");
 await sleep(1200);
 
-const LONG = "Okay so here is the plan for today. First check the bake list and tell me which trays came up short. " +
-  "Then look at the oven schedule for the second batch, the one that kept running late last week when the rye went in. " +
-  "After that draft a note to Sam about the spring issue, and keep it short because he reads on his phone.";
+const LONG = "Okay so here is the plan for today. First check the board status and tell me which tests failed. " +
+  "Then look at the power rail on the second revision, the one that kept browning out last week when the motor started. " +
+  "After that draft a note to Theo about the order, and keep it short because he reads on his phone.";
 
 const geo = () => ev(`(() => {
   const c = document.getElementById("micCard"), m = document.getElementById("micBtn");

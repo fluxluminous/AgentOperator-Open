@@ -1,10 +1,11 @@
-"""Keychain reads never prompt: a background `fleet.py quota` must never raise a keychain
-dialog while the keychain is locked. Every read goes through fleet/keychain.py, which checks the lock state with
+"""Keychain reads never prompt (bluemac, 2026-11-18: a background `fleet.py quota` put
+"security wants to use the login keychain" on Casey's screen while the keychain was
+locked). Every read goes through fleet/keychain.py, which checks the lock state with
 SecKeychainGetStatus first and skips `security` when locked.
 
 Nothing here touches a real keychain: the frameworks and `security` are fakes.
 
-Run: voice/bridge/.venv/bin/python -m pytest fleet/tests/test_keychain.py -q
+Run: backend/.venv/bin/python -m pytest fleet/tests/test_keychain.py -q
 """
 import ctypes
 import json
@@ -265,8 +266,8 @@ def test_fleet_token_read_goes_through_the_guard(mac, monkeypatch, calls):
 
 
 # ------------------------------------------------------------ no terminal: never touch the keychain
-# Rule: a process with no terminal never runs `security`, not even to check the lock
-# (the lock check alone was not enough to keep the dialog away).
+# bluemac, 2026-11-18: the dialog came back after the lock check shipped. Rule now: a
+# process with no terminal never runs `security`, not even to check the lock.
 
 @pytest.mark.parametrize("tty0,tty2", [(False, False), (True, False), (False, True)])
 def test_interactive_needs_stdin_and_stderr_terminals(monkeypatch, tty0, tty2):

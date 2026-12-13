@@ -1,6 +1,6 @@
 // Run: node web/tests/native-background.test.mjs
 // A live native mic kept through the background (web/native-engine.js with a fake AgentAudio
-// plugin). The bug: hands-free, mid-sentence, the user switched apps; the page handed
+// plugin). 2026-11-10 21:40: hands-free, mid-sentence, Casey switched apps; the page handed
 // the audio to WebKit, the shell tore the engine down, 8 s of words were never recorded.
 // Shells with fvNative.capture.background keep capturing; the page drains what it missed.
 // Older shells (no flag) must get exactly the old hand-off.

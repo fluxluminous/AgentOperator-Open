@@ -1,6 +1,6 @@
-// OmiPendant.swift: the Omi pendant as the owner's talk button and microphone.
+// OmiPendant.swift: the Omi pendant as the owner's talk button and microphone (2026-11-21).
 //
-// The pendant is one of the user's Bluetooth buttons (ButtonLinkEngine, profile "omi-cv1", added under
+// The pendant is one of his Bluetooth buttons (ButtonLinkEngine, profile "omi-cv1", added under
 // Settings > Connect a button): its button runs every press rule of the shared button model, in
 // the app, in the background and locked. This file adds its microphone:
 //  - while a pendant is linked its audio stream (19B10001) runs; notifications come here from the

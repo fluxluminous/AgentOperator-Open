@@ -5,13 +5,13 @@
   <key>Label</key><string>com.agentoperator.bridge</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/Users/alex/code/AgentOperator/voice/bridge/run.sh</string>
+    <string>__VOICE_DIR__/bridge/run.sh</string>
   </array>
-  <key>WorkingDirectory</key><string>/Users/alex/code/AgentOperator/voice/bridge</string>
+  <key>WorkingDirectory</key><string>__VOICE_DIR__/bridge</string>
   <key>EnvironmentVariables</key>
   <dict>
-    <key>PATH</key><string>/opt/homebrew/bin:/Users/alex/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
-    <key>HOME</key><string>/Users/alex</string>
+    <key>PATH</key><string>/opt/homebrew/bin:__HOME__/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>HOME</key><string>__HOME__</string>
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
@@ -21,7 +21,7 @@
        No Nice key: a negative nice needs root. voice/scripts/apply-priority.sh updates an
        installed copy. -->
   <key>ProcessType</key><string>Interactive</string>
-  <key>StandardOutPath</key><string>/Users/alex/code/AgentOperator/voice/bridge/logs/bridge.out.log</string>
-  <key>StandardErrorPath</key><string>/Users/alex/code/AgentOperator/voice/bridge/logs/bridge.err.log</string>
+  <key>StandardOutPath</key><string>__VOICE_DIR__/bridge/logs/bridge.out.log</string>
+  <key>StandardErrorPath</key><string>__VOICE_DIR__/bridge/logs/bridge.err.log</string>
 </dict>
 </plist>

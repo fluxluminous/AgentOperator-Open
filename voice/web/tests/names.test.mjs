@@ -36,29 +36,29 @@ test("command and everyday word warnings agree with the bridge", () => {
 });
 
 const ROWS = [
-  { session_id: "a", name: "AtlasBot", nicknames: [], live: true },
-  { session_id: "b", name: "writerbot-b4", nicknames: ["Bram", "brahm"], live: true },
+  { session_id: "a", name: "FitBot", nicknames: [], live: true },
+  { session_id: "b", name: "sproutbot-b4", nicknames: ["Doc", "dock"], live: true },
   { session_id: "c", name: "Operator", nicknames: [], live: true },
   { session_id: "d", name: "Gone", nicknames: ["ghost"], live: false },
 ];
 
 test("conflicts: nicknames of other live sessions, any case or punctuation", () => {
-  assert.deepEqual(conflicts(["B-R-A-M"], ROWS, "a"), [{ word: "B-R-A-M", session: "writerbot-b4" }]);
-  assert.deepEqual(conflicts(["Zed", "BRAHM"], ROWS, "a"), [{ word: "BRAHM", session: "writerbot-b4" }]);
-  assert.deepEqual(conflicts(["writerbot-b4"], ROWS, "a"), []); // a real name: a warning, not a conflict
+  assert.deepEqual(conflicts(["D-O-C"], ROWS, "a"), [{ word: "D-O-C", session: "sproutbot-b4" }]);
+  assert.deepEqual(conflicts(["Zed", "DOCK"], ROWS, "a"), [{ word: "DOCK", session: "sproutbot-b4" }]);
+  assert.deepEqual(conflicts(["sproutbot-b4"], ROWS, "a"), []); // a real name: a warning, not a conflict
   assert.deepEqual(conflicts(["ghost"], ROWS, "a"), []); // not live
 });
 
 test("warnings: the real name and nicknames; close names, prefixes, another session's real name", () => {
-  const w = warnings("AtlasBot", ["AtlasBox"], ROWS, "c");
-  assert.ok(w.some((x) => x.word === "AtlasBox" && x.against === "AtlasBot" && x.why === "close"));
-  const p = warnings("Zed", ["OperatorBot"], ROWS, "a").find((x) => x.why === "prefix");
+  const w = warnings("FitBot", ["FixBot"], ROWS, "c");
+  assert.ok(w.some((x) => x.word === "FixBot" && x.against === "FitBot" && x.why === "close"));
+  const p = warnings("Zed", ["OperatorLab"], ROWS, "a").find((x) => x.why === "prefix");
   assert.ok(p);
-  assert.match(warningText(p), /"Operator" is the start of "OperatorBot": if the end is misheard, it goes to Operator\./);
+  assert.match(warningText(p), /"Operator" is the start of "OperatorLab": if the end is misheard, it goes to Operator\./);
   const same = warnings("Zed", ["operator"], ROWS, "a").find((x) => x.why === "same");
   assert.equal(same.session, "Operator");
   assert.match(warningText(same), /"operator" is Operator's name/);
-  assert.match(warningText({ word: "Bramm", against: "brahm", session: "Bram", kind: "session", why: "sounds the same" }), /Bram's "brahm"/);
+  assert.match(warningText({ word: "Dok", against: "dock", session: "Doc", kind: "session", why: "sounds the same" }), /Doc's "dock"/);
   assert.match(warningText({ word: "Over", against: "over", kind: "command", why: "same" }), /a word the app listens for/);
   assert.ok(warnings("Over", [], ROWS, "a").some((x) => x.kind === "command")); // the real name is checked too
 });
@@ -66,17 +66,17 @@ test("warnings: the real name and nicknames; close names, prefixes, another sess
 test("form state: the real name read-only, optional cleaned nicknames, save only when changed and free", () => {
   const cur = ROWS[0];
   let f = formState(cur, ["", "", "", "", ""], ROWS);
-  assert.equal(f.name, "AtlasBot");
+  assert.equal(f.name, "FitBot");
   assert.deepEqual(f.nicknames, []);
   assert.equal(f.canSave, false); // nothing changed, and none is required
-  f = formState(cur, ["  Juniper ", "juno purr", "Juniper", "juno-purr", "AtlasBot", "jun"], ROWS);
-  assert.equal(f.name, "AtlasBot");
+  f = formState(cur, ["  Juniper ", "juno purr", "Juniper", "juno-purr", "FitBot", "jun"], ROWS);
+  assert.equal(f.name, "FitBot");
   assert.deepEqual(f.nicknames, ["Juniper", "juno purr", "jun"]);
   assert.equal(f.canSave, true);
-  f = formState(cur, ["Bram"], ROWS);
+  f = formState(cur, ["Doc"], ROWS);
   assert.equal(f.canSave, false);
-  assert.equal(f.conflicts[0].session, "writerbot-b4");
-  f = formState(cur, ["Ox"], ROWS);
+  assert.equal(f.conflicts[0].session, "sproutbot-b4");
+  f = formState(cur, ["Jo"], ROWS);
   assert.equal(f.tooShort, true);
   assert.equal(f.canSave, false);
   f = formState({ ...ROWS[1] }, [], ROWS);
@@ -86,11 +86,11 @@ test("form state: the real name read-only, optional cleaned nicknames, save only
 });
 
 test("wake targets: the real name, nicknames and aliases from the row", () => {
-  const row = { session_id: "a", name: "writerbot-b4", aliases: ["WriterBot", "writerbot"], nicknames: ["juno purr"], live: true, mode: "relay", attachable: true };
+  const row = { session_id: "a", name: "sproutbot-b4", aliases: ["SproutBot", "sproutbot"], nicknames: ["juno purr"], live: true, mode: "relay", attachable: true };
   const t = wakeTargets([row]).find((x) => x.id === "a");
   assert.ok(t);
   const got = t.names.map((n) => n.toLowerCase());
-  for (const n of ["writerbot-b4", "writerbot", "juno purr"]) assert.ok(got.includes(n), n);
+  for (const n of ["sproutbot-b4", "sproutbot", "juno purr"]) assert.ok(got.includes(n), n);
   const nick = wakeTargets([{ ...row, aliases: [] }]).find((x) => x.id === "a"); // nicknames alone count too
   assert.ok(nick.names.includes("juno purr"));
 });

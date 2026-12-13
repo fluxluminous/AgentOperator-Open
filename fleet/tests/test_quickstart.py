@@ -3,6 +3,7 @@ kills or relaunches anything that is up, and makes the Desktop item without touc
 that is not its own. Everything outside runs against a fake Mac."""
 import os
 import plistlib
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -12,6 +13,7 @@ import pytest
 import quickstart as qs
 
 LABELS = [s[0] for s in qs.SERVICES]
+BRIDGE = qs.SERVICES[2][0]
 
 
 class FakeMac:
@@ -139,12 +141,12 @@ def test_real_run_with_everything_up_only_opens_the_app(home):
 def test_down_services_and_agent_are_started_once(home):
     jobs = {lb: {"running": True} for lb in LABELS}
     del jobs["com.superorchestrator.fleet-dashboard"]               # not loaded
-    jobs["com.agentoperator.bridge"] = {"running": False}           # loaded, crashed
+    jobs[BRIDGE] = {"running": False}           # loaded, crashed
     mac = FakeMac(home, jobs=jobs, reg={"s1": {"name": "alpha"}}, alive=())
     res = qs.quickstart(mac)
     assert res["problems"] == []
     assert ("bootstrap", "com.superorchestrator.fleet-dashboard") in mac.calls
-    assert ("kickstart", "com.agentoperator.bridge") in mac.calls
+    assert ("kickstart", BRIDGE) in mac.calls
     assert ("kickstart", qs.REVIVE_LABEL) in mac.calls              # revive decides per agent
     assert not any(c[0] == "notify" for c in mac.calls)
 
@@ -186,7 +188,7 @@ def test_missing_dashboard_shows_one_plain_notification(home):
 
 
 def test_optional_voice_missing_is_quiet(home):
-    voice = [lb for lb in LABELS if lb.startswith("com.agentoperator.")]
+    voice = [s[0] for s in qs.SERVICES if not s[3]]
     jobs = {lb: {"running": True} for lb in LABELS if lb not in voice}
     mac = FakeMac(home, jobs=jobs, plists=[lb for lb in LABELS if lb not in voice])
     assert qs.quickstart(mac)["problems"] == []
@@ -281,7 +283,7 @@ def test_install_sh_dry_run_names_the_desktop_item(tmp_path):
     home, bin_ = tmp_path / "home", tmp_path / "bin"
     (home / "Desktop").mkdir(parents=True)
     bin_.mkdir()
-    for name in ("git", "ssh", "perl", "uname", "dirname", "hostname", "cat", "mkdir", "grep"):
+    for name in ("git", "ssh", "perl", "uname", "dirname", "hostname", "cat", "mkdir", "grep", "bash"):
         real = next((p for p in (f"/usr/bin/{name}", f"/bin/{name}") if os.path.exists(p)), None)
         if real:
             (bin_ / name).symlink_to(real)
@@ -290,7 +292,8 @@ def test_install_sh_dry_run_names_the_desktop_item(tmp_path):
         (bin_ / name).write_text("#!/bin/bash\n")
         (bin_ / name).chmod(0o755)
     install = Path(qs.__file__).resolve().parent / "install.sh"
-    env = {"HOME": str(home), "AO_INSTALL_PATH": str(bin_), "PATH": str(bin_)}
+    # AO_DESKTOP=1: a checkout with its owner's docs/OPERATOR.md skips the item by default
+    env = {"HOME": str(home), "AO_INSTALL_PATH": str(bin_), "PATH": str(bin_), "AO_DESKTOP": "1"}
     r = subprocess.run(["/bin/bash", str(install), "--dry-run"], capture_output=True, text=True,
                        env=env, timeout=60)
     assert r.returncode == 0, r.stderr
@@ -299,3 +302,31 @@ def test_install_sh_dry_run_names_the_desktop_item(tmp_path):
     r = subprocess.run(["/bin/bash", str(install), "--dry-run"], capture_output=True, text=True,
                        env={**env, "AO_NO_DESKTOP": "1"}, timeout=60)
     assert "desktop:" not in r.stdout
+
+
+def test_install_sh_skips_the_desktop_item_on_an_owner_checkout(tmp_path):
+    """A checkout with its owner's own docs/OPERATOR.md (a fleet that runs its own way) gets no
+    new Desktop item unless AO_DESKTOP=1; a stock checkout gets it (test above)."""
+    repo = tmp_path / "repo"
+    (repo / "fleet").mkdir(parents=True)
+    (repo / "docs").mkdir()
+    src = Path(qs.__file__).resolve().parent
+    for name in ("install.sh", "quickstart.py"):
+        shutil.copy(src / name, repo / "fleet" / name)
+    (repo / "docs" / "OPERATOR.md").write_text("own operator\n")
+    home, bin_ = tmp_path / "home", tmp_path / "bin"
+    (home / "Desktop").mkdir(parents=True)
+    bin_.mkdir()
+    for name in ("git", "ssh", "perl", "uname", "dirname", "hostname", "cat", "mkdir", "grep", "bash"):
+        real = next((p for p in (f"/usr/bin/{name}", f"/bin/{name}") if os.path.exists(p)), None)
+        if real:
+            (bin_ / name).symlink_to(real)
+    (bin_ / "python3").symlink_to(sys.executable)
+    for name in ("launchctl", "claude", "tmux"):
+        (bin_ / name).write_text("#!/bin/bash\n")
+        (bin_ / name).chmod(0o755)
+    env = {"HOME": str(home), "AO_INSTALL_PATH": str(bin_), "PATH": str(bin_)}
+    r = subprocess.run(["/bin/bash", str(repo / "fleet" / "install.sh"), "--dry-run"],
+                       capture_output=True, text=True, env=env, timeout=60)
+    assert "desktop: skipped" in r.stdout and "would create" not in r.stdout
+    assert list((home / "Desktop").iterdir()) == []

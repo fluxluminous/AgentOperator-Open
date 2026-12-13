@@ -1,6 +1,6 @@
 // Run: node web/tests/linkcues.test.mjs
-// When the dropped-link sounds play, on a fake clock (no audio is played). No beeps
-// on blips and deploy restarts while the app is not in use.
+// When the dropped-link sounds play, on a fake clock (no audio is played). Casey, 2026-11-12:
+// beeps "just playing" on blips and deploy restarts while he was not using the app.
 import assert from "node:assert/strict";
 import { LinkSound, LINK_SCHEDULE } from "../linkcues.js";
 
@@ -59,7 +59,7 @@ test("a blip (5 s) while recording: no sound at all", () => {
   assert.equal(c.pending(), 0);
 });
 
-test("the logged pattern (15 s, 5 s, 5 s drops) while idle: silent", () => {
+test("the 4:17 PM pattern (15 s, 5 s, 5 s drops) while idle: silent", () => {
   const { c, s, log } = rig();
   for (const ms of [15000, 5000, 5000]) {
     s.set(true);
@@ -79,13 +79,14 @@ test("a long outage while idle: silent, the whole way (no lost, no buzz, no conn
   assert.equal(c.pending(), 0);
 });
 
-test("a long outage while recording: lost once at 10 s, connected when it returns", () => {
+test("a long outage while recording: lost once at 10 s, silent when it returns", () => {
   const { c, s, lost, backs, fails } = rig({ active: true });
   s.set(true);
   c.advance(45000);
-  s.set(false);
+  assert.equal(s.set(false), true); // lost had played (logged by the page), but no sound now
   assert.deepEqual(lost(), [LINK_SCHEDULE.lostAfterMs]); // once, not a pulse every few seconds
-  assert.deepEqual(backs(), [45000]);
+  // Casey, 2026-12-05: [the owner's words, omitted]
+  assert.deepEqual(backs(), []);
   assert.deepEqual(fails(), []);
 });
 
@@ -93,7 +94,7 @@ test("active within the last 60 s counts; longer ago does not", () => {
   const recent = rig({ active: true });
   recent.s.noteActive();
   recent.st.active = false;
-  recent.c.advance(40000); // use stopped 40 s before the drop: at the 10 s mark it is 50 s
+  recent.c.advance(40000); // he stopped 40 s before the drop: at the 10 s mark it is 50 s
   recent.s.set(true);
   recent.c.advance(12000);
   assert.deepEqual(recent.lost(), [50000]);
@@ -148,7 +149,7 @@ test("gave up at 2 min: only when lost played and he is still (or just was) acti
   const walked = rig({ active: true });
   walked.s.set(true);
   walked.c.advance(15000); // lost played
-  walked.st.active = false; // then the phone was put down
+  walked.st.active = false; // then he put the phone down
   walked.c.advance(10 * 60 * 1000);
   assert.deepEqual(walked.lost(), [10000]);
   assert.deepEqual(walked.fails(), []);
@@ -158,14 +159,14 @@ test("never the same sound twice within 30 s", () => {
   const { c, s, lost, backs } = rig({ active: true });
   s.set(true);
   c.advance(11000); // lost at 10 s
-  s.set(false); // connected at 11 s
+  s.set(false); // back at 11 s: silent
   s.set(true);
   c.advance(12000); // 10 s into the second drop is 21 s: too soon for lost again
   assert.deepEqual(lost(), [10000]);
   c.advance(20000); // at 41 s the 30 s are up: lost plays (still down, still active)
   assert.deepEqual(lost(), [10000, 41000]); // first 2 s recheck past the 30 s
   s.set(false);
-  assert.deepEqual(backs(), [11000, 43000]);
+  assert.deepEqual(backs(), []); // coming back never sounds (2026-12-05)
 });
 
 test("connected only when lost played in this drop", () => {
@@ -188,7 +189,7 @@ test("restart (back to the foreground): a fresh wait, so a quick reconnect after
   assert.deepEqual(log, []);
 });
 
-test("a drop said late (sustained evidence): lost still plays 10 s after it began, not 10 s after it was said", () => {
+test("a drop said late (sustained evidence, 2026-11-19): lost still plays 10 s after it began, not 10 s after it was said", () => {
   const { c, s, lost } = rig({ active: true });
   c.advance(11000);
   s.set(true, c.now() - 11000); // the page said it 11 s into the drop

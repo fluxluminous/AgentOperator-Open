@@ -118,9 +118,9 @@ def rig(client, monkeypatch, tmp_path):  # noqa: F811
     c, _m = client
     monkeypatch.setattr(am, "GITHUB_FP", {"ssh-ed25519": am.fingerprint(BLOB)})
     hosts = tmp_path / "hosts.json"
-    hosts.write_text(json.dumps({"sparemac": {"ssh": "sparemac"}, "workmac": {"ssh": "workmac@workmac"}}))
+    hosts.write_text(json.dumps({"silvermac": {"ssh": "silvermac"}, "bluemac": {"ssh": "bluemac@bluemac"}}))
     monkeypatch.setattr(remote_mod, "HOSTS", hosts)
-    monkeypatch.setattr(am, "our_public_key", lambda: "ssh-ed25519 AAAAlittle studiomac")
+    monkeypatch.setattr(am, "our_public_key", lambda: "ssh-ed25519 AAAAlittle redmac")
     mac, here = Mac(), Here()
     pushed = []
 
@@ -173,15 +173,15 @@ def test_every_route_needs_a_paired_device(rig):
 
 
 @pytest.mark.parametrize("name,target,why", [
-    ("sparemac", "travelmac@sparemac", "already in the fleet as sparemac"),
-    ("bakery", "sparemac", "already in the fleet as sparemac"),
-    ("bakery", "travelmac@100.64.0.10", "already in the fleet as sparemac"),  # same Mac by its address
-    ("kiosk", "kiosk@readingroom", "marked as a live installation"),
+    ("silvermac", "greenmac@silvermac", "already in the fleet as silvermac"),
+    ("shop", "silvermac", "already in the fleet as silvermac"),
+    ("shop", "greenmac@100.64.0.1", "already in the fleet as silvermac"),  # same Mac by its address
+    ("art", "art@gallery", "marked as a live installation"),
 ])
 def test_installations_and_members_are_refused_before_anything_is_reached(rig, tmp_path, name, target, why):
     c, mac, here, pushed, auth = rig
-    am.INSTALLATIONS.write_text(json.dumps({"names": ["readingroom"]}))
-    here.resolve = {"sparemac": "100.64.0.10", "travelmac@100.64.0.10": "100.64.0.10"}
+    am.INSTALLATIONS.write_text(json.dumps({"names": ["gallery"]}))
+    here.resolve = {"silvermac": "100.64.0.1", "greenmac@100.64.0.1": "100.64.0.1"}
     j = start(c, auth, name, target)
     assert j["state"] == "failed" and why in j["steps"][0]["say"]
     assert mac.calls == []  # not one command ran on that Mac
@@ -199,7 +199,7 @@ def test_bad_names_and_this_mac(rig):
 # -- a whole add --------------------------------------------------------------------------
 def test_a_mac_this_mac_can_reach_is_added_step_by_step(rig, monkeypatch):
     c, mac, here, pushed, auth = rig
-    monkeypatch.setitem(am.site.SITE, "bridge_url", "https://studiomac.example.ts.net:8444")
+    monkeypatch.setitem(am.site.SITE, "bridge_url", "https://redmac.example.ts.net:8444")
     j = start(c, auth)
     assert j["state"] == "done", [s for s in j["steps"] if s["state"] != "ok"]
     assert set(states(j).values()) == {"ok"}
@@ -238,7 +238,7 @@ def test_no_key_yet_asks_for_the_password_once_and_never_keeps_it(rig, caplog):
     mac.o["reach"] = "Permission denied (publickey,password,keyboard-interactive)."
     j = start(c, auth)
     assert j["state"] == "needs" and j["need"]["kind"] == "password" and j["need"]["account"] == "studio"
-    assert j["need"]["key"] == "ssh-ed25519 AAAAlittle studiomac"
+    assert j["need"]["key"] == "ssh-ed25519 AAAAlittle redmac"
     r = c.post(f"/api/macs/add/{j['id']}/answer", json={"kind": "password", "password": "wrong"}, headers=auth).json()
     assert r["ok"] is False and "not accepted" in r["why"]
     mac.o["reach"] = "ok"
@@ -246,7 +246,7 @@ def test_no_key_yet_asks_for_the_password_once_and_never_keeps_it(rig, caplog):
     assert r.status_code == 200 and r.json()["ok"] is True
     j = wait(c, j["id"], auth)
     assert j["state"] == "done"
-    assert pushed[-1] == ("studio@studiomac", PASSWORD, "ssh-ed25519 AAAAlittle studiomac")
+    assert pushed[-1] == ("studio@studiomac", PASSWORD, "ssh-ed25519 AAAAlittle redmac")
     assert j["steps"][1]["say"].startswith("Added this Mac's key there. Reached Studio Mac as studio.")
     seen = json.dumps(j) + caplog.text + am.APPROVALS_LOG.read_text() + json.dumps(mac.calls, default=str)
     assert PASSWORD not in seen and "wrong" not in json.dumps(j)
@@ -437,7 +437,7 @@ def test_github_host_keys_are_only_handed_on_when_they_match_githubs_fingerprint
 
 
 def test_repo_and_ssh_helpers():
-    assert am.gh_repo("git@github.com:your-org/AgentOperator.git") == "your-org/AgentOperator"
+    assert am.gh_repo("git@github.com:exampleorg/AgentOperator.git") == "exampleorg/AgentOperator"
     assert am.gh_repo("https://github.com/a/b") == "a/b" and am.gh_repo("git@example.com:a/b") == ""
     assert am.signin_token(f"x\n{TOKEN}\n") == TOKEN and am.signin_token("nothing") == ""
     assert am.ssh_failure("Permission denied (publickey).", 255)[0] == "no_key"

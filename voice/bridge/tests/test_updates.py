@@ -7,7 +7,7 @@ from app import remote as remote_mod
 
 
 def test_parse_update_status_trims_and_tolerates_junk():
-    raw = {"machine": "workmac", "commit": "abc1234", "ok": True, "state": "updated", "updated_at": "t",
+    raw = {"machine": "bluemac", "commit": "abc1234", "ok": True, "state": "updated", "updated_at": "t",
            "failed_commit": "x" * 40, "voice": {"state": "deployed", "commit": "abc1234", "pid": 5, "commit_full": "y"}}
     got = remote_mod.parse_update_status(json.dumps(raw))
     assert got["commit"] == "abc1234" and got["ok"] is True and "failed_commit" not in got
@@ -43,16 +43,16 @@ def test_updates_endpoint_one_entry_per_machine(monkeypatch):
     from app import main
 
     class M:
-        machine = "studiomac"
+        machine = "redmac"
         config_dir = Path("/nonexistent")
         remote_cache: dict = {}
 
         @staticmethod
         def hosts_loader():
-            return {"workmac": "workmac@workmac", "kitchenmac": "kitchenmac"}
+            return {"bluemac": "bluemac@bluemac", "graymac": "graymac"}
 
     async def fake_remote(target, timeout=8):
-        if target == "kitchenmac":
+        if target == "graymac":
             return {"unreachable": True}
         return {"commit": "bbbbbbb", "ok": True, "state": "current"}
 
@@ -62,8 +62,8 @@ def test_updates_endpoint_one_entry_per_machine(monkeypatch):
     main._updates_cache.update(at=0.0, data=None)
     d = TestClient(main.app).get("/api/fleet/updates").json()
     main._updates_cache.update(at=0.0, data=None)
-    assert d["local"] == "studiomac"
+    assert d["local"] == "redmac"
     by = {m["machine"]: m for m in d["machines"]}
-    assert list(by) == ["studiomac", "kitchenmac", "workmac"]
-    assert by["studiomac"]["commit"] == "aaaaaaa" and by["workmac"]["state"] == "current"
-    assert by["kitchenmac"]["unreachable"] is True and by["kitchenmac"]["display"] == "kitchenmac"
+    assert list(by) == ["redmac", "bluemac", "graymac"]
+    assert by["redmac"]["commit"] == "aaaaaaa" and by["bluemac"]["state"] == "current"
+    assert by["graymac"]["unreachable"] is True and by["graymac"]["display"] == "graymac"

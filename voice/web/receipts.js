@@ -1,24 +1,46 @@
-// receipts.js: tell the bridge what the user actually heard and saw of each reply.
+// receipts.js: tell the bridge what the owner actually heard and saw of each reply.
 // Batches per turn and posts {turn_id, heard, unheard, seen} to
 // POST api/sessions/<id>/receipts. The bridge treats unreported sentences as unheard.
 
 import { DRIVING_NOTE } from "./driving.js";
+import { BRIEF_NOTE } from "./wake.js";
 
-/** The user's message without the bridge's prefix: the flag "[the owner has not seen or heard
- * your last reply]", or the older "[voice: ...]" note still in past transcripts, and without
- * the paste wrapper around a long one. */
-const BRIDGE_NOTE_RE = /^\[(?:voice: [^\]]*|the owner has not seen or heard your last reply)\]\s*/;
+/** The owner's message without the bridge's prefix: the flag "[<his name> has not seen or heard
+ * your last reply]" (any name: the bridge writes the configured one), or the older "[voice: ...]"
+ * note still in past transcripts, and without the paste wrapper around a long one. */
+const BRIDGE_NOTE_RE = /^\[(?:voice: [^\]]*|[^\]\n]{1,60} has not seen or heard your last reply)\]\s*/;
 // A long message typed into the terminal is recorded as <pasted_content id="..">words</..>
-// (Claude Code's paste wrapper): the user's words are what is inside.
+// (Claude Code's paste wrapper): his words are what is inside.
 const PASTE_WRAP_RE = /^\s*<pasted_content[^>]*>\s*([\s\S]*?)\s*<\/pasted_content[^>]*>\s*$/;
 export function unwrapPaste(text) {
   const m = PASTE_WRAP_RE.exec(String(text ?? ""));
   return m ? m[1] : String(text ?? "");
 }
-// Driving mode's line after the user's words (driving.js; the relay types it on one line).
-const DRIVING_RE = new RegExp("\\s*" + DRIVING_NOTE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*$");
+// Driving mode's line after his words (driving.js; the relay types it on one line), and a
+// "Briefly" message's line (wake.js BRIEF_NOTE, before the driving line when both are on).
+const tailRe = (note) => new RegExp("\\s*" + note.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*$");
+const DRIVING_RE = tailRe(DRIVING_NOTE);
+const BRIEF_RE = tailRe(BRIEF_NOTE);
+// A message that arrived late (bridge latenote.py, Dec 6): the line saying when he said it, right
+// after his words (other notes may follow it).
+export const LATE_NOTE_RE = /\s*\[Sent at \d{1,2}:\d{2} [AP]M, arrived \d+ min late\]/g;
+// A message another app of his sent (bridge scoped.py, eg FitBridge): one line after his words.
+const VIA_RE = /\s*\[sent from ([A-Za-z][A-Za-z0-9 ]{0,30})\]\s*$/;
+// The app's note under his answer to a loop question (loopround.js loopNote, Dec 7): "(App note: ...)"
+// on its own line after his words. For the agent only, never in his bubble.
+export const APP_NOTE_RE = /\s+\(App note: [^\n]*\)(?=[ \t]*(?:\n|$))/g; // (also when typed onto one line)
+// A feedback note the app typed as his message (bridge feedback.py, Dec 7): after his words and his
+// attachment line, the agent-only block "(Feedback context fb-...: ...)" with what the app showed,
+// to the end of the message (on its own lines, or on one line as a terminal pane gets it). For the
+// agent only, never in his bubble.
+export const FEEDBACK_CONTEXT_RE = /\s*\(Feedback context fb-[\w-]+:[\s\S]*$/;
 export function stripBridgeNote(text) {
-  return unwrapPaste(text).replace(BRIDGE_NOTE_RE, "").replace(DRIVING_RE, "");
+  return unwrapPaste(text).replace(FEEDBACK_CONTEXT_RE, "").replace(BRIDGE_NOTE_RE, "").replace(DRIVING_RE, "").replace(BRIEF_RE, "").replace(VIA_RE, "").replace(LATE_NOTE_RE, "").replace(APP_NOTE_RE, "");
+}
+/** The app a message came from ("FitBridge"), or null for his own. */
+export function viaClient(text) {
+  const m = VIA_RE.exec(unwrapPaste(text).replace(DRIVING_RE, "").replace(BRIEF_RE, ""));
+  return m ? m[1] : null;
 }
 
 export class ReceiptTracker {

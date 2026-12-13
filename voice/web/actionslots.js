@@ -2,7 +2,7 @@
 // voice/ios/native/App/App/ActionSlotsPure.swift: the same slot kinds, limits and defaults
 // (web/tests/actionslots.test.mjs and ios/scripts/test-actionslots.sh fail when they differ).
 //
-// The press cycle: presses before the owner speaks choose, a press after the owner has spoken sends.
+// The press cycle: presses before he speaks choose, a press after he has spoken sends.
 // Press 1 selects slot 1 and says its name; another press before any speech moves to the next
 // slot, wrapping after the last. An agent slot listens at once; an action slot runs when the
 // selection settles (no further press for the settle time). The app does the cycle
@@ -60,7 +60,7 @@ export function slotFromValue(v, names = {}) {
 }
 
 /** The stored list, cleaned: known kinds only, no duplicates, at most MAX_SLOTS. Not a list
- *  (never set): the defaults. An empty list stays empty only if the owner emptied it themselves, and
+ *  (never set): the defaults. An empty list stays empty only if he emptied it himself, and
  *  the app then falls back to its defaults too, so Settings never lets the last slot go. */
 export function normalizeSlots(raw) {
   if (!Array.isArray(raw)) return DEFAULT_SLOTS.map((s) => ({ ...s }));

@@ -69,6 +69,18 @@ test("dropping images attaches them all, and clears the highlight", () => {
   assert.deepEqual(s.got[0].map((f) => f.name), ["one.png", "two.jpg"]);
   assert.equal(s.classes.has("file-over"), false);
 });
+test("a drag or drop a sidebar row took (fvClaimed, sidedrop.js) is left to it", () => {
+  const s = setup();
+  s.doc.fire("dragover", ev(s.inside, filesDT([])));
+  const o = ev(s.outside, filesDT([]), { fvClaimed: true });
+  s.doc.fire("dragover", o);
+  assert.equal(o.dataTransfer.dropEffect, "", "the row's copy is not overwritten with none");
+  assert.equal(s.classes.has("file-over"), false);
+  const d = ev(s.outside, filesDT([file("one.png")]), { fvClaimed: true });
+  s.doc.fire("drop", d);
+  assert.equal(d.prevented, false);
+  assert.equal(s.got.length, 0);
+});
 test("text or a link dragged is left alone (no highlight, no attach, default kept)", () => {
   const s = setup();
   const dt = { types: ["text/plain"], files: [] };

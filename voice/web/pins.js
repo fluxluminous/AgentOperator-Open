@@ -3,7 +3,7 @@
 // A pin names an agent, not a session id, so /clear, compact, restart or resume (a new
 // Claude session id) keeps it pinned. Identity: the fleet persona name the bridge puts
 // on each row (it follows the persona across /clear), else machine plus project dir.
-// Entry: {persona, dir, name}. The array order is the pinned order the owner sets (new pins go
+// Entry: {persona, dir, name}. The array order is the pinned order he sets (new pins go
 // to the bottom; drag a pinned row's number, or "Move up" / "Move down" in the session sheet,
 // reorders). Saved on the
 // bridge (GET/PUT /api/roster/pins, every device) and cached on this device.
@@ -12,7 +12,7 @@ export const MAX_PINS = 50;
 
 const norm = (x) => String(x || "").trim().toLowerCase();
 
-/** "studiomac:/Users/x/code/WriterBot" for a row, or null without a project dir. */
+/** "redmac:/Users/x/code/SproutBot" for a row, or null without a project dir. */
 export function dirKey(s) {
   const cwd = String(s?.cwd || "").replace(/\/+$/, "");
   return cwd ? `${s.machine || ""}:${cwd}` : null;
@@ -114,7 +114,7 @@ export function dropPin(pins, from, pos, shown) {
   return list;
 }
 
-/** pin index -> the number the owner's button reaches it with (1: double press), in pinnedAgents order,
+/** pin index -> the number his button reaches it with (1: double press), in pinnedAgents order,
  *  so the number on a pinned row is the press count minus one. */
 export function pinNumbers(rows, pins) {
   const m = pinMap(rows, pins);

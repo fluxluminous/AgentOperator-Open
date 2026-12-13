@@ -1,5 +1,5 @@
-// Headless check: a talk press never sends words said before it (a conversation near the phone
-// was sent by a later press). The real app.js in mock mode, the
+// Headless check: a talk press never sends words said before it (2026-11-28, his parents heard
+// him explain the app, then a press sent the explanation). The real app.js in mock mode, the
 // iPhone shell faked, speech frames scripted (presstake.js):
 //  1. Waiting for Hey, talking for 3 s, then a button hold of 1 s: the clip is the hold's 1 s only,
 //     one message goes, and the open clip's own end sends nothing more
@@ -7,9 +7,8 @@
 //  3. unchanged: hands-free, talking for 2 s, then a hold: the hold continues the same utterance
 // Muted, fake media devices only (no real microphone), closes what it starts.
 //   node web/tests/prepress.check.mjs        (needs Chrome and node 22)
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -25,7 +24,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const PROFILE = mkdtempSync(join(tmpdir(), "prepress-"));
+const PROFILE = checkTemp("prepress");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${PROFILE}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
@@ -67,7 +66,7 @@ const waitFor = async (expr, ms = 20000) => {
 
 // The fake shell, visibility and network, installed before app.js runs (and on a reload).
 const FAKE = `(() => {
-  // A phone that has used the mic before (a first launch starts in Mic off and asks
+  // A phone that has used the mic before (2026-11-11: a first launch starts in Mic off and asks
   // for no mic until a touch; these checks are about the warm mic of a phone in use).
   try { localStorage.setItem("fleetvoice.micGranted", "true"); } catch {}
   let vis = "visible";

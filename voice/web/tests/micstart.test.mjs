@@ -26,7 +26,7 @@ const instantSleep = () => new Promise((r) => setTimeout(r, 5));
   assert.equal(g.starting, null);
 }
 
-// 2. The warm-up race: warm-up in flight, a reset (tap watchdog), a new start. The warm-up's
+// 2. The 11:13 race: warm-up in flight, a reset (tap watchdog), a new start. The warm-up's
 // caller must follow the new start, not fail with "stale start"; the new start's work
 // begins only after the stale one has unwound.
 {
@@ -136,7 +136,7 @@ const instantSleep = () => new Promise((r) => setTimeout(r, 5));
 // pressKind: a slow tap is a tap; a swipe or a long press is a hold; continuing an
 // utterance keeps the hold.
 assert.equal(pressKind({ dur: 120 }), "tap");
-assert.equal(pressKind({ dur: 260 }), "tap"); // a real slow tap: the hold timer fired at 250 ms
+assert.equal(pressKind({ dur: 260 }), "tap"); // 11:13 tap: the hold timer fired at 250 ms
 assert.equal(pressKind({ dur: 499 }), "tap");
 assert.equal(pressKind({ dur: 650 }), "hold");
 assert.equal(pressKind({ dur: 300, gesture: "cancel" }), "hold");
@@ -148,7 +148,7 @@ const rv = (o) => recoveryVerdict({ busy: false, wants: true, micOn: true, frame
 assert.equal(rv({}).verdict, "recovered");
 assert.equal(rv({ busy: true }).verdict, "wait");
 assert.equal(rv({ wants: false, micOn: false }).verdict, "off");
-assert.deepEqual(rv({ micOn: false, frameAgoMs: 1e9 }), { verdict: "failed", reason: "mic not on" }); // once a false "recovered"
+assert.deepEqual(rv({ micOn: false, frameAgoMs: 1e9 }), { verdict: "failed", reason: "mic not on" }); // the 11:14:28 false "recovered"
 assert.deepEqual(rv({ frameAgoMs: 9000 }), { verdict: "failed", reason: "no audio frames" });
 assert.equal(rv({ micOn: false, frameAgoMs: 1e9, sinceAttemptMs: 500 }).verdict, "wait");
 
@@ -219,7 +219,7 @@ assert.equal(swipeGesture(0, 90 - 40), null, "sliding back un-arms");
 
 assert.ok(DOUBLE_TAP_MS >= 300 && DOUBLE_TAP_MS <= 400, "about 350 ms");
 
-// Two-finger tap: hands-free on and off.
+// Two-finger tap (2026-11-19): hands-free on and off.
 {
   const R = { left: 100, top: 700, right: 180, bottom: 780 };
   assert.equal(nearRect(R, 140, 740), "on");

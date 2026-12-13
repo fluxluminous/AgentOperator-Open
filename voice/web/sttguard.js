@@ -1,13 +1,13 @@
 // sttguard.js: guards around a clip's transcription. Pure.
 //
-// Why: on-phone Parakeet turned "go ahead" into "Then we can all go ahead."
-// The hold had stopped a reply that was playing in the owner's AirPods; the clip opened with 1.5 s
-// before the owner spoke. Replayed on the Mac's Parakeet (same weights), a reply leaking into the
-// head of a clip at 30 dB below the owner's voice still comes out as words in front of theirs
-// ("Or we wait for the rye, go ahead."); silence, noise or a cue there does not. Of 945 kept
-// clips, the head alone (before the owner's first loud speech) became words in 68.
+// Why (2026-11-12): on-phone Parakeet turned "go ahead" into [the owner's words, omitted]
+// The hold had stopped a reply that was playing in his AirPods; the clip opened with 1.5 s
+// before he spoke. Replayed on the Mac's Parakeet (same weights), a reply leaking into the
+// head of a clip at 30 dB below his voice still comes out as words in front of his
+// ([the owner's words, omitted]); silence, noise or a cue there does not. Of 945 kept
+// clips, the head alone (before his first loud speech) became words in 68.
 //
-//  - headTrim: a hold drops what comes before the owner's first voiced frame, keeping a margin
+//  - headTrim: a hold drops what comes before his first voiced frame, keeping a margin
 //    (PRE_ROLL_MS, 800 ms, the margin a soft first word needs, vad.js).
 //  - plausible: more words than the voiced time can hold is a decode of something else.
 //  - macCheck: a short clip, or an implausible phone result, is also transcribed on the Mac
@@ -16,8 +16,8 @@
 export const HEAD_MARGIN_MS = 800;
 export const HEAD_MIN_TRIM_MS = 300;
 export const SHORT_CLIP_SEC = 2;
-// Words per voiced second (the detector's frames over its threshold). Real speech
-// (44 hands-free clips): p50 3.1, p90 5.0, max 6.9 (estimated from characters).
+// Words per voiced second (the detector's frames over its threshold). His real speech on
+// Nov 11 and 12 (44 hands-free clips): p50 3.1, p90 5.0, max 6.9 (estimated from characters).
 export const MAX_WORDS_PER_VOICED_SEC = 7;
 export const MAC_CHECK_TIMEOUT_MS = 5000;
 

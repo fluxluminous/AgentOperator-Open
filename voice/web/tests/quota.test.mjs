@@ -42,7 +42,7 @@ test("spoken numbers, both windows, short", () => assert.equal(spokenUsage({ row
 test("usage voice commands", () => {
   for (const t of ["usage", "Usage.", "how much usage is left", "How much usage is left?", "plan usage", "what is my usage"])
     assert.deepEqual(parseVoiceCommand(t), { kind: "usage" }, t);
-  assert.equal(parseVoiceCommand("usage of the API in the README"), null);
+  assert.equal(parseVoiceCommand("usage of the API in the vendor contract"), null);
 });
 test("context size text", () => {
   assert.equal(contextText({ context_tokens: 412345, context_window: 1000000 }), "ctx 412k / 1M (41%)");
@@ -77,7 +77,7 @@ test("context percent uses the session's own window", () => {
   assert.equal(pctLevel(80), "amber");
   assert.equal(pctLevel(90), "red");
 });
-// ---------- how old the numbers are (a number frozen for hours must never show as current) ----------
+// ---------- how old the numbers are (2026-11-19: frozen 19 hours, shown as current) ----------
 const at = (daysAgo, h, m, base) => { const d = new Date(base); d.setDate(d.getDate() - daysAgo); d.setHours(h, m, 0, 0); return d.getTime(); };
 const NOW = at(0, 14, 15, Date.now());
 test("age label in plain words, 12-hour", () => {
@@ -116,8 +116,8 @@ test("pill, title and speech say how old a stale number is", () => {
   assert.equal(pillTitle(MIXED, NOW), "Plan usage. 7 day: All models 51%, the highest limit");
   assert.equal(spokenUsage(MIXED, NOW), "All models: 51 percent of the week. Fable: 37 percent of the week, as of 6:32 PM yesterday.");
 });
-// The case: the pill read "7d 37% Fable (3d ago)" though Fable's week had already reset,
-// with All models live at 17%. An expired number never shows; a stale scope gives
+// 2026-11-22: the pill read "7d 37% Fable (3d ago)" though Fable's week had reset on
+// Saturday; All models was live at 17%. An expired number never shows; a stale scope gives
 // way to a newer All models number; a fresh Fable number keeps leading.
 const LIVE_ALL = { scope: "All models", as_of: iso(NOW - 60000), source: "Claude Code statusline", five_hour: null,
   seven_day: { pct: 17, resets_at: iso(NOW + 5 * 86400000) } };

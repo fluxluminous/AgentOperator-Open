@@ -49,13 +49,15 @@
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>With Always, Agent Operator notices when you arrive at or leave a place you saved, even while the app is closed. It watches only those places, keeps no history of where you go, and tells only your own Mac.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Agent Operator uses your location only for the places you save, like home or work, so your agents know when you arrive or leave. It stays between your iPhone and your own Mac.</string>
+	<string>Agent Operator uses your location only for the places you save, like your shop, so your agents know when you arrive or leave. It stays between your iPhone and your own Mac.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Agent Operator listens while hands-free is on or while you hold the mic button, and sends what you say to your own Mac to turn it into text for your Claude sessions.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>Agent Operator notices when you are driving, so your agents keep their spoken replies short. It reads only whether you are in a moving car, keeps no history, and tells only your own Mac.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Agent Operator reads a photo only when you pick one to send to a session.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Agent Operator can turn what you say into text on this iPhone, so it can send the words to your own Mac.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

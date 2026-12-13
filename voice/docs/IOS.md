@@ -2,7 +2,7 @@
 
 One codebase: the iPhone app is a Capacitor shell (WKWebView) around the same web
 client the bridge serves from `web/`. The shell loads
-`https://studiomac.your-tailnet.ts.net:8444` over Tailscale, so the web UX (mic button,
+the bridge's Tailscale URL (for example `https://redmac.tail-example.ts.net:8444`), so the web UX (mic button,
 hands-free, voice panel, receipts, wait sounds) is exactly the web one.
 
 ## Updating
@@ -10,12 +10,13 @@ hands-free, voice panel, receipts, wait sounds) is exactly the web one.
 | What changed | What to run | Reaches the phone |
 |---|---|---|
 | `web/` or `bridge/` | `scripts/deploy.sh` (as today) | next app load; an open app reloads into the new `/v/<hash>/` version by itself |
-| anything under `ios/` (native code, plugins, `capacitor.config.json`, Info.plist) | `ios/scripts/ship.sh ["notes"]` | over the air: the app offers "Install app update"; or directly if the phone is on studiomac's wifi or cable |
+| anything under `ios/` (native code, plugins, `capacitor.config.json`, Info.plist) | `ios/scripts/ship.sh ["notes"]` | over the air: the app offers "Install app update"; or directly if the phone is on the bridge Mac's wifi or cable |
 
-There is no separate OTA bundle: the bridge on studiomac already serves the current web
+There is no separate OTA bundle: the bridge already serves the current web
 client, with the versioned `/v/<hash>/` path and the reload-on-new-version hook, so every
-web deploy is over the air. (Agent Operator cannot work without the bridge anyway, so
-loading the page from it needs no bundled copy and no separate update server. See
+web deploy is over the air. (A sibling Capacitor app uses bundled files plus a self-hosted Capgo
+`latest.json` because it is hosted on Vercel; Agent Operator cannot work without the bridge
+anyway, so loading from it is the same pattern with one fewer moving part. See
 "Bundled mode" below if that ever changes.)
 
 ## Scripts (no Xcode window, ever)
@@ -27,11 +28,11 @@ loading the page from it needs no bundled copy and no separate update server. Se
   `voice/ios/ota/`, which the bridge serves at `<bridge URL>/native/` (see "Over-the-air
   native updates").
 - `ios/scripts/build.sh`: `npx cap sync ios`, then `xcodebuild` Release for
-  `generic/platform=iOS`, automatic signing, team ABCDE12345, `-allowProvisioningUpdates`.
+  `generic/platform=iOS`, automatic signing, your team id, `-allowProvisioningUpdates`.
   `--sim` builds Debug for the simulator.
-- `ios/scripts/install.sh [--launch]`: `xcrun devicectl device install app` to the owner's
-  iPhone (TestPhone, else `FLEETVOICE_DEVICE=<id or name>` (legacy env name), else the first paired
-  iPhone). If the phone is not reachable over wifi it retries every 15 s for 10 minutes
+- `ios/scripts/install.sh [--launch]`: `xcrun devicectl device install app` to your
+  iPhone (`FLEETVOICE_DEVICE=<id or name>` (legacy env name), else the device name set in the
+  script, else the first paired iPhone). If the phone is not reachable over wifi it retries every 15 s for 10 minutes
   (`FLEETVOICE_TRIES`) and says to unlock it or plug in USB; a USB cable finishes it.
 - `ios/scripts/simtest.sh ["session"] ["message"]`: headless end-to-end check in the
   simulator against the live bridge. It installs the Debug build, injects
@@ -51,7 +52,7 @@ loading the page from it needs no bundled copy and no separate update server. Se
   device signing needs an Apple Watch registered on the team. iPhone side and the lock probe:
   `ios/native/App/App/PhoneWatchLink.swift`. Paired-simulator check:
   `ios/scripts/simtest-watch.sh`. Probe results: `scripts/app-events.sh --since 30m --ev watch,lock-probe`.
-- CocoaPods, not SPM: Xcode's SPM download of the Capacitor binary hung on studiomac,
+- CocoaPods, not SPM: Xcode's SPM download of the Capacitor binary hung on redmac,
   while the pods build from `node_modules` with no network.
 
 ## Transcription on the phone (ios/native/App/App/NativeTranscriber.swift, 2026-11-11)
@@ -64,16 +65,16 @@ Settings > Transcription (only with this shell): On the Mac (default) / On this 
   partial, context})`, `unload`, `remove`), events `transcript` and `engine`; the page finds
   it as `window.fvNative.stt`. It never opens the mic: the page passes the same 16 kHz clip
   it would upload (base64 Int16).
-- Parakeet: FluidAudio (CocoaPods, `pod 'FluidAudio', :git => ..., :tag => 'v0.18.3'` in
+- Parakeet: FluidAudio (CocoaPods, `pod 'FluidAudio', :git => ..., :tag => 'v0.18.5'` in
   `native/App/Podfile`), model `FluidInference/parakeet-tdt-0.6b-v2-coreml` from Hugging Face
   (no account), about 460 MB in Application Support/FluidAudio/Models, excluded from backup.
-  Downloaded only when the user picks it, resumable; loaded lazily; unloaded on a memory warning.
+  Downloaded only when he picks it, resumable; loaded lazily; unloaded on a memory warning.
   FluidAudio needs iOS 17: the deployment target is 17.0 (Podfile platform and pbxproj).
 - CocoaPods builds FluidAudio without its NeMo text-normalization binary (a SwiftPM-only
   trait), so `pod install` downloads only the source. SwiftPM would fetch that xcframework
-  from GitHub releases (that download hung during a build).
+  from GitHub releases (it hung on redmac on 2026-11-10).
 - Apple: SpeechAnalyzer + DictationTranscriber (iOS 26+), contextual strings = session names
-  and the user's usual words. The system may download its English speech asset once.
+  and his usual words. The system may download its English speech asset once.
 - Simulator check: `ios/scripts/simtest-phone-stt.sh <16 kHz mono wav>` (mock bridge, no mic).
 - Off switch without an app update: Settings > Transcription > On the Mac (or
   localStorage `fleetvoice.sttMode` = `"mac"`). Debug: `fleetvoice.sttCompare` = `"on"`.
@@ -96,8 +97,8 @@ stays a playback rate on the clip). Only text comes from the Mac.
 - British voices (`bf_`, `bm_`) are made on the phone with the American pronunciation
   dictionary (FluidAudio's manager has no British one). `fleetvoice.ttsBritish = "mac"` in
   localStorage sends them to the Mac instead.
-- Download: about 110 MB from Hugging Face (`FluidInference/kokoro-82m-coreml`), only on the
-  user's choice in Settings, with progress and Retry; about 3 MB per voice on its first use. Stored in
+- Download: about 110 MB from Hugging Face (`FluidInference/kokoro-82m-coreml`), only on his
+  choice in Settings, with progress and Retry; about 3 MB per voice on its first use. Stored in
   Application Support/fluidaudio/Models, excluded from backup. Loaded lazily, unloaded on a
   memory warning. "Delete the phone voice" shows in Mac mode.
 - Background (`BgVoice.swift`): `NativeSpeaker.backgroundClip` makes the sentence on the phone
@@ -112,7 +113,7 @@ stays a playback rate on the clip). Only text comes from the Mac.
   `tts-local-fallback {why}`, `tts-local-failed`, `tts-local-engine {state}`, `tts-mode`; shell:
   `tts-local-load {ms, download, warmMs, memBeforeMB, memAfterMB, diskMB}`, `tts-local-memory`.
 - Tests: `ios/scripts/test-phonetts.sh` (pure Swift), `web/tests/phonetts.test.mjs`,
-  `web/tests/phonetts.check.mjs` (headless, faked AgentTTS), `ios/scripts/simtest-native-audio.sh --phonetts`
+  `web/tests/phonetts.check.mjs` (headless, faked AgentTTS), `ios/scripts/simtest-phone-tts.sh`
   (simulator, real model).
 
 ## Native microphone and playback (ios/native/App/App/AgentAudio.swift, 2026-11-09)
@@ -123,7 +124,7 @@ change (PlayAndRecord with mode videoChat while getUserMedia is live, Playback w
 `<audio>` is audible or has played audibly, Ambient when nothing is left) and calls
 setCategory whenever the live session differs in category, mode, options or route-sharing
 policy. Every switch mutes capture, and the shell restoring playAndRecord/voiceChat made
-WebKit switch back again (client.log showed route events about twice a second while
+WebKit switch back again (client.log 2026-11-09 02:20 to 03:15: 121 route events, 2 Hz while
 hidden). There is no public WKWebViewConfiguration or Capacitor key to stop it (WebKit's
 `shouldManageAudioSessionCategory` and `categoryOverride` are internal), so the page no
 longer uses WebKit audio in the foreground:
@@ -203,8 +204,8 @@ asks for a push (`POST api/ptt/await`); when that reply is ready and the phone i
 bridge sends one APNs `pushtotalk` push (topic `<bundle id>.voip-ptt`, priority 10, expiry 0, no
 words in it). iOS wakes the app with the agent as speaker; the app fetches the sentences
 (`GET api/ptt/reply/<turn>`), plays them through the channel's session via api/tts, clears the
-speaker and reports them heard. Needs an APNs auth key from your secret helper
-(`$AGENT_OPERATOR_SECRET_HELPER get apns-ptt-p8` and `apns-ptt-key-id`); without it the bridge says "not configured" and the old
+speaker and reports them heard. Needs an APNs auth key in this Mac's Keychain (secureShare
+`apns-ptt-p8` and `apns-ptt-key-id`); without it the bridge says "not configured" and the old
 25 s watcher runs. Check: `cd voice/bridge && .venv/bin/python -m app.pttpush status`. Tests:
 `ios/scripts/test-pttpush.sh`, bridge `tests/test_apns.py`, `tests/test_pttpush.py`. Telemetry:
 ptt-push-token, ptt-push-await, ptt-push-in, ptt-push-reply.
@@ -215,15 +216,15 @@ Agents explore BLE buttons and rings through the phone: fleet MCP tools `ble_*` 
 (`voice/bridge/app/ble.py`, `POST /api/ble/cmd` waits for the answer) -> the page's long-poll
 (`GET /api/ble/next`, `web/blelab.js`) -> `Capacitor.Plugins.BLELab` -> `BLELabEngine` -> the radio.
 The answer goes back by `POST /api/ble/result/{id}`; the native log is uploaded to `POST /api/ble/log`.
-Settings > "Bluetooth lab" (iPhone app only) shows status, the allow list, the live log and the user's own
+Settings > "Bluetooth lab" (iPhone app only) shows status, the allow list, the live log and his own
 5 s scan; while an agent drives Bluetooth the header says "<agent> is using this iPhone's Bluetooth" with Stop and a Dismiss (x) that only hides the line until a new session, a new connection or the first write.
 
 Safety, enforced on the bridge and again natively: read-only unless the device is on the allow
-list (only the user's Allow in the on-phone dialog adds it; `config/ble-devices.json` 0600 on the bridge,
+list (only his Allow in the on-phone dialog adds it; `config/ble-devices.json` 0600 on the bridge,
 UserDefaults `ble_allow` on the phone); medical, lock, car, payment and security-key devices are
 listed by a scan but never connected (advertised services, names, and the services found after
 connecting); a device that wants pairing stops all work with it; rate limits, per-command timeouts,
-10 minute idle end; Stop refuses everything until the user turns agents back on.
+10 minute idle end; Stop refuses everything until he turns agents back on.
 
 What iOS does not show us: HID (1812), Generic Access (1800) and Generic Attribute (1801) services
 are hidden from apps, so a HID ring's key reports are not readable (only its other services, such as
@@ -240,10 +241,10 @@ Tests: `ios/scripts/test-blelab.sh` (the engine against a scripted fake radio, o
 the simulator does not have), `voice/bridge/tests/test_ble.py`, `fleet/tests/test_ble.py`,
 `web/tests/blelab.test.mjs`, `web/tests/blelab.check.mjs`.
 
-### The user's talk button (ButtonLink.swift, ButtonLinkCore.swift, ButtonLinkPure.swift, 2026-11-11)
+### His talk button (ButtonLink.swift, ButtonLinkCore.swift, ButtonLinkPure.swift, 2026-11-11)
 
 - One radio: `ButtonLinkEngine` is the lab engine's `peer`; the lab forwards every radio event
-  to it. Devices the user chose ("Use as my button", then Allow in the phone's own dialog; stored as
+  to it. Devices he chose ("Use as my button", then Allow in the phone's own dialog; stored as
   `button_devices`, apart from the agents' write allow list) are the button's: the lab logs them
   but never discovers, pairing-stops or disconnects them (Stop included), and agents get `owned`.
 - Connect, discover, subscribe to the profile's characteristic (ButtonProfiles; the SMART is
@@ -260,7 +261,7 @@ the simulator does not have), `voice/bridge/tests/test_ble.py`, `fleet/tests/tes
 - Press counts on a talk button (buttonmap.js talkPressAction, ButtonLinkCore.swift run end):
   n quick presses do what Settings sets, by default pinned agent n - 1. While a reply is
   playing (not paused) at the first press, a double press goes to the next message, whatever it
-  is set to (paused counts as not speaking); the device setting
+  is set to (the owner, 2026-11-26: [the owner's words, omitted]); the device setting
   `doublePressNext` (on by default, Settings next to the press counts) turns that off. The page
   decides when it is in front (the mic button's double tap too, same counts); the app decides
   when the page is frozen, from NowPlaying's reply state and setMap's `doublePressNext`.
@@ -306,7 +307,7 @@ Shells with `fvNative.capture.core` (version 3). The header of AgentAudio.swift 
   `voicecore-restart`, `voicecore-stall`, `voicecore-interruption` (began, ended with ms),
   `voicecore-engine-end` (how long an engine lived), `voicecore-config`,
   `voicecore-page-restart`. Page: `native-core`, `native-capture-stalled`.
-- Conversation live = call parity (treated like a phone connection):
+- Conversation live = call parity (2026-11-11, the owner: [the owner's words, omitted]):
   from a capture start (a press, Hey, hands-free) until Mic off is chosen (page
   `AgentAudio.conversation({live: false})`) or `fleetvoice.liveMinutes` (default 10, `off`)
   pass with no turn (capture start or stop, a reply starting or ending; a reply playing always
@@ -317,8 +318,8 @@ Shells with `fvNative.capture.core` (version 3). The header of AgentAudio.swift 
   automatic switching does not take (20 refused takeovers logged while the phone held HFP).
   Not live: the idle policy (no indicator). Page state `conversation {live}`, bridge
   `voicecore-conversation`.
-- Typing lets go of the mic (while typing, the app releases the microphone so Apple's built-in
-  dictation still works): the
+- Typing lets go of the mic (2026-11-11, the owner: [the owner's words, omitted]
+  ): the
   message field focused on a phone stops the page's capture (wake listening and hands-free
   pause) and calls `AgentAudio.typing({on: true})` (shells with `fvNative.capture.typing`):
   the duplex engine stops (no input in the app), the session stays active in the same category,
@@ -332,8 +333,8 @@ Shells with `fvNative.capture.core` (version 3). The header of AgentAudio.swift 
   (default) | nohold (no silent hold) | off. Bridge `voicecore-typing`; page `typing-mic`.
   Simulator: `scripts/simtest-native-audio.sh --typing`. The keyboard's dictation itself can
   only be checked on the phone.
-- Headset rules (so a nearby Mac taking the AirPods while the app is idle never leaves
-  replies playing on the phone speaker):
+- Headset rules (2026-11-11, after his Macs took the AirPods seconds after the app went idle
+  and 17 minutes of replies played on the phone speaker):
   - link hold (`fleetvoice.headsetHold` = minutes, default off | always): when no conversation is live, with a headset
     as the output and the mic off, the output engine renders silence (no mic, no orange dot),
     always in the foreground and this many minutes in the background, so the headset never
@@ -341,10 +342,10 @@ Shells with `fvNative.capture.core` (version 3). The header of AgentAudio.swift 
     only plays; only a live mic (HFP) or the AirPods setting "When Last Connected to This
     iPhone" beats that.
   - route guard (`fleetvoice.routeGuard`, default on): every route change and every return
-    compares the outputs; headset to speaker without the user asking (any reason, not only "device
+    compares the outputs; headset to speaker without his asking (any reason, not only "device
     gone") pauses native playback and raises the shell's hold (`audioRouteLost` with previous,
     now and reason). Nothing starts on the speaker for 10 minutes after that (play answers
-    `held`) unless a tap released the hold (`routeOK`, the speaker is the user's choice). The headset
+    `held`) unless a tap released the hold (`routeOK`, the speaker is his choice). The headset
     back within 30 s releases the hold by itself (`audioRouteBack`).
   - `route-change` straight to the bridge on every notification (reason, previous and new
     outputs and inputs with type, name, uid; engine, playing, capture, volume).
@@ -359,7 +360,7 @@ Shells with `fvNative.capture.core` (version 3). The header of AgentAudio.swift 
 
 ## Background voice: the shell speaks while the page is away (BgVoice.swift, 2026-11-11)
 
-Cause (seen on a phone, build 2611111351): a page that handed its audio to WebKit on the way to the
+Cause (his phone, build 2611111351): a page that handed its audio to WebKit on the way to the
 background was frozen by iOS for the whole absence (thinking sound, stream, reply all stopped).
 Two fixes:
 
@@ -375,7 +376,7 @@ Two fixes:
   once. The page says nothing while handed over (its loops are muted, its speech held) and
   forwards what its stream gets; back in front `BgVoice.disarm` answers the spoken
   `turn:index` keys, the page marks them spoken and heard and says only the rest.
-- Rules: only the awaited turn (never a turn the user did not start), confirm-only and muted say
+- Rules: only the awaited turn (never a turn he did not start), confirm-only and muted say
   nothing, a play VoiceCore holds (headset gone) stops everything (nothing on the speaker).
 - Keep-alive: real audio. A live conversation's voice-chat I/O holds the app between turns; while
   a turn is awaited the thinking loop renders; after the thinking cap (3 min) a silent loop
@@ -466,7 +467,7 @@ WKWebView -> http://127.0.0.1:48010 (LinkProxy, in the app)
   relay names), "blue check" selected, typed message answered "Blue. Check." in 3.1 s,
   two `/api/tts` clips fetched (22 KB each) and played, status back to idle;
   `window.Capacitor` and the Haptics plugin present. PASS.
-- Device: Release build signed for team ABCDE12345, installed on TestPhone with
+- Device: Release build signed for your team, installed on ZestPhone16 with
   devicectl over wifi. Real mic, barge-in and background playback still need a
   hands-on check on the phone.
 
@@ -480,10 +481,10 @@ No cable and no shared wifi needed: the phone only has to reach the bridge over 
   automatic signing) and publishes `AgentOperator-<YYMMDDHHMM>.ipa` (last 3 kept),
   `manifest.xml` (itms-services: bundle id, build, title, .ipa URL, icons) and
   `latest.json` (`build`, `bundle_version`, `version`, `commit`, `notes`, `manifest`, `published`).
-- Signing: ad hoc. Xcode's cloud-managed Apple Distribution certificate for your team and its
-  managed "iOS Team Ad Hoc Provisioning Profile" must list your iPhone (its UDID, from
-  `xcrun devicectl list devices`); no get-task-allow. Lesson learned:
-  a development-signed export (method `debugging`, wildcard team profile,
+- Signing: ad hoc. Xcode's cloud-managed Apple Distribution certificate (ExampleStudio
+  LLC) and its managed "iOS Team Ad Hoc Provisioning Profile" list the owner's iPhone (UDID
+  `<your-device-udid>`, devicectl id `<devicectl-id>`); no get-task-allow. Lesson from
+  2026-11-08: a development-signed export (method `debugging`, wildcard team profile,
   get-task-allow) downloaded completely over itms-services and was then dropped by iOS
   without an error, so development signing is not used for OTA (`AO_OTA_METHOD=debugging`
   still exports it). The first OTA build also had CFBundleVersion 2611082228, larger
@@ -510,7 +511,7 @@ No cable and no shared wifi needed: the phone only has to reach the bridge over 
 ### Which build is the phone running?
 
 Clients send a hello (`shellBuild`, `webVersion`, user agent) when the WebSocket opens, and
-the bridge records them in `bridge/logs/clients.json`. Run on studiomac:
+the bridge records them in `bridge/logs/clients.json`. Run on the bridge Mac:
 
     voice/scripts/phone-build.sh
 
@@ -538,11 +539,11 @@ The earlier pure SwiftUI app is kept on the `voice-ios-swiftui-shelved` branch o
 Renamed 2026-11-08 from FleetVoice (`com.example.fleetvoice`). A new bundle id is a
 new app to iOS: the old FleetVoice icon stays on the phone until it is deleted by hand, and
 the new app asks for the microphone again. `window.fvNative`, `FleetVoiceShell.swift` and
-`FleetVoiceViewController` keep their legacy names.
+`FleetVoiceViewController` keep their legacy names (see docs/STATUS.md).
 
 ## Bundled mode (not used)
 
-To ship `web/` inside the app with a bundle updater, the web client would
+To ship `web/` inside the app with Capgo OTA like that sibling app, the web client would
 need an API base URL instead of relative `api/...` paths (and an absolute `wss://` URL),
 the bridge would need CORS for `capacitor://localhost`, and a POST-able
 `/updates/latest.json` plus bundle zips published by `scripts/deploy.sh`.

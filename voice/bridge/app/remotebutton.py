@@ -1,6 +1,6 @@
 """Remote buttons: a press arriving over HTTP runs one button action on the phone's page.
 
-First user: the Flic 2 buttons. The Flic app on the iPhone pairs them and, per
+First user: the Flic 2 buttons (2026-11-12). The Flic app on the iPhone pairs them and, per
 press type (push, double push, hold), can make an "Internet Request" in the background. Pointed
 at this bridge over the tailnet, e.g.
 
@@ -14,8 +14,8 @@ say what it did (POST /api/button/ack). The actions are the one button catalogue
 press. "toggle" (tap to start, tap to send) can take a target: ?to=pin1..pin9|operator|lastSpoke.
 
 Honest limit: the page runs only while the app is open (iOS freezes it when the phone is
-locked), so this works with the app in front. A locked press needs the
-Flic SDK in the app itself (a later build).
+locked), so with build 2611120258 this works with the app in front. A locked press needs the
+Flic SDK in the app itself (next build), see handoff flic-prep-2026-11-12.md.
 
 Keys: a key is minted by a paired device (Authorization: Device <token>, devices.py), shown
 once, and only its sha256 is kept (config/button_keys.json, 0600). A key can do nothing but

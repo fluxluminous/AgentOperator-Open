@@ -1,14 +1,13 @@
 // Headless check: nothing in the page sits above a modal surface (styles.css "Stacking").
-// The "X has something" notices once drew over Settings. With notices showing,
+// Casey, 2026-11-11: the [the owner's words, omitted] notices drew over Settings. With notices showing,
 // at phone size (393 x 852), every point of every notice must be covered by: Settings, Plan
 // usage, the session menu, the Sessions drawer, the speed dialog and the image viewer (an
 // approval card is in the page's flow since 25ab761 and covers nothing). Also: the alert banner, "Jump to current" and the link-down banner stay
 // under a sheet. Muted, closes what it starts.
 //   node web/tests/stacking.check.mjs        (STACK_SHOT=/dir saves screenshots; needs Chrome and node 22)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,7 +23,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const PROFILE = mkdtempSync(join(tmpdir(), "stacking-"));
+const PROFILE = checkTemp("stacking");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${PROFILE}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
@@ -72,15 +71,18 @@ await cdp("Page.enable");
 await cdp("Runtime.enable");
 await cdp("Emulation.setDeviceMetricsOverride", { width: 393, height: 852, deviceScaleFactor: 2, mobile: true });
 await cdp("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+// Two notices, in the priority order: since Dec 6, 11:40 PM (c623660b) the default shows only the
+// newest one (noticeOrder "recent"); this check needs two on screen.
+await fetch(`${BASE}/api/settings`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scope: "global", values: { noticeOrder: "priority" }, by: "agent:check" }) });
 await cdp("Page.navigate", { url: `${BASE}/?mock=1` });
 check("page loads", await waitFor("!!window.__fv && __fv.state.sessions.length > 1", 15000));
 const sidOf = (name) => ev(`__fv.state.sessions.find((s) => s.name === ${JSON.stringify(name)})?.session_id`);
-const A = await sidOf("voice test"), RB = await sidOf("AtlasBot"), OP = await sidOf("Agent Operator");
+const A = await sidOf("voice test"), HB = await sidOf("FitBot"), OP = await sidOf("Agent Operator");
 await ev(`__fv.selectSession(${JSON.stringify(A)}).then(() => true)`);
 await sleep(800);
 // Two notices (the most that show), with long text.
-await ev(`(__fv.otherSessionReply({ sid: ${JSON.stringify(RB)}, turn_id: "st1", index: 0, text: "A long reply from the atlas bot that waits for him in a notice.", priority: 1 }),
-  __fv.otherSessionReply({ sid: ${JSON.stringify(OP)}, turn_id: "st2", index: 0, text: "And one from the operator, also waiting.", priority: 1 }), true)`);
+await ev(`(__fv.otherSessionReply({ sid: ${JSON.stringify(HB)}, turn_id: "st1", index: 0, text: "A long reply from the fit bot that waits for him in a notice. It has news in it. And a third sentence.", priority: 1 }),
+  __fv.otherSessionReply({ sid: ${JSON.stringify(OP)}, turn_id: "st2", index: 0, text: "And one from the operator, also waiting. It has news too. And a third sentence.", priority: 1 }), true)`);
 check("two notices show", await waitFor("document.querySelectorAll('#heldChips .held-chip-wrap').length === 2", 5000));
 
 /** Points over an element (corners, edges, center), each with the topmost element there:
@@ -110,7 +112,7 @@ async function covered(name, cover, targets = [CHIPS]) {
 // Things of the page that must also stay under a sheet: the alert banner, Jump to current,
 // the link-down banner (shown here by hand; their own checks cover when they appear).
 await ev(`(() => {
-  __fv.otherSessionReply({ sid: ${JSON.stringify(RB)}, turn_id: "st3", index: 0, text: "Urgent.", priority: 3 });
+  __fv.otherSessionReply({ sid: ${JSON.stringify(HB)}, turn_id: "st3", index: 0, text: "Urgent.", priority: 3 });
   const l = document.getElementById("linkBanner"); l.hidden = false; l.textContent = l.textContent || "Connection lost. Reconnecting.";
   let j = document.querySelector(".jump-now");
   if (!j) { j = Object.assign(document.createElement("button"), { className: "jump-now", textContent: "Jump to current" }); document.body.appendChild(j); }
@@ -159,8 +161,8 @@ for (const [name, cls] of [["The speed dialog", "speed-dialog"], ["The image vie
   await covered(name, "#stackProbe", PAGE);
   await ev("(document.getElementById('stackProbe').remove(), true)");
 }
-// An approval card is no longer a layer over the page (25ab761: approval and
-// pairing requests never cover the app): it is a strip in the page's flow, so nothing to cover.
+// An approval card is no longer a layer over the page (25ab761, Casey 2026-11-11: [the owner's words, omitted]
+// ): it is a strip in the page's flow, so nothing to cover.
 {
   const pos = await ev(`(() => { const d = document.createElement("div"); d.className = "appr-layer"; document.body.appendChild(d); const p = getComputedStyle(d).position; d.remove(); return p; })()`);
   check("an approval card sits in the page's flow (it covers nothing)", pos === "static" || pos === "relative", pos);

@@ -4,9 +4,8 @@
 // Needs Chrome and node 22 (global WebSocket); starts the mock server itself.
 //   node web/tests/modelpicker.check.mjs
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -22,7 +21,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "as-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("as")}`,
   "--autoplay-policy=no-user-gesture-required", "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
 process.on("exit", cleanup);
@@ -59,7 +58,7 @@ await cdp("Page.navigate", { url: `http://127.0.0.1:${PORT}/?mock=1&quiet=1` });
 await sleep(2500);
 for (let i = 0; i < 100 && !(await ev(`typeof __fv !== 'undefined'`)); i++) await sleep(300); // a loaded Mac boots slowly
 
-const ATLAS = "55555555-aaaa-4bbb-8ccc-000000000005"; // mock relay session on Opus 4.8 (an older model)
+const HEALTH = "55555555-aaaa-4bbb-8ccc-000000000005"; // mock relay session on Opus 4.8 (an older model)
 const OPER = "44444444-aaaa-4bbb-8ccc-000000000004";   // mock relay session on the default model
 async function openSheet(sid) {
   await ev(`(__fv.selectSession(${JSON.stringify(sid)}), true)`); // the mock roster hides done sessions
@@ -69,7 +68,7 @@ async function openSheet(sid) {
 }
 const rows = (sel) => ev(`[...document.querySelectorAll('${sel}')].map(b=>b.firstChild.firstChild.textContent+(b.classList.contains('on')?'*':''))`);
 
-await openSheet(ATLAS);
+await openSheet(HEALTH);
 if (process.env.SHOT) { // SHOT=/path/to.png saves what the sheet looks like
   const shot = await cdp("Page.captureScreenshot", { format: "png" });
   writeFileSync(process.env.SHOT, Buffer.from(shot.result.data, "base64"));
@@ -92,7 +91,7 @@ await ev(`document.querySelector('#ctlModels .ctl-item[data-model="claude-haiku-
 await sleep(400);
 check("tapping it sends nothing", (await ev(`fetch('/mock/controls').then(r=>r.json())`)).length === before);
 const toastOff = await ev(`[...document.querySelectorAll('.toast')].map(t=>t.textContent).pop() || ''`);
-check("and says why in one sentence", /^AtlasBot can't switch to Haiku 5\.5 until it restarts\.$/.test(toastOff) || / can't switch to Haiku 5\.5 until it restarts\.$/.test(toastOff), toastOff);
+check("and says why in one sentence", /^FitBot can't switch to Haiku 5\.5 until it restarts\.$/.test(toastOff) || / can't switch to Haiku 5\.5 until it restarts\.$/.test(toastOff), toastOff);
 await ev(`document.querySelectorAll('.toast').forEach(t=>t.remove())`);
 await ev(`document.querySelector('#ctlMoreModels .ctl-item[data-model="claude-sonnet-5"]').click()`);
 await sleep(800);
@@ -103,7 +102,7 @@ await ev(`document.querySelector('#ctlModels .ctl-item[data-model="claude-fable-
 await sleep(800);
 const ctl = await ev(`fetch('/mock/controls').then(r=>r.json())`);
 const last = ctl[ctl.length - 1] || {};
-check("tapping a family sends its model id as before (action model)", last.action === "model" && last.value === "claude-fable-5-2" && last.session_id === ATLAS, JSON.stringify(last));
+check("tapping a family sends its model id as before (action model)", last.action === "model" && last.value === "claude-fable-5-2" && last.session_id === HEALTH, JSON.stringify(last));
 check("sheet closes after the switch", !(await ev(`!!document.getElementById('ctlSheet')`)));
 
 await sleep(2500); // the roster reloads two seconds after a switch
@@ -120,7 +119,7 @@ const ctl2 = await ev(`fetch('/mock/controls').then(r=>r.json())`);
 check("a submenu model is sent by id", ctl2[ctl2.length - 1]?.value === "claude-sonnet-4-6", JSON.stringify(ctl2[ctl2.length - 1]));
 
 // While a switch is under way (seconds on a loaded Mac) the sheet stays solid: the transcript
-// must never show through it (opacity 0.5 on the whole sheet once read as "garbled").
+// must never show through it (2026-11-12: opacity 0.5 on the whole sheet read as "garbled").
 // It says what it is doing, and a refusal stays on the sheet in plain words.
 await sleep(2500);
 await cdp("Emulation.setDeviceMetricsOverride", { width: 430, height: 932, deviceScaleFactor: 2, mobile: true });

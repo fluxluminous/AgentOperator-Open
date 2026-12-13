@@ -227,6 +227,11 @@ struct LinkStatus: Equatable {
     /// This build has a Mac address (site.json or iOS Settings). false: the link is the only
     /// way to the Mac, and every line is in plain words (LinkPlain).
     var address = true
+    /// The IP the selected direct path reaches the Mac at (LinkLAN.pathIP), and this phone's own
+    /// Wi-Fi address "ip/prefix" (LinkLAN.cidr). The bridge compares them with the Mac's own LAN
+    /// address to learn that the phone is on the Mac's network (macplaces.py same_lan, Dec 10).
+    var pathIP: String? = nil
+    var wifi: String? = nil
 
     /// One short line: what carries the app right now.
     var line: String {
@@ -266,7 +271,45 @@ struct LinkStatus: Equatable {
         case .direct(let ms), .relayed(let ms): d["rtt_ms"] = ms
         default: break
         }
+        // Always present (null when not known), so a page that merges events drops an old value.
+        if case .direct = link, let pathIP { d["path_ip"] = pathIP } else { d["path_ip"] = NSNull() }
+        d["wifi"] = wifi ?? NSNull()
         return d
+    }
+}
+
+// MARK: the phone on the Mac's own network
+
+/// What the bridge needs to tell "the phone is on the Mac's own local network" (bridge
+/// macplaces.py same_lan): the address the link's selected direct path reaches the Mac at, and
+/// the phone's own Wi-Fi address. Addresses only; no permission (getifaddrs, iroh's own paths).
+enum LinkLAN {
+    /// The host of a selected, direct (not relay) IP path: "1.2.3.4:5" or "[fe80::1]:5". nil otherwise.
+    static func pathIP(selected: Bool, isIp: Bool, isRelay: Bool, remoteAddr: String) -> String? {
+        guard selected, isIp, !isRelay else { return nil }
+        return host(remoteAddr)
+    }
+
+    static func host(_ addr: String) -> String? {
+        let a = addr.trimmingCharacters(in: .whitespaces)
+        if a.hasPrefix("[") {
+            guard let end = a.firstIndex(of: "]") else { return nil }
+            let h = String(a[a.index(after: a.startIndex)..<end])
+            return h.isEmpty ? nil : h
+        }
+        guard let colon = a.lastIndex(of: ":") else { return a.isEmpty ? nil : a }
+        let h = String(a[..<colon])
+        return h.isEmpty || h.contains(":") ? nil : h
+    }
+
+    /// "ip/prefix" from a dotted IPv4 address and netmask; nil when either is not IPv4.
+    static func cidr(ip: String, netmask: String) -> String? {
+        func octets(_ s: String) -> [UInt8]? {
+            let p = s.split(separator: ".", omittingEmptySubsequences: false).compactMap { UInt8($0) }
+            return p.count == 4 ? p : nil
+        }
+        guard octets(ip) != nil, let m = octets(netmask) else { return nil }
+        return "\(ip)/\(m.reduce(0) { $0 + $1.nonzeroBitCount })"
     }
 }
 

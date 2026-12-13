@@ -1,7 +1,7 @@
 """The live-session list never polls `claude agents --json` (it reads the login keychain).
 
-Relays that ask a Mac `claude agents --json` over ssh every 2 s near each turn's end can run
-it over a hundred times a minute, enough to crash securityd and lock the keychain.
+2026-11-25: relays asked bluemac `claude agents --json` over ssh every 2 s near each turn's
+end, about 130 runs a minute, until its securityd crashed and the keychain came back locked.
 These pin the replacement: Claude's session files first, one answer shared for a moment,
 and the CLI only as a rate-limited fallback with backoff. Nothing here runs ssh or claude.
 """
@@ -123,7 +123,7 @@ def test_parse_agents_probe():
 
 async def test_remote_agents_reads_files_over_ssh_and_never_the_cli(tmp_path):
     m = make_mgr(tmp_path, FakeTmux(tmp_path / "t.jsonl", lambda p: []))
-    m.hosts_loader = lambda: {"workmac": "workmac@workmac"}
+    m.hosts_loader = lambda: {"bluemac": "bluemac@bluemac"}
     rec = {"pid": 7, "sessionId": "r1", "cwd": "/x", "startedAt": 1, "kind": "interactive", "status": "idle"}
     calls = []
 
@@ -132,10 +132,10 @@ async def test_remote_agents_reads_files_over_ssh_and_never_the_cli(tmp_path):
         return 0, "@@SESSIONS\n" + json.dumps(rec) + "\n@@STARTS\n 7 Tue Nov 17 23:30:39 2026\n"
     m.remote_ssh = fake_ssh
     for _ in range(3):
-        agents = await asyncio.gather(*(m.remote_agents("workmac") for _ in range(4)))
+        agents = await asyncio.gather(*(m.remote_agents("bluemac") for _ in range(4)))
         assert all(a[0]["sessionId"] == "r1" for a in agents)
     assert 1 <= len(calls) <= 3  # shared answers, not one ssh per caller
-    assert all(t == "workmac@workmac" and s == remote_mod.AGENTS_PROBE for t, s in calls)
+    assert all(t == "bluemac@bluemac" and s == remote_mod.AGENTS_PROBE for t, s in calls)
     assert not any("claude agents" in s for _, s in calls)
 
 
@@ -162,16 +162,16 @@ async def test_remote_agents_cli_fallback_is_rate_limited(tmp_path):
 
 async def test_remote_agents_unavailable_when_the_probe_fails_and_no_cli_then(tmp_path):
     m = make_mgr(tmp_path, FakeTmux(tmp_path / "t.jsonl", lambda p: []))
-    m.hosts_loader = lambda: {"workmac": "workmac@workmac"}
+    m.hosts_loader = lambda: {"bluemac": "bluemac@bluemac"}
     scripts = []
 
     async def fake_ssh(target, script, timeout=10, deadline=None):
         scripts.append(script)
-        return 255, "ssh: connect to host workmac: Operation timed out"
+        return 255, "ssh: connect to host bluemac: Operation timed out"
     m.remote_ssh = fake_ssh
     for _ in range(3):
         with pytest.raises(Unavailable):
-            await m.remote_agents("workmac")
+            await m.remote_agents("bluemac")
     assert scripts and all(s == remote_mod.AGENTS_PROBE for s in scripts)  # an unreachable Mac never gets the CLI
 
 

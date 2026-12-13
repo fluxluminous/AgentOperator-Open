@@ -2,7 +2,8 @@
 // Fake player: a stand-in Audio element whose clips "end" when the test says so.
 import assert from "node:assert/strict";
 import { SpeechQueue } from "../audio.js";
-import { ReceiptTracker, stripBridgeNote } from "../receipts.js";
+import { ReceiptTracker, stripBridgeNote, viaClient } from "../receipts.js";
+import { DRIVING_NOTE } from "../driving.js";
 
 class FakeAudio {
   static all = [];
@@ -46,7 +47,7 @@ await test("played to the end counts as heard; a flush marks the rest unheard", 
     FakeAudio.all.at(-1).end(); // sentences 0 and 1 finish
   }
   await tick();
-  q.flush(); // The user sends a new message (or barges in) during sentence 2
+  q.flush(); // Casey sends a new message (or barges in) during sentence 2
   await tracker.flush();
   assert.equal(posts.length, 1);
   assert.deepEqual(posts[0].heard.sort(), [0, 1]);
@@ -74,19 +75,31 @@ await test("seen sticks once true", async () => {
 });
 
 await test("his bubble drops the bridge flag and the old voice note", async () => {
-  assert.equal(stripBridgeNote("[the owner has not seen or heard your last reply]\nwhat about the timer"), "what about the timer");
-  assert.equal(stripBridgeNote("[the owner has not seen or heard your last reply] ok"), "ok");
-  assert.equal(stripBridgeNote("[voice: the owner heard 2 of 5 sentences of your last reply; first unheard: 'X.'] ok"), "ok");
-  assert.equal(stripBridgeNote("[voice: talk-back muted, the owner saw the text on screen]\nhi"), "hi");
-  assert.equal(stripBridgeNote("plain [the owner has not seen or heard your last reply]"), "plain [the owner has not seen or heard your last reply]");
+  assert.equal(stripBridgeNote("[Casey has not seen or heard your last reply]\nwhat about the timer"), "what about the timer");
+  assert.equal(stripBridgeNote("[Casey has not seen or heard your last reply] ok"), "ok");
+  assert.equal(stripBridgeNote("[voice: Casey heard 2 of 5 sentences of your last reply; first unheard: 'X.'] ok"), "ok");
+  assert.equal(stripBridgeNote("[voice: talk-back muted, Casey saw the text on screen]\nhi"), "hi");
+  assert.equal(stripBridgeNote("plain [Casey has not seen or heard your last reply]"), "plain [Casey has not seen or heard your last reply]");
+  assert.equal(stripBridgeNote("[the owner has not seen or heard your last reply]\nok"), "ok", "the bridge's neutral name");
+  assert.equal(stripBridgeNote("[Ana Lee has not seen or heard your last reply] ok"), "ok", "any configured name");
   assert.equal(stripBridgeNote(null), "");
 });
 
 await test("his bubble drops the paste wrapper around a long message", async () => {
-  const wrapped = '\n\n<pasted_content id="5726">\n[the owner has not seen or heard your last reply] a long remark\nin two lines\n</pasted_content>\n';
+  const wrapped = '\n\n<pasted_content id="5726">\n[Casey has not seen or heard your last reply] a long remark\nin two lines\n</pasted_content>\n';
   assert.equal(stripBridgeNote(wrapped), "a long remark\nin two lines");
   assert.equal(stripBridgeNote('<pasted_content id="1">only words</pasted_content>'), "only words");
   assert.equal(stripBridgeNote('he said <pasted_content id="1">x</pasted_content> inline'), 'he said <pasted_content id="1">x</pasted_content> inline');
+});
+
+await test("a message another app sent: its line is dropped and names the app", async () => {
+  assert.equal(stripBridgeNote("log my walk\n[sent from FitBridge]"), "log my walk");
+  assert.equal(viaClient("log my walk\n[sent from FitBridge]"), "FitBridge");
+  assert.equal(viaClient(`log my walk [sent from FitBridge] ${DRIVING_NOTE}`), "FitBridge"); // the relay types one line
+  assert.equal(stripBridgeNote(`log my walk [sent from FitBridge] ${DRIVING_NOTE}`), "log my walk");
+  assert.equal(viaClient("plain words"), null);
+  assert.equal(viaClient("[sent from FitBridge] then more words"), null); // only the line after his words
+  assert.equal(stripBridgeNote("plain words"), "plain words");
 });
 
 console.log(`${passed} passed`);

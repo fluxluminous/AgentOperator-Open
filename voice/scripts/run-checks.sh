@@ -7,7 +7,7 @@
 # Each check starts its own mock server (a free port proven by a per-run token) and its own
 # muted headless Chrome (a free debug port proven by its own profile), and closes both. One
 # browser at a time; waits while the 1-minute load average is above 20 (the Mac is shared).
-# Runs niced (+10, every child too): the owner's live speech (the voice service, Interactive at nice 0)
+# Runs niced (+10, every child too): his live speech (the voice service, Interactive at nice 0)
 # always comes first (2026-11-12: at load 444 a clip took up to 60 s; "Getting audio" stuck).
 # CHECK_TIMEOUT (seconds, default 600) bounds one check. Logs: $LOGDIR (default a temp folder).
 # Exit status: 0 when every check passed.

@@ -57,6 +57,17 @@ test("priority: listening > sending > thinking", () => {
   assert.equal(pickLoop({ ...base, thinking: true, sending: true, listening: true }), "listening");
   assert.equal(pickLoop({ ...base }), null);
 });
+test("a talk over a reply he paused plays the listening loop (2026-12-12)", () => {
+  const base = { cuesOn: true, muted: false, listenSound: true };
+  assert.equal(pickLoop({ ...base, speaking: true, paused: true, listening: true }), "listening");
+  // still nothing over a reply that is sounding, and nothing else under a paused one
+  assert.equal(pickLoop({ ...base, speaking: true, paused: false, listening: true }), null);
+  assert.equal(pickLoop({ ...base, speaking: true, paused: true, thinking: true }), null);
+  assert.equal(pickLoop({ ...base, speaking: true, paused: true, pressed: true }), null);
+  assert.equal(pickLoop({ ...base, speaking: true, paused: true, listening: true, muted: true }), null);
+  assert.equal(pickLoop({ ...base, speaking: true, paused: true, listening: true, listenSound: false }), null);
+});
+
 
 test("nothing while speaking, with cues off, or muted", () => {
   const all = { ...base, thinking: true, sending: true, listening: true };

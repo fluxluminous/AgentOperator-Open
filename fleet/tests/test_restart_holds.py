@@ -1,7 +1,7 @@
 """A restart never stops a session's scheduled tasks or background work (holds.py, and the
 exit-question guard in restart.py). Fake transcripts in a temp folder and a fake pane; the
-pane fixtures are captures of Claude Code 2.1.322's exit dialog in a throwaway session, plus
-that dialog with an invented DesignBot line (MAPSCAN watch). No real session,
+pane fixtures are real captures of Claude Code 2.1.322's exit dialog in a throwaway session
+(2026-11-12), plus that dialog with tonight's Sketch2CNC line (FABCO watch). No real session,
 transcript or pane is touched."""
 import json
 import sys
@@ -18,9 +18,9 @@ import restart as rs  # noqa: E402
 from test_restart import LINE, PERSONAS, SID, World  # noqa: E402
 
 FIX = Path(__file__).parent / "fixtures" / "panes"
-MAPSCAN = ("MAPSCAN watch (see memory mapscan-notes): 1) Check the MAPSCAN queue page for news since the last check "
-           "2) Open https://mapscan.example/queue/ ...")
-MAPSCAN_WHY = "Not restarted: it is running a scheduled task (MAPSCAN watch, every 2 hours) that a restart would stop."
+FABCO = ("FABCO watch (see memory fabco-auto-confirm): 1) Search Gmail for FABCO emails newer than the last check "
+       "(from:cutshop.com). 2) Open https://cutshop.com/user-center/orders/ ...")
+FABCO_WHY = "Not restarted: it is running a scheduled task (FABCO watch, every 2 hours) that a restart would stop."
 
 
 def at(s):  # "2026-11-05 12:24" local wall clock -> epoch seconds
@@ -31,9 +31,9 @@ def iso(t):
     return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
-NOV5 = at("2026-11-05 12:24")       # the MAPSCAN watch was created by an earlier process
+NOV5 = at("2026-11-05 12:24")       # the FABCO watch was created by an earlier process
 NOV7 = at("2026-11-07 23:26")       # the current process started (a -c resume)
-NOW = at("2026-11-12 00:24")        # the restart
+NOW = at("2026-11-12 00:24")        # tonight's restart
 
 
 class T:
@@ -80,7 +80,7 @@ class T:
         return self._use("CronDelete", {"id": jid}, t, f"Cancelled job {jid}.", {"id": jid})
 
     def shell(self, tid, desc, t):
-        return self._use("Bash", {"command": "npm run test:export", "description": desc, "run_in_background": True}, t,
+        return self._use("Bash", {"command": "npm run test:drc", "description": desc, "run_in_background": True}, t,
                          f"Command running in background with ID: {tid}. Output is being written to: /tmp/x/{tid}.output.",
                          {"stdout": "", "stderr": "", "interrupted": False, "backgroundTaskId": tid})
 
@@ -105,7 +105,7 @@ class T:
                                        f"<output-file>/tmp/x/{tid}.output</output-file>\n<status>{status}</status>\n"
                                        f"<summary>Background command finished</summary>\n</task-notification>"}})
 
-    def write(self, root, folder="-Users-x-code-Design-Bot", name=None):
+    def write(self, root, folder="-Users-x-code-Sketch-to-CNC", name=None):
         p = Path(root) / folder / (name or f"{SID}.jsonl")
         p.parent.mkdir(parents=True, exist_ok=True)
         with open(p, "a") as f:
@@ -121,11 +121,11 @@ def check(root, now=NOW, since=NOV7):
 # -- the history check ---------------------------------------------------------------------
 def test_a_task_an_earlier_process_scheduled_still_counts(tmp_path):
     t = T()
-    t.cron("4f5fd0bb", MAPSCAN, NOV5)  # Nov 5, before the Nov 7 process; a resume carried it over
+    t.cron("4f5fd0bb", FABCO, NOV5)  # Nov 5, before the Nov 7 process; a resume carried it over
     t.write(tmp_path)
     h = check(tmp_path)
     assert [x["id"] for x in h["tasks"]] == ["4f5fd0bb"] and h["background"] == []
-    assert h["why"] == MAPSCAN_WHY
+    assert h["why"] == FABCO_WHY
 
 
 def test_deleted_expired_durable_failed_and_fired_tasks_do_not_count(tmp_path):
@@ -152,10 +152,10 @@ def test_a_one_shot_still_to_come_counts(tmp_path):
 
 def test_every_transcript_file_of_the_conversation_is_read(tmp_path):
     a = T()
-    a.cron("4f5fd0bb", MAPSCAN, NOV5)
-    a.write(tmp_path, folder="-Users-x-code-Design-Bot")
+    a.cron("4f5fd0bb", FABCO, NOV5)
+    a.write(tmp_path, folder="-Users-x-code-Sketch-to-CNC")
     b = T()
-    b.cron("9b9b9b9b", "Shelf watch: check the overdue list", NOV7 + 60, human="Every day at 9:17 AM", cron="17 9 * * *")
+    b.cron("9b9b9b9b", "Charge watch: check the card", NOV7 + 60, human="Every day at 9:17 AM", cron="17 9 * * *")
     b.write(tmp_path, folder="-Users-x")  # resumed from another folder: same id, other project folder
     s = T()
     s.cron("5a5a5a5a", "Sub watch: x", NOV7 + 120)
@@ -164,8 +164,8 @@ def test_every_transcript_file_of_the_conversation_is_read(tmp_path):
     T().write(tmp_path, name="22222222-2222-3333-4444-555555555555.jsonl")  # another conversation
     h = check(tmp_path)
     assert [x["id"] for x in h["tasks"]] == ["4f5fd0bb", "9b9b9b9b"]
-    assert h["why"] == ("Not restarted: it is running 2 scheduled tasks (MAPSCAN watch, every 2 hours; "
-                        "Shelf watch, every day at 9:17 AM) that a restart would stop.")
+    assert h["why"] == ("Not restarted: it is running 2 scheduled tasks (FABCO watch, every 2 hours; "
+                        "Charge watch, every day at 9:17 AM) that a restart would stop.")
     c = T()
     c.delete("4f5fd0bb", NOV7 + 600)  # deleted later, in the other file
     c.write(tmp_path, folder="-Users-x")
@@ -174,8 +174,8 @@ def test_every_transcript_file_of_the_conversation_is_read(tmp_path):
 
 def test_background_work_of_the_current_process_counts_until_it_ends(tmp_path):
     t = T()
-    t.shell("b1ceh4lec", "Run the image export test suite", NOV5)       # earlier process: died with it
-    t.shell("bi01eejtt", "Run the image export test suite", NOV7 + 60)  # this process, still running
+    t.shell("b1ceh4lec", "Run the KiCad DRC test suite", NOV5)       # earlier process: died with it
+    t.shell("bi01eejtt", "Run the KiCad DRC test suite", NOV7 + 60)  # this process, still running
     t.shell("bdone0001", "Build", NOV7 + 70)
     t.notified("bdone0001", "completed", NOV7 + 80)
     t.shell("bstop0001", "Nap", NOV7 + 90)
@@ -184,26 +184,42 @@ def test_background_work_of_the_current_process_counts_until_it_ends(tmp_path):
     t.write(tmp_path)
     h = check(tmp_path)
     assert [x["id"] for x in h["background"]] == ["bi01eejtt"]
-    assert h["why"] == ("Not restarted: it is running a background command (Run the image export test suite) "
+    assert h["why"] == ("Not restarted: it is running a background command (Run the KiCad DRC test suite) "
                         "that a restart would stop.")
     # Start time unknown: the whole history counts (refuse rather than guess).
     assert [x["id"] for x in check(tmp_path, since=None)["background"]] == ["b1ceh4lec", "bi01eejtt"]
 
 
+def test_a_taskstop_that_finds_no_task_ends_it(tmp_path):
+    """PromoBot, Dec 9: its download was killed at 4:59 AM and no task-notification reached
+    the transcript; at 6:07 AM its TaskStop got "No task found with ID". That answer means the
+    task is gone: it must not hold anything (it held an approved clear for an hour)."""
+    t = T()
+    t.shell("b53boqug5", "Fetch full metadata for all channels", NOV7 + 60)
+    t.shell("bother001", "Build", NOV7 + 70)
+    t._use("TaskStop", {"task_id": "b53boqug5"}, NOV7 + 600,
+           "<tool_use_error>No task found with ID: b53boqug5</tool_use_error>",
+           "Error: No task found with ID: b53boqug5", err=True)
+    t._use("TaskStop", {"task_id": "bother001"}, NOV7 + 610,
+           "<tool_use_error>Permission denied</tool_use_error>", "Error: Permission denied", err=True)
+    t.write(tmp_path)
+    assert [x["id"] for x in check(tmp_path)["background"]] == ["bother001"]  # any other error: still running
+
+
 def test_tasks_and_background_work_are_named_together(tmp_path):
     t = T()
-    t.cron("4f5fd0bb", MAPSCAN, NOV5)
-    t.agent("a99265772dd351c3f", "Check parser skips blank rows", NOW - 600)
+    t.cron("4f5fd0bb", FABCO, NOV5)
+    t.agent("a99265772dd351c3f", "Check router avoids holes", NOW - 600)
     t.monitor("bmon00002", "replay finished", NOW - 60)
     t.write(tmp_path)
     assert check(tmp_path)["why"] == (
-        "Not restarted: it is running a scheduled task (MAPSCAN watch, every 2 hours) and 2 background tasks "
-        "(Check parser skips blank rows; replay finished) that a restart would stop.")
+        "Not restarted: it is running a scheduled task (FABCO watch, every 2 hours) and 2 background tasks "
+        "(Check router avoids holes; replay finished) that a restart would stop.")
 
 
 def test_names_and_schedules_in_plain_words():
-    assert holds.name_of(MAPSCAN) == "MAPSCAN watch"
-    assert holds.name_of("Scheduled shelf-label double-print check. Look at ...") == "Scheduled shelf-label double-print check"
+    assert holds.name_of(FABCO) == "FABCO watch"
+    assert holds.name_of("Scheduled Pine64 double-billing check. Look at ...") == "Scheduled Pine64 double-billing check"
     assert holds.schedule_of("Every 2 hours at :17") == "every 2 hours"
     assert holds.schedule_of("Every day at 9:17 AM") == "every day at 9:17 AM"
     assert holds.schedule_of("", "*/5 * * * *") == "*/5 * * * *"
@@ -221,19 +237,19 @@ def go(w, root, **kw):
 
 def test_restart_refuses_a_session_holding_a_scheduled_task_and_types_nothing(tmp_path):
     t = T()
-    t.cron("4f5fd0bb", MAPSCAN, NOV5)
+    t.cron("4f5fd0bb", FABCO, NOV5)
     t.write(tmp_path / "p")
     w = World()
     w.started_ = {200: NOV7}
     out = go(w, tmp_path)
-    assert out["state"] == "held" and out["why"] == MAPSCAN_WHY
+    assert out["state"] == "held" and out["why"] == FABCO_WHY
     assert out["held"]["tasks"][0]["id"] == "4f5fd0bb" and "line" not in out
     assert w.typed() == [] and w.keys() == [] and not w.new_sessions() and 200 in w.ps_
 
 
 def test_a_stopped_session_starts_whatever_its_history_says(tmp_path):
     t = T()
-    t.cron("4f5fd0bb", MAPSCAN, NOV5)
+    t.cron("4f5fd0bb", FABCO, NOV5)
     t.write(tmp_path / "p")
     w = World(running=False)
     del w.panes_["%1"]
@@ -242,7 +258,7 @@ def test_a_stopped_session_starts_whatever_its_history_says(tmp_path):
 
 def test_skip_task_check_is_for_a_human_and_still_never_presses_enter_on_the_dialog(tmp_path):
     t = T()
-    t.cron("4f5fd0bb", MAPSCAN, NOV5)
+    t.cron("4f5fd0bb", FABCO, NOV5)
     t.write(tmp_path / "p")
     w = Dialog()
     out = go(w, tmp_path, check_held=False)
@@ -259,12 +275,16 @@ class Dialog(World):
     """/exit is answered with the CLI's real exit dialog; Escape closes it (or, when
     `stuck`, does not). Enter on the dialog would stop the tasks and exit: recorded."""
 
-    def __init__(self, shot="exit_background_mapscan", stuck=False, **kw):
+    def __init__(self, shot="exit_background_watch", stuck=False, swap=None, **kw):
         super().__init__(exits=False, **kw)
         self.shot, self.stuck, self.dialog, self.enter_on_dialog = shot, stuck, False, 0
+        self.swap = swap  # (old, new): the dialog drawn with other wording
 
     def _screen(self):
-        return fixture(self.shot) if self.dialog else super()._screen()
+        if not self.dialog:
+            return super()._screen()
+        s = fixture(self.shot)
+        return s.replace(*self.swap) if self.swap else s
 
     def tmux(self, *a):
         if a[0] == "send-keys":
@@ -273,6 +293,13 @@ class Dialog(World):
             if self.dialog:
                 if key == "Enter":
                     self.enter_on_dialog += 1
+                    # option 1, "Exit and stop tasks": the tasks stop and the CLI exits; its pane
+                    # (claude is the pane's own command here) goes with it
+                    self.dialog = False
+                    self.ps_.pop(200, None)
+                    self.agents_ = [x for x in self.agents_ if x["pid"] != 200]
+                    self.ps_.pop(100, None)
+                    self.panes_.pop(a[a.index("-t") + 1], None)
                 elif key == "Escape" and not self.stuck:
                     self.dialog = False
                 return 0, ""
@@ -283,12 +310,12 @@ class Dialog(World):
         return super().tmux(*a)
 
 
-@pytest.mark.parametrize("shot", ["exit_background_mapscan", "exit_background_tasks", "exit_background_shell_and_tasks"])
+@pytest.mark.parametrize("shot", ["exit_background_watch", "exit_background_tasks", "exit_background_shell_and_tasks"])
 def test_exit_dialog_is_cancelled_with_one_escape_and_left_as_it_was(tmp_path, shot):
     w = Dialog(shot)  # the history check found nothing (no transcript), the CLI still asks
     out = go(w, tmp_path)
     assert out["state"] == "held" and out["why"] == "Not restarted: it has background work running. Left as it was."
-    assert w.keys() == ["Enter", "Escape"] and w.enter_on_dialog == 0
+    assert w.keys() == ["Enter", "Escape"] and w.enter_on_dialog == 0 and "stopped_background" not in out
     assert not w.dialog and 200 in w.ps_ and not w.new_sessions()
 
 
@@ -297,6 +324,51 @@ def test_an_escape_that_does_not_close_it_is_reported_and_nothing_else_is_presse
     out = go(w, tmp_path)
     assert out["state"] == "exit_failed" and "needs a look" in out["why"]
     assert w.keys() == ["Enter", "Escape"] and w.enter_on_dialog == 0 and not w.new_sessions()
+
+
+@pytest.mark.parametrize("shot", ["exit_background_watch", "exit_background_tasks", "exit_background_shell_and_tasks"])
+def test_stop_background_takes_exit_and_stop_tasks_once_then_relaunches(tmp_path, shot):
+    t = T()
+    t.cron("4f5fd0bb", FABCO, NOV5)  # the history check would hold it; the flag skips that check
+    t.write(tmp_path / "p")
+    w = Dialog(shot, bg_busy=True)  # background work: the session list says busy at a quiet prompt
+    out = go(w, tmp_path, stop_background=True)
+    assert out["state"] == "restarted" and out["stopped_background"] is True
+    assert w.typed() == ["/exit"] and w.keys() == ["Enter", "Enter"] and w.enter_on_dialog == 1
+    assert 200 not in w.ps_ and len(w.new_sessions()) == 1 and out["pids"] == [300]
+
+
+def test_stop_background_on_a_recorded_session_whose_pane_is_claude_itself(tmp_path):
+    # The so-DemoBot shape: claude is the pane's own command, so the tmux session ends on exit
+    # and the relaunch opens a shell and types the recorded line, through the same guard.
+    personas = {SID: {"name": "DemoBot", "pane": "%1", "cwd": "/tmp/demo", "external": True}}
+    records = {"so-Demo": {"name": "DemoBot", "tmux": "so-Demo", "cwd": "/tmp/demo",
+                           "command": "claude --dangerously-skip-permissions -c"}}
+    w = Dialog(bg_busy=True)
+    out = rs.restart(SID, personas, records, w, None, lock_dir=tmp_path / "locks", projects=tmp_path / "p",
+                     wall=lambda: NOW, stop_background=True)
+    assert out["state"] == "restarted" and out["kind"] == "recorded" and out["stopped_background"] is True
+    assert w.enter_on_dialog == 1 and "%1" not in w.panes_ and len(w.new_sessions()) == 1
+    assert w.typed() == ["/exit", f"nice -n 5 claude --dangerously-skip-permissions --resume {SID}"]
+
+
+def test_stop_background_with_other_dialog_wording_presses_escape_and_holds(tmp_path):
+    w = Dialog(swap=("Exit and stop tasks", "Exit and delete everything"))
+    out = go(w, tmp_path, stop_background=True)
+    assert out["state"] == "held" and out["why"].startswith(rs.HELD_EXIT) and "Exit and stop tasks" in out["why"]
+    assert "stopped_background" not in out
+    assert w.keys() == ["Enter", "Escape"] and w.enter_on_dialog == 0 and 200 in w.ps_ and not w.new_sessions()
+    w = Dialog(swap=("Exit and stop tasks", "Stay"))  # option 1 is not the exit at all
+    assert go(w, tmp_path, stop_background=True)["state"] == "held" and w.enter_on_dialog == 0
+
+
+def test_stop_tasks_offered_reads_real_panes():
+    for name in ("exit_background_watch", "exit_background_tasks", "exit_background_shell_and_tasks"):
+        assert rs.stop_tasks_offered(fixture(name)), name
+    assert not rs.stop_tasks_offered(fixture("exit_background_watch").replace("Enter to confirm", "Enter"))
+    assert not rs.stop_tasks_offered(fixture("exit_background_watch").replace("stop tasks", "stop tasks now"))
+    for name in ("idle_empty", "busy", "prompt_question"):
+        assert not rs.stop_tasks_offered(fixture(name)), name
 
 
 def test_another_process_after_escape_is_not_called_left_as_it_was(tmp_path):
@@ -315,7 +387,7 @@ def test_another_process_after_escape_is_not_called_left_as_it_was(tmp_path):
 
 
 def test_exit_question_reads_real_panes():
-    for name in ("exit_background_mapscan", "exit_background_tasks", "exit_background_shell_and_tasks"):
+    for name in ("exit_background_watch", "exit_background_tasks", "exit_background_shell_and_tasks"):
         s = fixture(name)
         assert ps.prompt_state(s) == "none" and rs.exit_question(s), name
         assert "Background work is running" in "\n".join(ps.plain_lines(s))
@@ -332,10 +404,19 @@ def test_only_a_human_at_a_terminal_can_skip_the_check(monkeypatch, capsys):
     monkeypatch.setattr(fleet, "_restart_session", lambda *a: seen.append(a) or {"state": "held"})
     fleet.cmd_restart(["Demo"])
     fleet.cmd_restart(["Demo", "--skip-task-check", "--mode", "interrupt"])
-    assert seen == [("Demo", "now", False, True), ("Demo", "interrupt", False, False)]
+    fleet.cmd_restart(["Demo", "--stop-background"])  # implies --skip-task-check
+    assert seen == [("Demo", "now", False, True, False), ("Demo", "interrupt", False, False, False),
+                    ("Demo", "now", False, False, True)]
+    assert "--stop-background" in inspect_usage(fleet)
     import inspect
     src = inspect.getsource(fleet)
     assert src.count("check_held=False") == 0 and src.count("--skip-task-check") >= 2
+    assert src.count("stop_background=True") == 0  # no fleet path turns it on by itself
+
+
+def inspect_usage(fleet):
+    import inspect
+    return inspect.getsource(fleet.cmd_restart)
 
 
 def test_real_process_start_time_is_read():

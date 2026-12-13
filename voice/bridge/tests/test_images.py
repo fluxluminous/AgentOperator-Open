@@ -101,23 +101,48 @@ def test_collector_sources_a_to_d():
         a("m1", [tool("t1", "Write", {"file_path": "/p/out/written.png", "content": "x"})], "T1"),  # (a)
         tr("t1", "File created", "T2"),
         a("m1", [tool("t2", "Bash", {"command": "screencapture -x /tmp/screen.png"})], "T3"),  # (b) input
-        tr("t2", [{"type": "text", "text": "listing: shots/listed.jpg"}], "T4"),  # (b) result
+        tr("t2", [{"type": "text", "text": "listing: shots/listed.jpg"}], "T4"),  # (b) result: not scanned
         a("m2", [tool("t3", "mcp__shot__take", {"name": "x"})], "T5"),
         tr("t3", [{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": pix}}], "T6"),  # (d)
         a("m3", [{"type": "text", "text": "Here it is: ![p](plots/final.png)"}], "T7"),  # (c)
         a("s1", [{"type": "text", "text": "/p/sidechain.png"}], "T8", isSidechain=True),
         {"type": "user", "message": {"role": "user", "content": [
-            {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": pix}}]}},  # the owner's paste
+            {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": pix}}]}},  # his paste
     ]:
         c.feed(rec)
     refs = c.pop()
     raws = [r.get("raw") for r in refs]
     assert raws[0] == "plots/final.png"  # the reply's own text first
     assert "/p/out/written.png" in raws and "/tmp/screen.png" in raws
-    assert raws[-1] == "shots/listed.jpg"  # tool results last
+    assert "shots/listed.jpg" not in raws  # a tool's text output names nothing it meant to show
     assert sum(1 for r in refs if "inline" in r) == 1 and next(r for r in refs if "inline" in r)["tool"] == "mcp__shot__take"
     assert "/p/sidechain.png" not in raws
     assert not c and c.pop() == []
+
+
+def test_paths_in_tool_output_and_file_commands_are_not_shown():
+    """Casey, 2026-12-09: [the owner's words, omitted] Two
+    PNGs modified in the repo were listed by `git status` in a Bash result, and every reply of
+    that turn showed them as thumbnails."""
+    c = images.TurnImages()
+    for rec in [
+        a("m1", [tool("t1", "Bash", {"command": "git status -sb | head -3",
+                                     "description": "Show bolt.png status"})], "T1"),
+        tr("t1", "## main...origin/main\n M .agent/handoff/agent-round-bolt-390-off-2026-12-06.png\n"
+                 " M .agent/handoff/agent-round-bolt-390-regular-2026-12-06.png\n", "T2"),
+        tr("t1", [{"type": "text", "text": "Saved to /tmp/elsewhere.png"}], "T2b"),
+        a("m1", [tool("t2", "Bash", {"command": "cd /p && GIT_TERMINAL_PROMPT=0 git add docs/a.png && "
+                                                "ls -la shots/b.png; rm -f /tmp/old.png"})], "T3"),
+        tr("t2", "", "T4"),
+        a("m2", [{"type": "text", "text": "Done, the commit is pushed."}], "T5"),
+    ]:
+        c.feed(rec)
+    assert c.pop() == []
+    # what the agent made or named still shows: a screenshot command, a script's output, its own words
+    c.feed(a("m1", [tool("t1", "Bash", {"command": "cd /p && fleet-helper screenshot --out /tmp/s.png"})], "T1"))
+    c.feed(a("m1", [tool("t2", "Bash", {"command": "git add x.png && python3 plot.py --out out/plot.png"})], "T2"))
+    c.feed(a("m2", [{"type": "text", "text": "Here: `docs/a.png`"}], "T3"))
+    assert [r["raw"] for r in c.pop()] == ["docs/a.png", "/tmp/s.png", "out/plot.png"]
 
 
 def test_read_of_an_image_is_not_counted_twice():
@@ -378,10 +403,10 @@ def test_remote_unreachable_answers_placeholder_text(client, fake_ssh):
     c, _ = client
     calls, state = fake_ssh
     state["down"] = True
-    tok = images.REGISTRY.add(SID, {"kind": "remote", "path": "/r/proj/a.png", "machine": "kitchenmac", "target": "x",
+    tok = images.REGISTRY.add(SID, {"kind": "remote", "path": "/r/proj/a.png", "machine": "graymac", "target": "x",
                                     "roots": ["/r/proj"], "name": "a.png", "display": "/r/proj/a.png"})
     r = c.get(f"/api/sessions/{SID}/images/{tok}?v=thumb")
-    assert r.status_code == 502 and r.json() == {"detail": "Image on kitchenmac could not be loaded", "machine": "kitchenmac"}
+    assert r.status_code == 502 and r.json() == {"detail": "Image on graymac could not be loaded", "machine": "graymac"}
 
 
 def test_strip_metadata_keeps_the_picture(tmp_path):
@@ -393,7 +418,7 @@ def test_strip_metadata_keeps_the_picture(tmp_path):
 
 
 def test_image_names_are_not_spoken():
-    # An image file's name is said "an image", never dropped (which would leave "Edit and please").
+    # An image file's name is said "an image" (2026-11-18 audit: names vanished, "Edit and please").
     from app.chunker import clean_for_speech
     assert clean_for_speech("Saved the chart to plot.png, take a look.") == "Saved the chart to an image, take a look."
     assert clean_for_speech("Here: ![chart](out/c.png) done.") == "Here: done."

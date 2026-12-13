@@ -3,9 +3,9 @@
 The page's status pill says "Thinking" (and shows the Stop button) while the roster row says
 "working". That came from the fleet hook log (UserPromptSubmit until Stop) and from the CLI's
 busy flag, and both outlive a turn that ended without the Stop hook:
-- An interrupt (Escape at the Mac, or Stop in the app) never fires Stop (DevBot:
+- An interrupt (Escape at the Mac, or Stop in the app) never fires Stop (2026-11-12, OperatorLab:
   UserPromptSubmit 2:55:35 PM, interrupted 2:55:40, next hook 2:57:00).
-- The CLI says busy while background work runs, long after the turn (DevBot: busy from
+- The CLI says busy while background work runs, long after the turn (OperatorLab: busy from
   11:37 AM on, all afternoon); and an interrupt before the first reply block writes nothing to
   the transcript.
 
@@ -146,6 +146,135 @@ def turn_running(hook: dict | None, status: str | None, status_at: float | None,
     if not starts and not ends:
         return None
     return max(starts, default=0.0) > max(ends, default=0.0)
+
+
+# --- the turn clock (A17, 2026-12-06) -------------------------------------------------------
+# The owner, Dec 5, 5:18 PM, to [the owner's words, omitted]
+# : "Yes, please." The fleet computed a 120 s quiet flag (fleet.py _freshness) that
+# nothing showed. The roster now carries, per working local row, "clock": {since, quiet_s,
+# trouble}, and per row whose last turn just ended on an API error, "clock": {trouble, error}.
+#   since    when the turn began: the newest real prompt in the transcript after its last end,
+#            else the first start signal after it, else the hook's UserPromptSubmit time.
+#   quiet_s  seconds since the transcript was last written (the CLI writes on every reply
+#            block, tool call and result; nothing is written while it retries an API call).
+#   trouble  "stalled" (working, quiet STALL_S or more), "anthropic" (stalled while another
+#            working session on this Mac is stalled too, or the turn ended on an API error that
+#            is Anthropic's: overloaded, server or unknown, within ERROR_SHOW_S), or absent.
+# The page shows it only with the setting showWorkTimer on (default off: the wording is new).
+STALL_S = 120.0            # fleet.py _freshness's "possibly stalled" line, same number
+ERROR_SHOW_S = 15 * 60.0   # an API error ending a turn is shown this long
+_OWN_ERRORS = ("authentication_failed", "rate_limit", "billing_error", "invalid_request")
+_clock_cache: dict[str, tuple[tuple[int, int], dict]] = {}
+
+
+def _real_prompt(rec: dict) -> bool:
+    """A prompt someone sent (text), not a tool result, a meta line or an interrupt record."""
+    if rec.get("type") != "user" or rec.get("isMeta") or rec.get("isSidechain"):
+        return False
+    c = (rec.get("message") or {}).get("content")
+    if isinstance(c, str):
+        return bool(c.strip()) and not c.lstrip().startswith("[Request interrupted")
+    if isinstance(c, list):
+        return any(isinstance(b, dict) and b.get("type") == "text" for b in c) and \
+            not any(isinstance(b, dict) and b.get("type") == "tool_result" for b in c) and \
+            not _interrupt_record(rec)
+    return False
+
+
+def tail_clock(path: str | Path | None, max_bytes: int = TAIL_BYTES) -> dict:
+    """{"since", "end", "error", "error_at"} from the transcript's tail (epoch seconds, 0 when
+    none; error: the "error" of an API error reply that ended the last turn). Cached by size
+    and mtime like tail_signals."""
+    empty = {"since": 0.0, "end": 0.0, "error": "", "error_at": 0.0}
+    if not path:
+        return empty
+    p = str(path)
+    try:
+        st = os.stat(p)
+    except OSError:
+        return empty
+    key = (st.st_size, st.st_mtime_ns)
+    hit = _clock_cache.get(p)
+    if hit and hit[0] == key:
+        return hit[1]
+    try:
+        with open(p, "rb") as f:
+            f.seek(max(0, st.st_size - max_bytes))
+            data = f.read(max_bytes)
+    except OSError:
+        return empty
+    end = prompt = first_start = 0.0
+    error, error_at = "", 0.0
+    for line in data.splitlines():
+        if b'"timestamp"' not in line:
+            continue
+        try:
+            rec = json.loads(line)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            continue
+        t = _ts(rec)
+        if not t:
+            continue
+        sig = record_signal(rec)
+        if sig == "end":
+            end, prompt, first_start = t, 0.0, 0.0
+            if rec.get("isApiErrorMessage"):
+                error, error_at = str(rec.get("error") or "unknown")[:40], t
+        elif _real_prompt(rec) and t >= end:
+            prompt = prompt or t  # the first prompt of the turn; one typed mid-turn joins it
+            error, error_at = "", 0.0  # a new turn: the error is over
+        elif sig == "start":
+            error, error_at = "", 0.0  # a reply came through: the error is over
+            if t >= end and not first_start:
+                first_start = t
+    out = {"since": prompt or first_start, "end": end, "error": error, "error_at": error_at}
+    if len(_clock_cache) > 200:
+        _clock_cache.clear()
+    _clock_cache[p] = (key, out)
+    return out
+
+
+def anthropic_error(error: str) -> bool:
+    """An API error that is Anthropic's side (overloaded, server, unknown), not the account's
+    own (login, usage limit, billing, a bad request)."""
+    return bool(error) and error not in _OWN_ERRORS
+
+
+def clock(row: dict, hook: dict | None, now: float | None = None) -> dict | None:
+    """The row's clock (see above), or None when there is nothing to show."""
+    now = time.time() if now is None else now
+    path = (hook or {}).get("transcript_path")
+    if not path:
+        return None
+    tc = tail_clock(path)
+    if row.get("state") == "working":
+        since = tc["since"]
+        if not since and (hook or {}).get("event") == "UserPromptSubmit":
+            since = float(hook.get("ts") or 0)
+        try:
+            quiet = max(0.0, now - os.path.getmtime(str(path)))
+        except OSError:
+            return None
+        out = {"since": since or None, "quiet_s": round(quiet)}
+        if quiet >= STALL_S:
+            out["trouble"] = "stalled"
+        return out
+    if tc["error_at"] and now - tc["error_at"] <= ERROR_SHOW_S and anthropic_error(tc["error"]):
+        return {"trouble": "anthropic", "error": tc["error"], "at": tc["error_at"]}
+    return None
+
+
+def mark_shared_stalls(rows: list[dict]) -> int:
+    """Two or more working sessions stalled at once on one Mac: most likely Anthropic, not the
+    agents. Each such row's trouble becomes "anthropic". Returns how many were marked."""
+    stalled = [r for r in rows if r.get("state") == "working"
+               and ((r.get("clock") or {}).get("trouble") == "stalled")]
+    if len(stalled) < 2:
+        return 0
+    for r in stalled:
+        r["clock"]["trouble"] = "anthropic"
+        r["clock"]["shared"] = len(stalled)
+    return len(stalled)
 
 
 def settle(row: dict, hook: dict | None, stopped_at: float | None = None,

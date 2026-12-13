@@ -7,9 +7,8 @@
 // Needs Chrome and node 22; starts the mock server itself.
 //   node web/tests/names.check.mjs        (NAME_SHOT=/path.png saves screenshots)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -26,7 +25,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const profile = mkdtempSync(join(tmpdir(), "names-"));
+const profile = checkTemp("names");
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${profile}`,
   "--autoplay-policy=no-user-gesture-required", "--mute-audio", "--window-size=393,852", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); try { rmSync(profile, { recursive: true, force: true }); } catch {} };
@@ -88,55 +87,55 @@ async function open() {
 
 await cdp("Page.enable");
 await cdp("Emulation.setDeviceMetricsOverride", { width: 393, height: 852, deviceScaleFactor: 2, mobile: true });
-// An old session_names.json: AtlasBot had the custom spoken name "Bram" with alternate "brahm".
-await fetch(`${BASE}/mock/names`, { method: "POST", body: JSON.stringify({ names: { "persona:studiomac:atlasbot": { name: "Bram", alternates: ["brahm"], label: "AtlasBot" } } }) });
+// An old session_names.json: FitBot had the custom spoken name "Doc" with alternate "dock".
+await fetch(`${BASE}/mock/names`, { method: "POST", body: JSON.stringify({ names: { "persona:redmac:fitbot": { name: "Doc", alternates: ["dock"], label: "FitBot" } } }) });
 await open();
-check("TrailBot listed", (await rowNames()).includes("TrailBot"));
-check("migrated: AtlasBot keeps its real name", (await rowNames()).includes("AtlasBot") && !(await rowNames()).includes("Bram"));
-await openSheet("AtlasBot");
-check("migrated: the custom name is a nickname", (await ev(`document.querySelector('#ctlName .name-now')?.textContent`)) === "Hey AtlasBot (also Bram, brahm)",
+check("DeskBot listed", (await rowNames()).includes("DeskBot"));
+check("migrated: FitBot keeps its real name", (await rowNames()).includes("FitBot") && !(await rowNames()).includes("Doc"));
+await openSheet("FitBot");
+check("migrated: the custom name is a nickname", (await ev(`document.querySelector('#ctlName .name-now')?.textContent`)) === "Hey FitBot (also Doc, dock)",
   await ev(`document.querySelector('#ctlName .name-now')?.textContent`));
 await shot("-menu");
 // A fleet persona whose name in Claude is only the auto one: the sheet says the name is fleet's.
 await ev(`document.getElementById('ctlNicknames').click()`);
 await sleep(300);
-check("persona: the sheet says the name is from fleet", (await ev(`document.getElementById('nameReal')?.textContent`)) === "AtlasBot"
+check("persona: the sheet says the name is from fleet", (await ev(`document.getElementById('nameReal')?.textContent`)) === "FitBot"
   && (await ev(`document.getElementById('nameHint')?.textContent`)) === "Name from fleet. Rename sets it in Claude; add nicknames here.");
 await shot("-fleet");
 await ev(`document.querySelector('#nameSheet .ctl-close').click()`);
 await sleep(200);
-await openSheet("AtlasBot");
+await openSheet("FitBot");
 await ev(`document.querySelector('.ctl-close')?.click()`);
 await sleep(200);
-check("wake by nickname: targets", await ev(`(()=>{const t=__fv.currentWakeTargets().find(t=>t.id==="55555555-aaaa-4bbb-8ccc-000000000005");const n=(t?.names||[]).map(x=>x.toLowerCase());return n.includes("bram")&&n.includes("atlasbot")})()`), JSON.stringify(await ev(`__fv.currentWakeTargets()`)));
-const wk = await ev(`(async()=>{const fd=new FormData();fd.append('text','Hey Bram, what did you find');fd.append('engine','apple');fd.append('purpose','wake');fd.append('wake',JSON.stringify(__fv.currentWakeTargets()));return (await fetch('/api/stt',{method:'POST',body:fd})).json()})()`);
-check("bridge matcher: Hey Bram wakes AtlasBot", wk?.wake?.id === "55555555-aaaa-4bbb-8ccc-000000000005", JSON.stringify(wk));
+check("wake by nickname: targets", await ev(`(()=>{const t=__fv.currentWakeTargets().find(t=>t.id==="55555555-aaaa-4bbb-8ccc-000000000005");const n=(t?.names||[]).map(x=>x.toLowerCase());return n.includes("doc")&&n.includes("fitbot")})()`), JSON.stringify(await ev(`__fv.currentWakeTargets()`)));
+const wk = await ev(`(async()=>{const fd=new FormData();fd.append('text','Hey Doc, how did I sleep');fd.append('engine','apple');fd.append('purpose','wake');fd.append('wake',JSON.stringify(__fv.currentWakeTargets()));return (await fetch('/api/stt',{method:'POST',body:fd})).json()})()`);
+check("bridge matcher: Hey Doc wakes FitBot", wk?.wake?.id === "55555555-aaaa-4bbb-8ccc-000000000005", JSON.stringify(wk));
 
 // Nicknames from the "..." menu.
-await openSheet("TrailBot");
-check("sheet shows the real name", (await ev(`document.querySelector('#ctlName .name-now')?.textContent`)) === "Hey TrailBot");
+await openSheet("DeskBot");
+check("sheet shows the real name", (await ev(`document.querySelector('#ctlName .name-now')?.textContent`)) === "Hey DeskBot");
 check("menu has Rename and Nicknames", (await ev(`document.getElementById('ctlNicknames')?.textContent`)) === "Nicknames" && (await ev(`document.getElementById('ctlRename')?.textContent`)) === "Rename");
 await ev(`document.getElementById('ctlNicknames').click()`);
 await sleep(300);
 check("nicknames sheet open", await ev(`Boolean(document.getElementById('nameSheet')) && !document.getElementById('ctlSheet')`));
-check("real name read-only with the hint", (await ev(`document.getElementById('nameReal')?.textContent`)) === "TrailBot" && !(await ev(`Boolean(document.querySelector('#nameSheet #nameReal input, #nameInput'))`))
+check("real name read-only with the hint", (await ev(`document.getElementById('nameReal')?.textContent`)) === "DeskBot" && !(await ev(`Boolean(document.querySelector('#nameSheet #nameReal input, #nameInput'))`))
   && (await ev(`document.getElementById('nameHint')?.textContent`)) === "Name from Claude. Rename changes it there too; add nicknames here.");
 check("five optional nickname fields, none required", (await ev(`document.querySelectorAll('#nameSheet input.name-alt').length`)) === 5 && (await ev(`document.getElementById('nameSave').disabled`)));
 
-await type("nameNick0", "AtlasBox");
+await type("nameNick0", "HealtBot");
 let m = await msgs();
-check("close nickname warned, not blocked", m.some((x) => x.startsWith("name-warn") && x.includes("AtlasBot")) && !(await ev(`document.getElementById('nameSave').disabled`)), JSON.stringify(m));
+check("close nickname warned, not blocked", m.some((x) => x.startsWith("name-warn") && x.includes("FitBot")) && !(await ev(`document.getElementById('nameSave').disabled`)), JSON.stringify(m));
 check("suggests a nickname instead", m.some((x) => x.startsWith("name-hint") && /nickname/.test(x)));
 await shot("-warn");
-await type("nameNick0", "Atlas");
+await type("nameNick0", "Health");
 m = await msgs();
-check("prefix warned", m.some((x) => /"Atlas" is the start of "AtlasBot"/.test(x)), JSON.stringify(m));
-await type("nameNick0", "b-r-a-m");
+check("prefix warned", m.some((x) => /"Health" is the start of "FitBot"/.test(x)), JSON.stringify(m));
+await type("nameNick0", "d-o-c");
 m = await msgs();
-check("a nickname another session has blocks Save", m.some((x) => x.startsWith("name-err") && x.includes("AtlasBot")) && (await ev(`document.getElementById('nameSave').disabled`)), JSON.stringify(m));
-await type("nameNick0", "atlas-bot");
+check("a nickname another session has blocks Save", m.some((x) => x.startsWith("name-err") && x.includes("FitBot")) && (await ev(`document.getElementById('nameSave').disabled`)), JSON.stringify(m));
+await type("nameNick0", "fit-bot");
 m = await msgs();
-check("another session's real name: warned, not blocked", m.some((x) => x.startsWith("name-warn") && /is AtlasBot's name/.test(x)) && !(await ev(`document.getElementById('nameSave').disabled`)), JSON.stringify(m));
+check("another session's real name: warned, not blocked", m.some((x) => x.startsWith("name-warn") && /is FitBot's name/.test(x)) && !(await ev(`document.getElementById('nameSave').disabled`)), JSON.stringify(m));
 await type("nameNick0", "Over");
 m = await msgs();
 check("app command warned", m.some((x) => /a word the app listens for/.test(x)), JSON.stringify(m));
@@ -147,15 +146,15 @@ const tts0 = (await ttsLog()).length;
 await ev(`document.getElementById('nameSave').click()`);
 await sleep(1200);
 const rn = (await renames()).at(-1);
-check("saved on the bridge with the device", rn?.name === "TrailBot" && /^dev-/.test(rn.by || "") && rn.nicknames.join() === "Juniper,Juno Purr", JSON.stringify(rn));
-const said = (await ttsLog()).slice(tts0).find((x) => x.text === "I'm TrailBot. Also Juniper, Juno Purr.");
+check("saved on the bridge with the device", rn?.name === "DeskBot" && /^dev-/.test(rn.by || "") && rn.nicknames.join() === "Juniper,Juno Purr", JSON.stringify(rn));
+const said = (await ttsLog()).slice(tts0).find((x) => x.text === "I'm DeskBot. Also Juniper, Juno Purr.");
 check("says name and nicknames back in that session's voice", said?.voice === "bf_emma", JSON.stringify((await ttsLog()).slice(tts0)));
-check("list keeps the real name", (await rowNames()).includes("TrailBot") && !(await rowNames()).includes("Juniper"));
-check("wake targets: real name and nicknames", await ev(`(()=>{const s=__fv.state.sessions.find(s=>s.name==='TrailBot');return s && ['TrailBot','Juniper','Juno Purr'].every(n=>[s.name,...s.aliases].includes(n))})()`));
+check("list keeps the real name", (await rowNames()).includes("DeskBot") && !(await rowNames()).includes("Juniper"));
+check("wake targets: real name and nicknames", await ev(`(()=>{const s=__fv.state.sessions.find(s=>s.name==='DeskBot');return s && ['DeskBot','Juniper','Juno Purr'].every(n=>[s.name,...s.aliases].includes(n))})()`));
 
 // Test it: a faked recognition result through the normal path (the mock's /api/stt and the bridge matcher).
 const fakePcm = `new Float32Array(16000)`;
-await stt("Hey TrailBot.");
+await stt("Hey DeskBot.");
 await ev(`__fv.nameTest(${fakePcm})`);
 check("test: the real name matches", (await ev(`document.getElementById('nameTestOut').dataset.result`)) === "match", await ev(`document.getElementById('nameTestOut').textContent`));
 await stt("Hey Juniper.");
@@ -176,9 +175,9 @@ await stt(null);
 
 // Reload: the bridge keeps them.
 await open();
-check("real name after reload", (await rowNames()).includes("TrailBot"));
-await openSheet("TrailBot");
-check("nicknames after reload", (await ev(`document.querySelector('#ctlName .name-now')?.textContent`)) === "Hey TrailBot (also Juniper, Juno Purr, Jupiter)");
+check("real name after reload", (await rowNames()).includes("DeskBot"));
+await openSheet("DeskBot");
+check("nicknames after reload", (await ev(`document.querySelector('#ctlName .name-now')?.textContent`)) === "Hey DeskBot (also Juniper, Juno Purr, Jupiter)");
 await ev(`document.querySelector('.ctl-close')?.click()`);
 await sleep(200);
 

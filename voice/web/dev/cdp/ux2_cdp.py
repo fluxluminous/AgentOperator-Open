@@ -107,7 +107,7 @@ async def main():
             await rest(); await asyncio.sleep(0.3); await end()
         seen, vis = await sample(during=(4, both))
         check("streaming reply: highlighted while live and after the bubble is finalised", seen == L, seen)
-        # C) the user scrolls away mid-speech: no auto-scroll; back to the bottom resumes
+        # C) Casey scrolls away mid-speech: no auto-scroll; back to the bottom resumes
         Lg = [f"Long reply sentence number {i}, which keeps going for a while so the reply is tall." for i in range(8)]
         await reply("c1", Lg)
         await asyncio.sleep(1.2)

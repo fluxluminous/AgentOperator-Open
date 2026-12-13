@@ -1,5 +1,5 @@
 """Hosted sessions survive a bridge restart, and one the bridge let go of is never "closed"
-for no reason, for example after a deploy restarts the bridge (hosted.py)."""
+for no reason (hosted.py; 2026-11-11, the "Hire Nora" session a deploy ended)."""
 
 import asyncio
 import json

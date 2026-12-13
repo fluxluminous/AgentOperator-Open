@@ -32,13 +32,13 @@ async def main():
             await c.call("Page.navigate", url=URL); await asyncio.sleep(3)
             names = await c.ev("[...document.querySelectorAll('#sessionList button')].map(b=>b.textContent.slice(0,30))")
             print("roster", names)
-            await c.ev("document.getElementById('activeName').textContent='Very Long Agent Name Here on 🖥 kitchenmac'")
+            await c.ev("document.getElementById('activeName').textContent='Very Long Agent Name Here on 🖥 graymac'")
             r = await c.ev("(()=>{const q=s=>document.querySelector(s).getBoundingClientRect();const n=q('#activeName'),t=q('.topbar');return {nameW:n.width,nameH:n.height,top:t.height,sw:document.documentElement.scrollWidth,bar:[...document.querySelectorAll('.topbar > *')].filter(e=>!e.hidden&&e.offsetParent).map(e=>e.id+':'+Math.round(e.getBoundingClientRect().right))}})()")
             print(w, r)
             check(f"{w}: no horizontal scroll", r["sw"] <= w)
             check(f"{w}: name has room", r["nameW"] >= w*0.4)
             shot = await c.call("Page.captureScreenshot", format="png")
-            import base64; open(f"{__import__('os').environ.get('CDP_SHOTS', __import__('tempfile').gettempdir())}/header_{w}.png","wb").write(base64.b64decode(shot["data"]))
+            import base64; open(f"/private/tmp/claude-501/-Users-redmac--agentoperator-operator/0c38e754-0000-ccc4-f29e-c60029dee120/scratchpad/header_{w}.png","wb").write(base64.b64decode(shot["data"]))
             st = await c.ev("(()=>{const s=document.getElementById('status').getBoundingClientRect(),m=document.getElementById('micBtn').getBoundingClientRect();return [s.bottom<=m.top, s.top>400]})()")
             check(f"{w}: status pill sits above mic", st == [True, True])
         async def swipe(x0, x1, y=400):
@@ -50,7 +50,7 @@ async def main():
         order = await c.ev("[...document.querySelectorAll('#sessionList li button')].map(b=>b.textContent)")
         if len(order) >= 2:
             await c.ev("document.querySelector('#sessionList li button').click()"); await asyncio.sleep(1)
-            SP = __import__("os").environ.get("CDP_SHOTS", __import__("tempfile").gettempdir())
+            SP = "/private/tmp/claude-501/-Users-redmac--agentoperator-operator/0c38e754-0000-ccc4-f29e-c60029dee120/scratchpad"
             async def drag(x0, x1, y=400, steps=8, pause=0.03, release=True, shot=None):
                 await c.call("Input.dispatchTouchEvent", type="touchStart", touchPoints=[{"x": x0, "y": y}])
                 for i in range(1, steps + 1):

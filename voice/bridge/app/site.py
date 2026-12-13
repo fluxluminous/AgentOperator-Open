@@ -32,6 +32,23 @@ def load() -> dict:
 SITE = load()
 
 
+NEUTRAL_OWNER = "the owner"
+
+
+def owner_name(fallback: str = NEUTRAL_OWNER) -> str:
+    """This install's owner by name (site.json owner_name), else `fallback`. Read at call time, so
+    code never holds a personal name: every default that names him comes from here."""
+    return str(SITE.get("owner_name") or "").strip()[:40] or fallback
+
+
+def stock_operator() -> bool:
+    """True on a stock install: neither the owner overlay ~/.agentoperator/owner/OPERATOR.md nor
+    this checkout's docs/OPERATOR.md exists (the bridge's twin of fleet.py _stock_operator). Texts
+    that differ between the stock product and an owner's own fleet pick by this, read at call time."""
+    return not any(p.exists() for p in (Path.home() / ".agentoperator" / "owner" / "OPERATOR.md",
+                                         VOICE_DIR.parent / "docs" / "OPERATOR.md"))
+
+
 def path(key: str, default: Path) -> Path:
     """A path setting from site.json (with ~ expanded), else default."""
     v = SITE.get(key)

@@ -72,7 +72,7 @@ async def main():
                 if not await c.ev("__fv.queue.isActive"): return
         await c.ev("__fv.state.talkMuted = false; true")
         S = ["The build passed on the second try.", "Two tests were flaky and I reran them.", "Should I open an issue for the flaky ones?"]
-        # The user's question first: the reply below is its own turn, whatever the mock session's
+        # His question first: the reply below is its own turn, whatever the mock session's
         # history ends with ("say that again" reads the last reply across its messages).
         await c.ev("__fv.addMessage('user', 'How did the build go?'); true")
         await reply("r1", S)
@@ -102,7 +102,7 @@ async def main():
         rect = await c.ev("(()=>{const m=document.querySelector('#transcript .msg.assistant[data-turn-id=r1]'); m.scrollIntoView({block:'center'}); const b=m.getBoundingClientRect(); return [b.x+20,b.y+12]})()")
         await c.call("Input.dispatchTouchEvent", type="touchStart", touchPoints=[{"x": rect[0], "y": rect[1]}])
         await c.call("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
-        # Since taptoggle.js a quick tap on the text pauses what is speaking.
+        # Since taptoggle.js (Casey, 2026-11-11) a quick tap on the text pauses what is speaking.
         for k in range(40):
             await asyncio.sleep(0.1)
             if await c.ev("__fv.tpFacts().paused"): break

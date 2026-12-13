@@ -1,4 +1,4 @@
-"""Driving mode (app/driving.py): the setting, the note after the owner's words, the Shortcut URL."""
+"""Driving mode (app/driving.py): the setting, the note after his words, the Shortcut URL."""
 from pathlib import Path
 
 from app import driving
@@ -24,7 +24,7 @@ def test_note_goes_after_his_words_and_only_when_on():
 
 
 def test_the_page_strips_the_same_note():
-    """receipts.js stripBridgeNote removes it from the owner's bubbles: the text must match exactly."""
+    """receipts.js stripBridgeNote removes it from his bubbles: the text must match exactly."""
     js = (WEB / "driving.js").read_text()
     assert f"export const DRIVING_NOTE = {json_str(DRIVING_NOTE)};" in js
 

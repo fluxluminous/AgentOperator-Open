@@ -58,13 +58,13 @@ async def main():
             await c.call("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
         await c.ev("__fv.state.activeId || (()=>{const b=[...document.querySelectorAll('#sessionList button.session')].find(b=>b.getAttribute('aria-disabled')==='false'); b && b.click()})(); true")
         await asyncio.sleep(1.5)
-        await c.ev("__fv.enterHandsFree('test').then(() => true)"); await asyncio.sleep(3)  # hands-free on (fake mic); a tap never enters it
+        await c.ev("__fv.enterHandsFree('test').then(() => true)"); await asyncio.sleep(3)  # hands-free on (fake mic); a tap never enters it since 2026-11-11
         for _ in range(60):  # its "Hands-free on." is spoken first
             if not await c.ev("__fv.queue.isActive"): break
             await asyncio.sleep(0.25)
         # The real detector runs on Chrome's fake microphone, whose beeps start and misfire
         # segments of their own: one landing in a case below ends (or opens) the utterance the
-        # check is driving, so a reply is released early or held late (a bisect showed the
+        # check is driving, so a reply is released early or held late (2026-11-11 bisect: the
         # flake was in every commit, from before the delivery work). Mute it; the check drives
         # the detector's callbacks itself, unmuted just for that call.
         await c.ev("window.__fvNoVad = true; true")
@@ -85,7 +85,7 @@ async def main():
             for k in range(int(max_s * 4)):
                 await asyncio.sleep(0.25)
                 if not await c.ev("__fv.queue.isActive"): return
-        # 1) a reply lands while the user is mid-utterance (hands-free)
+        # 1) a reply lands while Casey is mid-utterance (hands-free)
         await c.ev("window.__sttText='ok thanks, next question'; true"); await vad("__fv.vad.cb.onSpeechStart()")
         n0 = len(tts())
         await reply("h1", ["The build passed.", "Two tests were flaky."])
@@ -97,10 +97,10 @@ async def main():
         await asyncio.sleep(1.0)
         await turn_done()
         played = tts()[n1:]
-        # A reply that came during a recording was once never said (the caught-up marker,
-        # 8b61f68, skipped it once the send moved past it). Held while the user talks, then said
-        # after the user's message, led by "From earlier:", each sentence once, before the
-        # reply to that message (that one "To your latest:" if it starts while they play).
+        # Casey, 2026-11-12 12:42: a reply that came while he was recording was never said (the
+        # caught-up marker, 8b61f68, skipped it once his send moved past it). Held while he talks,
+        # then said after his message, led by "From earlier:", each sentence once, before the
+        # reply to his message (that one "To your latest:" if it starts while they play).
         check("after the utterance is sent: 'From earlier:' then the held reply, in order", played[:2] == ["From earlier: The build passed.", "Two tests were flaky."], played)
         check("the held reply is said exactly once", sum(1 for p in played if p.endswith("The build passed.")) == 1 and played.count("Two tests were flaky.") == 1, played)
         check("then the reply to his message", played[2:3] in (["To your latest: Sure, I can help with that."], ["Sure, I can help with that."]) and len(played) >= 3, played)

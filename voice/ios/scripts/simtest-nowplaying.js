@@ -6,7 +6,7 @@
 //     rate 1); pause (togglePlayPause, one AirPods press) pauses the page's clip natively and
 //     the bar shows Play; play resumes the same sentence; stop ends it; the card clears.
 //  T. Thinking only (a status sound): no card, a pause command is ignored, the sound goes on.
-//  K. A reply speaking in front, then the app goes away: the page keeps it
+//  K. A reply speaking in front, then the app goes away (2026-11-12 13:30): the page keeps it
 //     (same clip, card stays the page's, BgVoice says nothing); pause and play work away; every
 //     sentence once; after it ends the card lingers paused until stop.
 //  B. Page away with the turn handed to BgVoice (a frozen page: it forwards nothing): the reply
@@ -116,7 +116,7 @@
     check(fv.thinking?.since > 0 || clogs("thinking-stop").length === 0, "T: the thinking sound goes on");
     fv.stopThinking("test");
 
-    // ---- K: a reply speaking in front, then the app goes away (seen on a phone) ----
+    // ---- K: a reply speaking in front, then the app goes away (2026-11-12 13:30, his phone) ----
     // The page keeps it (bgvoice.js keepOnHide): same clip, same voice, the card stays the page's;
     // nothing handed to BgVoice; pause and play from the card act on it while away.
     await P.conversation({ live: true, why: "selftest" });

@@ -1,6 +1,6 @@
 // Run: node web/tests/mutehold.test.mjs
-// The talk-back button's hold is felt (mutehold.js holdFeel; the mute button vibrates
-// while pressed): a steady pulse from the touch until
+// The talk-back button's hold is felt (mutehold.js holdFeel; Casey 2026-11-19: [the owner's words, omitted]
+// ): a steady pulse from the touch until
 // the release or the full hold, then one stronger tap as the state changes. iPhone app: the
 // Haptics plugin; a plain browser: navigator.vibrate; neither: nothing, and nothing throws.
 import assert from "node:assert/strict";

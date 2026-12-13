@@ -1,5 +1,5 @@
-// Injected by ios/scripts/simtest-pttpress.sh (sixteenth build). The presses that
-// wedged build 15, in the simulator with the scripted button radio (FV_BLE_FAKE=buttons)
+// Injected by ios/scripts/simtest-pttpress.sh (sixteenth build, 2026-11-19). The presses that
+// wedged build 15 at 1:44 AM, in the simulator with the scripted button radio (FV_BLE_FAKE=buttons)
 // and the simulated Push to Talk channel (FV_PTT_SIM=1), the page suspended for Push to Talk
 // (PTT.simulate deaf). window.FV_PHASE picks the part:
 //   main      ten mixed presses; the dead-mic check after a release; a transmission no press
@@ -61,7 +61,7 @@
     if (fv.state.activeId !== s1.session_id) await fv.selectSession(s1.session_id);
 
     if (PHASE === "main") {
-      const sc = await LAB.run({ op: "scan", args: { seconds: 1.5 }, agent: "The owner", source: "owner" });
+      const sc = await LAB.run({ op: "scan", args: { seconds: 1.5 }, agent: "the owner", source: "owner" });
       check(sc.ok, "lab scan");
       await until(async () => (await B.status()).suggested.some((x) => x.id === PRYME), 4000);
       check((await B.use({ id: PRYME, name: "" })).ok === true, "Use as my button");
@@ -74,7 +74,7 @@
     await sleep(1500);
 
     if (PHASE === "main") {
-      // 1. Ten mixed presses with the page suspended: each its own begin and end; holds record the
+      // 1. Ten mixed presses with the page suspended: each its own begin and end; holds record his
       // voice and are sent one by one; taps and the silent hold send nothing; nothing stays open.
       await PTT.simulate({ op: "deaf", seconds: 240 });
       const s0 = (await sends()).length;
@@ -157,7 +157,7 @@
       document.dispatchEvent(new Event("visibilitychange"));
       await until(async () => (await PTT.pending()).items.filter((i) => i.state !== "stale").length === 0, 8000);
 
-      // 2. The exact build 15 failure: iOS keeps the input muted, the press is released around the
+      // 2. The exact 1:44 AM failure: iOS keeps the input muted, the press is released around the
       // dead-mic check (1.5 s of zeros), at three timings. No transmission begins after a release.
       await voice(silence);
       for (const hold of [1450, 1650, 1850]) {
@@ -225,7 +225,7 @@
       check(sb.length === 1 && !sb.some((s) => s.id === orphan2), "the press was sent (" + sb.length + "), the orphan was not");
       if (orphan2) await PTT.done({ uid: orphan2, outcome: "handled" });
 
-      // 3c. iOS does not answer the stop: asked again at 4 s, ended by the app at 8 s (the words
+      // 3c. iOS does not answer the stop: asked again at 4 s, ended by the app at 8 s (his words
       // kept and sent). The next press began meanwhile, and iOS's late end of the old one does not
       // end it.
       mark("stuck");
@@ -373,7 +373,7 @@
     }
 
     if (PHASE === "cap") {
-      // 3d. Held past the 5 minute cap: the app ends it at 5 minutes (the words, sent).
+      // 3d. Held past the 5 minute cap: the app ends it at 5 minutes (his words, sent).
       await PTT.simulate({ op: "deaf", seconds: 340 });
       await PTT.simulate({ op: "ownEngine", seconds: 1 });
       mark("cap");

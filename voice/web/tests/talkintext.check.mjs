@@ -1,21 +1,24 @@
-// Headless check: a talk press while typing (a Bluetooth press in text mode still goes to
-// listening and keeps the typed text in the field until it is sent from text mode; a photo
-// queued in the tray is never sent along with a dictation unless its own send is tapped). The real app.js in mock mode, phone-sized, with the iPhone shell faked
+// Headless check: a talk press while typing (Casey 2026-11-18: [the owner's words, omitted]
+//
+//
+// And: [the owner's words, omitted]
+//
+// ). The real app.js in mock mode, phone-sized, with the iPhone shell faked
 // (VoiceCore with AgentAudio.typing, a ButtonLink Bluetooth button), real touch and key events:
 //  1. a photo picked into the tray, a tap into the field, words typed, the caret moved back
-//  2. the Bluetooth talk button held: the keyboard goes (field blurred), the mic is back, the
-//     spoken words go out alone (no photo), the draft and the photo stay, the draft is saved
+//  2. the Bluetooth talk button held: the keyboard goes (field blurred), the mic is back, and
+//     (V-057, reversed 2026-12-05) the draft and the photo go WITH the spoken words, one message
+//  2b. a draft again, the caret moved back, a hold swiped up: the draft comes back untouched
 //  3. a tap back into the field: the same draft, the caret where it was, typing again
-//  4. a "Hey" or hands-free message (a voice send with no press) takes no photo either
+//  4. a hands-free message begun on this session joins the draft and the photo too
 //  5. swipe down into the text field with a draft there: appended after a space, not replaced
 //  6. Send: the typed words and the photo go together, the field and tray empty
 //  7. a press let go before the shell's input is back (a slow start after typing): it says so
 //  8. a reload keeps a draft left by a talk press
 // Muted, no real microphone, closes what it starts.
 //   node web/tests/talkintext.check.mjs        (needs Chrome and node 22)
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -32,8 +35,8 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const PROFILE = mkdtempSync(join(tmpdir(), "talkintext-"));
-const FILES = mkdtempSync(join(tmpdir(), "talkintext-files-"));
+const PROFILE = checkTemp("talkintext");
+const FILES = checkTemp("talkintext-files");
 const PHOTO = join(FILES, "photo.png");
 // A 1x1 PNG.
 writeFileSync(PHOTO, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"));
@@ -183,10 +186,13 @@ check("1: a tap focuses the field", await focused());
 await cdp("Input.insertText", { text: "my typed draft" });
 for (let i = 0; i < 6; i++) await key("ArrowLeft", "ArrowLeft", 37);
 const DRAFT = "my typed draft";
+// V-163 (Casey, Dec 10, 1c3ed409): with the caret placed inside the draft, a talk goes in at the caret
+// ("my typed| draft"), not after the draft as before.
+const AT_CARET = (w) => `my typed ${w} draft`;
 check("1: the words are in the field, caret moved back", (await field()) === DRAFT && (await caret()) === DRAFT.length - 6, `${await field()} @ ${await caret()}`);
 check("1: typing let go of the mic", await waitFor("!!__fvTyping.active && __fake.count('typing:true') >= 1 && !__fake.frames", 4000));
 
-// 2. The Bluetooth talk button: listening, the words go alone, the draft and photo stay.
+// 2. The Bluetooth talk button: listening, and the draft and photo go with the spoken words.
 const before = (await sends()).length;
 await sttSays("spoken by the button");
 await ev("(__fake.amp = 3000, true)");
@@ -201,12 +207,34 @@ await sleep(250);
 await ev("(__fake.amp = 0, true)");
 check("2: the spoken words were sent", await waitFor(`fetch("/mock/sends").then((r) => r.json()).then((l) => l.slice(${before}).some((s) => /spoken by the button/.test(s.text)))`, 12000));
 const voice = (await sends()).slice(before).find((s) => /spoken by the button/.test(s.text));
-check("2: alone, with no photo", voice && voice.attachments.length === 0, JSON.stringify(voice));
-check("2: not joined with the draft", voice && !voice.text.includes("typed draft"), voice?.text);
-check("2: the draft is still in the field", (await field()) === DRAFT, await field());
-check("2: and saved as the session's draft", (await ev(`__fv.drafts.get(${JSON.stringify(A)})`)) === DRAFT);
-check("2: the photo still waits in the tray", JSON.stringify(await tray()) === JSON.stringify({ n: 1, shown: true }), JSON.stringify(await tray()));
-check("2: the bubble of the voice message shows no photo", await ev(`(() => { const b = [...document.querySelectorAll("#transcript .msg.user")].reverse().find((x) => /spoken by the button/.test(x.textContent)); return !!b && !b.querySelector("img, .att-strip"); })()`));
+check("2: one message, the spoken words at the caret in the draft (V-163)", voice && voice.text === AT_CARET("spoken by the button"), voice?.text);
+check("2: with the photo", voice && voice.attachments.length === 1, JSON.stringify(voice));
+check("2: the field, the draft and the tray are empty", (await field()) === "" && (await ev(`__fv.drafts.get(${JSON.stringify(A)})`)) === "" && (await tray()).n === 0, JSON.stringify(await tray()));
+
+// 2b. A draft and a photo again, the caret moved back; a hold swiped up gives the draft back untouched.
+await sleep(800);
+await cdp("DOM.setFileInputFiles", { nodeId: pick.result.nodeId, files: [PHOTO] });
+await waitFor("__fv.attachments.count === 1 && __fv.attachments.items.every((i) => i.status !== 'uploading')", 8000);
+await tapAt(await centerOf("#typeInput"));
+await cdp("Input.insertText", { text: DRAFT });
+for (let i = 0; i < 6; i++) await key("ArrowLeft", "ArrowLeft", 37);
+await sleep(300);
+{
+  const m = await centerOf("#micBtn");
+  await ev("(__fake.amp = 3000, true)");
+  await cdp("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [m] });
+  await sleep(900);
+  check("2b: the hold takes the draft up into its bubble", (await field()) === "", await field());
+  for (let dy = -20; dy >= -160; dy -= 20) {
+    await cdp("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: m.x, y: m.y + dy }] });
+    await sleep(30);
+  }
+  await cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await ev("(__fake.amp = 0, true)");
+}
+check("2b: swiped up: the draft is back, untouched", await waitFor(`document.getElementById("typeInput").value === ${JSON.stringify(DRAFT)}`, 4000), await field());
+check("2b: and saved as the session's draft", (await ev(`__fv.drafts.get(${JSON.stringify(A)})`)) === DRAFT);
+check("2b: the photo still waits in the tray", JSON.stringify(await tray()) === JSON.stringify({ n: 1, shown: true }), JSON.stringify(await tray()));
 
 // 3. Back into the field: same draft, caret where it was, typing again.
 await sleep(800);
@@ -222,12 +250,16 @@ check("3: typing goes on at the caret", (await field()) === "my typedX draft", a
 await key("Backspace", "Backspace", 8);
 check("3: (put back)", (await field()) === DRAFT, await field());
 
-// 4. A voice message with no press ("Hey", hands-free): no photo either.
+// 4. A hands-free message begun on this session: the draft and the photo join it too.
 const b4 = (await sends()).length;
-await ev(`__fv.handleText("hands-free words", { uid: "hf-" + Date.now() }).then(() => true)`);
+await ev(`__fv.handleText("hands-free words", { uid: "hf-" + Date.now(), from: ${JSON.stringify(A)}, talk: "hands-free" }).then(() => true)`);
 const hf = (await sends()).slice(b4).find((s) => /hands-free words/.test(s.text));
-check("4: a hands-free message goes without the photo", hf && hf.attachments.length === 0, JSON.stringify(hf));
-check("4: the photo still waits", (await tray()).n === 1);
+check("4: a hands-free message joins the draft at the caret (V-163)", hf && hf.text === AT_CARET("hands-free words"), JSON.stringify(hf));
+check("4: and the photo", hf && hf.attachments.length === 1, JSON.stringify(hf));
+// The draft and the photo again, for the steps below.
+await ev(`(() => { const f = document.getElementById("typeInput"); f.value = ${JSON.stringify(DRAFT)}; f.dispatchEvent(new Event("input")); f.blur(); return true; })()`);
+await cdp("DOM.setFileInputFiles", { nodeId: pick.result.nodeId, files: [PHOTO] });
+await waitFor("__fv.attachments.count === 1 && __fv.attachments.items.every((i) => i.status !== 'uploading')", 8000);
 
 // 5. Swipe down into the text field with a draft there: appended, never replaced.
 await sleep(600);
@@ -242,7 +274,7 @@ for (let dy = 20; dy <= 160; dy += 20) {
 }
 await cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 await ev("(__fake.amp = 0, true)");
-check("5: the swiped words land after the draft", await waitFor(`document.getElementById("typeInput").value === ${JSON.stringify(DRAFT + " swiped words")}`, 8000), await field());
+check("5: the swiped words land at the caret in the draft (V-163)", await waitFor(`document.getElementById("typeInput").value === ${JSON.stringify(AT_CARET("swiped words"))}`, 8000), await field());
 await ev(`(() => { const f = document.getElementById("typeInput"); f.value = ${JSON.stringify(DRAFT)}; f.dispatchEvent(new Event("input")); return true; })()`);
 
 // 6. Send: the typed words and the photo together.

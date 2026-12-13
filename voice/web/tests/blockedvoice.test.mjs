@@ -1,8 +1,8 @@
 // Run: node web/tests/blockedvoice.test.mjs
-// The blocked line (blockedvoice.js): once per block, again only after an
+// The blocked line (blockedvoice.js, a trial 2026-11-28): once per block, again only after an
 // unblock or a new ask, one line for several, only in a gap, the setting off says nothing.
 import assert from "node:assert/strict";
-import { BlockedWatch, blockKey, blockedLine, inGap, SETTLE_MS, SEEN_KEY } from "../blockedvoice.js";
+import { BlockedWatch, blockKey, blockedLine, inGap, SETTLE_MS, SEEN_KEY, promptStopLine, describedFollowLine, SPEAK_MAX } from "../blockedvoice.js";
 
 const store = (init = {}) => {
   const m = { ...init };
@@ -21,7 +21,7 @@ t("blockKey: needs_attention only; need_at tells asks apart", () => {
 });
 
 t("blockedLine: one, two, three", () => {
-  assert.equal(blockedLine(["DesignBot"]), "DesignBot is blocked and needs you.");
+  assert.equal(blockedLine(["Sketch2CNC"]), "Sketch2CNC is blocked and needs you.");
   assert.equal(blockedLine(["A", "B"]), "Two sessions are blocked: A and B.");
   assert.equal(blockedLine(["A", "B", "C"]), "Three sessions are blocked: A, B and C.");
   assert.equal(blockedLine([]), "");
@@ -60,8 +60,8 @@ t("a missing row changes nothing; unblocked before the gap is not said", () => {
   assert.equal(w.take(), null);
 });
 
-t("one session with its prompt in plain words: one short sentence; else the plain line", () => {
-  assert.equal(blockedLine(["MabelPantry"], "wants to query a database"), "MabelPantry needs you: it wants to query a database.");
+t("one session with its prompt in plain words: one short sentence; else the plain line (2026-11-29)", () => {
+  assert.equal(blockedLine(["CoinProjects"], "wants to query a database"), "CoinProjects needs you: it wants to query a database.");
   assert.equal(blockedLine(["A"], "wants to edit app.py"), "A needs you: it wants to edit app.py.");
   assert.equal(blockedLine(["A"], "wants to " + "x".repeat(80)), "A is blocked and needs you."); // too long to hear
   assert.equal(blockedLine(["A"], "rm -rf /"), "A is blocked and needs you."); // not a plain "wants to"
@@ -97,6 +97,29 @@ t("inGap: never over speech, a talk, waiting lines, the shell's voice, or a repl
   assert.equal(inGap({ ...base, replyAt: now - 100 }), false);
   assert.equal(inGap({ ...base, playEnd: now - 100 }), false);
   assert.equal(inGap({ ...base, playEnd: now - SETTLE_MS }), true);
+});
+
+const DESC = "It wants to rewrite a comment in its YouTube filter file and then search that file. It is in the middle of building the off-topic button.";
+
+t("a prompt's stop says its description when it is ready (Casey, Dec 10, 8:31 AM)", () => {
+  // Before: "AntiChat needs you: it is asking for permission."
+  assert.equal(promptStopLine("AntiChat", "", "is asking for permission"), "AntiChat needs you: it is asking for permission.");
+  assert.equal(promptStopLine("AntiChat", DESC, "is asking for permission"), `AntiChat needs you. ${DESC}`);
+  assert.equal(promptStopLine("AntiChat", "It wants to go", ""), "AntiChat needs you. It wants to go.");
+  assert.equal(promptStopLine("AntiChat", "x".repeat(SPEAK_MAX + 1), ""), "AntiChat is blocked and needs you.");
+  assert.equal(promptStopLine("", DESC, ""), "");
+  assert.equal(describedFollowLine("AntiChat", DESC), `AntiChat: ${DESC}`);
+  assert.equal(describedFollowLine("AntiChat", ""), "");
+  assert.ok(!/[\u2014\u2013]/.test(promptStopLine("A", DESC) + describedFollowLine("A", DESC)));
+});
+
+t("take: one blocked session with a description says it; several never do", () => {
+  const w = new BlockedWatch(store());
+  w.observe([row("a", "needs_attention", { need_at: 1 })], nameOf, true);
+  assert.deepEqual(w.take(() => "is asking for permission", () => DESC), { line: `A needs you. ${DESC}`, sids: ["a"] });
+  const w2 = new BlockedWatch(store());
+  w2.observe([row("a", "needs_attention", { need_at: 1 }), row("b", "needs_attention", { need_at: 1 })], nameOf, true);
+  assert.deepEqual(w2.take(() => "x", () => DESC), { line: "Two sessions are blocked: A and B.", sids: ["a", "b"] });
 });
 
 console.log(`${n} passed`);

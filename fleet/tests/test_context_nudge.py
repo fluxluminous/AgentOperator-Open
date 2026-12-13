@@ -250,6 +250,7 @@ def _stop_hook(fl, monkeypatch, sid, tpath):
 
 
 def test_stop_hook_leaves_the_note_and_wakes_nothing(fl, tmp_path, monkeypatch):
+    monkeypatch.setenv("FLEET_OWNER_NAME", "Casey")  # the owner's name comes from settings
     t = busy(tmp_path / "t.jsonl", time.time() - 3600, 45, 300_000)
     # even with a wake pending for this session, the note itself never triggers one
     fl.AUTOWAKE_STATE.write_text(json.dumps({"S": {"pending_stop": True}}))
@@ -262,7 +263,7 @@ def test_stop_hook_leaves_the_note_and_wakes_nothing(fl, tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "stdout", out)
     assert fl._deliver_inbox("S") == 1
     ctx = json.loads(out.getvalue())["hookSpecificOutput"]["additionalContext"]
-    assert 'fleet service "context"' in ctx and "not from the owner" in ctx
+    assert 'fleet service "context"' in ctx and "not from Casey" in ctx
     assert "[fleet] Your context is about 300 thousand tokens" in ctx
 
 

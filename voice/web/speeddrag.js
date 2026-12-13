@@ -1,7 +1,9 @@
-// The transport's Speed button, pure. Press and drag up speeds up temporarily, press and drag
-// down slows down temporarily, and a single tap opens the session's speed settings.
+// The transport's Speed button, pure. The owner, 2026-11-11: [the owner's words, omitted]
+//
+//
+// 
 
-import { SPEED_MIN, SPEED_MAX } from "./voicespeed.js"; // 0.5 to 4
+import { SPEED_MIN, SPEED_MAX } from "./voicespeed.js"; // 0.5 to 4 (2026-11-12)
 export { SPEED_MIN, SPEED_MAX };
 export const STEP = 0.1; // one step of a drag or an arrow key
 export const STEP_PX = 24; // a step per this many px of drag

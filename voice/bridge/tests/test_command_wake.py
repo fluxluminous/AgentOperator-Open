@@ -1,4 +1,4 @@
-"""The command wake word: only "Hey Command, ..." is a command. It is never a
+"""The command wake word (Casey 2026-11-22): only [the owner's words, omitted] is a command. It is never a
 "hey <agent>" wake or a near miss, "tell X ..." relays only after it, and a native Push to Talk
 recording that starts with it is never typed to an agent."""
 
@@ -20,7 +20,7 @@ WEB = Path(__file__).resolve().parents[2] / "web"
 
 @pytest.mark.parametrize("said,rest", [
     ("Hey Command, mute", "mute"),
-    ("hey command switch to AtlasBot", "switch to AtlasBot"),
+    ("hey command switch to FitBot", "switch to FitBot"),
     ("Hey, command. Driving mode on.", "Driving mode on."),
     ("Hay command tell operator the build failed", "tell operator the build failed"),
     ("Hi command, usage", "usage"),
@@ -39,7 +39,7 @@ def test_wake_word_and_its_variants(said, rest):
     "Hey commander, status",  # no fuzzy match of other words
     "Hey commend me",
     "A command to run the tests",
-    "Hey AtlasBot, mute",
+    "Hey FitBot, mute",
     "tell operator the build failed",
 ])
 def test_not_the_wake_word(said):
@@ -70,16 +70,16 @@ def test_hey_command_is_never_an_agent_wake(client):
 
 
 def test_relay_only_after_the_wake_word(client):
-    r = post_clip(client, "Hey Command, tell AtlasBot the build failed", "hands-free")
-    assert r["relay"]["id"] == "ab" and r["relay"]["note"] == "the build failed"
-    r = post_clip(client, "Tell AtlasBot the build failed", "hands-free")
+    r = post_clip(client, "Hey Command, tell FitBot the build failed", "hands-free")
+    assert r["relay"]["id"] == "hb" and r["relay"]["note"] == "the build failed"
+    r = post_clip(client, "Tell FitBot the build failed", "hands-free")
     assert "relay" not in r and r["wake"] is None
     r = post_clip(client, "I want to tell operator about this later", "hold")
     assert "relay" not in r and r["text"] == "I want to tell operator about this later"
     # from Waiting for Hey too
-    r = client.post("/api/stt", data={"text": "Hey Command, tell AtlasBot hi", "engine": "parakeet",
+    r = client.post("/api/stt", data={"text": "Hey Command, tell FitBot hi", "engine": "parakeet",
                                       "wake": json.dumps(TARGETS), "purpose": "wake"}).json()
-    assert r["wake"] is None and r["command"]["relay"]["id"] == "ab"
+    assert r["wake"] is None and r["command"]["relay"]["id"] == "hb"
 
 
 def test_the_setting_changes_the_bridge(client, monkeypatch, tmp_path):
@@ -103,12 +103,12 @@ def test_native_ptt_command_is_never_sent(client, roster):
     r = client.post("/api/sessions/s1/send", json={"text": text, "utterance_id": "u-c1", "message_id": "u-c1"})
     assert r.status_code == 422 and r.json()["code"] == "command"
     assert len(client.sends) == n
-    # the owner's own Send of the same words later goes through, word for word
+    # his own Send of the same words later goes through, word for word
     r = client.post("/api/sessions/s1/send", json={"text": text, "utterance_id": "u-c1", "message_id": "u-c1"})
     assert r.status_code == 202 and client.sends[-1][:2] == ("s1", "Hey Command, driving mode on")
 
 
 def test_native_ptt_plain_tell_goes_to_the_agent_verbatim(client, roster):
-    text = post_clip(client, "Please tell operator the poster draft is ready", "ptt", uid="u-c2", wake=None)["text"]
+    text = post_clip(client, "Please tell operator I'm on my way", "ptt", uid="u-c2", wake=None)["text"]
     r = client.post("/api/sessions/s1/send", json={"text": text, "utterance_id": "u-c2", "message_id": "u-c2"})
-    assert r.status_code == 202 and client.sends[-1][:2] == ("s1", "Please tell operator the poster draft is ready")
+    assert r.status_code == 202 and client.sends[-1][:2] == ("s1", "Please tell operator I'm on my way")

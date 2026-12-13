@@ -1,4 +1,4 @@
-"""/api/tts under a slow Mac: a clip already made is answered from the cache, a
+"""/api/tts under a slow Mac (2026-11-12): a clip already made is answered from the cache, a
 second ask for words being made joins that synthesis (no second job on the one-at-a-time voice
 service), a failure is not kept, and every synthesis is timed with the load in logs/tts.log."""
 

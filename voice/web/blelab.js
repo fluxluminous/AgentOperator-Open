@@ -9,7 +9,7 @@
 //    with Stop (disconnects everything and refuses every command until the owner turns agents back
 //    on) and Dismiss (hides the line only; see createBannerGate)
 //  - Settings > Bluetooth lab: what is scanned or connected, the allow list (Remove), a switch
-//    for agents, the user's own 5 s scan, and the live log
+//    for agents, his own 5 s scan, and the live log
 // Safety rules live in the native module and on the bridge, not here.
 // Without the plugin (desktop, an older shell) nothing here runs.
 
@@ -60,7 +60,7 @@ export function createBannerGate() {
     },
     onLog(e) {
       if (e?.kind === "session-start" || e?.kind === "session-end") { hidden = null; wrote = false; }
-      else if (e?.kind === "write" && e.agent !== "The owner") {
+      else if (e?.kind === "write" && e.agent !== "the owner") { // the native log's name for him (BLELabCore.swift BLELabEngine.owner)
         if (hidden && !hidden.wrote) hidden = null;
         wrote = true;
       }
@@ -413,7 +413,7 @@ export function mountBleLab(ctx, P = globalThis.window?.Capacitor?.Plugins?.BLEL
     const btn = ctx.settingsCard?.()?.querySelector("#bleScanBtn");
     if (btn) btn.disabled = true;
     try {
-      const r = await P.run({ op: "scan", args: { seconds: 5 }, agent: "The owner", source: "owner" });
+      const r = await P.run({ op: "scan", args: { seconds: 5 }, agent: "the owner", source: "owner" });
       if (r?.ok) lastScan = [...(r.data?.devices || []), ...(r.data?.connectedToIPhone || [])];
       else ctx.flash?.(r?.message || "Scan failed.");
     } finally {

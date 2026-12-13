@@ -1,5 +1,6 @@
 // rowhold.js: press and hold a session's row in the Sessions list to talk to THAT session
-// (release sends it, and the reply is not spoken). Pure rules; app.js owns the capture (the mic
+// (the owner, 2026-11-11: [the owner's words, omitted]
+// ). Pure rules; app.js owns the capture (the mic
 // button's hold machinery with a target), the row states and the send.
 //
 // A press on a row starts capture at once (the first word is kept). It is:

@@ -1,8 +1,9 @@
 // histcache.js: each session's history kept on the phone, so a switch shows it at once.
 //
-// Message history is cached (it is only text, so small) instead of reloaded on every switch.
-// Before this every switch blanked the conversation and waited for the bridge (a large
-// session: 11 to 24 s). Now the page draws the kept history at once, then asks the bridge only for what
+// The owner, 2026-11-19: [the owner's words, omitted]
+// 
+// Before this every switch blanked the conversation and waited for the bridge (TIDEOS on bluemac:
+// 11 to 24 s). Now the page draws the kept history at once, then asks the bridge only for what
 // came after its newest item (?since=), and merges it in through order.js like everything else.
 //
 // Keyed by session id only (a /clear is a new id: it never shows the old conversation). Kept in
@@ -111,8 +112,8 @@ export class HistoryCache {
   }
 
   /** Keep sid's history (its newest maxItems), then drop the least recently used sessions over the caps.
-   * touch: false (a background refresh, histwarm.js) keeps when the owner last used it, so it never
-   * pushes out a session the owner opened. */
+   * touch: false (a background refresh, histwarm.js) keeps when he last used it, so it never
+   * pushes out a session he opened. */
   async put(sid, items, { touch = true } = {}) {
     if (!sid || !Array.isArray(items)) return;
     const kept = items.slice(-this.maxItems);

@@ -1,6 +1,6 @@
 // micstart.js: the one owner of bringing the microphone detector up (pure logic, no DOM).
 //
-// a tap during the 7 to 16 s warm-up after a page load used to start a
+// 2026-11-09: a tap during the 7 to 16 s warm-up after a page load used to start a
 // second detector next to the warm one; the first one's "stale start" cleanup then
 // destroyed the second, and the mic never came on. The rules now:
 //  - StartGate: one start in flight. Callers join it. cancel() (a pipeline reset) makes
@@ -12,7 +12,7 @@
 //    timer fired, so a slow tap never runs the hold path.
 //  - recoveryVerdict: an automatic mic recovery counts only when the mic is on and audio
 //    frames are arriving.
-//  - RebuildFunnel: the only way the page asks the iPhone app to rebuild its
+//  - RebuildFunnel (2026-11-10): the only way the page asks the iPhone app to rebuild its
 //    native engine. One rebuild in flight (others join it), a minimum spacing, and never
 //    while a start is still running (a Bluetooth headset start took 4.2 s: slow, not
 //    hung) or while raw frames say the engine is alive.
@@ -128,17 +128,17 @@ export function pressKind({ dur, gesture = null, continued = false, holdMinMs = 
   return "hold";
 }
 
-// The mic's double tap was once hands-free. Now a run of taps is
+// The mic's double tap was hands-free (2026-11-11 to 2026-11-19). Since then a run of taps is
 // the Bluetooth talk key's press count (app.js micTap). DOUBLE_TAP_MS is only how long a Mic off
 // keeps the mic after a tap (releaseMicWhenOff).
 export const DOUBLE_TAP_MS = 350;
 
-// Hold gestures: release sends; down puts the
+// Hold gestures (the owner's map, 2026-11-11, swapped later that day): release sends; down puts the
 // words in the text field; up cancels; left or right sends "confirm only". Measured from where
 // the finger went down, so sliding back un-arms. The larger axis decides (a diagonal is never
 // two gestures), and sideways needs a longer, clearly sideways travel: a thumb drifts sideways
 // during a long hold, and that drift must not turn a normal send into a silent one.
-export const SWIPE_Y_PX = 60; // up and down (unchanged for down, which the owner uses constantly)
+export const SWIPE_Y_PX = 60; // up and down (unchanged for down, which he uses constantly)
 export const SWIPE_X_PX = 80; // left and right
 /** dx, dy from the press point (px, screen axes) -> "up" | "down" | "side" | null. */
 export function swipeGesture(dx, dy, { y = SWIPE_Y_PX, x = SWIPE_X_PX } = {}) {
@@ -149,7 +149,7 @@ export function swipeGesture(dx, dy, { y = SWIPE_Y_PX, x = SWIPE_X_PX } = {}) {
 }
 
 /** After an automatic mic recovery attempt: "wait" (still in progress, or audio not yet
- * expected), "recovered", "off" (the owner no longer wants the mic), or "failed" with a reason. */
+ * expected), "recovered", "off" (he no longer wants the mic), or "failed" with a reason. */
 export function recoveryVerdict({ busy, wants, micOn, frameAgoMs, sinceAttemptMs, graceMs = 3000 }) {
   if (busy) return { verdict: "wait" };
   if (!wants) return { verdict: "off" };
@@ -179,9 +179,13 @@ export class RebuildFunnel {
     this.count = 0;
   }
 
-  decide({ starting = false, alive = null, frameAgoMs = Infinity, soundAgoMs = 0 } = {}) {
+  /** force (2026-12-06, micwait.js): the page has shown "Starting..." or "Mic paused..." for
+   * MIC_STUCK_MS while every request was declined; "alive" and "spaced" no longer decline
+   * it (a start in flight still does, bounded by its own timeout). */
+  decide({ starting = false, alive = null, frameAgoMs = Infinity, soundAgoMs = 0, force = false } = {}) {
     if (this.inflight) return "join";
     if (starting) return "starting";
+    if (force) return "rebuild";
     const ok = alive != null ? alive : frameAgoMs < this.deadMs && soundAgoMs < this.deafMs;
     if (ok) return "alive";
     if (this.lastAt && this.now() - this.lastAt < this.spacingMs) return "spaced";
@@ -212,7 +216,7 @@ export class RebuildFunnel {
 }
 
 /** Why a reload into a new build must wait, or null when it may go now. A reload while
- * the mic is wanted cost 12 of 77 visible mic failures. waitedMs: how long
+ * the mic is wanted cost 12 of 77 visible mic failures (2026-11-10). waitedMs: how long
  * this reload has waited; after speechCapMs, speech alone (a TV in standby) no longer holds it. */
 export function reloadHold({ recording = false, playing = false, busy = false, listening = false, speechAgoMs = Infinity, waitedMs = 0 } = {}, { speechWindowMs = 60000, speechCapMs = 20 * 60000 } = {}) {
   if (recording) return "recording";
@@ -240,7 +244,8 @@ export function micReasonText(reason) {
   return first ? first[0].toUpperCase() + first.slice(1) + "." : "";
 }
 
-// Two-finger tap on the mic button: hands-free on, and the same again off. Both fingers
+// Two-finger tap on the mic button: hands-free on, and the same again off (the owner, 2026-11-19:
+// "something like a two-finger tap on the screen button" ... "Enable hands free"). Both fingers
 // land within TWO_FINGER_MS of each other, at least one on the button and the other on it or
 // within TWO_FINGER_NEAR_PX of it (two thumbs on a phone), and both lift within
 // TWO_FINGER_MAX_MS of the first touch. It is never read as a tap, a press count or a hold: the
@@ -312,7 +317,8 @@ export class TwoFingerTap {
   }
 }
 
-// Right-click on the mic button: the mouse's two-finger tap, for a computer without touch. A mouse's
+// Right-click on the mic button: the mouse's two-finger tap (the owner, 2026-12-03: [the owner's words, omitted]
+// ). A mouse's
 // second button, a trackpad's two-finger click and ctrl-click on a Mac all raise contextmenu.
 // Only a mouse or trackpad acts: a touch long-press raises contextmenu too and stays nothing.
 

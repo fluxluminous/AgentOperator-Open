@@ -1,0 +1,24 @@
+# Apple Reminders via the watcher engine (command mode). There is no clean
+# headless API for Reminders (EventKit needs an app entitlement + TCC), so the
+# practical path is a JXA command that prints JSON of completed reminders; the
+# watcher dedupes by id and emits only the NEWLY-completed ones.
+#
+# Copy to ~/.superorchestrator/adapters/apple-reminders.yaml.
+#
+# PERMISSION: the first run triggers a macOS "control Reminders" Automation
+# prompt for the backend's parent process — approve it once. If the backend
+# runs headless (LaunchAgent), grant it under System Settings > Privacy &
+# Security > Automation. Reminders queries can be slow; a 15s interval is plenty.
+engine: watcher
+persona: OKRbot
+watch:
+  interval_seconds: 15
+  command: >
+    osascript -l JavaScript -e 'const R=Application("Reminders");const out=[];
+    R.lists().forEach(l=>{l.reminders().forEach(r=>{if(r.completed())
+    out.push({id:r.id(),title:r.name(),list:l.name()})})});JSON.stringify(out)'
+dedupe: id
+emit:
+  type: todo.checked
+  delivery: silent          # the agent just "knows" next time you ask
+  text: "Reminders: '{{ title }}' was completed (list: {{ list }})"

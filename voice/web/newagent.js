@@ -11,6 +11,11 @@
 // device is the approval, so no second prompt follows. An unpaired device sees why and a Pair
 // button. If the agent does not start, the sheet shows what its screen said.
 //
+// One switch says whether the agent reads email, messages or web pages from other people (on by
+// default: safe by default, the owner 2026-12-12). Such an agent asks him before risky steps once
+// that protection is on for its Mac (F-148, fleet outside_text). Off is his own choice, made by
+// the paired tap on Create like everything else here.
+//
 // The sheet is built from ENTRIES. The second one, "Add an existing session", lists the Claude
 // Code sessions on the chosen Mac (made in the Claude desktop app or a terminal) by their own
 // Claude name, newest first. One that is not open anywhere is added with one tap (same paired
@@ -21,7 +26,7 @@ import { notAddableText } from "./attachable.js";
 
 export const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
 
-/** What the owner typed, made into a valid agent name as the owner types: spaces become dashes. */
+/** What he typed, made into a valid agent name as he types: spaces become dashes. */
 export function tidyName(raw) {
   return String(raw || "").replace(/\s+/g, "-").replace(/[^A-Za-z0-9._-]/g, "").replace(/^[._-]+/, "").slice(0, 40);
 }
@@ -43,7 +48,7 @@ export function newestModel(models) {
   return (dated[0] || all[0]).id;
 }
 
-/** "/Users/me/code/garden" -> "garden", with the full path kept for the smaller line. */
+/** [the owner's words, omitted] -> "garden", with the full path kept for the smaller line. */
 export function folderName(path) {
   const parts = String(path || "").split("/").filter(Boolean);
   return parts[parts.length - 1] || "/";
@@ -113,6 +118,15 @@ export function splitAdoptable(rows) {
   return { ready: all.filter((r) => r.addable), blocked: all.filter((r) => !r.addable) };
 }
 
+/** The outside-text switch's words (F-148): for anyone, never the technical names. */
+export const OUTSIDE_TEXT_LABEL = "This agent reads email, messages or web pages from other people";
+/** The one line under the switch: what it means for him, on this Mac today. guardOn: the Mac
+ *  has the protection on (the bridge's guard_on); unknown counts as off. */
+export function outsideTextHint(on, guardOn) {
+  if (!on) return "No extra questions. Choose this only if it never reads them.";
+  return guardOn ? "It asks you before risky steps." : "It will ask you before risky steps once that protection is on for this Mac.";
+}
+
 export const ADOPT_NOTE = "Adding one keeps its name and its permission setting. It stays in the Claude desktop app's list too.";
 export const ADOPT_CAUTION = "While it is in Agent Operator, talk to it here or in the Claude phone app. Don't open it in the Claude desktop app at the same time: two copies would split the conversation.";
 
@@ -142,9 +156,9 @@ export function mountNewAgent(opts = {}) {
   if (!sheet || !body) return { open() {}, close() {} };
   // mode: the chosen permission mode ("" = Claude's own default, when the Mac lists none);
   // modes: the bridge's answer for st.machine, null while it is being asked; modeTouched:
-  // the owner picked one themselves, so a change of Mac keeps it when that Mac has it.
+  // he picked one himself, so a change of Mac keeps it when that Mac has it.
   const st = { name: "", machine: "", cwd: "", model: "", prompt: "", mode: "", modes: null, modeTouched: false, busy: false, browse: null, machines: [], models: null,
-    entry: "new", existing: null };
+    entry: "new", existing: null, outsideText: true };
 
   const close = () => {
     if (!st.busy) sheet.hidden = true;
@@ -293,7 +307,7 @@ export function mountNewAgent(opts = {}) {
     renderModes();
     sync();
     const r = await get(`api/personas/modes?machine=${encodeURIComponent(mach)}`);
-    if (mach !== st.machine) return; // the owner moved to another Mac meanwhile
+    if (mach !== st.machine) return; // he moved to another Mac meanwhile
     if (r.status === 401) return render();
     st.modes = r.status === 200 && Array.isArray(r.body?.modes) ? r.body : { machine: mach, modes: [], selected: "", failed: true };
     const ids = st.modes.modes;
@@ -303,8 +317,27 @@ export function mountNewAgent(opts = {}) {
     }
     if (!sheet.hidden) {
       renderModes();
+      renderOutside();
       sync();
     }
+  }
+
+  // ---------- reads outside text ----------
+  function renderOutside() {
+    const box = body.querySelector(".na-outside");
+    if (!box) return;
+    box.textContent = "";
+    const row = el("label", "na-switch");
+    const sw = el("input");
+    Object.assign(sw, { type: "checkbox", id: "newAgentOutside", checked: st.outsideText });
+    sw.addEventListener("change", () => {
+      st.outsideText = sw.checked;
+      renderOutside();
+    });
+    const t = el("span", "na-switch-text");
+    t.append(el("span", "", OUTSIDE_TEXT_LABEL), el("span", "hint na-outside-hint", outsideTextHint(st.outsideText, st.modes?.guard_on === true)));
+    row.append(sw, t);
+    box.append(row);
   }
 
   function renderModes() {
@@ -427,6 +460,7 @@ export function mountNewAgent(opts = {}) {
       field("Name", name, "Its name everywhere: in this list, on the Mac and when you say it."),
       field("Mac", mac),
       permRow,
+      el("div", "na-field na-outside"),
       folderRow,
       field("Model", model),
       field("First instruction", prompt),
@@ -436,6 +470,7 @@ export function mountNewAgent(opts = {}) {
     );
     renderFolder();
     renderModes();
+    renderOutside();
     sync();
   }
 
@@ -449,14 +484,14 @@ export function mountNewAgent(opts = {}) {
     let r;
     try {
       r = await call("POST", "api/personas", { headers: deviceAuth(),
-        json: { name: st.name, machine: st.machine, cwd: st.cwd, model: st.model, prompt: st.prompt.trim(), permission_mode: st.mode } });
+        json: { name: st.name, machine: st.machine, cwd: st.cwd, model: st.model, prompt: st.prompt.trim(), permission_mode: st.mode, outside_text: st.outsideText } });
     } catch {
       r = { status: 0 };
     }
     st.busy = false;
     if (r.status === 201) {
       const made = r.body;
-      Object.assign(st, { name: "", prompt: "", cwd: "", browse: null, modeTouched: false });
+      Object.assign(st, { name: "", prompt: "", cwd: "", browse: null, modeTouched: false, outsideText: true });
       sheet.hidden = true;
       return o.onCreated(made);
     }
@@ -476,7 +511,7 @@ export function mountNewAgent(opts = {}) {
     renderExistingList();
     const r = await get(`api/adoptable?machine=${encodeURIComponent(machine)}`);
     if (r.status === 401) return render();
-    if (st.machine !== machine || st.entry !== "existing") return; // the owner moved on meanwhile
+    if (st.machine !== machine || st.entry !== "existing") return; // he moved on meanwhile
     st.existing = r.status === 200
       ? { machine, loading: false, rows: r.body.sessions || [], checked: r.body.checked !== false, error: "", adding: "", failed: null }
       : { machine, loading: false, rows: [], checked: true, error: r.body?.detail || "Couldn't reach the Mac. Try again.", adding: "", failed: null };

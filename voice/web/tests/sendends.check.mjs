@@ -1,18 +1,17 @@
-// Headless check: a message the user sends ends the reply it interrupted (an interrupted reply
-// never continues playing afterwards). By every
+// Headless check: a message he sends ends the reply it interrupted (Casey, 2026-11-22: [the owner's words, omitted]
+// ). By every
 // route (a screen hold, a Bluetooth button's hold, hands-free, typed, a talk the app recorded) and
 // to every target (this session, "Hey Command, tell <this session> ...", "... tell <another
-// agent> ...", and a "tell ..." that asks which agent), over a reply that was playing and one the user had paused: the
+// agent> ...", and a "tell ..." that asks which agent), over a reply that was playing and one he had paused: the
 // reply never resumes, and nothing of its queue plays after. The answer to the message plays.
 // A press that says nothing is emptypress.check.mjs (it still resumes there).
-// The defect: a "let <agent> know ..." message over a playing reply asked which agent was meant,
-// and the reply resumed (barge-resume, "nothing sent").
+// 2026-11-22 4:29 PM, his phone: "Okay. Let agent operator know with the updates." over a playing
+// reply asked "Operator or OperatorLab?" and the reply resumed (barge-resume, "nothing sent").
 // Muted, fake media devices only (no real microphone), closes what it starts.
 //   node web/tests/sendends.check.mjs        (needs Chrome and node 22)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -28,7 +27,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const PROFILE = mkdtempSync(join(tmpdir(), "sendends-"));
+const PROFILE = checkTemp("sendends");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${PROFILE}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
@@ -70,7 +69,7 @@ const waitFor = async (expr, ms = 20000) => {
 
 // The fake shell, visibility and network, installed before app.js runs (and on a reload).
 const FAKE = `(() => {
-  // A phone that has used the mic before (a first launch starts in Mic off and asks
+  // A phone that has used the mic before (2026-11-11: a first launch starts in Mic off and asks
   // for no mic until a touch; these checks are about the warm mic of a phone in use).
   try { localStorage.setItem("fleetvoice.micGranted", "true"); } catch {}
   let vis = "visible";
@@ -139,7 +138,7 @@ await cdp("Page.addScriptToEvaluateOnNewDocument", { source: FAKE });
 await cdp("Page.navigate", { url: `${BASE}/?mock=1&quiet=1` });
 check("page loads with the fake shell", await waitFor("!!window.__fv && __fv.vad.native === true && __fv.state.sessions.length > 1", 15000));
 check("the warm mic captures", await waitFor("__fake.frames && __fv.vad.running", 20000));
-// The open session is one the user can name ("tell <it> ..."); another nameable one is the relay target.
+// The open session is one he can name ("tell <it> ..."); another he can name is the relay target.
 const TG = await ev("__fv.currentWakeTargets().map((t) => ({ id: t.id, name: t.names[0] }))");
 const T = TG[0];
 const H = TG.find((t) => t.id !== T?.id);
@@ -192,7 +191,7 @@ let turnN = 0;
 /** A reply of six sentences starts speaking; returns its turn. */
 async function reply(sid = A) {
   const turn = `ep-${++turnN}`;
-  await ev(`(() => { for (let i = 0; i < 6; i++) __fv.speak("Sentence " + i + " of reply ${turnN}, long enough to keep it going for a while yet.", ${JSON.stringify(sid)}, { turn_id: ${JSON.stringify(turn)}, index: i }); return true; })()`);
+  await ev(`(() => { for (let i = 0; i < 6; i++) __fv.speak("Sentence " + i + " of reply ${turnN}, long enough to keep it going for a while yet.", ${JSON.stringify(sid)}, { turn_id: ${JSON.stringify(turn)}, index: i, live: true }); return true; })()`); // live, as a streamed reply (clipbind.js)
   await waitFor("__fv.queue.isActive && __fv.queue.playing?.meta?.index != null", 5000);
   await sleep(400);
   return turn;
@@ -249,7 +248,7 @@ async function ended(name, turn, r0, { evName = null, ev0 = 0 } = {}) {
   check(`${name}: the reply ended and never resumed`, !st.cut && !st.interrupted && !st.paused && st.muted && st.resumes === r0, JSON.stringify(st));
 }
 
-/** One case: a reply playing (or paused by the user's tap), then the route sends the target's words. */
+/** One case: a reply playing (or paused by his tap), then the route sends the target's words. */
 async function sendOver(route, state, key, send) {
   const tg = key === "app" ? APP : TARGETS[key];
   const name = `${route}, ${state}, ${key}`;
@@ -282,7 +281,7 @@ async function buttonHold(state) {
   await ev(`(__fv.buttonTalkEnd("send"), true)`);
 }
 async function handsFree(state) {
-  if (state === "playing") await ev("(__fv.bargeIn(), true)"); // the detector heard the user's voice over it
+  if (state === "playing") await ev("(__fv.bargeIn(), true)"); // the detector heard his voice over it
   await ev("(__fv.inject(1.6, {}), true)");
 }
 
@@ -322,7 +321,7 @@ for (const state of ["playing", "paused"]) {
   await setStt({ text: "" });
   const turn = await reply();
   const later = "ep-later";
-  await ev(`(__fv.speak("A later reply queued behind it.", ${JSON.stringify(A)}, { turn_id: ${JSON.stringify(later)}, index: 0 }), true)`);
+  await ev(`(__fv.speak("A later reply queued behind it.", ${JSON.stringify(A)}, { turn_id: ${JSON.stringify(later)}, index: 0, live: true }), true)`);
   const r0 = await clogN("barge-resume");
   await ev(`(document.getElementById("typeInput").value = "Meanwhile typed over a queue", document.getElementById("typeForm").requestSubmit(), true)`);
   await ended("typed over a queue", turn, r0);
@@ -330,7 +329,7 @@ for (const state of ["playing", "paused"]) {
   await quiet();
 }
 
-// Hands-free: playing (the user's voice paused it) and paused (a tap), every target.
+// Hands-free: playing (his voice paused it) and paused (his tap), every target.
 await ev("__fv.enterHandsFree('test').then(() => true, () => true)");
 check("hands-free on", await waitFor("__fv.state.micOn && !__fv.state.standby", 8000));
 await waitFor("!__fv.queue.isActive", 6000);

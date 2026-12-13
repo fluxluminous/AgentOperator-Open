@@ -34,6 +34,7 @@ from typing import Any
 from . import names as names_mod
 from . import panesend as ps
 from . import relay as relay_mod
+from . import site
 from .relay import RelaySession
 
 log = logging.getLogger("fleetvoice.rename")
@@ -224,12 +225,57 @@ async def type_rename(mgr, sid: str, title: str, label: str, tmux, pane: str, ag
                 if ps.is_ours(ps.box_text(await tmux.capture(pane)), command):
                     await tmux.send_key(pane, "Enter")
         if ps.is_ours(ps.box_text(await tmux.capture(pane)), command):
-            raise RenameError(f'"{command}" is waiting in {label}\'s message box, not sent yet. '
-                              "Tap Send it on its card, or clear it there.", "stuck", 502)
-        raise RenameError(f"The new name was sent to {label}, but Claude still shows the old name. "
-                          "Ask the operator to check it.", "unconfirmed", 502)
+            if site.stock_operator():
+                raise RenameError(f'"{command}" is waiting in {label}\'s message box, not sent yet. '
+                                  "Tap Send it on its card, or clear it there.", "stuck", 502)
+            raise RenameError(f'"{command}" is typed in {label}\'s terminal, but Enter did not send it. '
+                              "Press Enter there, or clear the box.", "stuck", 502)
+        if site.stock_operator():
+            raise RenameError(f"The new name was sent to {label}, but Claude still shows the old name. "
+                              "Ask the operator to check it.", "unconfirmed", 502)
+        raise RenameError(f"/rename was typed into {label}, but Claude still shows the old name. "
+                          "Check it in its terminal.", "unconfirmed", 502)
     finally:
         ps.lock_release(lock)
+
+
+# --------------------------------------------------------------------------
+# The Claude app title (Remote Control) does not always follow
+# --------------------------------------------------------------------------
+# After an account change Claude suppresses a session's history on Remote Control
+# (`noHistoryBackfill` on its `bridge-session` transcript record) and then drops every /rename
+# for the Claude app title; only `/remote-control <name>` after a disconnect sets it (LESSONS
+# 2026-12-01). Doing that from here would mean driving Claude's own Remote Control menu, so the
+# answer says it plainly with the one-line fix instead of claiming the app title changed.
+def remote_title_stuck(path) -> bool:
+    """True when the session's last Remote Control record has noHistoryBackfill."""
+    if not path:
+        return False
+    last = None
+    try:
+        with open(path, "rb") as f:
+            for line in f:
+                if b'"bridge-session"' in line[:60]:
+                    last = line
+    except OSError:
+        return False
+    try:
+        return bool(last) and json.loads(last).get("noHistoryBackfill") is True
+    except ValueError:
+        return False
+
+
+def remote_title_note(mgr, sid: str, row: dict, title: str) -> str | None:
+    """The plain warning for a live session on this Mac whose Claude app title a rename
+    cannot reach, else None."""
+    if not row.get("live") or (row.get("machine") or mgr.machine) != mgr.machine:
+        return None
+    cwd = row.get("cwd") or (mgr.meta.get(sid) or {}).get("cwd")
+    if not remote_title_stuck(mgr.relay_file_finder(sid, cwd)):
+        return None
+    return ("Claude's own name is set, but the Claude app title does not follow a rename for this session "
+            "(its Remote Control started after an account change). To fix it, at an empty prompt in its pane: "
+            f'/remote-control, choose "Disconnect this session", then /remote-control {title}')
 
 
 # --------------------------------------------------------------------------
@@ -277,7 +323,7 @@ async def _apply(mgr, sid: str, row: dict, title: str) -> str:
     if (row.get("machine") or mgr.machine) != mgr.machine:
         info = mgr.remote_index.get(sid)
         if not info:
-            raise RenameError(f"{label} runs on {row.get('machine')} outside tmux, so the app cannot reach it. "
+            raise RenameError(f"{label} runs on {row.get('machine')} outside Agent Operator, so the app cannot reach it. "
                               "Rename it in Claude there.", "not_reachable")
         from . import remote as remote_mod
 
@@ -336,14 +382,18 @@ async def _apply(mgr, sid: str, row: dict, title: str) -> str:
     return "closed"
 
 
-async def rename(mgr, sid: str, name: Any, by: str = "", when_idle: bool = False) -> dict:
+async def rename(mgr, sid: str, name: Any, by: str = "", when_idle: bool = False, why: str = "") -> dict:
     """Rename a session in Claude. Returns {session_id, name, old, renamed, route, warnings};
-    with when_idle and a session that cannot take it now: {queued: true, reason, until}."""
+    with when_idle and a session that cannot take it now: {queued: true, reason, until}.
+    why: the caller's reason, written with every audit line of it (the name check's, namecheck.py)."""
     title = clean_title(name)
     sid, row, rows = await _find(mgr, sid)
     old = row.get("name")
     warns = name_warnings(title, rows, mgr.names.load(), row)
     out = {"session_id": sid, "name": title, "old": old, "machine": row.get("machine"), "warnings": warns}
+    note = await asyncio.to_thread(remote_title_note, mgr, sid, row, title)
+    if note:
+        out["remote_title_note"] = note
     if old == title and row.get("name_source") == "claude":
         return dict(out, renamed=False, route="unchanged")
     try:
@@ -355,15 +405,17 @@ async def rename(mgr, sid: str, name: Any, by: str = "", when_idle: bool = False
                 raise RenameError("Too many renames are already waiting. Try again later.", "queue_full", 429)
             now = time.time()
             q[sid] = {"name": title, "old": old, "by": by, "asked": now, "until": now + QUEUE_SECONDS,
-                      "reason": WHY.get(e.code, e.message), "code": e.code}
-            audit(mgr, "rename", sid, by, "queued", old=old, new=title, why=e.code)
+                      "reason": WHY.get(e.code, e.message), "code": e.code,
+                      **({"why": why} if why else {})}
+            audit(mgr, "rename", sid, by, "queued", old=old, new=title, why=e.code, reason=why or None)
             _ensure_runner(mgr)
             return dict(out, renamed=False, queued=True, reason=q[sid]["reason"], code=e.code,
                         until=int(q[sid]["until"] * 1000))
-        audit(mgr, "rename", sid, by, "refused", old=old, new=title, why=e.code)
+        audit(mgr, "rename", sid, by, "refused", old=old, new=title, why=e.code, reason=why or None)
         raise
     _queue(mgr).pop(sid, None)
-    audit(mgr, "rename", sid, by, "renamed", old=old, new=title, route=route, machine=row.get("machine"))
+    audit(mgr, "rename", sid, by, "renamed", old=old, new=title, route=route, machine=row.get("machine"),
+          reason=why or None)
     remember(mgr, sid, old, title)
     return dict(out, renamed=True, route=route)
 
@@ -374,10 +426,11 @@ async def rename(mgr, sid: str, name: Any, by: str = "", when_idle: bool = False
 # Claude confirmed the new name, but a read of its records can still be older than that: another
 # Mac's sessions come from a probe up to REMOTE_TTL old (longer while that Mac is slow), and a
 # probe already on its way when /rename went in lands with the old name. The list then showed the
-# old name again right after "Renamed to ...". Claude stays the source: the cached
+# old name again right after "Renamed to ..." (2026-11-19). Claude stays the source: the cached
 # probe gets the confirmed name, and for a short while a row that still reads the OLD name is
 # shown with the new one. A row that reads anything else (renamed again in Claude) is left alone.
 RECENT_SECONDS = 120.0
+NAME_CHECK = "name-check"  # who the name check's renames are by (namecheck.py)
 
 
 def remember(mgr, sid: str, old: str | None, title: str) -> None:
@@ -429,9 +482,10 @@ async def run_queue_once(mgr) -> None:
         if time.time() >= e["until"]:
             q.pop(sid, None)
             mgr.rename_results = {**getattr(mgr, "rename_results", {}),
-                                  sid: {"name": e["name"], "outcome": "expired", "at": time.time(),
+                                  sid: {"name": e["name"], "outcome": "expired", "at": time.time(), "by": e.get("by"),
                                         "reason": f"never idle in {int(QUEUE_SECONDS // 60)} minutes: {e['reason']}"}}
-            audit(mgr, "rename", sid, e.get("by", ""), "expired", old=e.get("old"), new=e["name"], why=e.get("code"))
+            audit(mgr, "rename", sid, e.get("by", ""), "expired", old=e.get("old"), new=e["name"], why=e.get("code"),
+                  reason=e.get("why"))
             continue
         try:
             _, row, _rows = await _find(mgr, sid)
@@ -442,8 +496,10 @@ async def run_queue_once(mgr) -> None:
                 continue
             q.pop(sid, None)
             mgr.rename_results = {**getattr(mgr, "rename_results", {}),
-                                  sid: {"name": e["name"], "outcome": "failed", "at": time.time(), "reason": err.message}}
-            audit(mgr, "rename", sid, e.get("by", ""), "failed", old=e.get("old"), new=e["name"], why=err.code)
+                                  sid: {"name": e["name"], "outcome": "failed", "at": time.time(), "reason": err.message,
+                                        "by": e.get("by")}}
+            audit(mgr, "rename", sid, e.get("by", ""), "failed", old=e.get("old"), new=e["name"], why=err.code,
+                  reason=e.get("why"))
             continue
         except Exception as err:  # noqa: BLE001
             log.warning("queued rename %s failed: %r", sid, err)
@@ -453,7 +509,7 @@ async def run_queue_once(mgr) -> None:
         mgr.rename_results = {**getattr(mgr, "rename_results", {}),
                               sid: {"name": e["name"], "outcome": "renamed", "at": time.time(), "route": route}}
         audit(mgr, "rename", sid, e.get("by", ""), "renamed", old=e.get("old"), new=e["name"], route=route,
-              queued=True)
+              queued=True, reason=e.get("why"))
 
 
 async def _run_queue(mgr) -> None:
@@ -492,7 +548,8 @@ def annotate(mgr, rows: list[dict], archived: bool = False) -> list[dict]:
         if e:
             r["rename_pending"] = _pending_view(e)
         last = results.get(r.get("session_id"))
-        if not e and last and last.get("outcome") in ("failed", "expired") and now - last["at"] < FAILED_SHOWN_SECONDS:
+        if not e and last and last.get("outcome") in ("failed", "expired") and now - last["at"] < FAILED_SHOWN_SECONDS \
+                and last.get("by") != NAME_CHECK:  # the name check's own: reported to OperatorLab, not shown
             # a "rename when it is idle" that gave up: the page says so once (never silent)
             r["rename_failed"] = {"name": last["name"], "reason": last.get("reason"), "at": int(last["at"] * 1000)}
         out.append(r)

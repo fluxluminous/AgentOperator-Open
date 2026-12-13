@@ -1,10 +1,11 @@
-// A reply's speed, pure (tests/voicespeed.test.mjs). The agent voice's speed goes up to 4x.
+// A reply's speed, pure (tests/voicespeed.test.mjs). The owner, 2026-11-12: [the owner's words, omitted]
+// 
 //
-// The saved speed (per session, the defaults) is what the user hears: 0.5x to 4x. It is reached in
+// The saved speed (per session, the defaults) is what he hears: 0.5x to 4x. It is reached in
 // two parts:
 //  - synth: the speed Kokoro makes the clip at, at most SYNTH_PREF. Kokoro's speed shortens
 //    every phoneme to at least one frame, so higher it gains little and blurs words. Measured
-//    (Kokoro af_heart, four texts, Whisper small.en word errors, time stretch on
+//    2026-11-12 (Kokoro af_heart, four texts, Whisper small.en word errors, time stretch on
 //    top): at 2x, made at 1 or 1.25 then stretched: no errors; made at 2: 3 to 14%, and only
 //    1.8x fast. At 3x, made at 1.25: 4% on average; made at 2: 10%. Asked for 3 it ran 2.1x.
 //  - rate: the player's playbackRate on top, pitch kept (preservesPitch). Measured the same

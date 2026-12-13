@@ -1,10 +1,10 @@
 // PushToTalkLink.swift: Apple's Push to Talk (PushToTalk framework) for Agent Operator, so a
-// press with the phone locked in a pocket reaches the user's agent. No switch: the channel is
-// joined whenever something can use it (a Bluetooth button saved as the user's, or the old
-// switch was on), at launch and right after a button is paired
+// press with the phone locked in a pocket reaches his agent (2026-11-11). No switch since
+// 2026-11-12: the channel is joined whenever something can use it (a Bluetooth button saved as
+// his, or the old switch was on), at launch and right after a button is paired
 // (LockTalkWant). An internal kill flag (ptt_path_on, from the bridge's lockTalkPath setting
-// through the page) turns the path off; leaving the channel from the system UI is the user's
-// "no" until a retry in Settings or a newly paired button.
+// through the page) turns the path off; leaving the channel from the system UI is his "no"
+// until he retries in Settings or pairs a button.
 //
 // How it works:
 //  - One channel, named after the target session ("Operator" by default). Joining needs the
@@ -41,7 +41,7 @@
 //    ptt_hold_s seconds (default 600; 0: off, the old behaviour). The session stays active
 //    the allowed way (the system's own activation) and the AirPods stay on the call profile.
 //    A press under the kept speaker clears it first (nil), then asks for its transmission and
-//    records only after iOS hands the session over (PTTPress: begun under
+//    records only after iOS hands the session over (PTTPress, 2026-11-12 evening: begun under
 //    the speaker, iOS muted the app's input for the whole press, 5 of 5 presses silent). A
 //    capture that stays digital silence is restarted within the same press, once.
 // Telemetry (no words) straight to the bridge: ptt-join, ptt-leave, ptt-begin {source},
@@ -66,8 +66,8 @@ enum LockTalkSettings {
     static let defaultName = "Operator"
 
     static let pathKey = "ptt_path_on"     // the internal kill flag: default on, never shown
-    static let leftKey = "ptt_user_left"   // the user left the channel from the system UI
-    static let buttonsKey = "button_devices" // ButtonStore.key: buttons saved as the user's
+    static let leftKey = "ptt_user_left"   // he left the channel from the system UI
+    static let buttonsKey = "button_devices" // ButtonStore.key: buttons saved as his
     static let holdKey = "ptt_hold_s"      // PTTHold: seconds the agent stays the speaker after the last use; 0 off
 
     static var holdSeconds: Double {
@@ -251,7 +251,7 @@ final class ApplePTTDriver: NSObject, PTTDriver, PTChannelManagerDelegate, PTCha
     }
 
     func incomingPushResult(channelManager: PTChannelManager, channelUUID: UUID, pushPayload: [String: Any]) -> PTPushResult {
-        // The bridge pushed: the reply to the user's Lock Screen message is ready. The agent is the
+        // The bridge pushed: the reply to his Lock Screen message is ready. The agent is the
         // speaker now (iOS activates the session); PTTReplyPush fetches and plays it, or lets go.
         let p = PTTPushPayload.parse(pushPayload, fallbackName: LockTalkSettings.targetName)
         SessionTrace.note("incomingPush", who: "ptt.cb", ["test": p.test])
@@ -344,9 +344,9 @@ final class SimulatedPTTDriver: PTTDriver {
         if ignoreStops > 0 { ignoreStops -= 1; return } // selftest: iOS does not end it (the stuck case)
         simulateEnd()
     }
-    /// Selftest: the next n stops are not answered (as iOS did in the wedged-mic report).
+    /// Selftest: the next n stops are not answered (as iOS at 1:44 AM 2026-11-19).
     var ignoreStops = 0
-    // As iOS: the session is active while the user transmits or a speaker is set; a speaker set
+    // As iOS: the session is active while he transmits or a speaker is set; a speaker set
     // right after the stop keeps it (no deactivation in between); activation is told once.
     private var remote = false
     private var transmitting = false
@@ -431,8 +431,8 @@ final class PushToTalkLink {
         var discard = false // cancelled or a quick press: nothing is kept
         var sawActivation = false   // didActivate since the begin
         var sawDeactivation = false // didDeactivate since the begin (the last one's, late)
-        /// The app asked iOS to stop it (the release, a cancel, a restart). After that nothing may
-        /// restart it: once a dead check that came 182 ms after the release
+        /// The app asked iOS to stop it (his release, a cancel, a restart). After that nothing may
+        /// restart it: 1:44:02 AM 2026-11-19 a dead check that came 182 ms after the release
         /// restarted it, the new transmission had no press left to end it and ran for minutes,
         /// and every later press only queued behind it (PTTPress.orphan).
         var stopAsked = false
@@ -472,7 +472,7 @@ final class PushToTalkLink {
     private var timers: [String: DispatchWorkItem] = [:]
     private var observers: [NSObjectProtocol] = []
     private let reply = PTTReplyWatcher()
-    // Service back (after no mobile signal): what waited goes now, not at the end of its backoff
+    // Service back (2026-11-13, driving): what waited goes now, not at the end of its backoff
     // (up to 60 s) or at the next time the app comes to the front.
     private var pathMonitor: NWPathMonitor?
     private var pathUp = true
@@ -553,7 +553,7 @@ final class PushToTalkLink {
         }
     }
 
-    /// The switch. On: make the manager and join (the app is in front; this is the user's tap). Off: leave.
+    /// The switch. On: make the manager and join (the app is in front; this is his tap). Off: leave.
     func setEnabled(_ on: Bool, sid: String?, name: String?) {
         if let name, !name.isEmpty { LockTalkSettings.targetName = name }
         if sid != nil { LockTalkSettings.targetSid = sid }
@@ -576,7 +576,7 @@ final class PushToTalkLink {
 
     /// Join when wanted and possible (the app in front), leave when not wanted any more. No
     /// switch: called when the app becomes active, after a button is paired or forgotten, on
-    /// the kill flag and on the user's Retry. Main thread.
+    /// the kill flag and on his Retry. Main thread.
     func sync(why: String) {
         guard supported else { return }
         let want = LockTalkSettings.enabled
@@ -601,7 +601,7 @@ final class PushToTalkLink {
         }
     }
 
-    /// A button was just saved as the user's: the path is wanted (the "no" from the system UI is
+    /// A button was just saved as his: the path is wanted (his "no" from the system UI is
     /// over: pairing is asking again), joined now; iOS asks its permission here the first time.
     func buttonPaired() {
         LockTalkSettings.userLeft = false
@@ -609,7 +609,7 @@ final class PushToTalkLink {
         sync(why: "button paired")
     }
 
-    /// Settings' Retry: the user's "no" is over, join again.
+    /// Settings' Retry: his "no" is over, join again.
     func retry() {
         LockTalkSettings.userLeft = false
         joinRefused = false
@@ -645,7 +645,7 @@ final class PushToTalkLink {
         if on && source == "ble" && PTTTapGate.gateMs > 0 && tx == nil && !beginAfterEnd {
             // The tap gate (build 18, PTTTapGate): a button's press asks for its transmission only once
             // it has been held gateMs. A quick tap never opens and closes a transmission, so it never
-            // moves the headset between profiles (a seen wedge: three taps, three flips).
+            // moves the headset between profiles (the 11:02 AM wedge: three taps, three flips).
             gateWork?.cancel()
             pendingSource = source
             pendingQuiet = quiet
@@ -850,7 +850,7 @@ final class PushToTalkLink {
     /// activation, and where no activation will come because the session never went idle.
     private func announceSession() {
         if PTTReplyPush.shared.sessionActivated() { return } // a pushed reply plays now
-        reply.sessionActivated() // a reply being played to the user (setActiveRemoteParticipant)
+        reply.sessionActivated() // a reply being played to him (setActiveRemoteParticipant)
     }
 
     /// The page passes the bridge's lockTalkHoldSec (seconds; 0: off, the old half duplex way).
@@ -1029,7 +1029,7 @@ final class PushToTalkLink {
     /// The transmission records and iOS no longer holds the app's input muted
     /// (AVAudioApplication.isInputMuted false; it holds it about a second after didActivate).
     /// Thirteenth build: the twelfth looked for a first non-zero sample, which came while iOS
-    /// still reported the input muted (seen presses: micAfterActiveMs 0 with inputMuted true).
+    /// still reported the input muted (11:50 PM presses, micAfterActiveMs 0 with inputMuted true).
     /// Main thread.
     func micLive() -> Bool {
         guard let t = tx ?? external, t.capturing else { return false } // external: the own mic (OwnMicLink)
@@ -1040,7 +1040,7 @@ final class PushToTalkLink {
     /// input in the Push to Talk session), at `volume`. False: the recording takes VoiceCore's
     /// frames or has not started; the caller plays it on VoiceCore's engine or a player. Main thread.
     /// loop: the listening loop after the cue (PTTCapture.playCue), at loopGain.
-    /// The loop means "the mic is truly open": when the cue's gate let the cue
+    /// The loop means "the mic is truly open" (the owner, 2026-11-18): when the cue's gate let the cue
     /// go at its cap with iOS still holding the input, the loop waits for the input (loopWhenLive).
     func playCueOnCapture(_ buf: AVAudioPCMBuffer, volume: Float, loop: AVAudioPCMBuffer? = nil, loopGain: Float = 1,
                           report: @escaping ([String: Any]) -> Void) -> Bool {
@@ -1137,7 +1137,7 @@ final class PushToTalkLink {
                 self.tone = nil
                 if engine {
                     self.toneStarted(uid: uid, how: "engine", loop: l, gain: gain, signal: signal, afterCueMs: 0, late: late)
-                } else if let url = ActionOut.bundled("state_listening"), let p = try? AVAudioPlayer(contentsOf: url) {
+                } else if SpeakerGuard.shared.allows("ptt-tone"), let url = ActionOut.bundled("state_listening"), let p = try? AVAudioPlayer(contentsOf: url) {
                     p.numberOfLoops = -1
                     p.volume = 0
                     p.play()
@@ -1194,8 +1194,8 @@ final class PushToTalkLink {
     /// Stop the recording the app started. discard: nothing is kept. Returns true when it
     /// was kept and goes out (page or native send), false when dropped (discarded, too short).
     @discardableResult
-    /// stale: closed by the app, not by the release (left open, a call, the mic went away): kept
-    /// for the user to look at, never sent (OwnMicLink; the same rule as a transmission left open).
+    /// stale: closed by the app, not by his release (left open, a call, the mic went away): kept
+    /// for him to look at, never sent (OwnMicLink; the same rule as a transmission left open).
     func externalEnd(discard: Bool, why: String, stale: String? = nil) -> Bool {
         guard var t = external else { return false }
         external = nil
@@ -1230,7 +1230,7 @@ final class PushToTalkLink {
         duplexFull = false
         state = driver == nil ? "off" : "ready"
         PushToTalkLink.tele("ptt-leave", ["reason": reason])
-        // Left from the system UI: the user's "no", kept until a retry or a paired button.
+        // Left from the system UI: his "no", kept until he retries or pairs a button.
         if reason == "user" || reason == "system" {
             LockTalkSettings.userLeft = true
             PTTReplyPush.shared.enabledChanged(false)
@@ -1243,9 +1243,9 @@ final class PushToTalkLink {
         if op == "begin" || op == "capture" { stopTone(why: "failed") }
         PushToTalkLink.tele("ptt-fail", ["reason": "\(op)-\(reason)", "appState": Self.appState(), "holding": holding])
         if op == "begin", holding, let d = driver {
-            // The kept speaker stood in the way of the transmission (full duplex not in force
-            // after all): the press comes first. Let the speaker go, no hold until the next
-            // join, and begin once more if the app asked (the button is still held).
+            // The kept speaker stood in the way of his transmission (full duplex not in force
+            // after all): his press comes first. Let the speaker go, no hold until the next
+            // join, and begin once more if the app asked (the button is still his to release).
             holdBlocked = true
             holdEnd(why: "begin refused: \(reason)")
             if pendingSource != nil && !beginRetried {
@@ -1298,7 +1298,7 @@ final class PushToTalkLink {
             ButtonCue.muted()
             DispatchQueue.main.async { [weak self] in _ = self?.talk(false, discard: true) }
         }
-        reply.cancel(why: "new transmission") // the user's turn now
+        reply.cancel(why: "new transmission") // his turn now
         PTTReplyPush.shared.cancel(why: "new transmission")
         // Every voice stops, as a hold on the in-app mic; a reply a Bluetooth press holds paused
         // keeps its place (its fate follows this recording: OwnMicLink.followHeld, rule G).
@@ -1362,8 +1362,8 @@ final class PushToTalkLink {
         t.capturing = true
         tx = t
         if !early { buttonObserver?("active", ["uid": t.uid, "how": activeHow]) } // the button's listening cue may follow (PTTCueGate)
-        // VoiceCore's frame watchdog pauses from here, not only once our engine runs: once
-        // our engine took 4.1 s to start and the watchdog restarted VoiceCore inside
+        // VoiceCore's frame watchdog pauses from here, not only once our engine runs: 1:44:01 AM
+        // 2026-11-19 our engine took 4.1 s to start and the watchdog restarted VoiceCore inside
         // that window (route overridden to the speaker, input muted). Back on below if the
         // recording takes VoiceCore's frames (then VoiceCore must keep them coming).
         if !early { NativeAudio.shared.setExternalCapture(true) }
@@ -1422,7 +1422,7 @@ final class PushToTalkLink {
     /// kept speaker is off until the next join or setting (it is the suspect), and the new
     /// begin waits for iOS's own activation like the first press after idle.
     private func restartDead(_ t: Transmission, afterMs: Int, muted: Bool, hfp: Bool) {
-        guard let d = driver, isJoined, !t.stopAsked, tx?.stopAsked != true else { return } // released meanwhile: the release ends it
+        guard let d = driver, isJoined, !t.stopAsked, tx?.stopAsked != true else { return } // released meanwhile: his release ends it
         stopTone(why: "restart")
         restarted = true
         restarting = true
@@ -1439,8 +1439,8 @@ final class PushToTalkLink {
     }
 
     /// A stop was asked: iOS must end it (didEndTransmitting). It usually does in 0.1 to 2.6 s
-    /// (client.log). If not, the stop is asked again at PTTPress.endRetryMs, and at
-    /// PTTPress.endForceMs the app ends it on its own side (the user's words kept unless it was
+    /// (client.log 2026-11-19). If not, the stop is asked again at PTTPress.endRetryMs, and at
+    /// PTTPress.endForceMs the app ends it on its own side (his words kept unless it was
     /// discarded) and a press waiting behind it begins: never a transmission that does not end.
     private func watchEnd(_ uid: String) {
         for (ms, force) in [(PTTPress.endRetryMs, false), (PTTPress.endForceMs, true)] {
@@ -1466,7 +1466,7 @@ final class PushToTalkLink {
 
     /// Every second while a transmission runs: one no button holds (2 s grace) ends now and is
     /// kept unsent ("stale"); any transmission ends at PTTPress.maxOpenMs. Privacy and battery:
-    /// a microphone never stays open after a release (one once stayed open 13 minutes).
+    /// a microphone never stays open after a release (1:44 to 1:57 AM 2026-11-19: 13 minutes).
     private func watchOpen(_ uid: String, from: Date, unheldSince: Date?) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
             guard let self, let t = self.tx, t.uid == uid, !t.stopAsked else { return }
@@ -1485,7 +1485,7 @@ final class PushToTalkLink {
         PushToTalkLink.tele("ptt-open-ended", ["why": why, "held": held.map { $0 ? "yes" : "no" } ?? "unknown", "source": t.source,
                                                "ageMs": Int(Date().timeIntervalSince(t.beganAt) * 1000), "capturing": t.capturing,
                                                "appState": Self.appState()])
-        // Not held: not the user's to send. Held past the cap: the user's words, sent as a release would.
+        // Not held: not his to send. Held past the cap: his words, sent as a release would.
         if held != true || why == "unheld" { tx?.staleWhy = "the mic was left open" }
         tx?.stopAsked = true
         stopTone(why: why)
@@ -1610,7 +1610,7 @@ final class PushToTalkLink {
         // "ble" one to finish that is not itself owed to the join.
         let joins = t.source == "ble" && holdGate.owed == 0 && !holdGate.carried.isEmpty
         if let w = t.staleWhy, !t.discard {
-            // Left open: kept for the user to look at, never sent and never a press's refusal cue.
+            // Left open: kept for him to look at, never sent and never a press's refusal cue.
             guard var item = store.load(t.uid), r.samples >= 16000 / 4 else {
                 if joins { holdCarried(.send) }
                 holdDropped(t)
@@ -1845,7 +1845,7 @@ final class PushToTalkLink {
         if UIApplication.shared.applicationState == .active { StatusCues.on { $0.pageInFront() } }
     }
     /// The page gets the first chance only in the foreground: a page that took a recording in the
-    /// background could be frozen mid-send (the words would wait for the unlock). Locked or in the
+    /// background could be frozen mid-send (his words would wait for the unlock). Locked or in the
     /// background, this side always sends.
     private var pageAlive: Bool {
         Date() >= deafUntil && Date().timeIntervalSince(pageSeenAt) < 5 && UIApplication.shared.applicationState == .active
@@ -1962,6 +1962,9 @@ final class PushToTalkLink {
                         cur.path = "native"
                         cur.error = nil
                         self.store.save(cur)
+                        // His message went: replies of this session from before it are old for every
+                        // general control away from the page (the owner, 2026-12-03; ButtonLink.noteSent).
+                        ButtonLink.noteSent(sid: sid)
                         self.store.deleteWav(uid) // the bridge has the words; the record waits for the page
                         // The one reply speaker (ReplySpeech): BgVoice armed for this session takes the new
                         // turn now (after the sending chime, its thinking sound until the reply).
@@ -1971,6 +1974,9 @@ final class PushToTalkLink {
                         }
                         // Delivered now (the received tick, then the thinking pad), or watched until it is.
                         let src = cur.source, quiet = cur.quiet == true
+                        // His words went out: the speaker is his choice now (SpeakerGate rule 3),
+                        // unless they were recorded before the headset left.
+                        SpeakerGuard.shared.choose("voice", saidAt: cur.created / 1000)
                         StatusCues.on { $0.sent(uid: uid, sid: sid, source: src, quiet: quiet, state: answer.state) }
                         ButtonLink.watchThinking() // a PineTime shows the agent working
                         PushToTalkLink.tele("ptt-sent", ["path": "native", "ms": Int(Date().timeIntervalSince(t0) * 1000),
@@ -2089,7 +2095,7 @@ final class PushToTalkLink {
             }
         }
         if it.state == "claimed" { pageObserver?(outcome == "sent" ? "sent" : "handled", it) }
-        NativeTalk.shared.pageDone(uid) // the message went (or was not one): speech held for the talk may start
+        NativeTalk.shared.pageDone(uid) // his message went (or was not one): speech held for the talk may start
         StatusCues.on { $0.pageDone(uid: uid) }
         timers[uid]?.cancel()
         store.delete(uid)
@@ -2138,7 +2144,7 @@ final class PushToTalkLink {
             #endif
             return true
         }
-        // The orphan state by hand: a button's transmission that no press holds (what the dead
+        // The 1:44 AM state by hand: a button's transmission that no press holds (what the dead
         // check's restart after a release began), and iOS not answering stops.
         if op == "orphan" { pendingSource = "ble"; d.begin(d.activeChannel ?? LockTalkSettings.channelUUID); return true }
         if op == "ignoreStop" { d.ignoreStops = Int(seconds); return true }
@@ -2224,7 +2230,7 @@ final class PushToTalkLink {
 
 /// Records one transmission to a WAV file: from AgentAudio's frames when its engine already has
 /// the input, else from an engine of its own (no voice processing, never setActive). Its own
-/// engine also carries the listening cue (a player node on its mixer): in a test the
+/// engine also carries the listening cue (a player node on its mixer): 11:50 PM 2026-11-16, the
 /// cue on a separate AVAudioPlayer was rendered (position 38 ms) but not heard on AirPods in HFP
 /// while this engine held the input; audio of the engine that records goes out with it.
 final class PTTCapture {
@@ -2431,13 +2437,15 @@ final class PTTCapture {
     /// no engine of its own running (frames, not started, or no node). report: how "capture", ok,
     /// playing, durMs, nodeVolume, mixerVolume, vp, ducking, then 80 ms later positionMs (frames
     /// the node rendered, the leading silence included) and playingLater.
-    /// loop (the listening tone must be present): the page's
+    /// loop (2026-11-18, the owner: [the owner's words, omitted]): the page's
     /// listening loop (state_listening.wav, the same samples as in the app) right after the cue,
     /// faded in over its first second as the page's is, at `loopGain`, until the transmission ends
-    /// (stop() stops the node). In the app it plays while the mic takes the user's voice; here it starts
+    /// (stop() stops the node). In the app it plays while the mic takes his voice; here it starts
     /// only once iOS has given the input (the cue's gate), so it says the mic is truly open.
     func playCue(_ buf: AVAudioPCMBuffer, volume: Float, loop: AVAudioPCMBuffer? = nil, loopGain: Float = 1,
                  report: @escaping ([String: Any]) -> Void) -> Bool {
+        // The speaker gate (SpeakerGate.swift); the callers' fallbacks ask it too.
+        guard SpeakerGuard.shared.allows("ptt-tone") else { return false }
         guard let e = engine, e.isRunning, let n = cueNode, let b = Self.inCueFormat(buf) else { return false }
         n.volume = volume
         n.stop() // a cue still queued from an earlier press: this one replaces it
@@ -2473,6 +2481,7 @@ final class PTTCapture {
     /// Main thread. The listening loop alone, after whatever the node still plays (the cue), at
     /// `gain`: for a cue that went before iOS gave the input (PushToTalkLink.loopWhenLive).
     func playLoop(_ loop: AVAudioPCMBuffer, gain: Float) -> Bool {
+        guard SpeakerGuard.shared.allows("ptt-tone") else { return false }
         guard !loopOn, let e = engine, e.isRunning, let n = cueNode,
               let parts = Self.listenLoop(loop, gain: gain / max(n.volume, 0.0001)) else { return false }
         n.scheduleBuffer(parts.first, at: nil, options: [], completionHandler: nil)
@@ -2654,7 +2663,7 @@ enum PTTHTTP {
         else { URLSession.shared.dataTask(with: r, completionHandler: handler).resume() }
     }
 
-    static func stt(base: URL, wav: Data, meta: [String: Any], timeout: TimeInterval = 25, _ done: @escaping (Result<String, PTTFail>) -> Void) {
+    static func stt(base: URL, wav: Data, meta: [String: Any], timeout: TimeInterval? = nil, _ done: @escaping (Result<String, PTTFail>) -> Void) {
         guard let url = URL(string: "api/stt", relativeTo: base) else { return done(.failure(PTTFail(why: "bad-url"))) }
         let boundary = "ptt-\(UUID().uuidString)"
         var body = Data()
@@ -2666,7 +2675,7 @@ enum PTTHTTP {
         body.append(Data("\r\n".utf8))
         if let m = try? JSONSerialization.data(withJSONObject: meta), let s = String(data: m, encoding: .utf8) { field("meta", s) }
         body.append(Data("--\(boundary)--\r\n".utf8))
-        var r = URLRequest(url: url, timeoutInterval: timeout)
+        var r = URLRequest(url: url, timeoutInterval: timeout ?? PTTPress.sttTimeout(wav.count))
         r.httpMethod = "POST"
         r.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         r.setValue(NativeEventLog.shared.userAgent, forHTTPHeaderField: "User-Agent")
@@ -2688,11 +2697,8 @@ enum PTTHTTP {
               let body = try? JSONSerialization.data(withJSONObject: ["text": text, "utterance_id": uid, "message_id": uid]) else {
             return done(.failure(PTTFail(why: "bad-url")))
         }
-        var r = URLRequest(url: url, timeoutInterval: 20)
-        r.httpMethod = "POST"
-        r.httpBody = body
-        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        r.setValue(NativeEventLog.shared.userAgent, forHTTPHeaderField: "User-Agent")
+        // F-149: the paired device token when the phone holds one (PTTSendRequest); none: as before.
+        let r = PTTSendRequest.make(url: url, body: body, userAgent: NativeEventLog.shared.userAgent, deviceToken: PTTAuth.get())
         run(r) { res in
             switch res {
             case .failure(let e): done(.failure(e))
@@ -2712,9 +2718,10 @@ enum PTTHTTP {
         }
     }
 
-    static func tts(base: URL, text: String, voice: String?, speed: Double?, _ done: @escaping (Data?) -> Void) {
+    /// path: who asks, for the bridge's spoken log (spokenlog.py, Dec 10).
+    static func tts(base: URL, text: String, voice: String?, speed: Double?, path: String = "native", _ done: @escaping (Data?) -> Void) {
         guard let url = URL(string: "api/tts", relativeTo: base) else { return done(nil) }
-        var j: [String: Any] = ["text": text]
+        var j: [String: Any] = ["text": text, "path": path]
         if let voice { j["voice"] = voice }
         if let speed { j["speed"] = speed }
         var r = URLRequest(url: url, timeoutInterval: 15)
@@ -2813,7 +2820,7 @@ final class PTTReplyWatcher: NSObject, AVAudioPlayerDelegate {
     private func speak(base: URL, sid: String, name: String, text: String, my: Int) {
         PTTHTTP.getJSON(base: base, "api/sessions/\(sid)/voice", timeout: 4) { v in
             let j = v as? [String: Any]
-            PTTHTTP.tts(base: base, text: text, voice: j?["voice"] as? String, speed: j?["speed"] as? Double) { data in
+            PTTHTTP.tts(base: base, text: text, voice: j?["voice"] as? String, speed: j?["speed"] as? Double, path: "native-ptt-locked") { data in
                 DispatchQueue.main.async {
                     guard my == self.token else { return }
                     guard let data else { return self.cancel(why: "tts-failed") }
@@ -2847,6 +2854,11 @@ final class PTTReplyWatcher: NSObject, AVAudioPlayerDelegate {
                 return self.report(spoken: false, why: "floor")
             }
             self.floor = t
+            // The speaker gate (SpeakerGate.swift): his headset went away, not his choice.
+            guard SpeakerGuard.shared.allows("ptt-reply") else {
+                self.link?.setRemote(nil) { _ in }
+                return self.report(spoken: false, why: "speaker held")
+            }
             do {
                 let p = try AVAudioPlayer(data: data)
                 p.delegate = self
@@ -2942,7 +2954,7 @@ public class PushToTalkPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    /// Settings' Retry (no switch): join again, the earlier "no" forgotten.
+    /// Settings' Retry (no switch): join again, his earlier "no" forgotten.
     @objc func retry(_ call: CAPPluginCall) {
         onMain(call) { c in self.link.retry(); c.resolve(self.link.status()) }
     }
@@ -3020,11 +3032,37 @@ public class PushToTalkPlugin: CAPPlugin, CAPBridgedPlugin {
 
 import Foundation
 
+/// The native send's request (POST api/sessions/{sid}/send), built here so test-ptt.sh can check it.
+/// F-149 (2026-12-12): it carries "Authorization: Device <token>", the paired device token the
+/// phone already holds (PTTAuth), exactly as the page does on the same route (voice/web/api.js
+/// pairedAuth), so the bridge records the press as from a paired device. Log only on the bridge:
+/// an unknown token is never refused (sendorigin.py). No token, a blank one, or one that is not a
+/// plain printable header value: the request is byte for byte the one sent before F-149, with no
+/// Authorization header. Never a new way for a send to fail.
+enum PTTSendRequest {
+    /// "Device <token>", or nil when no header should be sent.
+    static func deviceAuth(_ token: String?) -> String? {
+        let t = (token ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, t.count <= 512, t.unicodeScalars.allSatisfy({ $0.value >= 0x21 && $0.value <= 0x7E }) else { return nil }
+        return "Device \(t)"
+    }
+
+    static func make(url: URL, body: Data, userAgent: String, deviceToken: String?) -> URLRequest {
+        var r = URLRequest(url: url, timeoutInterval: 20)
+        r.httpMethod = "POST"
+        r.httpBody = body
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        if let auth = deviceAuth(deviceToken) { r.setValue(auth, forHTTPHeaderField: "Authorization") }
+        return r
+    }
+}
+
 /// Lock screen talk without a switch (2026-11-12): whether the Push to Talk channel is wanted,
 /// and whether to join it now.
 enum LockTalkWant {
-    /// pathOn: the internal kill flag. userLeft: the user left the channel from the system UI.
-    /// legacySwitch: the old switch was on. buttons: Bluetooth buttons saved as the user's.
+    /// pathOn: the internal kill flag. userLeft: he left the channel from the system UI.
+    /// legacySwitch: the old switch was on. buttons: Bluetooth buttons saved as his.
     static func wanted(pathOn: Bool, userLeft: Bool, legacySwitch: Bool, buttons: Int) -> Bool {
         pathOn && !userLeft && (legacySwitch || buttons > 0)
     }
@@ -3072,8 +3110,8 @@ enum PTTHold {
     static func staleDeactivation(capturing: Bool) -> Bool { !capturing }
 
     /// A deactivation that is iOS handing the session over to a transmission whose capture began
-    /// a moment ago without an activation (PTTPress.captureWithoutActivation at 2.5 s): in one phone
-    /// report the hand-over came 29 ms after that start (2.57 s after the begin; 0.9 and 1.9 s
+    /// a moment ago without an activation (PTTPress.captureWithoutActivation at 2.5 s): 10:17:24 AM
+    /// 2026-11-23 the hand-over came 29 ms after that start (2.57 s after the begin; 0.9 and 1.9 s
     /// on the two presses before it) and the press ended "audio taken away" with 0 ms recorded,
     /// though iOS activated the session again 3 ms later. Such a capture waits for that activation.
     static let handOverMs = 1000.0
@@ -3101,7 +3139,7 @@ enum PTTPress {
     /// iOS treats it as the full duplex case (no didActivate comes), and the begin is the hand-over.
     static let noActivationMs = 2500.0
     /// After a hand-over deactivation (PTTHold.handOverDeactivation) the activation follows in
-    /// 3 ms to 1 s (client.log of one phone report); none this long: the audio went.
+    /// 3 ms to 1 s (client.log 2026-11-23 10:15 to 10:17 AM); none this long: the audio went.
     static let handOverWaitMs = 2000.0
     /// Digital silence this long after the capture started, with the app's input muted by the
     /// system or a non-headset input: dead, restart the transmission.
@@ -3121,8 +3159,8 @@ enum PTTPress {
 
     /// Restart this press's transmission now: nothing but digital silence since the capture
     /// started, long enough for this input, and not restarted once already.
-    /// released: the release (or a cancel) already asked iOS to stop it; a restart then would
-    /// begin a transmission no press ends (once it ran for minutes and every
+    /// released: his release (or a cancel) already asked iOS to stop it; a restart then would
+    /// begin a transmission no press ends (1:44:02 AM 2026-11-19: it ran for minutes and every
     /// later press queued behind it, nothing sent).
     static func restart(sinceCaptureMs: Double, sound: Bool, inputMuted: Bool, hfp: Bool, restarted: Bool, released: Bool = false) -> Bool {
         guard !sound, !restarted, !released else { return false }
@@ -3149,12 +3187,20 @@ enum PTTPress {
 
     /// No transmission stays open: unheldGraceMs after no button holds it ("unheld"), or
     /// maxOpenMs in all ("cap"). nil: it goes on. unheldMs nil: held, or not known.
+    /// maxOpenMs was 5 minutes; 30 since 2026-12-10 (the owner: [the owner's words, omitted]
+    /// ): only a stuck button's safety net,
+    /// the page's stuck hold cap (web/stuckguard.js) is the same 30 minutes.
     static let unheldGraceMs = 2000.0
-    static let maxOpenMs = 300_000.0
+    static let maxOpenMs = 1_800_000.0
     static func openCheck(ageMs: Double, unheldMs: Double?) -> String? {
         if let u = unheldMs, u >= unheldGraceMs { return "unheld" }
         return ageMs >= maxOpenMs ? "cap" : nil
     }
+
+    /// The upload's idle timeout (PTTHTTP.stt) for a clip of this size: 25 s, plus 1 s per 4 s of
+    /// audio (16 kHz, 16 bit mono) for a long hold, which the Mac needs time to transcribe (bridge
+    /// proxy.py stt_timeout_s; 2026-12-10, holds of up to 30 minutes).
+    static func sttTimeout(_ bytes: Int) -> Double { 25 + Double(max(0, bytes)) / 32000 / 4 }
 
     /// The last time a dead check may still act (ms after the capture started).
     static var lastCheckMs: Double { max(deadMs, deadHfpMs) }
@@ -3184,26 +3230,26 @@ enum PTTMute {
 /// is never silent. A release before then drops it (the release sound says the rest). Times in
 /// ms, any common clock.
 ///
-/// Twelfth build (a test drive on build 11): still not heard. client.log showed every
+/// Twelfth build (2026-11-16, 10:55 PM drive, build 11): still not heard. client.log showed every
 /// cue played (action-cue ptt_listen how=player, HFP, PlayAndRecord/VoiceChat, no interruption,
 /// no other audio) 270 to 850 ms after the activation, but always while iOS still held the app's
 /// microphone muted (AVAudioApplication.isInputMuted, ptt-audio-active inputMuted=true): iOS lets
 /// go of it 0.85 to 1.1 s after didActivate, and every recording starts with 0.4 to 0.6 s of
 /// digital zeros. That window is the Push to Talk hand-over (callservicesd), where iOS plays its
 /// own recording tone before it turns control over (Apple DTS), and in full duplex with the
-/// session already active iOS skips that tone (a known iOS behavior; our kept speaker is full duplex). So
+/// session already active iOS skips that tone (reported to Apple; our kept speaker is full duplex). So
 /// the cue now waits for the microphone itself: the first sample that is not digital silence
 /// (Apple DTS: use the end of the zeroed buffers to prime your own tone), then the route quiet.
 /// capMs after the activation it plays anyway.
 ///
-/// Thirteenth build (presses on build 12): a first non-zero sample came while
+/// Thirteenth build (2026-11-17, 11:50 PM presses, build 12): a first non-zero sample came while
 /// iOS still reported the input muted (micAfterActiveMs 0 and 232, inputMuted true at the cue;
 /// it let go 0.8 and 1.0 s after the activation). The microphone now counts as live when iOS
 /// says the input is no longer muted (AVAudioApplication.isInputMuted false), steady for
-/// micSteadyMs (it once flipped false for 4 ms before the real release). The cue itself
+/// micSteadyMs (it flipped false for 4 ms at 11:50:19 PM before the real release). The cue itself
 /// starts with 130 ms of silence, so the link is awake when the sound arrives.
 struct PTTCueGate: Equatable {
-    static let quietMs = 250.0 // one report: a second change came 176 ms after the activation
+    static let quietMs = 250.0 // 4:23:56 PM: a second change came 176 ms after the activation
     static let capMs = 1500.0  // the mic came back 0.85 to 1.1 s after the activation on 10 presses
     static let noActiveMs = 4000.0 // activations came up to 2.5 s after the press (18:09:58)
     static let pollMs = 50.0   // how often the microphone is looked at while iOS holds it
@@ -3241,7 +3287,7 @@ struct PTTCueGate: Equatable {
     mutating func active(at t: Double, how: String = "activation") { if activeAt == nil { activeAt = t; activeHow = how } }
     /// This press's recording is live (capture started: its own engine or VoiceCore's frames).
     /// Sixteenth build: it counts as the activation, so the gate never waits on a callback that
-    /// may not come (no didActivate in the full duplex case).
+    /// may not come (1:44 AM 2026-11-19: no didActivate in the full duplex case).
     mutating func live(at t: Double) { active(at: t, how: "capture") }
     /// A route change: the output now.
     mutating func route(at t: Double, output: String) { self.output = output; lastRouteAt = t }
@@ -3258,7 +3304,7 @@ struct PTTCueGate: Equatable {
     func step(now: Double) -> Step {
         if over { return .drop }
         guard let a = activeAt else {
-            // Sixteenth build: no bloop for a press nothing records (build 15:
+            // Sixteenth build: no bloop for a press nothing records (1:44 AM 2026-11-19, build 15:
             // "no session" played at 4.2 s for presses that had no transmission of their own, so
             // the mic-open sound lied). It waits for this press's capture; a press that never
             // records ends with the nothing-recorded thud (PTTCaptureCheck.dead).
@@ -3332,10 +3378,10 @@ enum PTTCueReport {
     }
 }
 
-/// How a locked press's own capture engine is built, for the listening cue (fourteenth
+/// How a locked press's own capture engine is built, for the listening cue (2026-11-18, fourteenth
 /// build). Builds 10 to 13 played the cue inside the transmission on an engine (or player) with
-/// mode VoiceChat and voice processing off; the app logged it as played every time and it was
-/// never heard, while sounds outside the transmission (the release click, the cancelled cue) are
+/// mode VoiceChat and voice processing off; the app logged it as played every time and he never
+/// heard it, while sounds outside the transmission (the release click, the cancelled cue) are
 /// heard. Apple DTS (forum 775256): VoiceChat with voice processing off is a configuration that
 /// may "not work right" in a Push to Talk session, and the engine should be set up and started in
 /// didBeginTransmitting, not didActivate. Switchable from the bridge (lockCueMode) so each can be
@@ -3488,10 +3534,10 @@ final class PTTStore {
         for var it in all() {
             switch it.state {
             case "recording":
-                // Never sent on its own (once a transmission left open for 13 min was repaired
-                // here at the relaunch and sent as one 955 character message, separate presses
-                // and the agent's own speech merged). Kept as "stale": the page shows it, and the
-                // user puts the words back or deletes it.
+                // Never sent on its own (2026-11-19, 1:57 AM: a transmission left open for 13 min
+                // was repaired here at the relaunch and sent as one 955 character message, his
+                // separate presses and the agent's own speech merged). Kept as "stale": the page
+                // shows it, and he puts the words back or deletes it.
                 let n = WavWriter.repair(wavURL(it.uid))
                 if n < 16000 / 4 { delete(it.uid); continue }
                 it.ms = n / 16
@@ -3560,9 +3606,9 @@ enum PTTPolicy {
     }
 }
 
-/// In order, per session (seen when out of service): a recording is sent from here only
-/// when no older one of the same session is still unsent, so the Mac gets them in the order
-/// they were said (each retried on its own timer, a short one transcribed first could land first).
+/// In order, per session (2026-11-13, driving out of service): a recording is sent from here only
+/// when no older one of the same session is still unsent, so the Mac gets them in the order he
+/// said them (each retried on its own timer, a short one transcribed first could land first).
 enum PTTOrder {
     struct Entry: Equatable {
         let uid: String

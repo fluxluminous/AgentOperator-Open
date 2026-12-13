@@ -1,0 +1,24 @@
+# Todoist via the Sync API (delta polling). Copy to
+# ~/.superorchestrator/adapters/todoist.yaml and set the secret:
+#   export SUPERORCHESTRATOR_SECRET_TODOIST_TOKEN=...   (or add to secrets.json)
+# The Sync API returns only the delta since the token, so a few-second poll is
+# well within the per-user budget. First boot primes (no replay of old tasks).
+engine: poller
+persona: OKRbot
+method: POST
+url: https://api.todoist.com/api/v1/sync
+auth:
+  bearer: todoist_token
+interval_seconds: 4
+body:
+  sync_token: "{{cursor}}"
+  resource_types: '["items"]'
+cursor:
+  response_path: sync_token
+  initial: "*"
+items_path: items
+dedupe: id
+emit:
+  type: todo.event
+  delivery: silent
+  text: "Todoist: '{{ content }}' (checked={{ checked }})"

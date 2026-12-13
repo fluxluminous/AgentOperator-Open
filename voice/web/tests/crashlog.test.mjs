@@ -122,4 +122,64 @@ test("own events are not double buffered when logged through clog", () => {
   c.note("x");
   assert.equal(c._buf().events.length, 1);
 });
+// Who restarted the app (2026-12-06): boot-cause carries the previous run's last state.
+test("boot-cause: first boot says first", () => {
+  const b = evs(rig(), "boot-cause")[0];
+  assert.equal(b.first, true);
+});
+test("boot-cause: his Update now press, then a clean reload, is his reload", () => {
+  const storage = new Map();
+  const a = rig(storage);
+  a.c.note("state", { name: "playback", to: "playing" });
+  a.c.note("send", {}); // one send not landed yet
+  a.c.note("reload-now-waiting", { why: "button" });
+  a.advance(4000); a.c.tick();
+  a.listeners.pagehide[0]({ persisted: false });
+  const b = evs(rig(storage, 1_000_000 + 5000), "boot-cause")[0];
+  assert.equal(b.prevClean, true);
+  assert.equal(b.by, "him");
+  assert.equal(b.reloadWhy, "update-now");
+  assert.equal(b.speaking, true);
+  assert.equal(b.sending, true);
+  assert.equal(b.updatePending, true);
+  assert.equal(b.prevVisible, true);
+});
+test("boot-cause: the app's own dead-link reload is the app's", () => {
+  const storage = new Map();
+  const a = rig(storage);
+  a.c.note("ws-dead-reload", { why: "foreground-probe" });
+  a.listeners.pagehide[0]({ persisted: false });
+  const b = evs(rig(storage), "boot-cause")[0];
+  assert.equal(b.by, "app");
+  assert.equal(b.reloadWhy, "dead-link:foreground-probe");
+});
+test("boot-cause: a death says died, with visibility, time since alive and the stuck mic", () => {
+  const storage = new Map();
+  const a = rig(storage);
+  a.c.note("mic-label-long", { ms: 10001 });
+  a.c.note("action", { name: "session-switch", to: "5cbd9147-c4e4-468c" });
+  a.c.note("rapid-entered", {});
+  a.c.note("ui-error", { where: "attach", err: "never kept" });
+  a.advance(1000); a.c.tick();
+  // killed: no pagehide; reopened 3 s later
+  const b = evs(rig(storage, 1_000_000 + 4000), "boot-cause")[0];
+  assert.equal(b.prevClean, false);
+  assert.equal(b.by, "died");
+  assert.equal(b.prevVisible, true);
+  assert.equal(b.sinceAliveMs, 3000);
+  assert.equal(b.micStuckAgoMs, 4000);
+  assert.equal(b.sid, "5cbd9147");
+  assert.equal(b.rapid, true);
+  assert.equal(b.err, "attach");
+  assert.ok(!JSON.stringify(b).includes("never kept"), "no error text");
+});
+test("boot-cause: a reload reason older than 10 min is not the reload's", () => {
+  const storage = new Map();
+  const a = rig(storage);
+  a.c.note("update-gap", {});
+  a.advance(11 * 60000); a.c.tick();
+  a.listeners.pagehide[0]({ persisted: false });
+  const b = evs(rig(storage, 1_000_000 + 11 * 60000 + 500), "boot-cause")[0];
+  assert.equal(b.by, "navigation");
+});
 console.log(`${passed} passed`);

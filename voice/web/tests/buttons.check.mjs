@@ -9,9 +9,8 @@
 // Muted, fake media devices only (no real microphone), closes what it starts.
 //   node web/tests/buttons.check.mjs        (needs Chrome and node 22)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -27,7 +26,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const PROFILE = mkdtempSync(join(tmpdir(), "buttons-"));
+const PROFILE = checkTemp("buttons");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${PROFILE}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
@@ -69,7 +68,7 @@ const waitFor = async (expr, ms = 20000) => {
 
 // The fake shell, visibility and network, installed before app.js runs (and on a reload).
 const FAKE = `(() => {
-  // A phone that has used the mic before (a first launch starts in Mic off and asks
+  // A phone that has used the mic before (2026-11-11: a first launch starts in Mic off and asks
   // for no mic until a touch; these checks are about the warm mic of a phone in use).
   try { localStorage.setItem("fleetvoice.micGranted", "true"); } catch {}
   let vis = "visible";
@@ -176,7 +175,7 @@ async function holdButton(button, ms, words) {
 
 // 1. Settings
 await ev("(document.querySelector('#settingsSheet').hidden = false, true)");
-// The grid: an older shell (no multi-press): Talk has its press and hold; Left and
+// The grid (2026-11-19): an older shell (no multi-press): Talk has its press and hold; Left and
 // Right single, double, triple and hold (4 and more folded into one line).
 check("1: Settings has the Bluetooth buttons section", await waitFor("!!document.querySelector('#buttonsSection') && document.querySelectorAll('#buttonsSection select[data-btn]').length === 10", 5000),
   String(await ev("document.querySelectorAll('#buttonsSection select[data-btn]').length")));
@@ -255,7 +254,7 @@ check("7: one Buttons line opens a grid: columns Talk, Left, Right; rows Single 
 check("7: speech actions say 'while speaking'", await ev("/speaking: a sentence back/.test(document.querySelector('#buttonsSection').textContent) && /while speaking, \\+0.5x/.test(document.querySelector('#buttonsSection').textContent)"));
 check("7: the pickers come from the catalogue, in groups", await ev(`${sel("ch_up", "press")}.querySelectorAll('optgroup').length >= 4 && [...${sel("ch_up", "press")}.options].some((o) => o.textContent === 'Cancel this dictation') && ![...${sel("ch_up", "press")}.options].some((o) => o.value === 'talk') && [...${sel("ptt", "hold")}.options].some((o) => o.value === 'talk')`));
 check("7: the app got the defaults at once", await ev("__btn.maps.at(-1).map.devices.dev1.buttons.ch_up.press === 'playPrev'"));
-// The owner chooses Cancel on Left and Send silently on Right (still in the catalogue): the rest of 7 uses them.
+// He chooses Cancel on Left and Send silently on Right (still in the catalogue): the rest of 7 uses them.
 for (const [b, a] of [["ch_up", "cancel"], ["ch_down", "sendQuiet"]]) {
   await ev(`(() => { const s = ${sel(b, "press")}; s.value = ${JSON.stringify(a)}; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
 }
@@ -276,7 +275,7 @@ if (process.env.SHOT && shot.result?.data) (await import("node:fs")).writeFileSy
 await ev("(document.querySelector('#settingsSheet').hidden = true, true)");
 await sleep(300);
 // The main button talks; Right (channel down) cancels it mid-talk: nothing sent, the falling
-// two-note cue (decision 10: while talk is held Right cancels, Left sends silently,
+// two-note cue (decision 10, 2026-11-19: while talk is held Right cancels, Left sends silently,
 // whatever they are set to).
 const n7 = await ev("__net.sends.length");
 await sttSays("cancel me please");

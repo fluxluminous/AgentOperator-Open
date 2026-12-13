@@ -3,14 +3,14 @@
 // button (ios/scripts/test-buttonlink.sh). ButtonLink.swift adds the plugin, Apple Push to Talk,
 // the page and the failure cue.
 //
-//  - ButtonStore: the buttons the owner chose on this phone ("Use as my button", then Allow in the
+//  - ButtonStore: the buttons the owner chose on this phone ([the owner's words, omitted], then Allow in the
 //    on-phone dialog), each with a learned profile when it has one, and the page's button map.
 //    Kept apart from the lab's agent write allow list: agents get no rights from it.
 //  - ButtonRunner: a button going down or up, plus where things stand (page awake, lock screen
 //    talk switch), becomes effects: hand it to the page, begin or end a Push to Talk
 //    transmission, stop speaking, cancel, or a failure cue (a press never fails silently).
 //  - ButtonLinkEngine: rides the Bluetooth lab's radio (BLETransport, one CBCentralManager) as the
-//    lab engine's peer. Connects to the user's buttons, discovers, subscribes to the profile's
+//    lab engine's peer. Connects to his buttons, discovers, subscribes to the profile's
 //    characteristic, decodes notifications (ButtonDecoder), reconnects when a button comes back
 //    (a pending connect, re-armed on every disconnect), runs "Learn a button", and suggests
 //    devices that look like buttons without ever connecting to them.
@@ -19,12 +19,12 @@
 
 import Foundation
 
-// MARK: - the user's buttons and the map
+// MARK: - his buttons and the map
 
 struct ButtonDevice: Codable, Equatable {
     var id: String
     var name: String
-    /// Its own profile (learned, or a built-in one corrected by learning). nil: the built-in
+    /// Its own profile (learned, or a built-in one he corrected by learning). nil: the built-in
     /// profile matched by name.
     var profile: ButtonProfile?
     var added: String
@@ -62,7 +62,7 @@ final class ButtonStore {
     static let agentsKey = "button_agents"
     static let recentMax = 8
 
-    /// The agents recently talked to, newest first (the page's recentagents.js; a selection
+    /// The agents he has been talking to, newest first (the page's recentagents.js; a selection
     /// by the button goes first too): "Swap to the previous agent" with the page frozen.
     var recent: [ButtonPin] {
         get { prefs.data(Self.recentKey).flatMap { try? JSONDecoder().decode([ButtonPin].self, from: $0) } ?? [] }
@@ -75,17 +75,17 @@ final class ButtonStore {
         set { prefs.setData(try? JSONEncoder().encode(newValue), Self.agentsKey) }
     }
 
-    /// The user chose this agent now (a button selection): it goes first.
+    /// He chose this agent now (a button selection): it goes first.
     func touchRecent(_ p: ButtonPin) {
         recent = [p] + recent.filter { $0.sid != p.sid }
     }
 
-    /// Where a swap goes from `current`: the newest agent talked to that is not the current one.
+    /// Where a swap goes from `current`: the newest agent he talked to that is not the current one.
     func swapTarget(current: String?) -> ButtonPin? {
         recent.first { $0.sid != current }
     }
 
-    /// The pinned agents in the user's order (the page sends them; kept for a frozen page and a relaunch).
+    /// The pinned agents in his order (the page sends them; kept for a frozen page and a relaunch).
     var pins: [ButtonPin] {
         get { prefs.data(Self.pinsKey).flatMap { try? JSONDecoder().decode([ButtonPin].self, from: $0) } ?? [] }
         set { prefs.setData(try? JSONEncoder().encode(newValue), Self.pinsKey) }
@@ -136,8 +136,38 @@ final class ButtonStore {
         return r
     }
 
-    /// The reply on top of the page's screen when it last pushed its map (rule A), or nil.
-    var top: ReplyRecord? { ReplyRecord(page: mapState["top"] as? [String: Any]) }
+    /// The page's latest message when it last pushed its map (rule A; at: when it came), or nil.
+    /// (Until 2026-11-30 the reply on top of its screen.)
+    var top: ReplyRecord? { ReplyRecord(page: mapState["top"] as? [String: Any], at: (mapState["topAt"] as? NSNumber)?.doubleValue ?? 0) }
+
+    /// The page's last word on its session's latest message, with a top or without one (setMap
+    /// topSid, stamped as it came; 2026-12-03). nil: an older page, or none yet.
+    var judged: PageJudged? {
+        guard let sid = mapState["judgedSid"] as? String, !sid.isEmpty,
+              let at = (mapState["judgedAt"] as? NSNumber)?.doubleValue else { return nil }
+        return PageJudged(sid: sid, at: at)
+    }
+
+    static let sentKey = "button_sent"
+    static let sentMax = 40
+
+    /// His newest message per session sent by this app itself (Push to Talk's outbox: a button,
+    /// the Action button, Siri, the lock screen, hands-free away), ms on this phone's clock. Kept
+    /// across a relaunch, as the page's top is (OldReplies).
+    var sentMarks: [String: Double] {
+        get { prefs.data(Self.sentKey).flatMap { try? JSONDecoder().decode([String: Double].self, from: $0) } ?? [:] }
+        set {
+            let keep = newValue.sorted { $0.value > $1.value }.prefix(Self.sentMax)
+            prefs.setData(try? JSONEncoder().encode(Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })), Self.sentKey)
+        }
+    }
+
+    func noteSent(_ sid: String, at: Double) {
+        guard !sid.isEmpty else { return }
+        var m = sentMarks
+        m[sid] = max(m[sid] ?? 0, at)
+        sentMarks = m
+    }
 
     /// The page's map (buttonmap.js shape) and where a talk goes: {map, talkTo: {mode, sid, name}}.
     var mapState: [String: Any] {
@@ -146,9 +176,10 @@ final class ButtonStore {
     }
 }
 
-/// A reply the app keeps to say away from the page: the page's topmost visible one (setMap
-/// top, rule A) or one a switch of agents set aside with its place (parked, rule F). Lines are
-/// the reply's sentences with their indices (the page's texts: index = position).
+/// A reply the app keeps to say away from the page: the page's latest message (setMap top,
+/// rule A), the newest reply the app itself got away (heard), or one a switch of agents set
+/// aside with its place (parked, rule F). Lines are the reply's sentences with their indices
+/// (the page's texts: index = position).
 struct ReplyRecord: Codable, Equatable {
     struct Line: Codable, Equatable { var index: Int; var text: String }
     var sid: String
@@ -159,6 +190,9 @@ struct ReplyRecord: Codable, Equatable {
     var speed: Double?
     var name: String?
     var at: Double = 0 // ms, when it was recorded
+    /// The page's latest message only: where its newest reply starts (the run before it is
+    /// unheard replies said first, in order).
+    var latestFrom: Int?
 
     init(sid: String, turn: String, lines: [Line], from: Int = 0, voice: String? = nil, speed: Double? = nil, name: String? = nil, at: Double = 0) {
         self.sid = sid; self.turn = turn; self.lines = lines; self.from = from
@@ -175,10 +209,109 @@ struct ReplyRecord: Codable, Equatable {
         guard !lines.isEmpty else { return nil }
         self.init(sid: sid, turn: turn, lines: lines, voice: (o["voice"] as? String).flatMap { $0.isEmpty ? nil : $0 },
                   speed: (o["speed"] as? NSNumber)?.doubleValue, name: (o["name"] as? String).flatMap { $0.isEmpty ? nil : $0 }, at: at)
+        if let f = (o["latest_from"] as? NSNumber)?.intValue, f > 0, f <= (lines.last?.index ?? 0) { latestFrom = f }
     }
 
     /// What is said: the lines from `from` on, in index order.
     var toSay: [Line] { lines.filter { $0.index >= from }.sorted { $0.index < $1.index } }
+
+    /// The same words (said before?): the turn, the lines.
+    var sameKey: String { "\(sid)|\(turn)|\(lines.count)|\(lines.first?.text ?? "")" }
+
+    /// Rule A since 2026-11-30 (the owner: [the owner's words, omitted]):
+    /// what a single press away says with nothing speaking or paused. page: the page's latest
+    /// message (setMap top, at: when the page sent it); heard: the newest reply this app itself
+    /// got away (BgVoice said it, a reply pushed to the locked phone; at: when). The app's own
+    /// wins when it came after the page's word and is of the same session (the page's, else the
+    /// current one). The page's: the first press says its whole run (unheard replies in order,
+    /// ending on the newest), a press after that (saidBefore: these words were said already)
+    /// only the newest reply. nil: nothing to say (the thud).
+    /// Since 2026-12-01 (the owner: [the owner's words, omitted]
+    /// ): with a current session known, a record of any other session is dropped first,
+    /// so a press says only the latest reply of the session he switched to (nil: the thud).
+    /// Since 2026-12-03 (the owner: [the owner's words, omitted]
+    /// ), the page's readstate.js mayPlayGeneral away from
+    /// the page (OldReplies.fresh): a record from before his newest message to its session is
+    /// old and never said. judged: the page's last word on a session's latest message, with or
+    /// without a top (an app's own reply heard before it is not newer than the page's word, so
+    /// a page that says "nothing new" wins over it). sent: his messages sent by this app per
+    /// session (the page frozen), on this phone's clock.
+    static func latest(page: ReplyRecord?, heard: ReplyRecord?, current: String?, saidBefore: Bool,
+                       judged: PageJudged? = nil, sent: [String: Double] = [:]) -> ReplyRecord? {
+        let mine = { (r: ReplyRecord?) -> ReplyRecord? in
+            guard let r, let c = current, !c.isEmpty else { return r }
+            return r.sid == c ? r : nil
+        }
+        let fresh = { (r: ReplyRecord?) -> ReplyRecord? in r.flatMap { OldReplies.fresh(at: $0.at, sentAt: sent[$0.sid]) ? $0 : nil } }
+        let page = fresh(mine(page)), heard = fresh(mine(heard))
+        // When the page last spoke about the heard reply's session: its top's time, else its word
+        // without a top for that session (judged), else never.
+        let pageAt = { (h: ReplyRecord) -> Double? in
+            if let p = page, p.sid == h.sid { return p.at }
+            if let j = judged, j.sid == h.sid { return j.at }
+            return page?.at
+        }
+        if let h = heard, h.sid == (page?.sid ?? current ?? h.sid), pageAt(h).map({ h.at > $0 }) ?? true { return h }
+        guard var p = page else { return nil }
+        if saidBefore, let f = p.latestFrom { p.from = f }
+        return p
+    }
+}
+
+/// The page's last word on its session's latest message (setMap topSid, stamped as it came).
+struct PageJudged: Equatable {
+    var sid: String
+    var at: Double
+}
+
+/// Old replies away from the page (the owner, 2026-12-03): [the owner's words, omitted]
+/// The page's readstate.js
+/// mayPlayGeneral, for what the app keeps itself (ReplyRecord.latest). A reply's own play button,
+/// "repeat that" and Previous/Next are his asks and never come through here. The one exception
+/// of the page (a reply that came while he was recording, nothing of it heard, said after his
+/// message led by "From earlier:") is the page's alone: the app never keeps such a reply (a record
+/// here is the page's latest message, which never includes it, or one the app itself began saying).
+enum OldReplies {
+    /// May a kept reply recorded at `at` (ms) be said by a general control? sentAt: his newest
+    /// message to its session sent by this app (nil or 0: none). Same clock (this phone's).
+    static func fresh(at: Double, sentAt: Double?) -> Bool {
+        guard let s = sentAt, s > 0 else { return true }
+        return at > s
+    }
+}
+
+/// A single tap of a talk button away from the page, at its run's end (2026-12-03, loop L-114:
+/// "a single tap pauses a song or movie ... never plays"). In order:
+///  1. a reply of ours was speaking at the first down: it was paused there and stays paused;
+///  2. a reply of ours paused, and still allowed to go on (not older than a message he sent since:
+///     NowPlayingModel.oldReply ends it first, so it shows as nothing here): resume it;
+///  3. another app's media playing (music, a podcast, a video) and the switch on: pause it (never
+///     start it again, never touch a call);
+///  4. the latest message to say (rule A, ReplyRecord.latest): say it;
+///  5. nothing: the thud.
+enum SingleTap {
+    enum Act: Equatable { case keepPaused, resume, pauseOtherMedia, playLatest, nothing }
+    static func decide(speech: ButtonSpeech, otherMedia: Bool, pauseOthersOn: Bool, latestReady: Bool) -> Act {
+        switch speech {
+        case .playing: return .keepPaused
+        case .paused: return .resume
+        case .none:
+            if otherMedia && pauseOthersOn { return .pauseOtherMedia }
+            return latestReady ? .playLatest : .nothing
+        }
+    }
+}
+
+/// A switch of session clears the pause place (the owner, 2026-12-01). moved(to:) is true when the
+/// current session is known and differs from the one seen before (the first one seen is not a
+/// switch; an unknown one changes nothing).
+struct SwitchWatch: Equatable {
+    var last: String?
+    mutating func moved(to sid: String?) -> Bool {
+        guard let sid, !sid.isEmpty else { return false }
+        defer { last = sid }
+        return last != nil && last != sid
+    }
 }
 
 struct ButtonSlots: Equatable, ButtonSlotsLike {
@@ -264,6 +397,8 @@ enum ButtonEffect: Equatable {
     case message(Int)              // a reply speaking: a message back (-1) or on (1), never by sentence (a double press, 2026-11-21)
     case speedStep(Int)            // a reply speaking: 0.5x faster (1) or slower (-1) for the rest of that reply
     case playTop                   // a single press, nothing speaking or paused: the reply the page last saw on top, from its start
+    case pauseOtherMedia           // a single press, nothing of ours speaking or paused, another app's media playing: it pauses (SingleTap)
+    case pauseOthersAtDown         // every run's first down, the switch on: another app's media, if any plays, pauses (only pauses; 2026-12-12)
 }
 
 /// The reply as the lock screen sees it (NowPlaying's state), for the single tap rule.
@@ -300,13 +435,13 @@ enum PressSoundRule {
         return effects.contains(where: acts) ? .release : .nothing
     }
 
-    /// Did this effect do something the user asked for? A dropped capture, a failure, "no such agent"
+    /// Did this effect do something he asked for? A dropped capture, a failure, "no such agent"
     /// and the bookkeeping ones did not.
     static func acts(_ e: ButtonEffect) -> Bool {
         switch e {
         case .end(let drop): return !drop
-        case .fail, .noSuchAgent, .restoreTarget, .preview, .pageLinkLost, .pagePresses, .previewAgent, .cannotPick, .afterTap, .afterJoin: return false
-        case .transport, .afterRelease, .sentence, .message, .speedStep, .playTop, .parkSpeaking: return true
+        case .fail, .noSuchAgent, .restoreTarget, .preview, .pageLinkLost, .pagePresses, .previewAgent, .cannotPick, .afterTap, .afterJoin, .pauseOthersAtDown: return false
+        case .transport, .afterRelease, .sentence, .message, .speedStep, .playTop, .parkSpeaking, .pauseOtherMedia: return true
         case .toPage, .pageAction, .begin, .stopSpeaking, .cancel, .send, .selectRole, .repeatReply, .select, .pauseSpeaking, .resumeSpeaking, .selectAgent: return true
         }
     }
@@ -315,7 +450,7 @@ enum PressSoundRule {
 struct ButtonContext: Equatable {
     /// The app is in front and the page listens.
     var pageAlive: Bool
-    /// Lock screen talk is wanted (no switch: a button is saved, the user has not left the channel
+    /// Lock screen talk is wanted (no switch: a button is saved, he has not left the channel
     /// from the system UI, the internal kill flag is on; LockTalkWant).
     var lockTalkOn: Bool
     /// ... and its channel is joined (a transmission can begin).
@@ -331,12 +466,13 @@ struct ButtonContext: Equatable {
     var roles: Set<String> = []
     /// The reply now (NowPlaying): a single tap pauses it, resumes it, or does nothing.
     var speech: ButtonSpeech = .none
-    /// There is an agent to swap to (one talked to before the current one).
+    /// There is an agent to swap to (one he talked to before the current one).
     var swapReady: Bool = false
     /// Agents a press count may name, as the page last sent them ("agent:<sid>").
     var knownAgents: Set<String> = []
-    /// The page recorded the reply on top of its screen (setMap top): a single press with
-    /// nothing speaking or paused says it (rule A, 2026-11-19; the page's taptoggle.js).
+    /// There is a latest message to say (the page's setMap top, or a reply the app got away;
+    /// ReplyRecord.latest): a single press with nothing speaking or paused says it (rule A,
+    /// 2026-11-19, the latest message since 2026-11-30; the page's taptoggle.js idlePressPlan).
     var topReady: Bool = false
     /// The page is taking words now (a "Hey X" message, a hands-free utterance, a held talk;
     /// setMap listening, fresh): a single press only cancels that, no play and no resume.
@@ -344,6 +480,14 @@ struct ButtonContext: Equatable {
     /// While a reply plays, a double press is the next message, whatever it is set to (the page's
     /// device setting doublePressNext, setMap; on unless the page sent it off).
     var doublePressNext: Bool = true
+    /// Another app's audio is playing (AVAudioSession isOtherAudioPlaying, read off the main
+    /// thread at the run's first down): a single tap with nothing of ours speaking pauses it.
+    var otherMedia: Bool = false
+    /// The page's switch pauseOtherMedia (setMap; on unless the page sent it off).
+    var pauseOthers: Bool = true
+    /// This run's first down paused another app's media (or its pause is still on the way): a single
+    /// press has nothing more to do about it (never the latest message on top of it).
+    var othersPausedAtDown: Bool = false
 
     /// Can this agent-picking press action go somewhere now?
     func canPick(_ k: String) -> Bool {
@@ -412,13 +556,20 @@ final class ButtonRunner {
     var onRunEnd: ((String, Int, Bool) -> Void)?
     /// A side key's single press taken by a reply speaking (key, action run, the saved press).
     var onSpeakingPress: ((String, String, String?) -> Void)?
-    /// The single tap rule: per talk button, the reply as it was at the run's
+    /// The single tap rule (the owner, 2026-11-12): per talk button, the reply as it was at the run's
     /// first down, and whether the page decides (it was awake and recording).
     private struct Run { var speech: ButtonSpeech; var page: Bool; var after = false; var listening = false }
     /// The hold-back window after a talk's release (the page's buttonHoldBackSec): taps starting
     /// inside it are about that message (holdback.js), never the single tap rule or an agent.
     var holdBackMs: Double = 500
+    /// A long talk's slip window (HoldSlip; the page's slipWindowSec): at least this after its release.
+    var slipMs: Double = HoldSlip.defaultMs
     private var lastTalkEnd: [String: Double] = [:]
+    private var lastTalkWindow: [String: Double] = [:] // the window that release opened (HoldSlip.releaseWindowMs)
+    private var lastTalkLong: [String: Bool] = [:]
+    private var lastTalkFrom: [String: Double] = [:]   // when that talk began (its first press, for a continued slip)
+    private var afterFrom: [String: Double] = [:]      // a press inside the window: the talk it may continue began here
+    private var joinFrom: [String: Double] = [:]       // joined (afterJoin): this talk counts from there
     /// Cancel, Send and Send silently act at the down while something is being dictated.
     static let atDown: Set<String> = ["cancel", "send", "sendQuiet"]
     private var runs: [String: Run] = [:]
@@ -512,7 +663,14 @@ final class ButtonRunner {
             let evs = g.up(t)
             grammars[key] = g
             let talked = evs.contains { if case .holdEnd(_, let ms) = $0 { return ms >= ButtonTiming.minTalkMs }; return false }
-            if talked && (d.mode == .talk || d.mode == .page) { lastTalkEnd[key] = t } // the hold-back window opens
+            if talked && (d.mode == .talk || d.mode == .page) {
+                // The hold-back window opens; a long talk's is at least the slip window (HoldSlip).
+                let from = joinFrom.removeValue(forKey: key) ?? d.t
+                lastTalkEnd[key] = t
+                lastTalkFrom[key] = from
+                lastTalkWindow[key] = HoldSlip.releaseWindowMs(heldMs: t - from, holdBackMs: holdBackMs, slipMs: slipMs)
+                lastTalkLong[key] = HoldSlip.long(heldMs: t - from, slipMs: slipMs)
+            }
             return evs.flatMap { grammarEvent($0, key, mode: d.mode, slots: d.slots, ctx: ctx) }
         }
         let dur = t - d.t
@@ -560,6 +718,12 @@ final class ButtonRunner {
     /// hold-back window (the message is decided already).
     func forgetTalkEnd(_ key: String) { lastTalkEnd[key] = nil }
 
+    /// The window the last talk release of this key opened (ms; ButtonLink.holdBackOpen) and
+    /// whether that talk was long (its end cue waits the window). nil window: no talk ended here.
+    func releaseWindow(_ key: String) -> (ms: Double, long: Bool) {
+        (lastTalkWindow[key] ?? holdBackMs, lastTalkLong[key] ?? false)
+    }
+
     /// The release sound a side key's up decided, taken once (nil: the usual rule).
     func takeSideSound(_ key: String) -> PressSound? { sideSound.removeValue(forKey: key) }
 
@@ -600,7 +764,7 @@ final class ButtonRunner {
         let pick = PressPick.of(prior, slots, ctx)
         if case .pin(let i) = pick, i >= ctx.pinCount {
             downs[key] = Down(mode: .gesture, t: t, slots: slots, grammar: true) // no such agent: no capture
-            return []
+            return prior == 0 && ctx.pauseOthers ? [.pauseOthersAtDown] : []
         }
         let preview: [ButtonEffect]
         switch pick {
@@ -616,29 +780,43 @@ final class ButtonRunner {
         // un-paused mid-gesture, so no stutter); the run's end keeps it paused, resumes, or
         // stops it; a hold stops it as talking starts. The page does all of it when it records.
         // A tap starting inside the hold-back window after this button's talk: about that message.
-        let after = prior == 0 ? (lastTalkEnd[key].map { t - $0 < holdBackMs } ?? false) : runs[key]?.after == true
+        // A long talk's window is at least the slip window (HoldSlip): a press held again continues it.
+        let after = prior == 0 ? (lastTalkEnd[key].map { t - $0 < (lastTalkWindow[key] ?? holdBackMs) } ?? false) : runs[key]?.after == true
         let listening = !page && !after && ctx.pageListening
-        if prior == 0 { runs[key] = Run(speech: ctx.speech, page: page, after: after, listening: listening); lastTalkEnd[key] = nil }
+        if prior == 0 {
+            runs[key] = Run(speech: ctx.speech, page: page, after: after, listening: listening)
+            afterFrom[key] = after ? lastTalkFrom[key] : nil
+            joinFrom[key] = nil
+            lastTalkEnd[key] = nil
+            lastTalkWindow[key] = nil
+            lastTalkLong[key] = nil
+        }
         // The page taking words (a "Hey" message): the press is about that, the reply is left alone.
         let pause: [ButtonEffect] = prior == 0 && !page && !after && !listening && ctx.speech == .playing ? [.pauseSpeaking] : []
+        // The owner, 2026-12-12: [the owner's words, omitted]
+        // . Every run's first down (a hold, a double press,
+        // a single press, the page in front or not), the switch on: another app's media pauses.
+        // Last, after the press's own effects, so its talk starts first; the host checks on the
+        // audio queue whether anything plays (nothing: nothing changes) and only ever pauses.
+        let others: [ButtonEffect] = prior == 0 && ctx.pauseOthers ? [.pauseOthersAtDown] : []
         if after && !page {
             // A tap inside the hold-back window, the page frozen: about the held message (its taps
             // decide it, a hold sends it and talks again). No capture starts at the tap.
             downs[key] = Down(mode: .after, t: t, slots: slots, grammar: true)
-            return [.afterTap]
+            return [.afterTap] + others
         }
         if page {
             downs[key] = Down(mode: .page, t: t, slots: slots, grammar: true)
-            return preview + [.toPage(down: true)]
+            return preview + [.toPage(down: true)] + others
         }
         if ctx.lockTalkOn && ctx.lockTalkJoined {
             downs[key] = Down(mode: .talk, t: t, slots: slots, grammar: true)
-            return pause + preview + [.begin(quiet: slots.hold == "quiet")]
+            return pause + preview + [.begin(quiet: slots.hold == "quiet")] + others
         }
         // Talking cannot start (lock screen talk not joined, or off, with the page frozen): the
         // presses still select; a hold gets the failure cue.
         downs[key] = Down(mode: .gesture, t: t, slots: slots, grammar: true)
-        return pause
+        return pause + others
     }
 
     private func talkFailure(_ ctx: ButtonContext) -> String {
@@ -667,6 +845,7 @@ final class ButtonRunner {
                 return [.afterRelease(0), .fail(talkFailure(ctx))]
             }
             downs[key]?.mode = .talk
+            if prior == 0 { joinFrom[key] = afterFrom.removeValue(forKey: key) } // one talk: its slip window counts from its start
             return [prior == 0 ? .afterJoin : .afterRelease(0), .begin(quiet: slots.hold == "quiet")]
         case .holdEnd where mode == .after:
             return []
@@ -675,9 +854,9 @@ final class ButtonRunner {
             if case .pin(let i) = pick, i >= ctx.pinCount { return [.noSuchAgent(prior)] }
             let sel = Self.selection(pick, say: false, ctx)
             if mode == .gesture { runs[key] = nil; return sel + [.fail(talkFailure(ctx))] }
-            // Talking. A reply held paused (this run's first down paused it, or the user had paused
-            // it) keeps its place: only a message actually sent stops it, an empty talk resumes
-            // the one this press paused and leaves the user's own pause as it is (rule G; talkpause.js).
+            // Talking. A reply held paused (this run's first down paused it, or he had paused it
+            // himself) keeps its place: only a message actually sent stops it, an empty talk resumes
+            // the one this press paused and leaves his own pause as it is (rule G; talkpause.js).
             // With nothing held, Stop as every talk's start always did.
             let held = runs[key].map { $0.speech != .none } ?? false
             let stop: [ButtonEffect] = mode == .talk && !held ? [.stopSpeaking] : []
@@ -704,21 +883,30 @@ final class ButtonRunner {
             }
             if n == 1 && run.listening {
                 // It ended the page's listening (a "Hey X" message, the page in the background):
-                // only that, the page cancels it. No play, no resume.
+                // only that, the page cancels it. No play, no resume (the owner, 2026-11-22).
                 onRunEnd?(key, n, false)
                 return [.pageAction("cancel")]
             }
             guard n >= 2 else {
                 // A single press (buttonmap.js singlePressAct): pause (already done at its down),
-                // resume, or, nothing speaking or paused, the reply on top of the page's screen
-                // from its start (none recorded: the thud).
-                let top = run.speech == .none && ctx.topReady
-                onRunEnd?(key, n, run.speech == .none && !top)
-                return run.speech == .paused ? [.resumeSpeaking] : top ? [.playTop] : []
+                // resume, or, nothing speaking or paused, the latest message from its start
+                // (ButtonLink latestToSay; none: the thud). Since 2026-12-03 another app's media
+                // playing comes before the latest message: it pauses (SingleTap, loop L-114).
+                // Since 2026-12-12 every press pauses another app's media at its first down: when that
+                // paused it, the single press is that pause (SingleTap's step 3, already done).
+                let act = ctx.pauseOthers && ctx.othersPausedAtDown && run.speech == .none ? .pauseOtherMedia
+                    : SingleTap.decide(speech: run.speech, otherMedia: ctx.otherMedia, pauseOthersOn: ctx.pauseOthers, latestReady: ctx.topReady)
+                onRunEnd?(key, n, act == .nothing)
+                switch act {
+                case .resume: return [.resumeSpeaking]
+                case .pauseOtherMedia: return [.pauseOtherMedia] // the host knows whether the down's pause took it
+                case .playLatest: return [.playTop]
+                case .keepPaused, .nothing: return []
+                }
             }
             onRunEnd?(key, n, false)
-            // A double press while an agent speaks goes to the next message; paused counts as not
-            // speaking. A reply playing at the
+            // The owner, 2026-11-26: [the owner's words, omitted]
+            // , and "Paused should count as not speaking." A reply playing at the
             // run's first down (this app's own speech or the page's, NowPlaying), the setting on:
             // Next message, whatever the double press is set to (buttonmap.js talkPressAction).
             // Paused or nothing speaking: what the double press is set to, below.
@@ -731,7 +919,7 @@ final class ButtonRunner {
             // a single press resumes it from the sentence where it stopped.
             let park: [ButtonEffect] = run.speech == .none ? [] : [.parkSpeaking]
             switch PressPick.of(n, slots, ctx) {
-            case .nothing: // Nothing set: a reply paused at the first down goes on (one the user paused stays paused)
+            case .nothing: // Nothing set: a reply paused at the first down goes on (one he paused stays paused)
                 return run.speech == .playing ? [.resumeSpeaking] : []
             case .pin(let i):
                 return i < ctx.pinCount ? park + [.select(i, say: true)] : [.noSuchAgent(n)]
@@ -788,7 +976,7 @@ final class ButtonRunner {
             return ctx.canPick(a) ? [.selectAgent(a, say: true)] : [.cannotPick(a, quiet: ctx.speech != .none)]
         case "playPrev", "playNext":
             if ctx.pageAlive { return [.pageAction(a)] }
-            // A reply speaking: a sentence back or on within it; otherwise the
+            // A reply speaking: a sentence back or on within it (the owner, 2026-11-19); otherwise the
             // lock screen's own back and skip, as before.
             if ctx.speech != .none { return [.sentence(a == "playPrev" ? -1 : 1)] }
             return [.transport(a == "playPrev" ? "previous" : "next")]
@@ -873,7 +1061,7 @@ final class ButtonLinkEngine: BLETransportDelegate {
     /// Presses the app sounded at the down (it handled them): their up sounds here too. A press
     /// handed to the page is sounded by the page.
     private var sounded: Set<String> = []
-    /// One button at a time (a Pryme button): holding talk and pressing Left, the device
+    /// One button at a time (his Pryme, 2026-11-12): holding talk and pressing Left, the device
     /// reports Left without the talk bit, so "talk up" comes with "Left down" in one notification.
     /// That up is not a release: talk key -> the side key it was. When the side key goes up the
     /// talk ends there (late); a talk down the device reports right after starts nothing.
@@ -891,7 +1079,7 @@ final class ButtonLinkEngine: BLETransportDelegate {
     private var lastTalkUp: (key: String, t: Double)?
     private var absorbed: [String: String] = [:]
 
-    /// A button's label in its profile ("Left", "Right" on a Pryme).
+    /// A button's label in its profile ("Left", "Right" on his Pryme).
     private func label(_ id: String, _ key: String) -> String? { profile(id)?.buttons.first { $0.key == key }?.label }
 
     struct Learn {
@@ -921,6 +1109,7 @@ final class ButtonLinkEngine: BLETransportDelegate {
         self.store = ButtonStore(prefs: prefs)
         setGap(((store.mapState["map"] as? [String: Any])?["gapMs"] as? NSNumber)?.doubleValue)
         setHoldBack((store.mapState["holdBackSec"] as? NSNumber)?.doubleValue)
+        runner.slipMs = HoldSlip.windowMs(sec: (store.mapState["slipWindowSec"] as? NSNumber)?.doubleValue)
         // A single press of a talk button does nothing: heard as the thud when its run ends.
         runner.onRunEnd = { [weak self] k, n, thud in
             guard thud, n == 1, let self, let bar = k.firstIndex(of: "|") else { return }
@@ -969,9 +1158,9 @@ final class ButtonLinkEngine: BLETransportDelegate {
         links[id] = l
     }
 
-    // MARK: the owner's choices (the page, after a tap)
+    // MARK: the owner's choices (the page, after his tap)
 
-    /// "Use as my button": blocked devices never; otherwise the user's Allow on the phone first.
+    /// [the owner's words, omitted]: blocked devices never; otherwise his Allow on the phone first.
     func use(id: String, name: String?, done: @escaping (Result<[String: Any], BLEFail>) -> Void) {
         let adv = labKnown(id)
         let n = String((name.flatMap { $0.isEmpty ? nil : $0 } ?? adv?.displayName ?? "").prefix(40))
@@ -1013,7 +1202,7 @@ final class ButtonLinkEngine: BLETransportDelegate {
         return true
     }
 
-    /// "Find my button": a short scan (only when the lab is not scanning already). Devices
+    /// His "Find my button": a short scan (only when the lab is not scanning already). Devices
     /// that look like buttons are suggested; none is connected.
     func find(seconds: TimeInterval = 6) {
         if !transport.started { transport.start() }
@@ -1044,6 +1233,7 @@ final class ButtonLinkEngine: BLETransportDelegate {
         store.mapState = m
         setGap(((m["map"] as? [String: Any])?["gapMs"] as? NSNumber)?.doubleValue)
         setHoldBack((m["holdBackSec"] as? NSNumber)?.doubleValue)
+        runner.slipMs = HoldSlip.windowMs(sec: (m["slipWindowSec"] as? NSNumber)?.doubleValue)
     }
 
     /// The page's hold-back window after a talk's release (buttonHoldBackSec, 0 to 4 s).
@@ -1095,13 +1285,14 @@ final class ButtonLinkEngine: BLETransportDelegate {
             "pendant": true,
             // A watch that shows the agent (PineTime): the page sends setWatch; how many are connected.
             "watch": ["supported": true, "connected": watchIds.count],
-            // The page frozen, the app follows the page's rules (parity): what it takes
+            // The page frozen, the app follows the page's rules (2026-11-19 parity): what it takes
             // (feature detection). top: setMap's top reply is said by a single press.
             // chord: Left and Right together are the chord (the cannot-do-that failure away).
             // overTalk: Left sends silently and Right cancels while the talk key is held.
             // holdBack: a talk released away is held holdBackSec for its taps (1 silent, 2+ cancel).
             // parked: a switch sets a speaking reply aside ("parked" events, and the list below).
-            "away": ["top": true, "chord": true, "overTalk": true, "holdBack": true, "parked": true],
+            // pauseOthers (2026-12-03): a single tap with another app's media playing pauses it (SingleTap).
+            "away": ["top": true, "chord": true, "overTalk": true, "holdBack": true, "parked": true, "pauseOthers": true],
             "parked": store.parked.map { ["sid": $0.sid, "turn_id": $0.turn, "index": $0.from, "at": $0.at] as [String: Any] },
         ]
         if let sel = store.selection { s["selection"] = sel }
@@ -1113,7 +1304,7 @@ final class ButtonLinkEngine: BLETransportDelegate {
 
     // MARK: learn a button
 
-    /// The user presses and releases one button `presses` times. key nil: a new button.
+    /// He presses and releases one button `presses` times. key nil: a new button.
     func learnStart(id: String, key: String?, label: String?, presses: Int = 3) -> Result<[String: Any], BLEFail> {
         guard owns(id) else { return .failure(BLEFail(code: "not_allowed", message: "Use it as your button first.")) }
         guard let l = links[id], l.connected, !l.services.isEmpty else { return .failure(BLEFail(code: "not_connected", message: "Not connected yet; wait for it to connect (press its button to wake it).")) }
@@ -1397,7 +1588,7 @@ final class ButtonLinkEngine: BLETransportDelegate {
         let fx = runner.up(k, t: t, ctx: ctx)
         let sideSound = runner.takeSideSound(k)
         if d != nil && isTalk(id, key) { lastTalkUp = (k, t) }
-        // A side key that decided a talk whose up came first: talk may still be held, which the
+        // A side key that decided a talk whose up came first: he may still hold talk, which the
         // device reports as a new down right after; that down starts nothing.
         if let tk = absorbed.removeValue(forKey: k) { reDownUntil[tk] = t + Self.reDownMs }
         if sounded.remove(k) != nil {
@@ -1411,26 +1602,6 @@ final class ButtonLinkEngine: BLETransportDelegate {
     }
 
     private var ctx: ButtonContext { host?.context ?? ButtonContext(pageAlive: false, lockTalkOn: false, lockTalkJoined: false) }
-
-    /// AirPods stem presses (build 18, StemLink in ButtonLink.swift): a down or up of the saved
-    /// button's main talk key, as if the button sent it, so every rule of the button applies (hold
-    /// talks, n quick presses do what buttonmap.js gives them). No button saved: a virtual one with
-    /// the catalogue's defaults. Returns the key used ("device|button"). Main thread.
-    @discardableResult
-    func virtualEvent(down: Bool) -> String {
-        let (id, key) = virtualKey
-        handle(id, ButtonEvent(key: key, down: down), t: now())
-        return "\(id)|\(key)"
-    }
-
-    private var virtualKey: (String, String) {
-        let id = store.devices.first?.id ?? "airpods"
-        let bs = profile(id)?.buttons ?? []
-        return (id, bs.first { $0.main == true }?.key ?? bs.first?.key ?? "talk")
-    }
-
-    /// The key virtualEvent uses is down now (a talk toggled by an AirPods press is still on).
-    var virtualDown: Bool { let (id, key) = virtualKey; return runner.downs["\(id)|\(key)"] != nil }
 
     private func isTalk(_ id: String, _ key: String) -> Bool { slots(id, key).hold.map(ButtonRunner.talkActions.contains) ?? false }
 
@@ -1467,7 +1638,7 @@ final class ButtonLinkEngine: BLETransportDelegate {
     }
 
     /// The page's multi-press gap (Settings), 450 to 800 ms (ButtonTiming.gapMinMs: one link
-    /// step of a Pryme and a margin; a saved 400 rises to it).
+    /// step of his Pryme and a margin; his saved 400 rises to it).
     func setGap(_ ms: Double?) {
         guard let ms, ms.isFinite else { return }
         runner.timing.gapMs = min(800, max(ButtonTiming.gapMinMs, ms))
@@ -1736,7 +1907,7 @@ final class FakeButtonRadio: BLETransport {
 
     // MARK: scripting
 
-    /// A notification, if the device is connected and subscribed to that characteristic.
+    /// A notification, if the device is connected and he subscribed to that characteristic.
     @discardableResult
     func send(_ id: String, _ hex: String, char: String = "FFE1") -> Bool {
         guard connected.contains(id), notifying[id]?.contains(char) == true, let d = BLEDecode.parseHex(hex) else { return false }

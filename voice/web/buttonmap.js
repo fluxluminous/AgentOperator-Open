@@ -1,7 +1,7 @@
 // buttonmap.js: what each button on a Bluetooth push-to-talk button does (iPhone app only).
 //
 // The native ButtonLink module (voice/ios/native/App/App/ButtonLink*.swift, plugin
-// Capacitor.Plugins.ButtonLink) connects to the buttons the owner allowed in the Bluetooth lab, turns
+// Capacitor.Plugins.ButtonLink) connects to the buttons he allowed in the Bluetooth lab, turns
 // their notifications into "down" and "up" per button, and sends them here while the page runs.
 // This file owns the mapping (button -> action), the press versus hold rule, and the Settings
 // section. With the page frozen (phone locked) the app acts by itself on the same map, for the
@@ -15,8 +15,10 @@ import { makeSideKeys, speakingPress, SIDE_HOLD_MS, SIDE_DOWN_GAP_MS } from "./s
 import { deviceGrid, GRID_ID } from "./buttongrid.js";
 import { swapTarget, swapRefusal } from "./recentagents.js";
 import { resultKind, anyTaken } from "./presssound.js";
-import { hasUndoButton, HOLD_BACK_CHOICES } from "./holdback.js";
-import { ButtonGuard, holdIsSilent, SILENT_HOLD_MS, QUIET_AFTER_STUCK_MS } from "./stuckguard.js";
+import { hasUndoButton, HOLD_BACK_CHOICES, SLIP_WINDOW_DEFAULT_SEC } from "./holdback.js";
+import { ButtonGuard, capEnd, STUCK_HOLD_MS, QUIET_AFTER_STUCK_MS } from "./stuckguard.js";
+import { NEXT_URGENT } from "./nexturgent.js";
+import { AGENT_STEP } from "./agentstep.js";
 
 /** The talk button after you let go, in plain words (Settings). */
 export const AFTER_RULE = "After you let go of talk: do nothing and it sends. One quick tap right after: it sends silently (the reply waits, a soft \"shh\"). Two quick taps: it is cancelled, nothing sent. Hold again right away: it is the same message, you talk on and it all goes when you let go (a slipped finger never splits it). A tap a moment later is a normal tap.";
@@ -33,10 +35,10 @@ export const BUTTONS_LABEL = "Bluetooth buttons";
  *  (ButtonLinkCore.swift ButtonRunner, the same rule); the page then gets "action" events. */
 export const MIN_TALK_MS = 600;
 export const HOLD_MS = 600;
-/** Why 600 and not 350 (measured on a Pryme BT-PTT-Z-SMART): the button's notifications reach
+/** Why 600 and not 350 (2026-11-12, his Pryme BT-PTT-Z-SMART): the button's notifications reach
  *  the phone only on a 390 ms grid (its Bluetooth link's rhythm), so a quick press measures
  *  either 0 ms (down and up in one delivery) or 390 ms (across one), never its real length; a
- *  real hold measures a multiple of 390. Every press and gap in the log was 0, 390 or 780 ms.
+ *  real hold measures a multiple of 390. Every press and gap in his log was 0, 390 or 780 ms.
  *  At 350 a quick press read as a 0.39 s talk. The line now sits between one step and two. The
  *  recording still starts at the down, so a talk loses nothing. Native: ButtonTiming.minTalkMs. */
 export const LINK_STEP_MS = 390;
@@ -45,7 +47,7 @@ export const LINK_STEP_MS = 390;
 export const GHOST_MS = 100;
 /** After that button's release, a talk "down" this soon is the device again, not a new talk. */
 export const REDOWN_MS = 450;
-/** Left and Right together (on a Pryme: both downs 0 to 2 ms apart, then the
+/** Left and Right together (his Pryme, 2026-11-19 8:22 PM: both downs 0 to 2 ms apart, then the
  *  first key's bit drops about 40 ms later while both are held, the release debounce): a chord,
  *  hands-free on or off; neither key's own gesture runs, nor the first key's phantom up. 80 ms:
  *  twice that 40 ms debounce, far under the link's 390 ms step (a press 390 ms later is a press
@@ -59,7 +61,7 @@ export const LISTENING_RENEW_MS = 20_000;
 /** Multi-press on a talk button (decided natively, ButtonLinkPure.swift PressGrammar): hold =
  *  talk; one press = nothing; n presses (each next down within the gap of the last release)
  *  = pinned agent n - 1; n presses then a hold = that agent, and talk to it. */
-// At least one link step and a margin (450): a fast double press on the owner's Pryme measures a 390 ms
+// At least one link step and a margin (450): a fast double press on his Pryme measures a 390 ms
 // gap, which a 300 or 400 ms setting would split into two single presses.
 export const GAP_MS = 450;
 export const GAP_MIN_MS = 450;
@@ -116,7 +118,7 @@ export function normalizeMap(m) {
 
 const okFor = (a, slot) => Boolean(a && ACTIONS[a] && ACTIONS[a].slots.includes(slot));
 
-// Press count defaults, version 2: a double press picks pinned agent 1, a
+// Press count defaults, version 2 (the owner, 2026-11-19): a double press picks pinned agent 1, a
 // triple pinned agent 2, and so on (buttonactions.js CATALOGUE.defaults.presses, the one place to
 // change them). Version 1 (before): a double press swapped to the previous agent. A count left at
 // its default is not stored (cleanPresses), so a map saved under version 1 says nothing about its
@@ -134,7 +136,7 @@ export function pressDefaultsMap(raw) {
   if (!raw || typeof raw !== "object") return { map: { ...normalizeMap(null), pv: PRESS_DEFAULTS_V }, migrated: false };
   if (raw.pv === PRESS_DEFAULTS_V) return { map: normalizeMap(raw), migrated: false };
   // Written out on the raw map, before cleanPresses drops what equals the new defaults (a
-  // "2": "pin1" the owner chose under version 1 is the new default now, and stays pin1).
+  // "2": "pin1" he chose under version 1 is the new default now, and stays pin1).
   const r = JSON.parse(JSON.stringify(raw));
   for (const d of Object.values(r.devices || {})) {
     for (const b of Object.values(d?.buttons || {})) {
@@ -162,6 +164,13 @@ export function cleanPresses(p, role = "talk") {
   if (!p || typeof p !== "object" || Array.isArray(p)) return null;
   const out = {};
   for (const [k, v] of Object.entries(p)) {
+    if (k === "1") {
+      // A talk button's single press, set in Settings (B-022): kept as chosen, Nothing (null)
+      // included; SINGLE_DEFAULT (the built-in pause, resume or play the latest) is not stored.
+      const val = v === "" || v === "none" || v === undefined ? null : v;
+      if (role === "talk" && val !== SINGLE_DEFAULT && okPress(val)) out[k] = val;
+      continue;
+    }
     const n = Number(k);
     if (!Number.isInteger(n) || n < 2 || n > MAX_PRESSES || String(n) !== k) continue;
     const val = v === "" || v === "none" || v === undefined ? null : v;
@@ -178,6 +187,18 @@ export function assignPress(map, deviceId, key, n, action) {
   const d = (m.devices[deviceId] ||= { name: "", buttons: {} });
   const b = (d.buttons[key] ||= { press: null, hold: null });
   const v = action === "" || action === "none" || action === undefined ? null : action;
+  if (n === 1 && pressRole(b.hold) === "talk") {
+    // The talk button's single press (B-022, Dec 5: "Sure, might as well make single press be
+    // configurable."): SINGLE_DEFAULT puts the built-in rule back.
+    const rest = { ...(b.presses || {}) };
+    if (v === SINGLE_DEFAULT) delete rest["1"];
+    else if (okPress(v)) rest["1"] = v;
+    else return m;
+    const presses = cleanPresses(rest, "talk");
+    if (presses) b.presses = presses;
+    else delete b.presses;
+    return m;
+  }
   if (!Number.isInteger(n) || n < 2 || n > MAX_PRESSES || !okPress(v)) return m;
   const presses = cleanPresses({ ...(b.presses || {}), [String(n)]: v }, pressRole(b.hold));
   if (presses) b.presses = presses;
@@ -250,25 +271,55 @@ export function refusalWords(a, env = {}) {
   return "Nobody to switch to.";
 }
 
-/** One press: a talk button's single press, and a tap on the mic button (app.js
- *  micTap; tapping the mic no longer turns it off, since mute does that, and the mic tap
- *  matches the Bluetooth single press). The reply speaking pauses,
- *  a paused one resumes where it stopped, otherwise nothing (the soft thud). speech: the reply
+/** One press: a talk button's single press, and since 2026-11-19 a tap on the mic button (app.js
+ *  micTap; the owner: [the owner's words, omitted]
+ , and the mic tap matches the Bluetooth single press). The reply speaking pauses,
+ *  a paused one resumes where it stopped; "nothing" here means neither, and the caller then plays
+ *  the latest message (app.js playLatest, 2026-11-30), the soft thud only with no reply. speech: the reply
  *  at the press, "playing" | "paused" | "none". One rule for both inputs, so they cannot drift. */
 export function singlePressAct(speech) {
   return speech === "playing" ? "pause" : speech === "paused" ? "resume" : "nothing";
 }
 
-/** What n quick presses of a talk button (or taps of the mic button) do now. A double
- *  press while an agent is speaking goes to the next message; paused counts as not speaking.
- *  With next on (the device setting
- *  doublePressNext, on by default) and a reply audibly playing at the run's first press (speech
+/** The talk button's single press is his to set (B-022; the owner, Dec 5, 4:25 PM: [the owner's words, omitted]
+ ); only press and hold stays fixed. Unset (the
+ *  default) it is the rule above (singlePressAct, then the latest message); set, it is the action
+ *  stored as presses["1"] (an id, "agent:<sid>", or null for Nothing), run like any press count
+ *  (runPress). The screen's mic tap follows the same choice. SINGLE_DEFAULT is the picker's value
+ *  for "back to the built-in rule" (never stored). */
+export const SINGLE_DEFAULT = "default";
+export const SINGLE_DEFAULT_LABEL = "Pause, resume or play the latest";
+export function singleSet(presses) {
+  return Boolean(presses) && typeof presses === "object" && Object.hasOwn(presses, "1");
+}
+
+/** What n quick presses of a talk button (or taps of the mic button) do now. The owner, 2026-11-26:
+ *  "if you double press while an agent is speaking, it goes to the next message", and in the
+ *  afternoon: "Paused should count as not speaking." With next on (the device setting
+ *  doublePressNext, off by default since 2026-12-06: DOUBLE_PRESS_NEXT_DEFAULT) and a reply audibly playing at the run's first press (speech
  *  "playing"), a double press is Next message (msgNext), whatever the double press is set to.
  *  Paused, nothing speaking, the setting off, and every other count: what that count is set to
  *  (pressFor). The app does the same with the page frozen (ButtonLinkCore.swift, the run's end). */
-export function talkPressAction(presses, n, speech, { next = true } = {}) {
+// Off by default (the owner, Nov 30: [the owner's words, omitted]
+// ; Dec 3: "double taps on the button fast
+// forward instead of just go straight to the agent or the pinned agent"). A device that turned
+// it on keeps it. The bridge (settings.py) and the page's ctx say the same; the iPhone app's own
+// copy (ButtonLinkCore.swift) follows what the page sends.
+export const DOUBLE_PRESS_NEXT_DEFAULT = false;
+
+export function talkPressAction(presses, n, speech, { next = true, rapid = false } = {}) {
+  // Lightning round on (the owner, Dec 5, 11:15 PM: [the owner's words, omitted]
+  // ): the double press is the round's skip, whatever it is set
+  // to. The triple press leaves the round (Dec 10, about 9:30 AM: [the owner's words, omitted]
+  // ; from Dec 5 until then it was the round's back). With the mode off his
+  // own settings apply unchanged.
+  if (rapid && n === 2) return RAPID_NEXT;
+  if (rapid && n === 3) return RAPID_EXIT;
   return n === 2 && next && speech === "playing" ? "msgNext" : pressFor(presses, n);
 }
+/** The press-count overrides while Lightning round is on (not actions he can map). */
+export const RAPID_NEXT = "rapidNext";
+export const RAPID_EXIT = "rapidExit";
 
 /** Defaults for a device, modelled on the mic button's swipes: the main button's hold talks
  *  (release sends, the reply is spoken); the second button's press cancels the dictation (as
@@ -279,13 +330,13 @@ export function defaultButtons(buttons = []) {
   return defaultSlots(buttons);
 }
 
-/** Every device the app knows gets an entry; known entries keep the user's choices, new buttons
- *  (one just learned) get the default. Returns a new map. */
-/** The side buttons' defaults changed (the talk button's taps after release now cancel and
- *  send silently, so the side buttons go back or forward instead):
+/** Every device the app knows gets an entry; known entries keep his choices, new buttons
+ *  (one he just learned) get the default. Returns a new map. */
+/** The side buttons' defaults changed (the owner, 2026-11-12: the talk button's taps after release
+ *  now cancel and send silently, so "these buttons be selectable ... going back or forward"):
  *  second button Cancel -> Go back, third Send silently -> Skip forward. A device whose two side
- *  buttons still hold exactly the old defaults (never changed) moves to the new ones;
- *  any change of the user's stays. Pure: returns { map, moved: [keys] }. */
+ *  buttons still hold exactly the old defaults (he never changed them) moves to the new ones;
+ *  any change of his stays. Pure: returns { map, moved: [keys] }. */
 export const DEFAULTS_KEY = "fleetvoice.buttonDefaultsV";
 export const DEFAULTS_V = "2";
 export function migrateSideDefaults(map, devices = []) {
@@ -309,9 +360,9 @@ export function migrateSideDefaults(map, devices = []) {
   return { map: m, moved };
 }
 
-/** The side buttons' holds: hold Left = slower, hold Right = faster while a
+/** The side buttons' holds (the owner, 2026-11-19): hold Left = slower, hold Right = faster while a
  *  reply speaks (sidekeys.js). A side button whose hold was never set (Nothing) gets it; a hold
- *  the user chose stays, and so does every press. The same two buttons as migrateSideDefaults (the
+ *  he chose stays, and so does every press. The same two buttons as migrateSideDefaults (the
  *  first two that are not the main one). Pure: returns { map, moved: [keys] }. */
 export const DEFAULTS_V3 = "3";
 export function migrateSideHolds(map, devices = []) {
@@ -372,7 +423,7 @@ export function assign(map, deviceId, key, slot, action) {
   return m;
 }
 
-/** The session a talk goes to: on screen, the operator, or the one the owner last spoke to. Falls
+/** The session a talk goes to: on screen, the operator, or the one he last spoke to. Falls
  *  back to the session on screen; null with nothing on screen. */
 export function resolveTarget(target, { activeId = null, sessions = [], lastSentTo = null, isOperator = () => false } = {}) {
   if (target === "operator") {
@@ -466,7 +517,7 @@ export class PressTracker {
  * MIN_TALK_MS (600) or longer; presses chain while each next down comes within gapMs of the
  * last release; every down counts, also one whose up came in the same delivery (0 ms).
  * The page runs it only for a shell whose own grammar predates that timing (status().multipress
- * without grammar 2, build 2611120258): there the app read quick presses as noise (0 ms,
+ * without grammar 2, build 2611120258): there the app read his quick presses as noise (0 ms,
  * under its 20 ms) or holds (390 ms, over its 350 ms), so no double press ever selected.
  * Events: { pressDown, prior } { shortUp, count } { hold, prior } { holdEnd, prior, ms } { presses: n }.
  */
@@ -561,13 +612,13 @@ export function grammarLines(agents = [], { next = true } = {}) {
   const lines = agents.slice(0, 9).map((a, i) => `Pinned agent ${i + 1}: ${a.name || "?"}`);
   const dbl = next ? " While an agent is speaking (not paused), a double press goes to the next message instead (the switch below)." : "";
   return {
-    rule: `Hold: talk. One press: pause the agent speaking, or resume it; otherwise nothing. More presses: as set above (unless you change them, a double press picks pinned agent 1, a triple press picks pinned agent 2, and so on).${dbl} Presses then a hold: pick that agent and talk to it. A switch says the agent's name.`,
+    rule: `Hold: talk. One press: unless you change it (Single above), pause the agent speaking, or resume it, otherwise play the latest message. More presses: as set above (unless you change them, a double press picks pinned agent 1, a triple press picks pinned agent 2, and so on).${dbl} In Lightning round a double press goes to its next agent and a triple press leaves the round. Presses then a hold: pick that agent and talk to it. A switch says the agent's name.`,
     pins: lines.length ? lines : ["No pinned agents yet: pin some in the sessions list (Pin to top)."],
   };
 }
 
-/** A button's name in Settings. The Pryme's two small buttons are Left and Right
- *  (confirmed on a device: left 0x10, right 0x08); a shell before that names
+/** A button's name in Settings. The Pryme's two small buttons are Left and Right, as he calls
+ *  them (confirmed on his device 2026-11-12: left 0x10, right 0x08); a shell before that names
  *  them Channel up and Channel down. */
 export function buttonLabel(b) {
   const old = { "Channel up": "Left", "Channel down": "Right" };
@@ -582,7 +633,7 @@ export function deviceLine(d) {
 }
 
 /** What needs the app open or the lock screen switch, for the hint under the section ("" when
- *  everything the owner chose works with the phone locked). */
+ *  everything he chose works with the phone locked). */
 export function lockedNote(map) {
   const used = new Set();
   for (const d of Object.values(normalizeMap(map).devices)) for (const b of Object.values(d.buttons)) [b.press, b.hold].forEach((a) => a && used.add(a));
@@ -611,7 +662,11 @@ export function pickerNote(action) {
  * actions.pauseSpeech() / resumeSpeech(): the transport's own pause and resume (the single tap);
  * pressSounds() / setPressSounds(on): the setting (Settings shows it in this section).
  * doublePressNext() / setDoublePressNext(on): while a reply speaks, a double press is the next
- * message (talkPressAction; Settings shows it with the press counts; on unless set off).
+ * message (talkPressAction; Settings shows it with the press counts; off unless set on).
+ * pauseOtherMedia() / setPauseOtherMedia(on): away from the app, a single tap with another app's
+ * media playing pauses it (the app's SingleTap; on unless set off).
+ * topReply() / topSid(): the latest message a single press away says, and the session that word
+ * is about (sent with no top too).
  * Returns null without the plugin.
  */
 export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.ButtonLink, { now = () => Date.now(), timer = setTimeout } = {}) {
@@ -630,19 +685,22 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
   // build): it gets the real pins, the recent agents and the named ones. Without it the app
   // counts against one resolved list (pressPlan), sent as its pins.
   let planShell = false;
+  // The app pauses another app's media on a single tap away (status().away.pauseOthers): only
+  // then is its switch shown (an older app would ignore it).
+  let pausesOthers = false;
   // A run of presses the page decided itself (awake): the app's own pick for the same run,
   // which follows at once, is not applied (ms of the decision; 0: none).
   let decided = 0;
   const grammars = new Map(); // key -> { g: PressGrammar, gen, dev } (the page's own count)
   let preview = null; // { key, sid }: a down after n presses talks to pinned agent n - 1
   let pagePick = null; // { sid, at }: the page's own last pick (an old shell's same pick is not applied twice)
-  // The single tap rule on a talk button: one press pauses a reply being
+  // The single tap rule (the owner, 2026-11-12) on a talk button: one press pauses a reply being
   // spoken, resumes a paused one, and otherwise does nothing (an accidental bump triggers
   // nothing). The run's first down pauses at once (no wait for the gap, no stutter: nothing is
   // ever un-paused mid-gesture); the run's end decides: one press keeps the pause or resumes,
   // two or more stop the reply (an agent is picked), a hold stops it as talking starts. A double
   // press while a reply is playing (not paused) goes to the next message instead, the switch on
-  // (talkPressAction): no stop first, the next one plays.
+  // (talkPressAction, 2026-11-26): no stop first, the next one plays.
   const runs = new Map(); // key -> { speech: "playing" | "paused" | "none", stopped }
   // After a talk's release (holdback.js): taps of the talk button starting inside the hold-back
   // window decide that message: one tap sends it silently, two cancel it. A hold as the first
@@ -680,8 +738,9 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
   let pinsSent = "";
   const PICK_KEY = "fleetvoice.buttonPickAt";
   const tracker = new PressTracker();
-  // A failing button (stuckguard.js): a silent stuck hold is ended and the button ignored until
-  // its release, its multi-presses off for a while after. Per device and key.
+  // A failing button (stuckguard.js): a hold still down at the stuck hold cap (30 minutes by
+  // default; never on silence) is ended and the button ignored until its release; a silent one's
+  // multi-presses stay off for a while after. Per device and key.
   const guard = new ButtonGuard();
   const stuckSaid = new Set(); // "device|key": the on-screen line said once
   let lastGuardKey = null; // { sk, at }: the button that moved last (the app's picks carry no key)
@@ -696,7 +755,7 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
     gapMs: () => map.gapMs,
     holdMs: SIDE_HOLD_MS, // 1000, not the talk key's 600: the ring's taps can read 821 ms (sidekeys.js)
     downGapMs: SIDE_DOWN_GAP_MS,
-    act: (dev, key, a, o) => run([{ do: "run", action: a, ...(o.hold ? { hold: true, step: o.step } : {}) }], dev, key)[0]?.r,
+    act: (dev, key, a, o) => run([{ do: "run", action: a, n: o.presses, ...(o.hold ? { hold: true, step: o.step } : {}) }], dev, key)[0]?.r,
     kind: (r) => resultKind(r),
     sounds: ctx.sounds,
     log: (ev, d) => log(ev, d),
@@ -750,18 +809,23 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
         if (a?.sid) agents[role] = { sid: a.sid, name: String(a.name || ""), voice: a.voice || "", speed: a.speed ?? 1 };
       } catch {}
     }
-    // top: the reply topmost on screen when the page was last visible (app.js recordTopReply), for
-    // a single press away with nothing speaking (the app says it; an older app ignores it).
-    let top;
+    // top: the session's latest message as a press here would play it (app.js recordTopReply;
+    // until 2026-11-30 the reply topmost on screen), for a single press away with nothing
+    // speaking or paused (the app says it; an older app ignores it).
+    // topSid (2026-12-03): the session that word is about, also with no top (nothing newer than
+    // his last message there): the app stamps it, so a reply it heard away before this word is
+    // not "the latest" any more (ButtonLinkCore ReplyRecord.latest; an older app ignores it).
+    let top, topSid;
     try {
       top = ctx.topReply?.() || undefined;
+      topSid = ctx.topSid?.() || top?.sid || undefined;
     } catch {}
     const clear = clearParked;
     clearParked = false;
     // listening: words are being taken (a "Hey" message...): a single press away from the page
     // only cancels it, no play (the app's ButtonRunner; an older app ignores it).
     listeningSent = { on: listeningNow(), at: now() };
-    P.setMap?.({ map: appMap(), talkTo: { mode: map.target, sid: sid || "", name: sid ? ctx.nameOf?.(sid) || "" : "" }, agents, pressSounds: soundsOn(), doublePressNext: nextOn(), holdBackSec: holdBackSecNow(), listening: listeningSent.on, ...(top ? { top } : {}), ...(clear ? { clearParked: true } : {}) }).catch?.(() => {});
+    P.setMap?.({ map: appMap(), talkTo: { mode: map.target, sid: sid || "", name: sid ? ctx.nameOf?.(sid) || "" : "" }, agents, pressSounds: soundsOn(), doublePressNext: nextOn(), pauseOtherMedia: othersOn(), holdBackSec: holdBackSecNow(), slipWindowSec: slipSecNow(), listening: listeningSent.on, ...(top ? { top } : {}), ...(topSid ? { topSid } : {}), ...(clear ? { clearParked: true } : {}) }).catch?.(() => {});
   }
   let listeningSent = { on: false, at: 0 };
   /** The page's listening changed (app.js renderMic): the app's copy follows; while on, renewed
@@ -819,8 +883,8 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
     }
     return null;
   }
-  /** The talk button whose press counts the mic button's taps share (one map, two
-   *  inputs): the first one connected, else the first one in the map; null: none (defaults). */
+  /** The talk button whose press counts the mic button's taps share (2026-11-19: "One map, two
+   *  inputs"): the first one connected, else the first one in the map; null: none (defaults). */
   function talkSlots() {
     for (const d of devices) for (const b of d.buttons || []) {
       const s = slots(d.id, b.key);
@@ -909,7 +973,9 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
         else if (e.do === "run" && e.action === "swap") r = pickAction("swap");
         else if (e.do === "run" && ACTIONS[e.action]) {
           log("button-action", { key, action: e.action, fromApp: e.fromApp || undefined });
-          r = ctx.actions[e.action]?.({ fromApp: Boolean(e.fromApp), to: target(), ...(e.hold ? { hold: true, step: e.step } : {}) });
+          // trigger: which device and press ran it (logged by actions that say so, e.g. nextUrgent).
+          const press = e.hold ? "hold" : e.n > 1 ? `x${e.n}` : e.fromApp ? "app" : "single";
+          r = ctx.actions[e.action]?.({ fromApp: Boolean(e.fromApp), to: target(), trigger: { device: dev || null, key, press }, ...(e.hold ? { hold: true, step: e.step } : {}) });
           r?.catch?.((err) => log("button-error", { key, err: String(err?.message || err).slice(0, 120) }));
         }
         out.push({ e, r });
@@ -934,7 +1000,7 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
 
   /** An agent-picking action (a press count, or Swap on any button), with the page awake: the
    *  agent it resolves to now becomes the target, its name said (actions.select). Nobody to go
-   *  to: nothing changes, and the owner hears why (actions.refuse; quiet: a reply was speaking, which
+   *  to: nothing changes, and he hears why (actions.refuse; quiet: a reply was speaking, which
    *  goes on, so the words are only shown). "" when nothing happened (the release thud). */
   function pickAction(a, { speech = "none" } = {}) {
     const env = pickEnv();
@@ -957,17 +1023,54 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
   /** n quick presses of a talk button ended, the page awake: what that count is set to.
    *  presses: the counts to use (the mic button's taps use the talk button's, talkSlots). */
   function runPress(dev, key, n, speech, presses = slots(dev, key).presses) {
-    const a = talkPressAction(presses, n, speech, { next: nextOn() }); // a double press while a reply plays: the next message
-    log("button-presses", { key, n, action: a || "none", ...(a !== pressFor(presses, n) ? { speaking: true } : {}) });
+    const rapid = Boolean(ctx.rapidOn?.());
+    const a = talkPressAction(presses, n, speech, { next: nextOn(), rapid }); // a double press while a reply plays: the next message
+    const round = a === RAPID_NEXT || a === RAPID_EXIT;
+    log("button-presses", { key, n, action: a || "none", ...(round ? { rapid: true } : a !== pressFor(presses, n) ? { speaking: true } : {}),
+      ...(!round && n === 2 && speech === "playing" ? { nextSwitch: nextOn() } : {}) }); // off: a double press over speech does its set action
+    if (a === RAPID_EXIT) {
+      // The round off, as the bolt (its sound: app.js rapidSet); a reply the run's first down
+      // paused goes on after that sound (actions.rapidExit). Already off: the nothing sound.
+      const went = ctx.actions.rapidExit?.({ speech });
+      if (!went) {
+        if (speech === "playing") ctx.actions.resumeSpeech?.();
+        ctx.sounds?.nothing?.("lightning round: already off");
+      }
+      return went ? "rapid" : "";
+    }
+    if (round) {
+      // The round's skip (as the amber Next and the right-edge swipe). Nobody to go to: the press's
+      // nothing-happened sound; a reply the run's first down paused goes on. Next with nobody to go
+      // to is the round's end: its own sound when one is chosen (roundend.js, H-046).
+      const went = ctx.actions.rapidNext?.();
+      if (!went) {
+        if (speech === "playing") ctx.actions.resumeSpeech?.();
+        if (!ctx.actions.roundEnd?.("button-presses")) ctx.sounds?.nothing?.("lightning round: nobody else waiting");
+      }
+      return went ? "rapid" : "";
+    }
     if (!a) {
       if (speech === "playing") ctx.actions.resumeSpeech?.(); // Nothing: the reply paused at the first down goes on
       else ctx.sounds?.nothing?.("presses: nothing set");
       return "";
     }
     if (picksAgent(a)) return pickAction(a, { speech });
-    if (speech !== "none" && !["playPrev", "playNext", "msgPrev", "msgNext"].includes(a)) ctx.actions.stop?.();
-    const out = run([{ do: "run", action: a }], dev, key);
-    if (a === "msgNext" && speech === "playing") {
+    // Next most urgent agent (nexturgent.js), Next and Previous agent (agentstep.js): their switch
+    // ends or parks the reply itself; nobody to go to, it goes on.
+    const switches = a === NEXT_URGENT || AGENT_STEP.has(a);
+    if (speech !== "none" && !switches && !["playPrev", "playNext", "msgPrev", "msgNext"].includes(a)) ctx.actions.stop?.();
+    const out = run([{ do: "run", action: a, n }], dev, key);
+    if (switches) {
+      const r = out[0]?.r;
+      const back = (v) => {
+        const k = resultKind(v);
+        if (k === "release") return;
+        if (speech === "playing") ctx.actions.resumeSpeech?.(); // as the round's next: a reply the press paused goes on
+        if (k === "nothing") ctx.sounds?.nothing?.(a === NEXT_URGENT ? "next urgent: nobody waiting" : "agent step: nobody there"); // "end": the round's end sound played already
+      };
+      if (r && typeof r.then === "function") r.then(back, () => {});
+      else back(r);
+    } else if (a === "msgNext" && speech === "playing") {
       // No next message (msgNext answers ""): the reply this run's first down paused goes on, as
       // it was before the presses. A next one plays on its own (the play bar's Next).
       const r = out[0]?.r;
@@ -992,6 +1095,14 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
       return 0.5;
     }
   }
+  /** A long talk's slip window (holdback.js slipWindowSec, hidden setting): the app's copy. */
+  function slipSecNow() {
+    try {
+      return Number(ctx.slipWindowSec?.() ?? SLIP_WINDOW_DEFAULT_SEC);
+    } catch {
+      return SLIP_WINDOW_DEFAULT_SEC;
+    }
+  }
   function soundsOn() {
     try {
       return ctx.pressSounds ? Boolean(ctx.pressSounds()) : true;
@@ -999,10 +1110,18 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
       return true;
     }
   }
-  /** The switch: while a reply plays, a double press is the next message (on unless set off). */
+  /** The switch: while a reply plays, a double press is the next message (off unless set on). */
   function nextOn() {
     try {
-      return ctx.doublePressNext ? ctx.doublePressNext() !== false : true;
+      return ctx.doublePressNext ? ctx.doublePressNext() === true : DOUBLE_PRESS_NEXT_DEFAULT;
+    } catch {
+      return DOUBLE_PRESS_NEXT_DEFAULT;
+    }
+  }
+  /** The switch: away from the app, a single tap pauses another app's music or video (on unless set off). */
+  function othersOn() {
+    try {
+      return ctx.pauseOtherMedia ? ctx.pauseOtherMedia() !== false : true;
     } catch {
       return true;
     }
@@ -1042,7 +1161,7 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
   }
   /** Held past the press line: talking starts. A reply that was playing at the run's first down
    *  pauses for the talk and comes back if nothing is said (actions.talkOver, talkpause.js); one
-   *  the owner had paused before stops. Without talkOver (older pages): it stops, as before. */
+   *  he had paused before stops. Without talkOver (older pages): it stops, as before. */
   function runHeld(key) {
     const r = runs.get(key);
     if (!r || r.stopped) return;
@@ -1058,18 +1177,25 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
     runs.delete(key);
     if (n === 1 && r.listening) {
       // It ended the listening (talk-cancel at its release): only that. No play, no resume
-      // (after "Hey X", a press to cancel only cancels and never triggers a play).
+      // (the owner, 2026-11-22: [the owner's words, omitted]
+      // ).
       log("button-tap", { act: "cancel" });
+    } else if (n === 1 && singleSet(slots(dev, key).presses)) {
+      // His own single press (B-022): run as a press count; a reply the first down paused goes on
+      // with Nothing set (runPress).
+      decided = now();
+      log("button-tap", { act: "set", action: slots(dev, key).presses["1"] || "none" });
+      runPress(dev, key, 1, r.speech);
     } else if (n === 1) {
       const act = singlePressAct(r.speech); // the pause itself came at the run's first down (runStart)
       log("button-tap", { act });
       if (act === "resume") ctx.actions.resumeSpeech?.();
-      else if (act === "nothing" && !ctx.actions.playTop?.()) ctx.sounds?.nothing("single press"); // nothing speaking: the topmost reply on screen (app.js playTopVisible), else the thud
+      else if (act === "nothing" && !ctx.actions.playTop?.()) ctx.sounds?.nothing("single press"); // nothing speaking or paused: the latest message (app.js playLatest), else the thud
     } else if (n > 1 && multiOff(dev, key)) {
       // The button was just stuck (stuckguard.js): its multi-press runs nothing. A reply the run's
       // first down paused goes on, as with Nothing set; the app's own pick for it is not applied.
       decided = now();
-      log("button-guard", { guard: "silent-hold", key, act: "presses ignored", n });
+      log("button-guard", { guard: "stuck-hold", key, act: "presses ignored", n });
       if (r.speech === "playing" && !r.listening) ctx.actions.resumeSpeech?.();
     } else if (n > 1) {
       decided = now();
@@ -1117,18 +1243,18 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
 
   /** A button's down or up from the app. Each one is heard at once (presssound.js): the press
    *  sound at the down, at the up the release sound, or the soft thud when nothing came of it. */
-  // ---- one button at a time (the Pryme) ----
+  // ---- one button at a time (his Pryme, 2026-11-12, 1:05 PM) ----
   // Holding talk and pressing Left, the device reports Left without the talk bit: "talk up" comes
   // with "Left down", in the same delivery (the page sees Left down, then talk up 40 ms later,
   // the app's release debounce). That up is not a release: the talk stays live and Left acts on
   // it. When Left goes up the talk ends there (late); a talk down the device reports right after
-  // (talk is still held) starts nothing.
+  // (he is still holding) starts nothing.
   let lastSide = null; // { dev, key, t }: the last down of a button that does not talk
   const chordKeys = new Map(); // side key -> device: down in a chord (CHORD_MS), its ups do nothing
   const pendingUps = new Map(); // side key -> timer: a release waiting out the chord window
   let lastTalkUp = null; // { dev, key, t }: the last talk key release taken as one
   const absorbed = new Map(); // side key -> talk key: it decided a talk whose up came first
-  /** "left" | "right" | null: which side key this is (buttonLabel: Left and Right on the owner's Pryme). */
+  /** "left" | "right" | null: which side key this is (buttonLabel: Left and Right on his Pryme). */
   const sideRole = (dev, key) => {
     const b = devices.find((d) => d.id === dev)?.buttons?.find((x) => x.key === key);
     const l = (b ? buttonLabel(b) : "").toLowerCase();
@@ -1148,6 +1274,58 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
     }
   };
 
+  // ---- muted: a talk button's hold is the mute button's hold (the owner, 2026-12-07) ----
+  // [the owner's words, omitted]
+  // (ctx.muteHold: mutehold.js down/up). Only a
+  // button whose hold talks (a muted talk press records nothing anyway); side keys keep their
+  // own gestures. The press is the mute hold's alone: no press or release sound, no talk, no
+  // single tap rule, and the app's count or pick for it is not applied (muteSkip).
+  const muteKeys = new Map(); // "dev|key" -> { key, up }: up null while held, else its release time
+  const MUTE_SKIP_MS = 1500; // the app's "presses" and "select" for that run come within this
+  function muteDown(dev, key, b) {
+    const sk = `${dev}|${key}`;
+    const m = muteKeys.get(sk);
+    if (m && m.up == null) return true; // a repeated down: the first one stands
+    if (m && now() - m.up > map.gapMs) muteKeys.delete(sk); // a new run: the app's count for it is its own
+    if (!TALK_ACTIONS.has(b.hold) || tracker.down.has(key) || !ctx.muteHold) return false;
+    let ok = false;
+    try {
+      ok = Boolean(ctx.muteHold.down(sk));
+    } catch {}
+    if (!ok) return false;
+    muteKeys.set(sk, { key, up: null });
+    log("button-mute-hold", { key, act: "down" });
+    return true;
+  }
+  function muteUp(dev, key) {
+    const m = muteKeys.get(`${dev}|${key}`);
+    if (!m || m.up != null) return false;
+    m.up = now();
+    log("button-mute-hold", { key, act: "up" });
+    try {
+      ctx.muteHold.up(`${dev}|${key}`);
+    } catch {}
+    return true;
+  }
+  /** A press of this run was the mute hold's (key: that button; null: any). */
+  function muteSkip(key = null) {
+    const t = now();
+    for (const [sk, m] of [...muteKeys]) {
+      if (m.up != null && t - m.up > MUTE_SKIP_MS) muteKeys.delete(sk);
+      else if (!key || m.key === key) return true;
+    }
+    return false;
+  }
+  function muteLinkLost() {
+    for (const [sk, m] of muteKeys) {
+      if (m.up != null) continue;
+      m.up = now();
+      try {
+        ctx.muteHold.up(sk, { cancel: true });
+      } catch {}
+    }
+  }
+
   /** A button's down or up from the app. Each one is heard at once (presssound.js): the press
    *  sound at the down, at the up the release sound, or the soft thud when nothing came of it. */
   function onButton(ev) {
@@ -1161,8 +1339,8 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
     if (ev.phase === "down" || ev.phase === "up") {
       lastGuardKey = { sk, at: now() };
       const g = guard.event(sk, ev.phase, t);
-      if (g.released) log("button-guard", { guard: "silent-hold", key, act: "released", quietSec: QUIET_AFTER_STUCK_MS / 1000 });
-      else if (g.ignore) log("button-guard", { guard: "silent-hold", key, act: "ignored", phase: ev.phase });
+      if (g.released) log("button-guard", { guard: "stuck-hold", key, act: "released", quietSec: QUIET_AFTER_STUCK_MS / 1000 });
+      else if (g.ignore) log("button-guard", { guard: "stuck-hold", key, act: "ignored", phase: ev.phase });
       if (g.ignore) return; // stuck: nothing heard, nothing run, until its release
     }
     const own = pageGrammar(b);
@@ -1172,6 +1350,7 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
       try {
         ctx.buttonPressed?.("down");
       } catch {}
+      if (muteDown(dev, key, b)) return; // muted: the mute button's hold (above)
       if (ghosts.has(key)) {
         ghosts.delete(key); // the device says talk is down again: it never went up
         log("button-ghost", { key, act: "still held" });
@@ -1187,7 +1366,8 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
       decided = 0; // a new press: the app's picks from here on are its own
       ctx.sounds?.down(sk);
       if (!TALK_ACTIONS.has(b.hold)) lastSide = { dev, key, t };
-      // While the talk key is held, Left sends silently and Right cancels, whatever their own
+      // While the talk key is held, Left sends silently and Right cancels (the owner, 2026-11-19: [the owner's words, omitted]
+      // ), whatever their own
       // gestures are. Also when the talk up came just before (the device drops the talk bit as a
       // side key goes down, in either order): that up ended the talk into its hold-back moment,
       // which this key now decides, and the talk down the device reports when the side key goes
@@ -1242,11 +1422,13 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
       run(tracker.onDown(key, t, b), dev, key);
       if (own) grammarTick(key);
       const held = tracker.down.get(key);
-      if (held?.talking) timer(() => silentCheck(dev, key, held), SILENT_HOLD_MS);
+      // The cap's timer never keeps a node test alive for 30 minutes (a browser's id has no unref).
+      if (held?.talking) timer(() => capCheck(dev, key, held), stuckCapMs())?.unref?.();
     } else if (ev.phase === "up") {
+      if (muteUp(dev, key)) return; // the mute hold's release: it unmuted, or drains (mutehold.js)
       if (ignoreUp.delete(key)) return; // the device's own re-down, now up: nothing
       if (absorbed.has(key)) {
-        // A side key that decided a talk whose up came first: the owner may still hold talk, which the
+        // A side key that decided a talk whose up came first: he may still hold talk, which the
         // device reports as a new down right after; that down starts nothing.
         reDownUntil.set(absorbed.get(key), t + REDOWN_MS);
         absorbed.delete(key);
@@ -1286,33 +1468,47 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
     }
   }
 
-  /** SILENT_HOLD_MS into a talk hold (stuckguard.js): nothing said since its down, the button
-   *  is taken as stuck. The talk ends as a cancelled hold (app.js buttonTalkStuck: nothing sent,
-   *  a reply it paused resumes) and the button is ignored until it reports a release. */
-  function silentCheck(dev, key, st) {
+  /** The stuck hold cap in ms (stuckguard.js; the device setting stuckHoldMin, 30 minutes). */
+  function stuckCapMs() {
+    let ms = null;
+    try {
+      ms = Number(ctx.stuckHoldMs?.());
+    } catch {}
+    return Number.isFinite(ms) && ms > 0 ? ms : STUCK_HOLD_MS;
+  }
+
+  /** The stuck hold cap into a talk hold (stuckguard.js), the button still down. Never earlier
+   *  and never on silence (the owner, 2026-12-10: he holds while he thinks). Said something: the talk
+   *  ends as his release would (app.js buttonTalkEnd "send": his words go whole). Silent all
+   *  along: a stuck button, a cancelled hold (app.js buttonTalkStuck: nothing sent, a reply it
+   *  paused resumes). Either way the button is ignored until it reports a release. */
+  function capCheck(dev, key, st) {
     if (tracker.down.get(key) !== st || !st.talking) return; // released (or another press) meanwhile
-    if (!ctx.holdSilence || !ctx.actions.talkStuck) return;
     let m = null;
     try {
-      m = ctx.holdSilence();
+      m = ctx.holdSilence?.() ?? null;
     } catch {}
+    const end = capEnd(m);
+    const act = end === "cancel" ? ctx.actions.talkStuck : ctx.actions.talkEnd;
+    if (!act) return;
     const heldMs = Math.round(now() - st.t);
     const measured = m ? { via: m.via, voicedMs: m.voicedMs, rmsDb: m.rmsDb } : { via: "none" };
-    if (!holdIsSilent(m)) return void log("button-guard", { guard: "silent-hold", key, act: "kept", heldMs, ...measured });
     const sk = `${dev}|${key}`;
     tracker.down.delete(key);
     runs.delete(key);
     grammars.get(key)?.g.reset();
     if (preview?.key === key) preview = null;
-    guard.stuck(sk);
+    guard.stuck(sk, { quiet: end === "cancel" });
     let r = false;
     try {
-      r = ctx.actions.talkStuck();
+      r = act();
     } catch {}
-    log("button-guard", { guard: "silent-hold", key, act: "ended", heldMs, ...measured, ended: r || false });
-    if (!stuckSaid.has(sk)) {
+    log("button-guard", { guard: "stuck-hold", key, act: "ended", end, heldMs, ...measured, ended: r || false });
+    if (end === "cancel" && !stuckSaid.has(sk)) {
       stuckSaid.add(sk);
       ctx.flash?.("Button: it looks stuck (held with nothing said), so it is ignored until it is let go.");
+    } else if (end === "send") {
+      ctx.flash?.(`Button: held for ${Math.round(heldMs / 60000)} minutes, so what you said was sent. Let go and hold again to go on.`);
     }
   }
 
@@ -1339,7 +1535,7 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
   let gridOpen = false;
   let moreOpen = false;
   /** One "Buttons" line that opens, in place, a grid per device: presses and hold per button. */
-  function buttonsGridHtml(esc, choices, countChoices, more = "") {
+  function buttonsGridHtml(esc, choices, countChoices, more = "", singleChoices = null) {
     const names = devices.flatMap((d) => (d.buttons || []).map((b) => buttonLabel(b))).filter(Boolean);
     let h = `<details class="bgrid-wrap" id="${GRID_ID}"${gridOpen ? " open" : ""}><summary><span>Buttons</span><span class="bgrid-sum">${esc([...new Set(names)].join(", "))}</span></summary>`;
     devices.forEach((d, di) => {
@@ -1351,7 +1547,7 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
           return "";
         }
       };
-      h += deviceGrid({ esc, devIndex: di, devId: d.id, buttons: d.buttons || [], slots: (key) => slots(d.id, key), label: buttonLabel, multipress, choices, countChoices, nameOf, moreOpen });
+      h += deviceGrid({ esc, devIndex: di, devId: d.id, buttons: d.buttons || [], slots: (key) => slots(d.id, key), label: buttonLabel, multipress, choices, countChoices, singleChoices, singleDefault: SINGLE_DEFAULT, singleDefaultLabel: SINGLE_DEFAULT_LABEL, nameOf, moreOpen });
     });
     h += '<p class="hint">Tap a cell to change it. Hold: talking starts at once; other actions after 0.6 s. Send, Send silently and Cancel act on what you are dictating, whichever button started it. "While speaking": on the reply being spoken. With none speaking, Back and Forward go to the previous or next message, and Faster and Slower do nothing.</p>';
     return h + more + "</details>";
@@ -1410,11 +1606,14 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
         const g = grammarLines(ctx.pinnedAgents?.() || [], { next: nextOn() });
         more += `<p class="hint" id="buttonsGrammar">${esc(g.rule)}</p>`;
         more += `<div class="voice-row"><label for="buttonsDoubleNext">While an agent is speaking, a double press goes to the next message</label><input type="checkbox" id="buttonsDoubleNext"${nextOn() ? " checked" : ""}></div>`;
+        if (pausesOthers) more += `<div class="voice-row"><label for="buttonsPauseOthers">Outside the app, a single tap pauses music or video from other apps</label><input type="checkbox" id="buttonsPauseOthers"${othersOn() ? " checked" : ""}></div>`;
         more += `<ol class="hint" id="buttonsPins" start="1">${g.pins.map((l) => `<li>${esc(l)}</li>`).join("")}</ol>`;
         more += `<div class="voice-row"><label for="buttonsGap">Presses count together within</label><select id="buttonsGap">${GAP_CHOICES.map((v) => opt(String(v), `${v} ms`, String(map.gapMs))).join("")}</select></div>`;
         more += `<p class="hint" id="buttonsAfter">${esc(AFTER_RULE)}</p>`;
       }
-      html += buttonsGridHtml(esc, choices, countChoices, more);
+      // The talk button's single press (B-022): the built-in rule first, then every press choice.
+      const singleChoices = (cur) => opt(SINGLE_DEFAULT, `${SINGLE_DEFAULT_LABEL} (default)`, cur) + countChoices(cur === SINGLE_DEFAULT ? "\u0000" : cur);
+      html += buttonsGridHtml(esc, choices, countChoices, more, singleChoices);
       if (ctx.holdBackSec) {
         const cur = String(ctx.holdBackSec());
         html += `<div class="voice-row"><label for="buttonsHoldBack">Moment to cancel after you let go</label><select id="buttonsHoldBack">${HOLD_BACK_CHOICES.map((v) => opt(String(v), v ? `${v} s` : "Off (send at once)", cur)).join("")}</select></div>`;
@@ -1431,7 +1630,7 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
     const el = e.target;
     if (el.id === "buttonsTarget") {
       map = normalizeMap({ ...map, target: el.value });
-      picked = null; // the owner's choice wins over an earlier button pick
+      picked = null; // his choice wins over an earlier button pick
     } else if (el.id === "buttonsHoldBack") {
       ctx.setHoldBackSec?.(Number(el.value));
       log("button-holdback-set", { sec: Number(el.value) });
@@ -1446,6 +1645,11 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
       log("button-double-next", { on: Boolean(el.checked) });
       push();
       renderSettings(); // the rule's words follow
+      return;
+    } else if (el.id === "buttonsPauseOthers") {
+      ctx.setPauseOtherMedia?.(Boolean(el.checked));
+      log("button-pause-others", { on: Boolean(el.checked) });
+      push();
       return;
     } else if (el.id === "buttonsGap") {
       map = normalizeMap({ ...map, gapMs: Number(el.value) });
@@ -1475,6 +1679,7 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
       multipress = Boolean(s?.multipress) && typeof P.setPins === "function";
       nativeGrammar = Number(s?.multipress?.grammar) >= 2;
       planShell = multipress && Number(s?.multipress?.plan) >= 1;
+      pausesOthers = Boolean(s?.away?.pauseOthers); // the app pauses other media on a single tap (2026-12-03 build)
       tracker.multipress = multipress;
       if (multipress) applyAwayPick(s.selection);
       // A fresh web view (storage cleared) takes the app's copy (saved before the press defaults
@@ -1496,7 +1701,7 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
     map = withDevices(map, devices);
     if (devices.length) {
       // Once per device (marker in this page's storage): the old side button defaults move to
-      // the new ones, only where the owner never changed them.
+      // the new ones, only where he never changed them.
       let marker = null;
       try {
         marker = localStorage.getItem(DEFAULTS_KEY);
@@ -1549,6 +1754,7 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
     } catch {}
   });
   P.addListener?.("linkLost", () => {
+    muteLinkLost(); // a mute hold with no release coming: drained, as a slide off
     side.reset();
     runs.clear();
     if (after) afterHeld(after.key); // the held message goes
@@ -1557,10 +1763,11 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
     run(tracker.reset(), null, "all");
   });
   P.addListener?.("select", (ev) => {
+    if (muteSkip()) return void log("button-pick", { skipped: "mute hold", n: ev?.n }); // that run was the mute hold
     // The button that moved last was just stuck (stuckguard.js): the app's pick from
     // its presses is not applied, and the app's copy of the talk target follows the page's again.
     if (lastGuardKey && now() - lastGuardKey.at < 3000 && guard.multiOff(lastGuardKey.sk, now())) {
-      log("button-guard", { guard: "silent-hold", key: lastGuardKey.sk.split("|").pop(), act: "pick ignored", provisional: Boolean(ev?.provisional) });
+      log("button-guard", { guard: "stuck-hold", key: lastGuardKey.sk.split("|").pop(), act: "pick ignored", provisional: Boolean(ev?.provisional) });
       return void push();
     }
     // The page decided this run of presses itself (runEnd): the app's pick for it, sent right
@@ -1580,6 +1787,7 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
   // The app's run end on a talk button (grammar 2, the page awake): the single tap rule here.
   P.addListener?.("presses", (ev) => {
     if (!ev?.button || !(ev.n >= 1)) return;
+    if (muteSkip(ev.button)) return void log("button-multipress", { n: ev.n, by: "app", skipped: "mute hold" });
     log("button-multipress", { n: ev.n, by: "app" });
     if (after?.key === ev.button) return afterEnd(ev.n);
     runEnd(ev.button, ev.n, ev.device);
@@ -1597,7 +1805,7 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
   P.addListener?.("failed", (ev) => {
     log("button-failed", { reason: String(ev?.reason || "").slice(0, 120) });
     ctx.flash?.(`Button: ${ev?.reason || "could not act"}.`);
-    ctx.buttonPressed?.("failed"); // lock screen talk left: the owner's press asks for it back (locktalk.js pressed)
+    ctx.buttonPressed?.("failed"); // lock screen talk left: his press asks for it back (locktalk.js pressed)
   });
   document.addEventListener?.("visibilitychange", () => document.visibilityState === "visible" && refresh());
   refresh();
@@ -1638,6 +1846,15 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
       push();
       renderSettings();
     },
+    /** The pause other media setting changed (here or through the bridge): the app's copy follows. */
+    othersChanged() {
+      push();
+      renderSettings();
+    },
+    /** The slip window setting changed (an agent, through the bridge): the app's copy follows. */
+    slipChanged() {
+      push();
+    },
     /** n quick taps of the on-screen mic button ended (app.js micRunEnd, n >= 2): the same press
      *  count as the talk button's, through the same code (runPress). speech: the reply at the
      *  run's first tap ("playing" was paused by that tap, as the button's first down does). */
@@ -1645,6 +1862,8 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
       log("mic-presses", { n });
       return runPress(null, "mic", n, speech, talkSlots()?.presses);
     },
+    /** The talk button's single press is set in Settings (the mic tap follows it, B-022). */
+    singleSet: () => singleSet(talkSlots()?.presses),
     /** How long a run of presses waits for the next one (the same setting for the mic's taps). */
     gapMs: () => map.gapMs,
     onButton, // tests

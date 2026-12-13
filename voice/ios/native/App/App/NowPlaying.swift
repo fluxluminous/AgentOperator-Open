@@ -1,6 +1,7 @@
-// NowPlaying.swift: system media controls for agent speech.
+// NowPlaying.swift: system media controls for agent speech (2026-11-11).
 //
-// Pause in Control Center, from inside another app, silences whichever agent is speaking.
+// The owner: [the owner's words, omitted]
+// 
 //
 // While a reply speaks (or is paused mid-reply) the app publishes Now Playing info (title: the
 // agent's name, artist: "Agent Operator", the app art; never the reply's words) and takes the
@@ -13,8 +14,8 @@
 //  - BgVoice owns it while it holds a handed-over turn (page hidden): the command acts on
 //    BgVoice's player at once and the page gets the result on return (BgVoice.disarm).
 //
-// The audio session is NOT touched (category, mode, options, activation):
-// stability comes first. Whether iOS shows the card for our call-style
+// The audio session is NOT touched (category, mode, options, activation): the owner, 2026-11-11,
+// "Stability is of the utmost importance". Whether iOS shows the card for our call-style
 // session (playAndRecord + voiceChat + voice processing) is only provable on the phone; see
 // the handoff now-playing-2026-11-11.md. Registering targets and setting nowPlayingInfo have
 // no audio session side effects.
@@ -80,7 +81,7 @@ public class NowPlayingPlugin: CAPPlugin, CAPBridgedPlugin {
         #if targetEnvironment(simulator)
         DispatchQueue.main.async {
             if let c = call.getString("cmd").flatMap(NPCommand.init(rawValue:)) {
-                let r = NowPlayingLink.shared.handle(c, fromSystem: call.getBool("system") ?? false)
+                let r = NowPlayingLink.shared.handle(c)
                 return call.resolve(["result": r == .success ? "success" : "\(r.rawValue)", "status": NowPlayingLink.shared.status()])
             }
             call.resolve(NowPlayingLink.shared.status())
@@ -117,8 +118,9 @@ final class NowPlayingLink {
     private static let enabledKey = "fv.nowPlaying"
 
     /// The reply as the lock screen shows it (main thread): a talk button's single tap pauses or
-    /// resumes it through handle(.pause / .play), the same as the lock screen (ButtonLink).
-    var replyState: NPState { model.shown }
+    /// resumes it through handle(.pause / .play), the same as the lock screen (ButtonLink). A
+    /// paused reply older than a message he sent since counts as nothing (NowPlayingModel.oldReply).
+    var replyState: NPState { model.pressState }
     /// Who says that reply ("page", "bgvoice", "action", "ptt"), or nil (main thread).
     var replyOwner: String? { model.shown == .none ? nil : model.who }
 
@@ -140,8 +142,23 @@ final class NowPlayingLink {
             // The lock screen talks to whoever holds the speech floor (SpeechOwner.swift).
             SpeechOwner.shared.onHolder = { [weak self] h in self?.setOwner(h) }
             model.owner = SpeechOwner.shared.holder
-            refresh() // AirPods presses (stems): the targets from launch
         }
+    }
+
+    /// His message went out through this app (Push to Talk's outbox, main thread): the reply
+    /// shown now is old; it may pause, never go on (the owner, 2026-12-03).
+    func noteSent() {
+        model.sent()
+        if model.oldReply { NativeEventLog.shared.send("nowplaying-old", ["state": model.shown.rawValue, "owner": model.who ?? ""]) }
+    }
+
+    /// An old reply still paused (a message sent since it began): it ends now and its place is
+    /// dropped (a talk button's press, before it decides). True when one was ended.
+    @discardableResult
+    func endIfOld(why: String) -> Bool {
+        guard model.pausedOld else { return false }
+        handle(.stop, by: "old \(why)")
+        return true
     }
 
     func setOwner(_ who: String?) {
@@ -188,41 +205,10 @@ final class NowPlayingLink {
 
     // MARK: the card and the targets
 
-    /// AirPods presses talk (build 18, StemLink in ButtonLink.swift): the remote command targets stay
-    /// registered while the app runs (not only during a reply), and with an audio lock that does not
-    /// mix (the app is the Now Playing app then) a quiet "Press to talk" card is shown between replies.
-    /// With a mixing lock iOS gives the presses to the app that plays music: said in the lock's text.
-    var stemOn: Bool { model.enabled && NativeAudio.shared.isCore }
-    private var idleCard = false
-
     private func refresh() {
+        model.settle()
         let shown = model.shown
-        if shown == .none && stemOn {
-            arm()
-            clearWork?.cancel()
-            clearWork = nil
-            let solo = !AudioSessionGuard.shared.wanted.mix
-            if solo && (published != .none || !idleCard) {
-                let center = MPNowPlayingInfoCenter.default()
-                var info: [String: Any] = [MPMediaItemPropertyTitle: "Agent Operator", MPMediaItemPropertyArtist: "Press to talk",
-                                           MPNowPlayingInfoPropertyPlaybackRate: 0.0, MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
-                                           MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue]
-                if let a = artwork { info[MPMediaItemPropertyArtwork] = a }
-                center.nowPlayingInfo = info
-                center.playbackState = .paused
-                published = .none
-                publishedTitle = ""
-                idleCard = true
-                NativeEventLog.shared.send("nowplaying", ["state": "idle", "owner": "stems", "lock": AudioSessionGuard.shared.lock.rawValue])
-            } else if !solo && idleCard {
-                MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-                idleCard = false
-            } else if published != .none {
-                clear()
-            }
-            return
-        }
-        idleCard = false
+        NavPause.shared.replyChanged(shown, owner: model.who) // starts or stops its read-only poll (NavPause.swift)
         let w = model.who ?? "page"
         let title = (w == "page" ? pageTitle : nativeTitle[w] ?? pageTitle) ?? "Agent Operator"
         if shown == .none {
@@ -243,9 +229,8 @@ final class NowPlayingLink {
         // Next and Previous only when the owner has one: greyed out otherwise (a press did nothing).
         let sk = model.skips
         let c = MPRemoteCommandCenter.shared()
-        let nx = sk.next || stemOn, pv = sk.previous || stemOn // AirPods double and triple presses
-        if c.nextTrackCommand.isEnabled != nx { c.nextTrackCommand.isEnabled = nx }
-        if c.previousTrackCommand.isEnabled != pv { c.previousTrackCommand.isEnabled = pv }
+        if c.nextTrackCommand.isEnabled != sk.next { c.nextTrackCommand.isEnabled = sk.next }
+        if c.previousTrackCommand.isEnabled != sk.previous { c.previousTrackCommand.isEnabled = sk.previous }
         guard shown != published || title != publishedTitle || sk != publishedSkips else { return }
         publishedSkips = sk
         var info: [String: Any] = [
@@ -285,17 +270,16 @@ final class NowPlayingLink {
             (c.stopCommand, .stop), (c.nextTrackCommand, .next), (c.previousTrackCommand, .previous),
         ]
         for (cmd, name) in cmds {
-            cmd.isEnabled = stemOn || (name == .next ? model.skips.next : name == .previous ? model.skips.previous : true)
+            cmd.isEnabled = name == .next ? model.skips.next : name == .previous ? model.skips.previous : true
             let t = cmd.addTarget { [weak self] _ in
                 // MediaPlayer calls handlers on the main thread.
-                self?.handle(name, fromSystem: true) ?? .commandFailed
+                self?.handle(name) ?? .commandFailed
             }
             targets.append((cmd, t))
         }
     }
 
     private func disarm() {
-        if stemOn { return } // AirPods presses: kept
         for (cmd, t) in targets { cmd.removeTarget(t) }
         targets.removeAll()
     }
@@ -303,22 +287,18 @@ final class NowPlayingLink {
     // MARK: commands (main thread)
 
     @discardableResult
-    func handle(_ cmd: NPCommand, fromSystem: Bool = false) -> MPRemoteCommandHandlerStatus {
+    func handle(_ cmd: NPCommand, by: String = "") -> MPRemoteCommandHandlerStatus {
         let appActive = UIApplication.shared.applicationState == .active
-        // Only a command iOS sent (AirPods, the lock screen, Control Center) is a stem press; the app's
-        // own calls (a Bluetooth button's single tap pausing a reply, ButtonLink) act as before.
-        if fromSystem, stemOn, StemLink.shared.command(cmd.rawValue) {
-            // AirPods presses talk (build 18). Logged with the lock: whether presses arrive at all in
-            // the call profile with no CallKit call is only known on the phone.
-            NativeEventLog.shared.send("remote-command", ["cmd": cmd.rawValue, "act": "stem", "handledBy": "stems",
-                                                          "lock": AudioSessionGuard.shared.lock.rawValue, "reply": model.shown.rawValue,
-                                                          "appState": appActive ? "active" : UIApplication.shared.applicationState == .background ? "background" : "inactive"])
-            return .success
-        }
+        // by "nav": the pause for navigation directions (NavPause.swift). Anything else is his
+        // command, and a nav pause it meets is his from now on (never resumed by nav).
+        if by != "nav" { NavPause.shared.otherCommand() }
+        let old = (cmd == .play || cmd == .toggle) && model.pausedOld // Play ends an old reply (NowPlayingModel.oldReply)
         let d = model.decide(cmd, appActive: appActive)
         var log: [String: Any] = ["cmd": cmd.rawValue, "act": d.act, "handledBy": d.handler.rawValue, "lock": AudioSessionGuard.shared.lock.rawValue,
                                   "appState": appActive ? "active" : UIApplication.shared.applicationState == .background ? "background" : "inactive",
                                   "interrupted": model.interrupted]
+        if !by.isEmpty { log["by"] = by }
+        if old { log["old"] = true }
         switch d.handler {
         case .ignore:
             log["state"] = model.shown.rawValue
@@ -334,7 +314,9 @@ final class NowPlayingLink {
             if d.act == "pause" { model.page = .paused } else if d.act == "resume" { model.page = .playing } else if d.act == "stop" { model.page = .none }
             refresh()
             log["state"] = model.shown.rawValue
-            emit?(["cmd": cmd.rawValue, "act": d.act, "id": seq, "appActive": appActive])
+            var ev: [String: Any] = ["cmd": cmd.rawValue, "act": d.act, "id": seq, "appActive": appActive]
+            if !by.isEmpty { ev["by"] = by } // the page holds a nav resume while he records (app.js onRemote)
+            emit?(ev)
             NativeEventLog.shared.send("remote-command", log)
             return .success
         case .native:
@@ -345,7 +327,7 @@ final class NowPlayingLink {
                 NativeEventLog.shared.send("remote-command", l)
             }
             switch d.who {
-            case "bgvoice": BgVoice.shared.remote(d.act, done: done)
+            case "bgvoice": BgVoice.shared.remote(d.act, nav: by == "nav", done: done) // a nav resume starts the sentence again
             case "action": MainActor.assumeIsolated { done(ActionTalk.shared.reply.remote(d.act)) }
             case "ptt":
                 if d.act == "pause" || d.act == "stop" { PushToTalkLink.shared.stopReply(why: "remote \(d.act)") }

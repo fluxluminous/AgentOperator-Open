@@ -72,12 +72,12 @@ async def main():
                 if not await c.ev("__fv.queue.isActive"): return
         await c.ev("__fv.state.talkMuted = false; true")
         await c.ev("""(()=>{ window.__sttText='hello there from hands free'; const of=window.fetch; window.fetch=(u,o)=>{ if(String(u).includes('api/stt') && window.__sttText) return Promise.resolve(new Response(JSON.stringify({text: window.__sttText}),{headers:{'content-type':'application/json'}})); return of(u,o)}; __fv.state.stream.notifySend=()=>{}; return true})()""")
-        await c.ev("__fv.enterHandsFree('test').then(()=>true,()=>true)")  # hands-free only on purpose (a tap no longer enters it)
+        await c.ev("__fv.enterHandsFree('test').then(()=>true,()=>true)")  # hands-free only on purpose since 2026-11-11 (a tap no longer enters it)
         for _ in range(60):  # its "Hands-free on." is spoken first
             if not await c.ev("__fv.queue.isActive"): break
             await asyncio.sleep(0.25)
         # The real detector runs on Chrome's fake microphone, whose beeps start and misfire
-        # segments of their own inside the check's utterance (held_cdp). Mute it;
+        # segments of their own inside the check's utterance (held_cdp, 2026-11-11). Mute it;
         # the check drives the detector's callbacks itself, unmuted just for that call.
         await c.ev("window.__fvNoVad = true; true")
         async def vad(call): await c.ev(f"(()=>{{ window.__fvNoVad=false; try {{ {call} }} finally {{ window.__fvNoVad=true }} return true }})()")

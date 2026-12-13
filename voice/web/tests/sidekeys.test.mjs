@@ -1,5 +1,5 @@
 // Run: node web/tests/sidekeys.test.mjs
-// The side keys (web/sidekeys.js): speed steps and their limits, the sentence
+// The side keys (web/sidekeys.js; Casey, 2026-11-19): speed steps and their limits, the sentence
 // skip, the gesture grammar (presses, multi-presses, a hold that steps), and the page's runner.
 import assert from "node:assert/strict";
 import {
@@ -44,7 +44,7 @@ test("speed steps and limits", () => {
 test("sentence skip: on, back, past the end, the first again", () => {
   assert.equal(skipTarget(1, 2, 5), 3);
   assert.equal(skipTarget(1, 4, 5), null, "past the last sentence: the reply ends");
-  assert.equal(skipTarget(-1, 2, 5), 1, "back mid-sentence: the sentence before");
+  assert.equal(skipTarget(-1, 2, 5), 1, "back mid-sentence: the sentence before (Casey, 2026-11-21)");
   let i = 3;
   for (const want of [2, 1, 0]) assert.equal((i = skipTarget(-1, i, 5)), want, "repeated presses: one sentence back each");
   assert.equal(skipTarget(-1, 0, 5), 0, "at the first sentence: it again, never another reply");
@@ -194,7 +194,7 @@ test("runner: cancel (a chord took the press): nothing runs", () => {
   assert.deepEqual(r.acts, []);
 });
 
-// The defect: with Left / Right presses saved as Previous / Next pinned agent,
+// Casey, 2026-11-21 1:58 AM: his saved Left / Right presses were Previous / Next pinned agent;
 // pressed while a reply spoke, they switched agents. Speaking (or paused in place), a single
 // press skips a sentence whatever is saved; the saved press runs only with nothing speaking.
 test("speakingPress: Left back, Right on, while speaking or paused; nothing otherwise", () => {
@@ -299,7 +299,7 @@ test("gesture eager: each release at once (1, then 2), the run's end says nothin
   assert.deepEqual(g.up(2100), [{ presses: 1 }]);
 });
 
-test("runner: his map + double press = message: no wait while speaking, the double skips a message", () => {
+test("runner: his map + double press = message (Casey, 2026-11-21): no wait while speaking, the double skips a message", () => {
   let speech = "playing";
   const role = { ch_up: "left", ch_down: "right" };
   const slots = { ch_up: { press: "prev", hold: "speedDown", presses: { 2: "msgPrev" } }, ch_down: { press: "next", hold: "speedUp", presses: { 2: "msgNext" } } };
@@ -362,7 +362,7 @@ test("runner: his map + double press = message: no wait while speaking, the doub
   assert.deepEqual(acts.slice(-2), ["prev", "msgPrev"], "nothing speaking: the double is the message back, no agent switch");
 });
 
-// A Pryme PTT-MA28 ring as logged (client.log button-event, times as
+// Casey's Pryme PTT-MA28 ring, 2026-11-21 4:44 to 4:47 PM (client.log button-event, times as
 // logged): releases arrive on a ~390 ms grid, so taps read 43, 430 or 821 ms held and holds 1212+.
 test("ring timing: hold at 1 s, the double window 950 ms down to down", () => {
   assert.equal(SIDE_HOLD_MS, 1000);
@@ -394,13 +394,13 @@ test("ring: his doubles as logged count as two presses; separate taps stay singl
     out.push(...g.tick(1e9));
     return out;
   };
-  // Logged run A (ch_up): up, then a down 735 ms after the release, 777 ms after the first down (failed before).
+  // 4:44:57 (ch_up): up, then a down 735 ms after the release, 777 ms after the first down (failed before).
   assert.deepEqual(run([[0, 42], [777, 818]]), [{ presses: 1 }, { presses: 2 }], "735 ms after the release, 777 down to down: a double");
-  // Logged run B (ch_down): 43 held, next down 394 later.
+  // 4:45:27 (ch_down): 43 held, next down 394 later.
   assert.deepEqual(run([[0, 43], [394, 822]]), [{ presses: 1 }, { presses: 2 }]);
-  // Logged run C (ch_down): 430 held, next down 778 later.
+  // 4:46:45 (ch_down): 430 held, next down 778 later.
   assert.deepEqual(run([[0, 430], [778, 1212]]), [{ presses: 1 }, { presses: 2 }]);
-  // Logged run D (ch_up): two singles 1171 ms down to down, 742 after the release.
+  // 4:45:09 to :10 (ch_up): two singles 1171 ms down to down, 742 after the release.
   assert.deepEqual(run([[0, 429], [1171, 1601]]), [{ presses: 1 }, { presses: 1 }], "1171 down to down: two singles");
   // An 821 tap then a quick second press (its down 350 after the late release): still a double.
   assert.deepEqual(run([[0, 821], [1171, 1214]]), [{ presses: 1 }, { presses: 2 }], "inside the release gap: counts");

@@ -45,6 +45,9 @@ function emit(sid, ev) {
   if (s && !s.closed) s.onEvent(ev);
 }
 
+/** One event on a session's open stream, as the bridge would send it (headless checks: playsounds.check.mjs). */
+export const mockEmit = (sid, ev) => emit(sid, ev);
+
 export class MockStream {
   constructor(sessionId, onEvent, onStatus = () => {}) {
     this.sessionId = sessionId;
@@ -64,6 +67,40 @@ export class MockStream {
     const at = (ms, ev) => setTimeout(() => emit(sid, ev), ms);
     const turn_id = turnId || `mock-${Date.now()}`; // delivery mode: the bridge's turn id for the delivered message
     if (/^meanwhile/i.test(text)) return; // sent while a turn runs: that turn takes it in (no reply of its own here)
+    // A scripted agent (agentround.check.mjs): window.__mockReplies = [{match, text, delayMs, declared}]:
+    // a message containing match is answered with text after delayMs (an agent that answers late).
+    const sc = (globalThis.__mockReplies || []).find((r) => String(text).includes(r.match));
+    if (sc) {
+      const parts = String(sc.text).match(/[^.?!]+[.?!]+/g) || [String(sc.text)];
+      const dec = sc.declared ? { declared: sc.declared } : {};
+      let t = sc.delayMs || 400;
+      at(t, { type: "turn_start", turn_id });
+      parts.forEach((p, i) => {
+        t += 60;
+        at(t, { type: "delta", turn_id, text: p });
+        at(t, { type: "sentence", turn_id, index: i, text: p.trim(), ...dec });
+      });
+      at(t + 100, { type: "turn_end", turn_id, text: String(sc.text), ...dec });
+      return;
+    }
+    // [the owner's words, omitted]: the agent writes, sends a picture with a caption (bridge relay.py
+    // "sent_files", spoken as a sentence), sends a PDF, then writes on.
+    if (/send me the mockup/i.test(text)) {
+      const base = `api/sessions/${sid}/images/`;
+      const img = (token, name) => ({ token, name, path: `/Users/me/.agentoperator/for-owner/Bot/drafts/${name}`, thumb: `${base}${token}?v=thumb`, full: `${base}${token}?v=full` });
+      let t = 300;
+      at(t, { type: "turn_start", turn_id });
+      at((t += 60), { type: "delta", turn_id, text: "Here is the mockup." });
+      at(t, { type: "sentence", turn_id, index: 0, text: "Here is the mockup." });
+      at((t += 200), { type: "sent_files", turn_id, call: "toolu_mock1", via: "send", caption: "Layout A, trimmed to fit.", images: [img("tok-sent-0001-ffffffff", "mockup.png")], files: [] });
+      at(t, { type: "sentence", turn_id, index: 1, text: "Layout A, trimmed to fit." });
+      at((t += 200), { type: "sent_files", turn_id, call: "toolu_mock2", via: "publish", images: [], files: [{ token: "tok-file-0001-ffffffff", name: "spec.pdf", path: "/Users/me/code/project/spec.pdf", url: `${base}tok-file-0001-ffffffff?v=file` }] });
+      at((t += 200), { type: "delta", turn_id, text: "\n\n" });
+      at(t, { type: "delta", turn_id, text: "A is my pick." });
+      at(t, { type: "sentence", turn_id, index: 2, text: "A is my pick." });
+      at(t + 150, { type: "turn_end", turn_id, text: "Here is the mockup.\n\nA is my pick." });
+      return;
+    }
     const reply = /two plus two/i.test(text) ? REPLIES[0]
       : /long reply/i.test(text) ? LONG_REPLY
       : /long story/i.test(text) ? STORY
@@ -107,7 +144,7 @@ export class MockStream {
       }
     });
     at(t + 100, { type: "turn_end", turn_id, text: full });
-    // "show me the frames": the bridge follows the turn with the images it made (images.py)
+    // [the owner's words, omitted]: the bridge follows the turn with the images it made (images.py)
     if (/show me the frames/i.test(text)) {
       const base = `api/sessions/${sid}/images/`;
       const images = Array.from({ length: 14 }, (_, i) => {

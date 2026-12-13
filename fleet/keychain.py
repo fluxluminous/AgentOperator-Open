@@ -3,7 +3,7 @@
 `security find-generic-password` has no switch that forbids UI. Run from a
 background job (the statusline's `fleet.py quota`, the dashboard, launchd) while
 the login keychain is locked, it makes macOS show "security wants to use the
-login keychain" with a password field on whoever's screen.
+login keychain" with a password field on whoever's screen (bluemac, 2026-11-18).
 So every read asks first whether the login keychain is unlocked, using
 SecKeychainGetStatus: a status query that never unlocks and never prompts
 (`security show-keychain-info` is not used for this: it reads the keychain's

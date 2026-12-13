@@ -3,7 +3,7 @@
 const isAll = (r) => /all/i.test(r?.scope || "");
 
 /** A window's current percent, or null: none reported, or its reset time has passed, so
- *  the number belongs to a window that is over ("7d 37% Fable" from Wednesday
+ *  the number belongs to a window that is over (2026-11-22: "7d 37% Fable" from Wednesday
  *  shown after Fable's Saturday reset). The fleet drops such windows; this also covers an
  *  older fleet that still sends them. */
 export function livePct(w, now = Date.now()) {

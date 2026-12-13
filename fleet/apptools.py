@@ -7,10 +7,10 @@ Registered by fleet.py build_mcp(). Stdlib only. Every state-changing tool needs
 
 Terminal menus and questions (terminal_prompt, answer_terminal_prompt) are here, with the same
 fingerprint guard as the app's card; permission, trust and plan prompts and the owner's unsent text
-stay the owner's (the bridge refuses them with human_only).
+stay his (the bridge refuses them with human_only).
 
 Deliberately not here (human only): answering approvals, pairing devices, permission modes,
-the Bluetooth write allow list, choosing a Bluetooth talk button ("Use as my button"). See docs
+the Bluetooth write allow list, choosing a Bluetooth talk button ([the owner's words, omitted]). See docs
 in the handoff "mcp-parity". What an existing button does is here (app_buttons, set_button_action).
 """
 
@@ -18,9 +18,18 @@ import json
 import re
 import time
 import unicodedata
-from typing import Any
+from typing import Any, List, Optional
 import urllib.parse
 from pathlib import Path
+
+import ownername
+
+def _named(text: str) -> str:
+    """text with {Owner} and {owner} filled in from the owner's name in settings ("The owner",
+    "the owner" when none is set)."""
+    n = ownername.name()
+    return text.replace("{Owner}", n or "The owner").replace("{owner}", n or "the owner")
+
 
 ACTIONS_LOG = Path.home() / ".agentoperator" / "fleet" / "app-actions.jsonl"
 # Made by the voice bridge (voice/bridge/app/paneprompts.py AGENT_KEY): proves to it that the
@@ -148,11 +157,34 @@ def view(r: dict, pins: list = None) -> dict:
     return out
 
 
-def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=None):
+# A visible session needs the owner's spoken yes (the owner, 2026-12-05: [the owner's words, omitted]
+#
+#
+# ). create_scratch_session takes his exact words (owner_quote) and the fleet's own
+# owner-quote check (message_session's) must grade them "confirmed": the voice app's record
+# shows he sent them. Anything else is refused with the reason.
+NEEDS_OWNER_YES = ("A new visible session needs the owner's explicit spoken yes. Pass "
+                   "owner_quote with his exact words from the last 30 minutes, said through the "
+                   "voice app (the fleet must confirm them). For helper work use a sub-agent "
+                   "(the Agent tool) inside your own session instead.")
+
+
+def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=None,
+             owner_check=None, is_operator=None, owner_words_check=None, clock=time.time, caller=None):
     """Add the app parity tools to a FastMCP server. http(method, path, body, timeout) is
     fleet.py's bridge call (errors come back as {"ok": false, "code", "message"}).
+    caller(sender): fleet.py's record of the calling session (_calling_sender: session_id,
+    name, machine), so a switch_app_session target learns who moved him (and that session hears
+    back when the target cannot be woken); without it, only the sender label is passed.
     extras(): fleet-side per-agent settings app_settings lists too (the standing self clear
-    allowances on this Mac), or None."""
+    allowances on this Mac), or None. owner_check(sender, quote): fleet.py's owner-quote
+    check for the calling session ({"status": "confirmed"|..., "why_text"|"why"}); without
+    it, creating a visible session is always refused. is_operator(sender): True only for the
+    fleet-verified operator session (fleet.py _sender_is_operator); without it, open_needs_you
+    is always refused. owner_words_check(sender, quote): the same owner-quote check, plus the
+    calling session's session_id and, when confirmed, whole_text (fleet.py
+    _owner_words_for_bridge); without it, save_place_note is always refused. clock: time now
+    (pinned by tests)."""
     log_file = Path(log_path) if log_path else ACTIONS_LOG
 
     def dump(o) -> str:
@@ -245,7 +277,9 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
         refused with the plain reason and nothing is typed; pass when_idle=true to queue the
         rename for its next idle moment (waits up to 15 minutes, shown in the app). A session
         open only in the Claude desktop app or a bare terminal cannot be renamed from here.
-        The answer carries warnings when another session has the same or a similar name."""
+        The answer carries warnings when another session has the same or a similar name, and
+        remote_title_note when the Claude app title will not follow (Remote Control started
+        after an account change): relay its one-line fix, never report the app title changed."""
         err = need_sender(sender)
         title, why = clean_name(name)
         if not err and why:
@@ -317,7 +351,8 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
             out.update(question=v.get("question"), cancel=bool(v.get("can_cancel")),
                        options=[{"choice": o["n"] if v.get("numbered") and o.get("n") is not None else o["index"] + 1,
                                  "label": o["label"], **({"detail": o["detail"]} if o.get("detail") else {}),
-                                 **({"takes_text": True} if o.get("free_text") else {})} for o in v.get("options") or []])
+                                 **({"takes_text": True} if o.get("free_text") else {}),
+                                 **({"at_mac": True} if o.get("at_mac") else {})} for o in v.get("options") or []])
             if v.get("hidden") or v.get("scrolled"):
                 out["off_screen"] = v.get("hidden") or True
             about = v.get("about") or {}
@@ -325,10 +360,12 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
                 out["about"] = " ".join(x for x in (about["what"] + ".", about.get("hint") or "") if x).strip()
             if v.get("unclear"):
                 out["unclear"] = True
-        if v.get("gate") or v.get("state") == "typed":
+        if v.get("gate") or v.get("owner_only") or v.get("state") == "typed":
             out["human_only"] = True
         if v.get("needs_mac"):
             out["needs_mac"] = True
+            if v.get("mac_why"):
+                out["mac_why"] = v["mac_why"]
         if v.get("kind") != "choice" and v.get("lines"):
             out["lines"] = v["lines"][-12:]
         return out
@@ -341,8 +378,9 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
         hint when a command looks read-only or looks like it changes things; never a guarantee),
         options [{choice, label, takes_text}],
         cancel (Esc cancels it), fingerprint (pass it to answer_terminal_prompt), human_only (a
-        permission, trust or plan prompt, or the owner's own unsent text: never answered by an
-        agent), needs_mac (a password or sign-in). Reading presses nothing. Only on the Mac that
+        permission, trust, plan or development channels prompt, an account or sign-in menu, or the owner's own unsent
+        text: never answered by an agent), needs_mac (a password or sign-in, or a menu not read with certainty;
+        mac_why says which), at_mac on an option that only the Mac can answer. Reading presses nothing. Only on the Mac that
         runs the voice bridge. session: its name, nickname or id."""
         err = need_sender(sender)
         if err:
@@ -367,11 +405,12 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
         Guarded by the bridge: only if the terminal still shows the prompt with this
         fingerprint (from terminal_prompt; else refused with code changed and the new screen),
         each key seen on screen before the next, and the answer confirmed (taken true/false, and
-        said: what the terminal printed). Never a permission, trust or plan prompt and never
+        said: what the terminal printed). Never a permission, trust, plan or development channels prompt and never
         The owner's unsent text (human_only), never a password or sign-in (needs_mac). Use it only
         for a question or menu you were asked to answer, or your own session's. One exception:
         the operator answers its hidden support agent's permission, trust and plan prompts too
-        (nobody else can see them); relay to the owner first when it is the owner's call."""
+        (nobody else can see them; never Claude's one-time bypass warning); relay to the owner
+        first when it is the owner's call."""
         err = need_sender(sender)
         if err:
             return dump(err)
@@ -423,9 +462,13 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
         return dump(dict(out, ok=True) if ok else out)
 
     @mcp.tool()
-    def create_scratch_session(name: str, sender: str) -> str:
+    def create_scratch_session(name: str, sender: str, owner_quote: str = "") -> str:
         """Make a new scratch session in the app with this name (what "New scratch session"
-        does): it appears in the owner's list at once and starts when the owner first talks to it.
+        does): it appears in the owner's list at once and starts when he first talks to it.
+        ONLY with his explicit spoken yes: owner_quote is his exact words (at least 2 words,
+        from the last 30 minutes, sent through the voice app), and the fleet's owner-quote
+        check must confirm them; otherwise it is refused (code needs_owner_yes) with why.
+        Helper work never gets a visible session: use a sub-agent inside your own session.
         Returns its session_id. Warns when another session already has the name. A wrong one
         that has no conversation yet can be taken back with remove_empty_session."""
         err = need_sender(sender)
@@ -434,6 +477,23 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
             err = {"ok": False, "code": "bad_name", "message": why}
         if err:
             return dump(err)
+        quote = str(owner_quote or "").strip()
+        check = {}
+        if quote and owner_check is not None:
+            try:
+                check = owner_check(sender, quote) or {}
+            except Exception as e:  # noqa: BLE001  never create on a failed check
+                check = {"status": "not_found", "why_text": f"the check failed ({type(e).__name__})"}
+        grade = check.get("status") if isinstance(check, dict) else None
+        if grade != "confirmed":
+            reason = ("no owner_quote was given" if not quote else
+                      "this fleet cannot check owner quotes" if owner_check is None else
+                      str(check.get("why_text") or check.get("why") or
+                          f"the quote was graded {grade or 'not_found'}, not confirmed"))
+            log("create_scratch_session", sender, "", "refused", name=title, why="needs_owner_yes",
+                grade=grade or None, detail=reason[:200])
+            return dump({"ok": False, "code": "needs_owner_yes", "grade": grade or "none",
+                         "message": f"{NEEDS_OWNER_YES} Not created: {reason}."})
         rows, err = roster()
         if err:
             return dump(err)
@@ -441,7 +501,7 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
         out = plain(call("POST", "/api/sessions", {"name": title}, 30))
         ok = isinstance(out, dict) and bool(out.get("session_id"))
         log("create_scratch_session", sender, (out or {}).get("session_id") or "", "created" if ok else "refused",
-            name=title, why=None if ok else (out or {}).get("code"))
+            name=title, why=None if ok else (out or {}).get("code"), owner_quote=quote[:200])
         if not ok:
             return dump(out)
         res = {"ok": True, "session_id": out["session_id"], "name": out.get("name"), "cwd": out.get("cwd")}
@@ -604,7 +664,7 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
         (af_heart) or a saved blend ("my:<slug>"); app_voices lists them and who uses each,
         save_voice_blend makes a new one. The answer warns (but still sets it) when another
         session already speaks in that voice. speed: 0.5 to 4.0 (0 leaves it). greeting: what it says when the owner wakes it with just its name
-        ("Hey TrailBot"), up to 200 characters, {name} becomes the owner's name; "" clears it (it then
+        ("Hey DeskBot"), up to 200 characters, {name} becomes his name; "" clears it (it then
         says its own name); leave it out to keep it. Changes how replies sound on the owner's
         devices from the next reply; nothing is sent to the session. With none of them,
         returns the current voice, speed and greeting."""
@@ -883,13 +943,24 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
     @mcp.tool()
     def app_machines() -> str:
         """The fleet's Macs as the app names them: machine (its real name), display (the
-        name the app shows), emoji, and which one runs the bridge (local)."""
+        name the app shows), emoji, and which one runs the bridge (local). Also where each Mac
+        is now (the owner, Dec 10, 2026: [the owner's words, omitted]
+        ): place is shop, home, place (another of his saved
+        places) or unknown, learned from his phone's GPS place, never pegged (no Mac is tied to a
+        place); last_seen true means not confirmed for 30 days (say "last seen at", not as fact);
+        with_him is true, false, or null when not known; checked_s_ago is the reading's age.
+        The "owner" key: his coarse place. Before asking him for anything at a Mac, check that Mac is with
+        him."""
         out = http("GET", "/api/machines", None, 20)
         if not isinstance(out, dict) or "machines" not in out:
             return dump(plain(out if isinstance(out, dict) else {"ok": False, "code": "bad_answer",
                                                                "message": "The bridge gave no machine list."}))
-        return dump({"ok": True, "local": out.get("local"),
-                     "machines": [{k: m.get(k) for k in ("machine", "display", "emoji")} for m in out["machines"]]})
+        keys = ("machine", "display", "emoji", "place", "last_seen", "with_him", "checked_s_ago")
+        res = {"ok": True, "local": out.get("local"),
+               "machines": [{k: m.get(k) for k in keys if k in m} for m in out["machines"]]}
+        if isinstance(out.get("owner"), dict):
+            res["owner"] = {k: out["owner"].get(k) for k in ("place", "known")}
+        return dump(res)
 
     @mcp.tool()
     def set_machine_name(machine: str, sender: str, display: str = None, emoji: str = None, reset: bool = False) -> str:
@@ -945,18 +1016,67 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
         return dump({"ok": True, **out})
 
     @mcp.tool()
+    def update_now(sender: str, owner_quote: str = "") -> str:
+        """The owner's "Update now" in words: a voice deploy waiting on this Mac's bridge for his
+        quiet gap (deploys.log "deploy waiting", the app's "Update now" pill) stops waiting and
+        restarts into the new build; pages then reload into it at once. The same as his press on
+        the pill (the owner, Dec 9, 2026). Never under an open recording: if he is recording, it goes
+        the moment that recording ends. ONLY on his word: owner_quote is his exact words asking
+        for it (from the last 30 minutes, sent through the voice app), and the fleet's owner-quote
+        check must confirm them, else refused (code needs_owner_yes). Nothing waiting: says so
+        (ok false, code nothing_waiting). Run it on the Mac that runs the voice bridge."""
+        err = need_sender(sender)
+        if err:
+            return dump(err)
+        quote = str(owner_quote or "").strip()
+        check = {}
+        if quote and owner_check is not None:
+            try:
+                check = owner_check(sender, quote) or {}
+            except Exception as e:  # noqa: BLE001  never release on a failed check
+                check = {"status": "not_found", "why_text": f"the check failed ({type(e).__name__})"}
+        grade = check.get("status") if isinstance(check, dict) else None
+        if grade != "confirmed":
+            reason = ("no owner_quote was given" if not quote else
+                      "this fleet cannot check owner quotes" if owner_check is None else
+                      str(check.get("why_text") or check.get("why") or
+                          f"the quote was graded {grade or 'not_found'}, not confirmed"))
+            log("update_now", sender, "", "refused", why="needs_owner_yes", grade=grade or None, detail=reason[:200])
+            return dump({"ok": False, "code": "needs_owner_yes", "grade": grade or "none",
+                         "message": _named("Update now goes only on {owner}'s word: pass owner_quote with his exact words ")
+                                    + f"from the last 30 minutes, said through the voice app. Not released: {reason}."})
+        auth, err = agent_auth()
+        if err:
+            return dump(err)
+        out = plain(call("POST", "/api/deploy/release", {"by": by(sender), "why": quote[:200]}, 20, headers=auth))
+        if failed(out) or not isinstance(out, dict) or "released" not in out:
+            log("update_now", sender, "", "refused", why=(out or {}).get("code") if isinstance(out, dict) else "bad_answer")
+            return dump(out if isinstance(out, dict) else {"ok": False, "code": "bad_answer",
+                                                           "message": "The bridge gave no answer."})
+        if not out.get("released"):
+            log("update_now", sender, "", "nothing_waiting", owner_quote=quote[:200])
+            return dump({"ok": False, "code": "nothing_waiting",
+                         "message": "No deploy is waiting on this Mac's bridge; nothing to release."})
+        log("update_now", sender, "", "released", commit=out.get("commit"), waited_s=out.get("waited_s"),
+            recording=out.get("recording"), owner_quote=quote[:200])
+        msg = ("Released: the bridge restarts into the new build now; pages reload into it at once."
+               if not out.get("recording") else
+               "Released: he is recording, so the restart follows the moment that recording ends.")
+        return dump({"ok": True, "released": True, "commit": out.get("commit"), "waited_s": out.get("waited_s"),
+                     "recording": bool(out.get("recording")), "message": msg})
+
+    @mcp.tool()
     def session_receipts(session: str, machine: str = "") -> str:
-        """What the owner heard or saw of a session's last few replies, newest last, from the
-        app's read receipts: per reply its sentence count, how many the owner heard play, whether it
-        was on their screen when it came (seen: true, false or null when not known) and if it
-        was muted. Read only. Answers only while the owner lets agents know (app setting
-        shareSeenStateWithAgents, off by default: the state proved unreliable)."""
+        """What the owner heard of a session's last few replies, newest last, from the app's
+        read receipts: per reply its sentence count and how many he heard play. Never whether
+        he saw or read it (that guess proved unreliable). Read only. Answers only while the owner
+        lets agents know (app setting shareSeenStateWithAgents, off by default)."""
         got = http("GET", "/api/settings", None, 15)
         g = ((got.get("scopes") or {}).get("global") or {}) if isinstance(got, dict) else {}
         if (g.get("shareSeenStateWithAgents") or {}).get("value") is not True:
             return dump({"ok": False, "code": "off",
-                         "message": "The owner has turned off telling agents what they have seen or heard "
-                                    "(app setting shareSeenStateWithAgents)."})
+                         "message": _named("{Owner} has turned off telling agents what he has seen or heard "
+                                           "(app setting shareSeenStateWithAgents).")})
         _rows, row, err = target(session, machine)
         if err:
             return dump(err)
@@ -968,7 +1088,8 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
         for t in out:
             if not isinstance(t, dict):
                 continue
-            r = {k: t.get(k) for k in ("turn_id", "sentences", "heard", "seen", "ended", "first_unheard")}
+            # Only certain playback facts (A19, 2026-12-06): "seen" was a guess and is left out.
+            r = {k: t.get(k) for k in ("turn_id", "sentences", "heard", "ended", "first_unheard")}
             if t.get("origin"):
                 r["origin"] = t["origin"]
             if t.get("ts"):
@@ -982,7 +1103,7 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
         return got.get("devices") or [] if isinstance(got, dict) else []
 
     def pick_device(ref: str):
-        """(device_id, name, None) or (None, None, error). "" means the device the owner is using now."""
+        """(device_id, name, None) or (None, None, error). "" means the device he is using now."""
         devs = devices()
         ref = str(ref or "").strip()
         if not ref:
@@ -1008,9 +1129,10 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
     def app_settings(device: str = "", session: str = "") -> str:
         """The owner's app settings kept on the voice bridge, which the app follows on every
         device: sort order, show test sessions, driving mode (drivingMode: short spoken replies
-        while the owner drives; drivingAuto, on by default, lets the phone's motion own it, so set
-        drivingAuto false first to hold a value by hand), whether agents are told what the owner has seen or heard
-        (shareSeenStateWithAgents, off by default), wake phrases, their name for greetings, wake timing (global); transcription choice and hands-free pause (per device); read every
+        while he drives; drivingAuto, on by default, lets the phone's motion own it, so set
+        drivingAuto false first to hold a value by hand), whether agents are told what he has seen or heard
+        (shareSeenStateWithAgents, off by default), whether agents may pass him to other agents
+        on their own (handoffAuto, off by default: only when he asks), wake phrases, his name for greetings, wake timing (global); transcription choice and hands-free pause (per device); read every
         reply aloud (per session). The iPhone shell's own settings too, per device: the
         Connection screen (linkEnabled, linkMode, and read-only linkStatus with the paired
         Macs) and keepAwake; the phone reports them, and an agent's change shows pending
@@ -1069,10 +1191,10 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
     def set_app_setting(key: str, sender: str, value: Any = None, device: str = "", session: str = "",
                         reset: bool = False) -> str:
         """Set one of the owner's app settings (app_settings lists the keys, their scope and
-        allowed values). The app on their devices follows within about 20 seconds (a roster
+        allowed values). The app on his devices follows within about 20 seconds (a roster
         refresh), and the change is logged with your sender. Scope comes from the key:
         global keys need nothing; per-device keys (sttMode, pauseSec) apply to device (a
-        name or id from app_devices; empty means the device the owner is using now); per-session
+        name or id from app_devices; empty means the device he is using now); per-session
         keys (readAll) need session. reset=true takes the key back to the app's default.
         Settings that gate safety (pairing, approvals, the Bluetooth allow list, permission
         modes) are not settable, and the bridge refuses them. The iPhone's Connection keys
@@ -1129,20 +1251,26 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
             res["for"] = label
         return dump(res)
 
-    # ---------------------------------------------------------- put the owner on the line (voice/bridge/app/appswitch.py)
+    # ---------------------------------------------------------------- put him on the line (voice/bridge/app/appswitch.py)
     @mcp.tool()
-    def switch_app_session(session: str, sender: str, machine: str = "", device: str = "") -> str:
-        """Put the owner on the line with another agent: their app switches the session it shows and
-        talks to, as if the owner had switched themselves. Use it when the owner asks to talk to someone ("put
-        Bake Headquarters on", "I want to talk to X"). session: a name, nickname or id, on any Mac
+    def switch_app_session(session: str, sender: str, machine: str = "", device: str = "", topic: str = "") -> str:
+        """Put the owner on the line with another agent: his app switches the session it shows and
+        talks to, as if he had switched himself. Use it when he asks to talk to someone ("put
+        Zest Effects on", [the owner's words, omitted]). session: a name, nickname or id, on any Mac
         (machine if two Macs share the name). device: a name or id from app_devices; empty
-        means the device the owner is using now. The app says the agent's name so the owner knows who they are
-        talking to; that agent's waiting replies are not played (they stay for a play press).
-        If the owner is dictating or holding a talk button, the switch waits until the owner lets go. Nothing
-        the owner said or typed is sent, cancelled or lost. The command lasts 60 seconds: with the app
+        means the device he is using now. topic: a few words on why he is coming (his ask, or
+        what it is about); the agent hears it. The app says the agent's name so he knows who he
+        is talking to; that agent's waiting replies are not played (they stay for a play press).
+        The moment he lands, that agent gets a short "[live handoff]" note (who moved him, the
+        topic) and greets him in one spoken sentence, so he never lands on a silent agent (not
+        when it is already answering him, or was told in the last 2 minutes).
+        If he is dictating or holding a talk button, the switch waits until he lets go. Nothing
+        he said or typed is sent, cancelled or lost. The command lasts 60 seconds: with the app
         in the background or the phone locked it applies when the app is in front again within
         that time, else it is dropped. Answer: applied true when the app switched within about
-        3 seconds; otherwise pending (pages: how many app pages got it)."""
+        3 seconds; otherwise pending (pages: how many app pages got it). told: "told", "skipped"
+        (why), "on_arrival" (it is told when he lands) or "not_reached": then tell him yourself
+        in one line that it did not answer (say_to_owner)."""
         err = need_sender(sender)
         if err:
             return dump(err)
@@ -1159,10 +1287,94 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
             if err:
                 log("switch_app_session", sender, row["session_id"], "refused", why=err.get("code"))
                 return dump(err)
+        me = {}
+        if caller:
+            try:
+                me = caller(sender) or {}
+            except Exception:  # noqa: BLE001  only the label is lost
+                me = {}
+        tell = {"by": {"session_id": me.get("session_id") or "",
+                       "name": me.get("name") or me.get("title") or sender.strip()[:60],
+                       "machine": me.get("machine") or this_machine()},
+                "topic": str(topic or "").strip()[:160]}
         out = plain(call("POST", "/api/switch", {"session_id": row["session_id"], "device": did, "by": by(sender),
-                                                 "name": row.get("name") or "", "machine": row.get("machine") or ""}, 20))
+                                                 "name": row.get("name") or "", "machine": row.get("machine") or "",
+                                                 "tell": tell}, 45))
         ok = isinstance(out, dict) and out.get("ok") is True
+        told = out.get("told") if ok and isinstance(out.get("told"), dict) else {}
         log("switch_app_session", sender, row["session_id"], ("applied" if out.get("applied") else "queued") if ok
+            else "refused", name=row.get("name"), target_machine=row.get("machine"),
+            device=out.get("device") if ok else did, why=None if ok else out.get("code"),
+            topic=tell["topic"], told=told.get("status"), told_why=told.get("why"))
+        if not ok:
+            return dump(out)
+        name = row.get("name") or "That agent"
+        res = {"ok": True, "session_id": row["session_id"], "name": row.get("name"), "machine": row.get("machine"),
+               "device": dname or out.get("device"), "applied": bool(out.get("applied")), "pages": out.get("pages", 0),
+               "told": told.get("status") or "unknown"}
+        if told.get("why"):
+            res["told_why"] = told["why"]
+        if not res["applied"]:
+            res["note"] = ("Waiting for the app: it switches when he stops talking or the app is in front again, "
+                           "within 60 seconds, else it is dropped." if res["pages"] else
+                           "No app page is open right now: it switches if he opens the app within 60 seconds.")
+        if res["told"] == "not_reached":
+            res["say_to_owner"] = (f"{name} could not be woken ({told.get('why') or 'no live turn'}), so it may not answer. "
+                                   "Tell him so in one short line, or switch him back.")
+        elif res["told"] == "on_arrival":
+            res["told_note"] = (f"{name} is told the moment he lands; if it cannot be woken then, you get a "
+                                "[live handoff] note to tell him.")
+        elif res["told"] == "unknown":
+            res["told_note"] = (f"The voice bridge did not say whether {name} was told (it predates the arrival note): "
+                                "wake_session it with one line that he is with it now, so it greets him.")
+        return dump(res)
+
+    # ---------------------------------------------------------------- open a Needs you card (F-048, A18)
+    @mcp.tool()
+    def open_needs_you(session: str, sender: str, machine: str = "", device: str = "") -> str:
+        """Open an agent's Needs you card on the owner's phone: the card that shows what its terminal
+        is asking (a permission or a choice), with its buttons. Call it whenever you tell him an
+        agent needs him because its terminal asks something, so the card is in front of him
+        instead of him having to find it (the owner, Dec 5: [the owner's words, omitted] to [the owner's words, omitted]
+        ). He stays in
+        the session he is in; nothing is answered for him. session: a name, nickname or id, on
+        any Mac (machine if two Macs share the name). device: a name or id from app_devices;
+        empty means the device he is using now. Delivered like switch_app_session: it waits
+        while he is talking and lasts 60 seconds (the app in the background: it opens when the
+        app is in front again within that time). If the terminal asks nothing by then, the app
+        says so in one line. Answer: applied true when the app opened it within about 3 s.
+        The operator only (2026-12-06 merge safety review); it only opens the card on his
+        phone and sends nothing to anyone."""
+        err = need_sender(sender)
+        if not err:
+            try:
+                op = bool(is_operator and is_operator(sender))
+            except Exception:  # noqa: BLE001  fail closed
+                op = False
+            if not op:
+                err = {"ok": False, "code": "operator_only",
+                       "message": _named("Only the operator session may open a Needs you card on {owner}'s phone.")}
+        if err:
+            log("open_needs_you", sender, str(session), "refused", why=err.get("code"))
+            return dump(err)
+        _rows, row, err = target(session, machine)
+        if not err and row.get("attachable") is False:
+            err = {"ok": False, "code": "not_reachable",
+                   "message": f"{row.get('name') or 'That session'} cannot be opened in the app right now."}
+        if err:
+            log("open_needs_you", sender, str(session), "refused", why=err.get("code"))
+            return dump(err)
+        did, dname = "", None
+        if str(device or "").strip():
+            did, dname, err = pick_device(device)
+            if err:
+                log("open_needs_you", sender, row["session_id"], "refused", why=err.get("code"))
+                return dump(err)
+        out = plain(call("POST", "/api/switch", {"session_id": row["session_id"], "device": did, "by": by(sender),
+                                                 "name": row.get("name") or "", "machine": row.get("machine") or "",
+                                                 "open": "needs"}, 20))
+        ok = isinstance(out, dict) and out.get("ok") is True
+        log("open_needs_you", sender, row["session_id"], ("applied" if out.get("applied") else "queued") if ok
             else "refused", name=row.get("name"), target_machine=row.get("machine"),
             device=out.get("device") if ok else did, why=None if ok else out.get("code"))
         if not ok:
@@ -1170,13 +1382,13 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
         res = {"ok": True, "session_id": row["session_id"], "name": row.get("name"), "machine": row.get("machine"),
                "device": dname or out.get("device"), "applied": bool(out.get("applied")), "pages": out.get("pages", 0)}
         if not res["applied"]:
-            res["note"] = ("Waiting for the app: it switches when the owner stops talking or the app is in front again, "
+            res["note"] = ("Waiting for the app: the card opens when he stops talking or the app is in front again, "
                            "within 60 seconds, else it is dropped." if res["pages"] else
-                           "No app page is open right now: it switches if the owner opens the app within 60 seconds.")
+                           "No app page is open right now: the card opens if he opens the app within 60 seconds.")
         return dump(res)
 
     # ---------------------------------------------------------------- places (voice/bridge/app/places.py)
-    # Named places the owner's iPhone watches (region monitoring, no tracking). On arriving or
+    # Named places his iPhone watches (region monitoring, no tracking). When he arrives or
     # leaves, each allowed, subscribed session gets a fleet wake: "Places: the owner arrived at shop,
     # 2:14 PM." Only agents the owner switched on in the app (Settings > Places) may use these; the
     # bridge refuses everyone else, and no tool here can change that list (the owner only).
@@ -1184,7 +1396,11 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
     # context, off this Mac), and the actions log has none either.
     def place_view(p: dict, st: dict) -> dict:
         s = (st.get("places") or {}).get(p.get("name")) or {}
-        out = {"name": p.get("name"), "radius_m": p.get("radius_m"), "by": p.get("by"), "inside": bool(s.get("inside"))}
+        out = {"name": p.get("name"), "radius_m": p.get("radius_m"), "by": p.get("by"), "inside": bool(s.get("inside")),
+               "note": str(p.get("note") or "")}
+        if isinstance(p.get("contexts"), list):  # what the place adds beyond voice and screen
+            out["contexts"] = p["contexts"]
+            out["contexts_said"] = p.get("contexts_said") is True
         if p.get("updated"):
             out["saved"] = ampm(p["updated"] / 1000)
         for k, word in (("enter", "last_arrived"), ("exit", "last_left")):
@@ -1201,14 +1417,26 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
 
     @mcp.tool()
     def places(sender: str) -> str:
-        """The owner's places (named spots like "reading room" their iPhone watches) and where the owner is now:
-        each place's name, radius_m, inside (the owner is there now), last_arrived, last_left, who
-        saved it; here (the places the owner is at now); allowed (the agents the owner lets know their
-        location); and subscriptions: per place and kind (enter = arrives, exit = leaves) the
-        sessions that get a message, "*" for every place; dormant: subscriptions of agents the owner
-        has not allowed (kept, unused). Only agents the owner allowed in the app (Settings >
-        Places) may call this; nobody is allowed by default. An allowed agent with no
-        subscriptions of its own hears every arrival and no departures. sender: your session id
+        """The owner's places (named spots like "shop" his iPhone watches) and where he is now:
+        each place's name, radius_m, inside (he is there now), last_arrived, last_left, who
+        saved it, and note (empty when unset): the owner's own words on what he can and cannot do
+        at that place ("What agents should know here"), plain text he writes in the app, or
+        an agent saves on his own confirmed words (save_place_note). Read the note before asking him for something.
+        kinds: his list of kinds of work [{id, name}] (desk and shop first; he edits it in
+        Settings). Each place's contexts: what he can do there beyond voice and screen (ids from
+        kinds), and
+        contexts_said: true when he said so himself (save_place_note), false when they come from
+        the place's name (shop, home) or there are none. here: the places he is at now;
+        here_notes: the note of each of them by place name. allowed (the agents the owner lets know his
+        location, with "*" first when he chose All agents); all_agents (true when he did);
+        and subscriptions: per place and kind (enter = arrives, exit = leaves) the sessions
+        that get a message, "*" for every place; dormant: subscriptions of agents he has not
+        allowed (kept, unused). Only agents the owner allowed in the app (Settings > Places), one
+        by one or through All agents, may call this; nobody is allowed by default. An agent he
+        allowed one by one with no subscriptions of its own hears every arrival and no
+        departures. contexts: where he is now as the Context tags that fit (voice, screen,
+        desk, shop; his Lightning round brings only loops that fit) and contexts_why. An agent allowed only through All agents hears nothing until it subscribes
+        itself (subscribe_place), then exactly what it subscribed to. sender: your session id
         or persona name. Coordinates are never shown. Alerts come from iOS region monitoring:
         about 100 to 200 m sharp and up to a few minutes late."""
         err = need_sender(sender)
@@ -1224,22 +1452,33 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
         st = http("GET", "/api/places/state" + q, None, 15)
         st = st if isinstance(st, dict) and "places" in st else {}
         fmt = lambda x: x["session"] + (f"@{x['machine']}" if x.get("machine") else "")  # noqa: E731
-        return dump({"ok": True, "places": [place_view(p, st) for p in got["places"]],
-                     "here": [h.get("place") for h in st.get("here") or []],
-                     "allowed": [e.get("name") for e in got.get("allowed") or []],
+        everyone = got.get("all_agents") is True
+        views = [place_view(p, st) for p in got["places"]]
+        here = [h.get("place") for h in st.get("here") or []]
+        notes = {v["name"]: v["note"] for v in views}
+        hn = http("GET", "/api/herenow", None, 10)
+        ctx = {"contexts": hn["contexts"], "contexts_why": hn.get("why")} \
+            if isinstance(hn, dict) and hn.get("ok") and isinstance(hn.get("contexts"), list) else {}
+        return dump({"ok": True, "places": views, "here": here,
+                     "here_notes": {n: notes.get(n, "") for n in here}, **ctx,
+                     **({"kinds": got["kinds"]} if isinstance(got.get("kinds"), list) else {}),
+                     "allowed": ["*"] * everyone + [e.get("name") for e in got.get("allowed") or []],
+                     "all_agents": everyone,
                      "subscriptions": subs_view(got.get("effective"), (got.get("subs") or {}).get("*")),
                      "dormant": [dict(d, session=fmt(d)) for d in got.get("dormant") or []]})
 
     @mcp.tool()
     def set_place(name: str, sender: str, lat: float = None, lon: float = None, radius_m: float = None,
                   here: bool = False) -> str:
-        """Add or change one of the owner's places, which their iPhone then watches. Either give lat
-        and lon (decimal degrees), or here=true to save where their iPhone is right now (the
+        """Add or change one of the owner's places, which his iPhone then watches. Either give lat
+        and lon (decimal degrees), or here=true to save where his iPhone is right now (the
         Agent Operator app must be open in front with Places on; it takes up to 25 s). radius_m
         is 100 to 2000 (default 150; iOS is only about 100 to 200 m sharp, so use 150 or more).
         Only radius_m: changes the radius of an existing place. name: 1 to 40 characters,
         kept in lower case ("shop", "home"). The phone picks up the change the next time the
-        app is open. Only agents the owner allowed in the app (Settings > Places)."""
+        app is open. Only agents the owner allowed in the app (Settings > Places). A place's note
+        is the owner's: this never sets or changes it, and moving a place keeps it (an agent
+        saves one only on his own words, with save_place_note)."""
         err = need_sender(sender)
         if err:
             return dump(err)
@@ -1268,9 +1507,190 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
             res["fix_accuracy_m"] = out["accuracy_m"]
         return dump(res)
 
+    # A place's note on the owner's own word (the owner, 2026-12-08: [the owner's words, omitted]
+    #
+    # ). The only agent route to a note: his words must be graded "confirmed"
+    # (the voice app's own record) and said to this session in the last WORDS_FRESH_S; the bridge
+    # then checks them again on its own delivery record (places.py post_note_said), checks they
+    # ask for it, and never overwrites a note without his answer.
+    WORDS_FRESH_S = 10 * 60
+    SAID_NOTES = {
+        "needs_name": ("Not saved: no place name. Ask {owner} what to call this place, then call again with "
+                       "his words that name it."),
+        "no_words": ("Not saved: pass owner_words, {owner}'s exact words in this conversation asking you to "
+                     "save this place or its note."),
+        "not_confirmed": ("Not saved: his words must be confirmed by the voice app's own record (sent to you "
+                          "from the phone or web app in the last 10 minutes)."),
+        "stale_words": "Not saved: those words are older than 10 minutes. Ask him again.",
+        "not_on_record": ("Not saved: the voice app has no record of {owner} sending you those words. Pass his "
+                          "own words from this conversation."),
+        "not_asked": ("Not saved: his words do not name the place or what the note says. Pass the words in "
+                      "which he asks to save it."),
+        "conflict_not_shown": ("Not saved: replace or append comes only after you told him about the existing "
+                               "note. Call again without mode first."),
+        "no_fresh_answer": ("Not saved: replace or append needs his answer to your question about the existing "
+                            "note, said after you asked it. Ask him, then pass that answer as owner_words."),
+        "bad_mode": "Not saved: mode is replace or append, or leave it empty.",
+        "no_note": "Not saved: give the note, what he says is true at this place, or contexts.",
+        "not_asked_contexts": ("Not saved: his words do not name the place and say what he can do there (computer "
+                               "work, hands-on work), and are not his answer to your question about it. Ask him, "
+                               "then pass his answer as owner_words."),
+        "bad_contexts": ("Not saved: contexts is a list of his kinds of work, by id or name: desk (light computer "
+                         "work), shop (hands-on work with tools or installations), or another kind from his list "
+                         "(agent_loops owner_contexts.kinds); never voice or screen. An empty list means none."),
+    }
+    # The owner, 2026-12-08, asked [the owner's words, omitted]
+    # : [the owner's words, omitted]
+    # 
+    ASK_CONTEXTS = (" Then ask him one short question, in your own words, about what he can do there: light "
+                    "computer work, and hands-on work with tools or installations. Call again with his answer as "
+                    "owner_words and contexts: desk for computer work, shop for hands-on work, both, or an empty "
+                    "list for neither (the note may be left empty).")
+    CTX_WORDS = {"desk": "light computer work (desk)", "shop": "hands-on work (shop)"}
+
+    def ctx_said(c) -> str:
+        return " and ".join(CTX_WORDS.get(x, x) for x in c) or "none of his kinds of work"
+    NO_FIX = ("Not saved: this is a new place and the iPhone gave no fresh position ({why}). Nothing was "
+              "guessed. Ask {owner} to open Agent Operator on the iPhone, in front, with Places on in Settings, "
+              "then try again.")
+    CONFLICT = ("Nothing saved: this place already has a note. Tell {owner} there is already a note, read it to "
+                "him in one sentence, and ask whether to replace it, add to it, or leave it. Then call again "
+                "with mode replace or append and his answer as owner_words; if he says leave it, do nothing.")
+
+    @mcp.tool()
+    def save_place_note(place: str, note: str, sender: str, owner_words: str = "", mode: str = "",
+                        contexts: Optional[List[str]] = None) -> str:
+        """Save what the owner says is true at one of his places (the note "What agents should know
+        here"), when he tells you where he is and asks you to save it, like [the owner's words, omitted]
+        . place: the name ("shop"); if he gave none,
+        ask him what to call it and pass his answer as owner_words. note: what is true there in
+        his terms, plain text, at most 500 characters. owner_words: his exact words from this
+        conversation asking for it; the fleet saves only when the voice app's own record
+        confirms he sent them to you in the last 10 minutes and they name the place or what
+        the note says. Words he typed at the Mac, or relayed by another agent, are not enough:
+        only the session he spoke to can save. A new name is saved where his iPhone is right
+        now (Agent Operator open in front with Places on; it takes up to 25 s; nothing is
+        guessed). If the place already has a note, nothing is written: the answer has code
+        conflict and existing_note; tell him there is already a note, read it to him in one
+        sentence, and ask whether to replace it, add to it, or leave it. Then call again with
+        mode replace or append and his answer as owner_words (leave it: do nothing). After a
+        save, read the saved note back to him in one sentence. You need not be on his Places
+        list for this; the answer names only this place, never coordinates.
+        contexts (optional): what he can do at this place beyond voice and screen, which his
+        Lightning round uses there: his kinds of work by id or name, "desk" (light computer
+        work), "shop" (hands-on work with tools or installations) or any other kind on his list
+        (agent_loops owner_contexts.kinds), or an empty list for none. Pass it only from his own
+        words saying so (the same check as the note; the note may then be empty). When you save
+        a NEW place without contexts, the answer says ask_contexts: ask him one short question
+        about what he can do there and call again with his answer. Different contexts already
+        kept are a conflict like the note (existing_contexts): tell him, ask, and use mode with
+        his answer (append joins them)."""
+        err = need_sender(sender)
+        if err:
+            return dump(err)
+        name = str(place or "").strip().lower()
+        words = str(owner_words or "").strip()
+        md = str(mode or "").strip().lower()
+        note_s = str(note or "")
+        ctx = None
+        if contexts is not None:
+            # his kinds of work by id or name (Dec 8: a list he edits); the bridge checks them
+            # against his list and keeps them in its order
+            if not isinstance(contexts, (list, tuple)) or len(contexts) > 12 or any(
+                    not isinstance(c, str) or not c.strip() or len(c.strip()) > 40 or
+                    c.strip().lower() in ("voice", "screen") for c in contexts):
+                ctx = "bad"
+            else:
+                ctx = list(dict.fromkeys(c.strip() for c in contexts))
+
+        def refuse(code: str, message: str, grade=None) -> str:
+            log("save_place_note", sender, name, "refused", why=code, grade=grade, mode=md or None,
+                chars=len(note_s.strip()) or None, contexts=ctx if isinstance(ctx, list) else None)
+            return dump({"ok": False, "code": code, "message": _named(message)})
+        if not name:
+            return refuse("needs_name", SAID_NOTES["needs_name"])
+        if not words:
+            return refuse("no_words", SAID_NOTES["no_words"])
+        if md and md not in ("replace", "append"):
+            return refuse("bad_mode", SAID_NOTES["bad_mode"])
+        if ctx == "bad":
+            return refuse("bad_contexts", SAID_NOTES["bad_contexts"])
+        if owner_words_check is None:
+            return refuse("not_confirmed", SAID_NOTES["not_confirmed"] + " This fleet cannot check his words.")
+        try:
+            check = owner_words_check(sender, words) or {}
+        except Exception as e:  # noqa: BLE001  never write on a failed check
+            check = {"status": "not_found", "why_text": f"the check failed ({type(e).__name__})"}
+        check = check if isinstance(check, dict) else {}
+        grade = check.get("status") or "not_found"
+        if grade != "confirmed" or not check.get("whole_text") or not check.get("session_id"):
+            why = str(check.get("why_text") or check.get("why") or "no second record of them")
+            return refuse("not_confirmed", f"{SAID_NOTES['not_confirmed']} They were graded {grade}: {why}.",
+                          grade=grade)
+        try:
+            said = float(check.get("said_at") or 0)
+        except (TypeError, ValueError):
+            said = 0.0
+        if said < clock() - WORDS_FRESH_S:
+            return refuse("stale_words", SAID_NOTES["stale_words"], grade=grade)
+        ref = urllib.parse.quote(name, safe="")
+        out = plain(call("POST", f"/api/places/{ref}/note/said",
+                         {"note": note_s, "mode": md, "session_id": check["session_id"], "words": words,
+                          "whole": check["whole_text"], "by": by(sender),
+                          **({"contexts": ctx} if ctx is not None else {})}, 45))
+        out = out if isinstance(out, dict) else {"ok": False, "code": "bad_answer", "message": "no answer"}
+        code = out.get("code")
+        if out.get("ok") is True:
+            saved, made = str(out.get("note") or ""), bool(out.get("created"))
+            kept = out.get("contexts") if isinstance(out.get("contexts"), list) else None
+            log("save_place_note", sender, str(out.get("place") or name), "saved", grade=grade, mode=md or None,
+                chars=len(saved), created=True if made else None, contexts=kept)
+            if ctx is None:
+                msg = (("Saved a new place where his iPhone is now, with this note. " if made else "Saved the note. ")
+                       + "Read the saved note back to him in one sentence.")
+            else:
+                msg = (("Saved a new place where his iPhone is now. " if made else "Saved. ")
+                       + f"There he can do {ctx_said(kept or [])}, besides voice and screen. Tell him in one "
+                         "sentence what is saved.")
+            res = {"ok": True, "place": out.get("place"), "note": saved, "created": made, "message": msg}
+            if kept is not None:
+                res["contexts"] = kept
+            if out.get("ask_contexts"):
+                res["ask_contexts"] = True
+                res["message"] += ASK_CONTEXTS
+            return dump(res)
+        if code == "conflict":
+            existing = str(out.get("note") or "")
+            has_ctx = isinstance(out.get("contexts"), list)
+            log("save_place_note", sender, name, "conflict", why="conflict", grade=grade, chars=len(existing),
+                parts="+".join(["note"] * ("note" in out) + ["contexts"] * has_ctx))
+            res = {"ok": False, "code": "conflict", "place": out.get("place") or name}
+            if "note" in out:
+                res["existing_note"] = existing
+            if has_ctx:
+                res["existing_contexts"] = out["contexts"]
+                kept = ("a note and " if "note" in out else "") + f"what he can do there ({ctx_said(out['contexts'])})"
+                res["message"] = _named(f"Nothing saved: this place already has {kept}. Tell {{owner}} what is kept, in one "
+                                  "sentence, and ask whether to replace it, add to it, or leave it. Then call again "
+                                  "with mode replace or append and his answer as owner_words; if he says leave it, "
+                                  "do nothing.")
+            else:
+                res["message"] = _named(CONFLICT)
+            return dump(res)
+        if code in ("no_app", "no_fix", "rough_fix"):
+            # replace, not format: NO_FIX also holds {owner}, which refuse fills in (_named)
+            return refuse(code, NO_FIX.replace("{why}", str(out.get("message") or code).rstrip(".")), grade=grade)
+        if code == "too_long":
+            return refuse(code, "Not saved: " + str(out.get("message") or "a place's note is at most 500 characters."),
+                          grade=grade)
+        if code == "bad_contexts" and out.get("message"):  # the bridge names his current kinds
+            return refuse(code, "Not saved: " + str(out["message"]), grade=grade)
+        return refuse(code or "bad_answer", SAID_NOTES.get(code) or ("Not saved: " + str(out.get("message") or code)),
+                      grade=grade)
+
     @mcp.tool()
     def remove_place(name: str, sender: str) -> str:
-        """Remove one of the owner's places: their iPhone stops watching it (the next time the app is
+        """Remove one of the owner's places: his iPhone stops watching it (the next time the app is
         open) and its subscriptions go with it. Only agents the owner allowed (Settings > Places)."""
         err = need_sender(sender)
         if err:
@@ -1287,11 +1707,13 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
         """Choose which session hears when the owner arrives at or leaves a place. place: a place's
         name, or "*" for every place. kind: enter (arrives), exit (leaves) or both. session: its
         name, nickname or id (add machine when two Macs share the name); it gets a fleet wake
-        like "Places: the owner arrived at reading room, 2:14 PM." remove=true takes it off. Only agents
+        like "Places: the owner arrived at shop, 2:14 PM." remove=true takes it off. Only agents
         The owner allowed in the app (Settings > Places) may call this, and only allowed sessions
-        hear anything: a subscription for one the owner has not allowed is kept but dormant (the answer
-        says so) until the owner allows it. An allowed agent with no subscriptions of its own hears
-        every arrival and no departures; once it has any, exactly those apply."""
+        hear anything: a subscription for one he has not allowed is kept but dormant (the answer
+        says so) until he allows it. An agent he allowed one by one with no subscriptions of its
+        own hears every arrival and no departures; once it has any, exactly those apply. When he
+        chose All agents, every agent counts as allowed, but one allowed only that way hears
+        only what it subscribed to itself."""
         err = need_sender(sender)
         if err:
             return dump(err)
@@ -1322,13 +1744,13 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
     # ---------------------------------------------------------------- hardware buttons
     # What each Bluetooth button does lives on the phone (Settings > Bluetooth buttons) and on
     # the bridge as the per-device setting buttonMap, checked there against the one button
-    # catalogue (voice/web/buttonactions.js). Choosing a device ("Use as my button") and the
+    # catalogue (voice/web/buttonactions.js). Choosing a device ([the owner's words, omitted]) and the
     # Bluetooth write allow list stay human only: these tools change only what an existing
     # button of an existing device does.
     BUTTON_ALIASES = {"main": "ptt", "big": "ptt", "bigbutton": "ptt", "talk": "ptt", "talkbutton": "ptt", "ptt": "ptt",
                       "channelup": "ch_up", "chup": "ch_up", "up": "ch_up", "channeldown": "ch_down", "chdown": "ch_down",
                       "down": "ch_down"}
-    TARGET_WORDS = {"screen": "the session on screen", "operator": "the operator", "last": "the session the owner last spoke to"}
+    TARGET_WORDS = {"screen": "the session on screen", "operator": "the operator", "last": "the session he last spoke to"}
 
     def button_state(device: str):
         """(scope, device label, map or None, schema entry, None) or (.., error)."""
@@ -1373,12 +1795,12 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
 
     @mcp.tool()
     def app_buttons(device: str = "") -> str:
-        """What each of the owner's Bluetooth push-to-talk buttons does on their phone (the Agent
+        """What each of the owner's Bluetooth push-to-talk buttons does on his phone (the Agent
         Operator iPhone app, Settings > Bluetooth buttons): per button key (ptt = the big talk
         button, ch_up, ch_down, or b1, b2 for learned buttons) its press action and its hold
         action, where "Hold to talk" goes, and every action you may assign (with press / hold,
         and a note when it needs the app open or the lock screen talk switch). device: the phone
-        (a name or id from app_devices; empty means the device the owner is using now). Change one with
+        (a name or id from app_devices; empty means the device he is using now). Change one with
         set_button_action."""
         scope, label, m, spec, err = button_state(device)
         if err:
@@ -1387,8 +1809,8 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
                     **({"locked_note": a["note"]} if a.get("locked") != "yes" else {})} for a in spec["actions"]]
         if not m or not m.get("devices"):
             return dump({"ok": True, "device": label, "buttons": [], "choices": choices,
-                         "message": "No Bluetooth button on this phone yet: the owner adds one themselves in the app "
-                                    "(Bluetooth lab > Use as my button); its buttons show here once the app has seen it."})
+                         "message": _named("No Bluetooth button on this phone yet: {Owner} adds one himself in the app ")
+                                    + "(Bluetooth lab > Use as my button); its buttons show here once the app has seen it."})
         buttons = []
         defaults = (spec.get("presses") or {}).get("defaults") or {}
         side_defaults = (spec.get("presses") or {}).get("sideDefaults") or {}
@@ -1397,7 +1819,7 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
                 row = {"bluetooth_device": d.get("name") or bid, "bluetooth_id": bid, "button": key,
                        "press": action_view(b.get("press"), spec), "hold": action_view(b.get("hold"), spec)}
                 talk = b.get("hold") in ("talk", "quiet")
-                # Every button counts quick presses (side buttons too, default nothing);
+                # Every button counts quick presses (side buttons since 2026-11-19, default nothing);
                 # a talk button's single press pauses or resumes the reply.
                 mine = b.get("presses") or {}
                 dflt = defaults if talk else side_defaults
@@ -1408,7 +1830,7 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
                 buttons.append(row)
         return dump({"ok": True, "device": label, "talk_goes_to": TARGET_WORDS.get(m.get("target"), m.get("target")),
                      "buttons": buttons, "choices": choices,
-                     "note": "Send, Send silently, Cancel this dictation and Move to the text field act on whatever the owner is "
+                     "note": "Send, Send silently, Cancel this dictation and Move to the text field act on whatever he is "
                              "dictating, whichever button or the on-screen mic started it. Every button's quick presses "
                              "(presses: double, triple, 4 and 5 shown; up to 10) can each be any press action or one agent "
                              "(a side button's default: nothing). Go back / Skip forward act a sentence at a time while a "
@@ -1417,22 +1839,22 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
 
     @mcp.tool()
     def set_button_action(button: str, slot: str, action: str, sender: str, device: str = "", bluetooth_device: str = "") -> str:
-        """Change what one of the owner's Bluetooth buttons does, when the owner asks (app_buttons shows them
+        """Change what one of the owner's Bluetooth buttons does, when he asks (app_buttons shows them
         and the choices). button: its key (ptt, ch_up, ch_down, b1, ...) or plain words ("big
         button", "channel up", "channel down"). slot: "press" or "hold", or a press count:
         "double", "triple", "4" ... "10" (quick presses; on a talk button by default n presses pick
         pinned agent n - 1, a double press pinned agent 1; while a reply is playing (not paused) a
         double press goes to the next message whatever it is set to, unless the device setting
-        doublePressNext is off (set_app_setting); a map saved before the press defaults changed
+        doublePressNext is off (set_app_setting); a map saved before 2026-11-19 evening
         keeps its double press = swap to the previous agent; on a side button they do nothing until
         set). action: an action id or
         its words from app_buttons' choices (e.g. "cancel", "Send silently (reply waits)",
         "Talk to the operator", "Swap to the previous agent"), or "nothing"; on a press count also
-        "agent:<session id>" or "agent:<session name>" for one agent. device: the phone (empty: the one the owner is using
+        "agent:<session id>" or "agent:<session name>" for one agent. device: the phone (empty: the one he is using
         now). bluetooth_device: only when the phone has two buttons. The phone takes it the next
         time the app syncs its settings (about 20 seconds while it is open; at the next unlock if
-        the phone is locked); their own choice in Settings wins if the owner changes it after. Adding or
-        removing a button device and the Bluetooth allow list are theirs alone: not here."""
+        the phone is locked); his own choice in Settings wins if he changes it after. Adding or
+        removing a button device and the Bluetooth allow list are his alone: not here."""
         err = need_sender(sender)
         if err:
             return dump(err)
@@ -1444,8 +1866,8 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
         if err:
             return dump(err)
         if not m or not m.get("devices"):
-            return dump({"ok": False, "code": "no_button", "message": "No Bluetooth button on this phone yet: the owner adds one "
-                         "themselves in the app (Bluetooth lab > Use as my button)."})
+            return dump({"ok": False, "code": "no_button", "message": _named("No Bluetooth button on this phone yet: {Owner} adds one "
+                                                           "himself in the app (Bluetooth lab > Use as my button).")})
         devs = m["devices"]
         if bluetooth_device.strip():
             want = _norm(bluetooth_device)

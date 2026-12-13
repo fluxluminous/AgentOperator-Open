@@ -1,8 +1,9 @@
 // NowPlayingPure.swift: who answers a system media command, and what the lock screen shows
-// (system media controls for agent speech). Decision logic only (no MediaPlayer,
+// (2026-11-11, system media controls for agent speech). Decision logic only (no MediaPlayer,
 // no audio), compiled alone by ios/scripts/test-nowplaying.sh.
 //
-// Pause in Control Center, from inside another app, silences whichever agent is speaking.
+// The owner: [the owner's words, omitted]
+// 
 //
 // Rules:
 //  - Shown only while a reply is speaking or paused mid-reply. Status sounds (thinking,
@@ -50,6 +51,35 @@ struct NowPlayingModel {
     var native: [String: NPState] = [:] // each native speaker's reply state
     var nativeSkips: [String: SpeechSkips] = [:]
     var interrupted = false
+    /// The reply shown now began before a message he sent through this app (the owner, 2026-12-03:
+    /// [the owner's words, omitted]
+    /// ). Set by sent() while a reply is shown (speaking, paused or held by an
+    /// interruption); it may still be paused, never resumed by any general control (the lock
+    /// screen, CarPlay, a headset, a talk button's tap, the navigation pause's own resume): Play
+    /// ends it instead. Cleared once nothing is shown, the owner changes, or it plays again.
+    private(set) var oldReply = false
+    private var lastShown: NPState = .none
+    private var lastWho: String?
+
+    /// His message went out through this app (Push to Talk's outbox): what is shown now is old.
+    mutating func sent() {
+        if shown != .none { oldReply = true }
+    }
+
+    /// After every change of the inputs: the old mark ends with the reply it was about.
+    mutating func settle() {
+        let s = shown, w = who
+        if s == .none || w != lastWho || (s == .playing && lastShown == .paused) { oldReply = false }
+        lastShown = s
+        lastWho = w
+    }
+
+    /// An old reply paused (or held by an interruption): it is over, not resumable.
+    var pausedOld: Bool { oldReply && shown == .paused }
+
+    /// The reply as a talk button's single tap sees it: an old paused one counts as nothing (its
+    /// place is dropped; ButtonLink ends it first).
+    var pressState: NPState { pausedOld ? .none : shown }
 
     /// Who the lock screen talks to: the floor's holder; with nobody on the floor, a page that
     /// plays without asking (older page).
@@ -89,6 +119,8 @@ struct NowPlayingModel {
         case .next: act = s == .none || !skips.next ? "none" : "next"
         case .previous: act = s == .none || !skips.previous ? "none" : "previous"
         }
+        // An old reply (a message he sent since it began) never goes on: Play ends it.
+        if act == "resume" && pausedOld { return decide(.stop, appActive: appActive) }
         guard act != "none", let w = who else { return NPDecision(handler: .ignore, act: "none", nativePause: false) }
         if w != "page" { return NPDecision(handler: .native, act: act, nativePause: false, who: w) }
         return NPDecision(handler: .page, act: act, nativePause: !appActive && (act == "pause" || act == "stop"))

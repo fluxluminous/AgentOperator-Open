@@ -6,9 +6,8 @@
 // Needs Chrome and node 22; starts the mock server itself.
 //   node web/tests/copycode.check.mjs
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,7 +23,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "cc-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("cc")}`,
   "--autoplay-policy=no-user-gesture-required", "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
 process.on("exit", cleanup);
@@ -72,8 +71,8 @@ await cdp("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints:
 await cdp("Page.navigate", { url: `http://127.0.0.1:${PORT}/?mock=1&quiet=1` });
 await sleep(2500);
 
-const ATLAS = "55555555-aaaa-4bbb-8ccc-000000000005";
-await ev(`(__fv.selectSession(${JSON.stringify(ATLAS)}), true)`);
+const HEALTH = "55555555-aaaa-4bbb-8ccc-000000000005";
+await ev(`(__fv.selectSession(${JSON.stringify(HEALTH)}), true)`);
 await sleep(1500);
 
 const LONG = "pbpaste | python3 -c 'import sys; print(sys.stdin.read().strip())' | fleet token --stdin --account default --label phone-copy-check -";
@@ -153,6 +152,35 @@ await ev(`(() => { const m = __fv.addMessage("assistant", "Plain reply with **bo
 await sleep(300);
 await tap("#ccplain .md-body p");
 check("plain tap on a reply still marks it read", (await ev(`document.getElementById("ccplain").classList.contains("unplayed")`)) === false);
+
+// 7. A copy card (a fenced block tagged `copy`, Casey 2026-12-09): the reading font, wrapped,
+// selectable, the code block's button (a 44 px target) copying exactly the block's text.
+const DRAFT = "Hi Sam, so glad to hear it. The shop opens at nine and the boards are on the bench by the door.\nSee you Friday.";
+await ev(`(() => { delete navigator.clipboard; window.__copied = []; window.__reached = [];
+  navigator.clipboard.writeText = (s) => { __copied.push({ s, active: navigator.userActivation.isActive }); return Promise.resolve(); };
+  const m = __fv.addMessage("assistant", ${JSON.stringify("Send this:\n\n```copy\n" + DRAFT + "\n```\n\nDone.")}, Date.now()); m.id = "cccard"; __fv.refreshUnread("test"); return true; })()`);
+await sleep(300);
+await ev(`(document.querySelector("#cccard .copy-wrap").scrollIntoView({ block: "center" }), true)`);
+await sleep(300);
+const card = await ev(`(() => { const w = document.querySelector("#cccard .copy-wrap"), c = w && w.querySelector(".md-copy"), b = w && w.querySelector(".code-copy");
+  const cs = c && getComputedStyle(c), pcs = getComputedStyle(document.querySelector("#cccard .md-body p")), br = b.getBoundingClientRect();
+  const hit = (dx, dy) => document.elementFromPoint(br.left + br.width / 2 + dx, br.top + br.height / 2 + dy)?.closest(".code-copy") === b;
+  return { wrap: !!w, label: b && b.getAttribute("aria-label"), font: cs.fontFamily, pFont: pcs.fontFamily, ws: cs.whiteSpace,
+    wraps: c.scrollWidth <= c.clientWidth + 1, lines: c.getBoundingClientRect().height > 40, select: cs.webkitUserSelect || cs.userSelect,
+    target: [hit(-21.5, 0), hit(21.5, 0), hit(0, 21.5), hit(0, -21.5)].join(), text: c.textContent, pre: !!document.querySelector("#cccard pre") }; })()`);
+check("copy card: a card with the copy button, no pre", card.wrap && card.label === "Copy text" && !card.pre, JSON.stringify(card));
+check("copy card: reading font, wrapped, selectable", card.font === card.pFont && !/mono|Menlo/i.test(card.font) && card.ws === "pre-wrap" && card.wraps && card.lines && card.select === "text", JSON.stringify(card));
+check("copy card: the button's target is 44 px", card.target === "true,true,true,true", JSON.stringify(card));
+await tap("#cccard .code-copy");
+r = await ev(`({ copied: __copied, reached: __reached, unplayed: document.getElementById("cccard").classList.contains("unplayed"),
+  done: document.querySelector("#cccard .code-copy").classList.contains("copied") })`);
+check("copy card: one tap copies exactly the text, inside the gesture, shows copied", r.copied.length === 1 && r.copied[0].s === DRAFT && r.copied[0].active && r.done, JSON.stringify(r.copied));
+check("copy card: not a message tap", r.reached.length === 0 && r.unplayed, JSON.stringify(r));
+if (process.env.SHOT_CARD) {
+  await ev(`(document.getElementById("cccard").scrollIntoView({ block: "center" }), true)`);
+  const shot = await cdp("Page.captureScreenshot", { format: "png" });
+  writeFileSync(process.env.SHOT_CARD, Buffer.from(shot.result.data, "base64"));
+}
 
 console.log(fails ? `${fails} FAILED` : "all ok");
 process.exit(fails ? 1 : 0);

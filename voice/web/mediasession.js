@@ -1,5 +1,5 @@
 // mediasession.js: the lock-screen / Control Center "Now Playing" card (Media Session API).
-// Title is the session ("Agent Operator 🎨 studiomac"), the subtitle is the sentence
+// Title is the session ("Agent Operator 🐣 redmac"), the subtitle is the sentence
 // being spoken, the artwork is a generated per-bot image, and the transport buttons map
 // to the speech queue (pause/resume, next/previous sentence, stop).
 

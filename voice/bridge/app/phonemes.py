@@ -1,19 +1,20 @@
 """The Mac's word-to-sound step for the phone: phonemes inside each sentence event.
 
-The Mac's word-to-sound step is trusted over our own attempts at the same thing, which are
-dropped. Sending audio from the Mac adds latency and needs a good connection, so audio is not
-made on the Mac.
+The owner, 2026-11-18: [the owner's words, omitted]
+
+And: [the owner's words, omitted]
+
 
 So the audio stays on the phone, and only the word-to-sound step moves: every sentence event
 gets "ph", the phonemes misaki makes for it on the Mac (the same code the Mac's voice speaks
 with, voice-service/g2p_worker.py), and the phone's Kokoro speaks them as they are
 (FluidAudio synthesizeFromPhonemes). No new request: the phonemes ride in the event that
-already carries the text, a few hundred bytes. Cost on the Mac, measured on 1,445
+already carries the text, a few hundred bytes. Cost on the Mac, measured 2026-11-18 on 1,445
 real lines: 3.4 ms median, 7 ms p90, 14 ms p99 a sentence. The phone skips its own step instead
 (about 5 ms median on this Mac's CPU).
 
-Nothing depends on it: the event keeps its spelled "text" (what an older installed phone build
-and the phone's own fallback read), and "ph" is simply absent when the worker is
+Nothing depends on it: the event keeps its spelled "text" (what the installed phone build
+2611181450 and the phone's own fallback read), and "ph" is simply absent when the worker is
 starting, gone, slow (over TIMEOUT_S) or turned off (FLEETVOICE_PHONEMES=0). Pages and phone
 builds that do not know "ph" ignore it.
 """
@@ -113,7 +114,7 @@ class Worker:
 
     def _learn_words(self) -> None:
         """The dictionary's entries for the Mac's step, as misaki's own override: the phonemes of
-        each spoken form ("nyo kee" -> njˈOki), asked once when the worker is warm."""
+        each spoken form ("Ghenki" -> ɡˈɛŋki), asked once when the worker is warm."""
         ipa = {}
         for word, say in spoken.g2p_entries().items():
             ps = self.phonemize(say, timeout=2.0)

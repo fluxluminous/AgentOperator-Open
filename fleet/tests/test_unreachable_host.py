@@ -1,5 +1,5 @@
-"""One unreachable Mac must never slow /data (a Mac whose hostname did not resolve once made
-every /data take 5 s). ssh is faked: `deadmac` fails like an unresolvable host
+"""One unreachable Mac must never slow /data (bluemac 2026-11-17: greenmac's hostname did not
+resolve and every /data took 5 s). ssh is faked: `deadmac` fails like an unresolvable host
 after a delay, `upmac` answers at once."""
 import json
 import socket
@@ -126,6 +126,7 @@ def test_late_but_alive_mac_shows_its_last_good_answer(fleet_env, monkeypatch):
 
 def test_dashboard_data_endpoint_stays_fast(fleet_env, monkeypatch):
     monkeypatch.setenv("FLEET_NAG", "0")
+    monkeypatch.setenv("FLEET_ROUTER", "0")
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
     port = s.getsockname()[1]
@@ -150,11 +151,11 @@ def _port_open(port):
         return False
 
 
-# One failed dial is not an outage (one 5 s blip to a Mac once refused two relayed messages
-# for minutes). ssh is scripted per call: "timeout" is a connect timeout (exit
+# One failed dial is not an outage (2026-11-25: one 5 s blip to bluemac refused two relays of
+# Casey's words for minutes). ssh is scripted per call: "timeout" is a connect timeout (exit
 # 255), "denied" reached the Mac but the key was refused, "fail" ran there and failed.
-SSH_ERR = {"timeout": "ssh: connect to host workmac port 22: Operation timed out",
-           "denied": "workmac: Permission denied (publickey)."}
+SSH_ERR = {"timeout": "ssh: connect to host bluemac port 22: Operation timed out",
+           "denied": "bluemac: Permission denied (publickey)."}
 
 
 @pytest.fixture
@@ -182,13 +183,13 @@ def ssh(monkeypatch, tmp_path):
     return st
 
 
-BIG = {"ssh": "workmac"}
+BIG = {"ssh": "bluemac"}
 MSG = ["msg", "s1", "hi"]
 
 
 def _age_last_try(seconds):
     h = fleet._host_health()
-    h["workmac"]["last_try"] = time.time() - seconds
+    h["bluemac"]["last_try"] = time.time() - seconds
     fleet._save_json(fleet.HOST_HEALTH, h)
 
 
@@ -204,12 +205,12 @@ def test_two_failures_mark_down_with_a_short_first_hold(ssh):
     ssh["script"] = ["timeout", "timeout"]
     out = fleet._remote(BIG, MSG)
     assert ssh["calls"] == 2
-    rec = fleet._host_health()["workmac"]
+    rec = fleet._host_health()["bluemac"]
     assert rec["fails"] == 1
     assert 11 <= rec["retry_at"] - time.time() <= 12
     assert out["offline"] and out["offline_since"] == rec["down_since"]
     assert out["retry_in_s"] == 12
-    assert out["error"] == ("could not reach workmac just now (timed out); "
+    assert out["error"] == ("could not reach bluemac just now (timed out); "
                             "trying again in 12 seconds, or send again")
     assert "Operation timed out" in out["detail"]
 
@@ -217,21 +218,21 @@ def test_two_failures_mark_down_with_a_short_first_hold(ssh):
 def test_backoff_doubles_and_caps(ssh):
     holds = []
     for _ in range(6):
-        rec = fleet._host_note("workmac", SSH_ERR["timeout"])
+        rec = fleet._host_note("bluemac", SSH_ERR["timeout"])
         holds.append(round(rec["retry_at"] - time.time()))
     assert holds == [12, 24, 48, 60, 60, 60]
     assert fleet.HOST_RETRY_S == 60  # the cap stays what it was
     # a probe lease moves the hold but is not a failure
-    fleet._host_note("workmac", "x", fleet.HOST_PROBE_LEASE_S)
-    assert fleet._host_health()["workmac"]["fails"] == 6
+    fleet._host_note("bluemac", "x", fleet.HOST_PROBE_LEASE_S)
+    assert fleet._host_health()["bluemac"]["fails"] == 6
 
 
 def test_an_already_down_mac_is_dialed_once_not_twice(ssh):
-    fleet._host_note("workmac", SSH_ERR["timeout"])
+    fleet._host_note("bluemac", SSH_ERR["timeout"])
     ssh["script"] = ["timeout"]
     out = fleet._remote(BIG, ["dump", "24"], cached=False)  # the dashboard's re-probe
     assert ssh["calls"] == 1 and out["offline"]
-    assert fleet._host_health()["workmac"]["fails"] == 2
+    assert fleet._host_health()["bluemac"]["fails"] == 2
 
 
 def test_success_clears_the_record_and_is_remembered(ssh):
@@ -245,7 +246,7 @@ def test_success_clears_the_record_and_is_remembered(ssh):
 
 
 def test_action_in_a_hold_redials_when_the_last_try_is_old(ssh):
-    fleet._host_note("workmac", SSH_ERR["timeout"])
+    fleet._host_note("bluemac", SSH_ERR["timeout"])
     out = fleet._remote(BIG, MSG)  # tried just now: answered from the record, no dial
     assert out["offline"] and ssh["calls"] == 0
     _age_last_try(fleet.HOST_ACTION_REDIAL_S + 1)
@@ -255,7 +256,7 @@ def test_action_in_a_hold_redials_when_the_last_try_is_old(ssh):
 
 
 def test_action_redial_that_fails_backs_off_further(ssh):
-    fleet._host_note("workmac", SSH_ERR["timeout"])
+    fleet._host_note("bluemac", SSH_ERR["timeout"])
     _age_last_try(fleet.HOST_ACTION_REDIAL_S + 1)
     ssh["script"] = ["timeout"]
     out = fleet._remote(BIG, MSG)
@@ -264,7 +265,7 @@ def test_action_redial_that_fails_backs_off_further(ssh):
 
 
 def test_dashboard_reads_still_use_the_cache(ssh):
-    fleet._host_note("workmac", SSH_ERR["timeout"])
+    fleet._host_note("bluemac", SSH_ERR["timeout"])
     _age_last_try(30)
     for args in (["dump", "24"], ["tail", "s1", "20"], ["permission-modes"]):
         out = fleet._remote(BIG, args)
@@ -273,7 +274,7 @@ def test_dashboard_reads_still_use_the_cache(ssh):
 
 
 def test_concurrent_actions_cause_one_dial(ssh):
-    fleet._host_note("workmac", SSH_ERR["timeout"])
+    fleet._host_note("bluemac", SSH_ERR["timeout"])
     _age_last_try(30)
     ssh["script"] = ["timeout"] * 10
     ssh["delay"] = 0.3
@@ -299,8 +300,8 @@ def test_only_connection_failures_count(ssh):
 
 
 def test_a_long_outage_says_since_when(ssh):
-    rec = fleet._host_note("workmac", SSH_ERR["timeout"])
+    rec = fleet._host_note("bluemac", SSH_ERR["timeout"])
     rec.update(down_since=time.time() - 600, last_try=time.time() - 30)
-    out = fleet._offline_reply(rec, "workmac")
+    out = fleet._offline_reply(rec, "bluemac")
     assert "(timed out; failing since " in out["error"]
-    assert "could not reach workmac at " in out["error"]
+    assert "could not reach bluemac at " in out["error"]

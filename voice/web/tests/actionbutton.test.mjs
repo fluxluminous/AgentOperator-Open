@@ -33,6 +33,18 @@ t("sound switches and level go to the app", () => {
   assert.deepEqual([p.listenSound, p.waitSounds, p.talkBack, p.cueLevelDb], [false, true, false, -30]);
   assert.equal("listenSound" in payload({}, {}), false);
 });
+t("driving mode and the louder tunables go to the app (cueplan.js); unset tunables go as null", () => {
+  const p = payload({}, { sounds: { driving: true, cueLouderThinkingDb: 9, cueLouderListeningDb: "3" } });
+  assert.deepEqual([p.driving, p.cueLouderThinkingDb, p.cueLouderListeningDb], [true, 9, 3]);
+  const q = payload({}, { sounds: { cueLouderThinkingDb: null, cueLouderListeningDb: "x" } });
+  assert.deepEqual([q.driving, q.cueLouderThinkingDb, q.cueLouderListeningDb], [false, null, null]);
+  // The pause for navigation directions: a known value goes as is, anything else as null (the app's default).
+  assert.equal(payload({}, { sounds: { pauseForNav: "off" } }).pauseForNav, "off");
+  assert.equal(payload({}, { sounds: { pauseForNav: "always" } }).pauseForNav, "always");
+  assert.equal(payload({}, { sounds: { pauseForNav: "bogus" } }).pauseForNav, null);
+  assert.equal(payload({}, { sounds: {} }).pauseForNav, null);
+  assert.equal("driving" in payload({}, {}), false);
+});
 t("good values kept", () => assert.deepEqual(normalize({ windowMs: 2500, endTalk: "pause", target: "operator", slots: [{ kind: "stop" }] }), { windowMs: 2500, endTalk: "pause", autoSend: true, target: "operator", ignoreAccidental: true, slots: [{ kind: "stop" }] }));
 t("ignore accidental presses: on by default, sent to the app, can be turned off", () => {
   assert.equal(payload({}, {}).ignoreAccidental, true);
@@ -42,14 +54,14 @@ t("slots never set: Current agent, Pinned agent 1, Flashlight", () => assert.dee
 
 const sessions = [
   { session_id: "a", name: "Operator", aliases: ["Op"] },
-  { session_id: "b", name: "AtlasBot", aliases: [] },
+  { session_id: "b", name: "FitBot", aliases: [] },
   { session_id: "c", name: "Gone", attachable: false },
 ];
 const nameOf = (sid) => sessions.find((s) => s.session_id === sid)?.name || "";
 t("screen target: the open session", () => {
   const p = payload({}, { activeId: "b", sessions, nameOf });
   assert.equal(p.sid, "b");
-  assert.equal(p.name, "AtlasBot");
+  assert.equal(p.name, "FitBot");
 });
 t("operator target", () => {
   const p = payload({ target: "operator" }, { activeId: "b", sessions, nameOf, isOperator: (s) => s.name === "Operator" });
@@ -61,16 +73,16 @@ t("last target, falls back to screen", () => {
 });
 t("Siri names: attachable sessions with names and alternates", () => {
   const p = payload({}, { activeId: "a", sessions, nameOf });
-  assert.deepEqual(p.agents, [{ sid: "a", name: "Operator", aliases: ["Op"] }, { sid: "b", name: "AtlasBot", aliases: [] }]);
+  assert.deepEqual(p.agents, [{ sid: "a", name: "Operator", aliases: ["Op"] }, { sid: "b", name: "FitBot", aliases: [] }]);
 });
 t("slots go to the app resolved, with the settle time", () => {
   const p = payload({ windowMs: 2000, target: "operator" }, {
     activeId: "b", sessions, nameOf, isOperator: (s) => s.name === "Operator",
-    pinned: [{ sid: "b", name: "AtlasBot", voice: "v1", speed: 1.2 }], voiceFor: () => ({ voice: "v0", speed: 1 }),
+    pinned: [{ sid: "b", name: "FitBot", voice: "v1", speed: 1.2 }], voiceFor: () => ({ voice: "v0", speed: 1 }),
   });
   assert.deepEqual(p.slots, [
     { kind: "current", sid: "a", name: "Operator", voice: "v0", speed: 1 }, // "Talk goes to": the operator
-    { kind: "pin", n: 1, sid: "b", name: "AtlasBot", voice: "v1", speed: 1.2 },
+    { kind: "pin", n: 1, sid: "b", name: "FitBot", voice: "v1", speed: 1.2 },
     { kind: "flashlight" },
   ]);
   assert.equal(p.settleMs, 2000);

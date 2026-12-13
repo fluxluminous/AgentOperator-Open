@@ -1,21 +1,24 @@
-// linkcues.js: what a dropped link to the Mac sounds like. No voice for link state, ever.
-// Sounds (palette.js): "lost" (link_down), "connected" (link_up),
-// "could not connect" (link_failed, a short buzz).
+// linkcues.js: what a dropped link to the Mac sounds like. No voice for link state, ever
+// (the owner, 2026-11-11). Sounds (palette.js): [the owner's words, omitted] (link_down) and [the owner's words, omitted]
+// (link_failed, a short buzz). Coming back is silent (the owner, 2026-12-05: [the owner's words, omitted]
+// ): the "connected" sound
+// (link_up) is no longer played; the screen simply looks normal again.
 //
-// Link sounds play only when they carry meaning (no beeping while the user is idle; before,
-// every blip and every deploy restart beeped):
+// Link sounds play only when they carry meaning (the owner, 2026-11-12: [the owner's words, omitted]
+// ; every blip and every deploy
+// restart beeped):
 //   lost        once per drop, only after the link has been down for lostAfterMs (default
-//               10 s, a setting), and only while the user is in an active interaction (recording, a
-//               message waiting to send, a reply awaited or playing) or was
+//               10 s, a setting), and only while he is in an active interaction (recording, a
+//               message of his waiting to send, a reply he is waiting for or hearing) or was
 //               within the last 60 s. Checked again every 2 s while down, so a drop that
-//               becomes relevant (the user starts talking) is still said once.
-//   connected   only when "lost" played for this drop.
-//   failed      at 2 min, only when "lost" played for this drop and the owner is (or just was) active.
+//               becomes his business (he starts talking) is still said once.
+//   connected   never (2026-12-05); set(false) returns whether it would have played before.
+//   failed      at 2 min, only when "lost" played for this drop and he is (or just was) active.
 //   deploy      a drop the bridge announced (draining/restarting) plays nothing at all.
 //   repeats     the same sound never twice within 30 s.
 // The banner on screen says the link state either way.
 // Never over another sound: canPlay() is false while a send's ticks run, with cues off or
-// talk-back muted, while the owner records, while speech plays.
+// talk-back muted, while he records, while speech plays.
 //
 // Pure: timers and the clock are injected, so tests assert the rules with a fake clock.
 
@@ -24,10 +27,10 @@ export const LINK_SCHEDULE = { lostAfterMs: 10000, recheckMs: 2000, activeWindow
 export class LinkSound {
   constructor({ pulse, back, failed = () => {}, canPlay = () => true, active = () => true, deploying = () => false, now = () => Date.now(), setTimer = (f, ms) => setTimeout(f, ms), clearTimer = (t) => clearTimeout(t), schedule = {} } = {}) {
     this.pulse = pulse; // () => play the "lost" sound
-    this.back = back; // () => play the "connected" sound
+    this.back = back; // unused since 2026-12-05: the link coming back is silent
     this.failed = failed; // () => play the "could not connect" buzz (the 2 min mark)
     this.canPlay = canPlay;
-    this.active = active; // () => the owner is in an active interaction right now
+    this.active = active; // () => he is in an active interaction right now
     this.deploying = deploying; // () => the bridge announced a restart (a deploy)
     this.now = now;
     this.setTimer = setTimer;
@@ -47,7 +50,7 @@ export class LinkSound {
     if (Number.isFinite(ms) && ms >= 0) this.s.lostAfterMs = ms;
   }
 
-  /** The owner is in an active interaction now (the app samples this; set() and the checks do too). */
+  /** He is in an active interaction now (the app samples this; set() and the checks do too). */
   noteActive() {
     this.lastActive = this.now();
   }
@@ -72,10 +75,10 @@ export class LinkSound {
 
   /** The link is down (true) or back (false). Repeats of the same state are no-ops.
    * since: when the drop began, if it was said later (the page waits for sustained evidence
-   * before it says the link is down): the wait counts from there. */
+   * before it says the link is down, 2026-11-19): the wait counts from there. */
   set(down, since = 0) {
     down = Boolean(down);
-    if (down === this.down) return;
+    if (down === this.down) return false;
     this._sample();
     this.down = down;
     this.clearTimer(this.timer);
@@ -83,16 +86,16 @@ export class LinkSound {
     if (down) {
       this._start(since);
       this.deploy = Boolean(this.deploying());
-      return;
+      return false;
     }
     const heard = this.heard;
     this.heard = false;
     this.deploy = false;
-    if (heard) this._play("back", this.back);
+    return heard; // "lost" played for this drop; the way back stays silent (2026-12-05)
   }
 
   /** Still down, but the drop starts over: a fresh wait (the app came back to the foreground;
-   *  the time it spent away is not an outage the owner could hear). */
+   *  the time it spent away is not an outage he could hear). */
   restart() {
     if (!this.down) return;
     this.clearTimer(this.timer);

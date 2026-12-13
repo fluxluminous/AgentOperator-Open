@@ -1,16 +1,15 @@
-// Headless check: the talk-back button needs a 1 s hold both ways (mutehold.js: an
-// intentional one second press to mute, and the same hold to unmute).
+// Headless check: the talk-back button needs a 1 s hold both ways (mutehold.js; Casey
+// 2026-11-18: "requires an intentional one second press to enable mute", then "Hold on both.").
 // Real touch, mouse and key input through CDP at phone width: a 1 s hold mutes (before the
 // release) and a bar fills the button; a release at 0.5 s, a slide off and a touch cancel do
 // nothing; a short tap only emphasises the hint; muted, a tap stays muted and a 1 s hold
 // unmutes; Enter held 1 s toggles; a click with no press (screen reader, desktop menu) toggles.
-// Felt (navigator.vibrate recorded): a buzz from the touch for the hold, cut at an
+// Felt (2026-11-19, navigator.vibrate recorded): a buzz from the touch for the hold, cut at an
 // early release or a slide off, and a firm buzz after a short gap at the change, both ways.
 // Muted Chrome, mock server. Needs Chrome and node 22.
 //   node web/tests/mutehold.check.mjs
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -25,7 +24,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const profile = mkdtempSync(join(tmpdir(), "mutehold-"));
+const profile = checkTemp("mutehold");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${profile}`, "--mute-audio",
   "--autoplay-policy=no-user-gesture-required", "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
@@ -119,15 +118,22 @@ await sleep(200);
 check("muted: a tap does not unmute", (await muted()) === true);
 check("muted: a tap emphasises the hint", (await ev(`document.getElementById('muteBtn').dataset.hint`)) === "true");
 await settle();
+// Let go as soon as it unmutes, inside the talk grace: unmuted at 1.0 s, a press still down
+// 0.3 s later talks (MUTE_TALK_GRACE_MS, V-073). A fixed sleep plus round trips used to let go
+// past that on a busy Mac: a talk started and its two taps (vibrate(10)) landed in step 3.
 await touch("touchStart");
-await sleep(1150);
-check("muted: held 1 s unmutes", (await muted()) === false);
-{
-  const v = JSON.stringify(await vib()); // the short tap's buzz (cut at its release), then the hold's
-  check("muted: the tap was felt and cut short; the unmute hold is felt the same way as mute", v === "[1000,0,1000,0,[0,70,120]]", v);
-}
+const t0 = Date.now();
+const unmutedWhileHeld = await ev(`new Promise((ok) => { const t = setInterval(() => !__fv.state.talkMuted && (clearInterval(t), ok(true)), 5);
+  setTimeout(() => (clearInterval(t), ok(false)), 2500); })`);
+const heldMs = Date.now() - t0;
 await touch("touchEnd");
 await sleep(300);
+check("muted: held 1 s unmutes, before the finger lifts", unmutedWhileHeld && heldMs >= 900, String(heldMs));
+{
+  const v = JSON.stringify(await vib()); // the short tap's buzz (cut at its release), then the hold's
+  check("muted: the tap was felt and cut short; the unmute hold is felt the same way as mute, and no talk (let go within the grace)",
+    v === "[1000,0,1000,0,[0,70,120]]", v);
+}
 check("still unmuted after the release", (await muted()) === false);
 await settle();
 
@@ -137,7 +143,10 @@ await sleep(500);
 await touch("touchEnd");
 await sleep(800);
 check("released at 0.5 s: not muted", (await muted()) === false);
-check("released at 0.5 s: the buzz stopped at the release, no firm buzz", JSON.stringify(await vib()) === "[1000,0]");
+{
+  const v = JSON.stringify(await vib());
+  check("released at 0.5 s: the buzz stopped at the release, no firm buzz", v === "[1000,0]", v);
+}
 check("released at 0.5 s: the bar drained", (await fill()) < 0.05, String(await fill()));
 check("released at 0.5 s: the hint is emphasised", (await ev(`document.getElementById('muteBtn').dataset.hint`)) === "true");
 await settle();

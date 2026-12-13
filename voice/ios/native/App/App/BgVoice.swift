@@ -1,8 +1,8 @@
 // BgVoice.swift: the shell speaks for the page while it is away (2026-11-11, background audio).
 //
-// The cause (seen on a phone): when the page handed its audio to WebKit on the way
+// The cause (his phone, build 2611111351): when the page handed its audio to WebKit on the way
 // to the background, nothing native rendered and iOS froze the page for the whole absence: the
-// thinking sound, the bridge stream and the reply all stopped until the user came back. The page fix
+// thinking sound, the bridge stream and the reply all stopped until he came back. The page fix
 // (d5119f1) keeps native audio whenever a conversation is live; this makes the turn itself
 // native, so it never depends on WebKit keeping a page awake:
 //
@@ -51,6 +51,8 @@ public class BgVoicePlugin: CAPPlugin, CAPBridgedPlugin {
             NativeSpeaker.notePhonemes(text: x, d["ph"]) // the Mac's phonemes (web/bgvoice.js handoverPayload)
             return BgSentence(turn: t, index: i, text: x, key: d["key"] as? String, at: (d["at"] as? NSNumber)?.doubleValue ?? 0)
         }
+        // His name (the page's userName), for "a question about him" in the ack rule (BgAck).
+        if let n = call.getString("name"), !n.isEmpty { BgVoice.userName = String(n.prefix(40)) }
         let job = BgVoice.Job(
             sid: call.getString("sid") ?? "",
             base: call.getString("base"),
@@ -71,7 +73,7 @@ public class BgVoicePlugin: CAPPlugin, CAPBridgedPlugin {
             live: call.getBool("live") ?? false,
             speakExternal: call.getBool("speakExternal") ?? false, // real replies of other turns too (BgVoicePure)
             title: call.getString("title"), // the agent's name for the lock screen (NowPlaying.swift)
-            // Side key speed steps (web/bgvoice.js): the speed now, the normal one, and the turn a
+            // Side key speed steps (web/bgvoice.js): the speed now, his normal one, and the turn a
             // step was made on in the page (an older page sends none: the rate as before).
             speedNow: call.getDouble("speedNow"),
             normal: call.getDouble("normal"),
@@ -183,6 +185,8 @@ final class NativeTalk {
 
 final class BgVoice: NSObject, URLSessionWebSocketDelegate {
     static let shared = BgVoice()
+    /// His name as the page sent it at arm (BgAck.asksHim); the page's own default otherwise.
+    nonisolated(unsafe) static var userName = ""
 
     struct Job {
         let sid: String
@@ -207,6 +211,7 @@ final class BgVoice: NSObject, URLSessionWebSocketDelegate {
         var speedNow: Double? = nil
         var normal: Double? = nil
         var speedReply: String? = nil
+        var replay = false // a reply said again by a press (playReply): never noted as the newest reply
     }
 
     private let q = DispatchQueue(label: "bgvoice")
@@ -331,8 +336,9 @@ final class BgVoice: NSObject, URLSessionWebSocketDelegate {
             self.parkedAway = false
             var p = BgTurnPlan(target: j.target, awaiting: j.awaiting, speakOn: j.speak, thinkingOn: j.thinking != nil,
                                quiet: j.quiet, items: j.items, alreadySpoken: j.spoken, speakExternal: j.speakExternal)
+            p.name = BgVoice.userName
             // A talk the app records is open (a page iOS froze cannot know): nothing starts until
-            // the user's message has gone (talkChanged), then the plan goes on as armed.
+            // his message has gone (talkChanged), then the plan goes on as armed.
             let talkOpen = NativeTalk.shared.isOpen
             if talkOpen { _ = p.talk(true) }
             self.plan = p
@@ -394,7 +400,7 @@ final class BgVoice: NSObject, URLSessionWebSocketDelegate {
     func barge(why: String) {
         q.async {
             guard var p = self.plan, p.finished == nil else { return }
-            if p.talkHolding { return } // held for an open talk: nothing is being said, what waits is heard after
+            if p.talkHolding { return } // held for an open talk: nothing is being said, what waits is his to hear after
             let acts = p.cancel(why)
             self.plan = p
             self.apply(acts)
@@ -441,7 +447,7 @@ final class BgVoice: NSObject, URLSessionWebSocketDelegate {
         let st = ActionStore.load()
         let j = Job(sid: sid, base: nil, voice: voice, speed: speed ?? 1, rate: 1, target: turn, awaiting: false,
                     speak: st.talkBack && !OwnMicLink.muted, quiet: [], spoken: [], items: items, thinking: nil, thinkingVolume: 1,
-                    capMs: 180_000, maxMinutes: 15, silentHold: true, live: false, speakExternal: false, title: title)
+                    capMs: 180_000, maxMinutes: 15, silentHold: true, live: false, speakExternal: false, title: title, replay: true)
         log("bgvoice-replay", ["lines": items.count, "from": items.first?.index ?? 0])
         arm(j) { _ in }
     }
@@ -524,10 +530,16 @@ final class BgVoice: NSObject, URLSessionWebSocketDelegate {
 
     // MARK: plan actions
 
-    private func event(_ type: String, turn: String?, index: Int?, text: String?, external: Bool) {
+    private func event(_ type: String, turn: String?, index: Int?, text: String?, external: Bool,
+                       declared: String? = nil, gated: Bool = false) {
         guard var p = plan, p.finished == nil else { return }
-        let acts = p.event(type, turn: turn, index: index, text: text, external: external)
+        let notes = p.ackNotes.count
+        let acts = p.event(type, turn: turn, index: index, text: text, external: external, declared: declared, gated: gated)
         if type == "turn_end", let t = turn, t == p.target { ButtonLink.watchReply(text) } // a PineTime buzzes and shows it
+        // An acknowledgement kept silent here (the page's "ack-silent", web/acksilent.js).
+        for a in p.ackNotes.dropFirst(notes) {
+            log("ack-silent", ["sid": job?.sid ?? "", "turn": a.turn, "silent": true, "how": a.how, "why": a.why, "where": "away-native"])
+        }
         plan = p
         apply(acts)
     }
@@ -561,7 +573,7 @@ final class BgVoice: NSObject, URLSessionWebSocketDelegate {
         if let f = floor { SpeechOwner.shared.report(f, paused: plan?.paused ?? false) }
     }
 
-    /// The speech owner gives the floor to someone else (the user asked for it, or two voices were
+    /// The speech owner gives the floor to someone else (he asked for it, or two voices were
     /// heard): what is being said stops for good here (the rest stays unheard for the page).
     /// done once the player is silent (after the stop on the engine queue).
     func yieldFloor(why: String, done: @escaping () -> Void) {
@@ -623,16 +635,17 @@ final class BgVoice: NSObject, URLSessionWebSocketDelegate {
 
     /// A command from Control Center, the lock screen or a headset while this holds the turn
     /// (act: pause, resume, stop, next, previous). done (main thread): the state after.
-    func remote(_ act: String, done: @escaping (NPState) -> Void) {
+    /// nav: the pause for navigation directions resumes (the sentence starts again, NavPauseRules.resumeAt).
+    func remote(_ act: String, nav: Bool = false, done: @escaping (NPState) -> Void) {
         q.async {
-            self.remoteNow(act)
+            self.remoteNow(act, nav: nav)
             self.report()
             let st = self.mediaState
             DispatchQueue.main.async { done(st) }
         }
     }
 
-    private func remoteNow(_ act: String) {
+    private func remoteNow(_ act: String, nav: Bool = false) {
         guard var p = plan, p.finished == nil, let j = job else { return }
         switch act {
         case "pause":
@@ -658,8 +671,9 @@ final class BgVoice: NSObject, URLSessionWebSocketDelegate {
             plan = p
             setSilent(false)
             if let key = speechKey {
-                let at = pausedAt ?? 0
                 let rate = rateFor(p.playing?.turn)
+                let at = NavPauseRules.resumeAt(pausedAt: pausedAt ?? 0, nav: nav)
+                if nav { log("nav-pause", ["act": "rewind", "owner": "bgvoice", "ms": Int((pausedAt ?? 0) * 1000 / Double(max(0.25, rate)))]) }
                 let g = gen
                 let f = floor
                 NativeAudio.shared.async("bgvoice resume") {
@@ -693,7 +707,7 @@ final class BgVoice: NSObject, URLSessionWebSocketDelegate {
     }
 
     /// The player's rate for a sentence of this turn: a side key's speed on its turn; with a
-    /// page step handed over, the normal speed for the other turns; else the page's rate (as before).
+    /// page step handed over, his normal speed for the other turns; else the page's rate (as before).
     private func rateFor(_ turn: String?) -> Float {
         guard let j = job else { return 1 }
         let synth = max(0.1, j.speed) // the page sends the speed each clip is made at
@@ -786,11 +800,15 @@ final class BgVoice: NSObject, URLSessionWebSocketDelegate {
         if on {
             guard let data = j.thinking else { return }
             let vol = j.thinkingVolume
+            // Louder on a loudspeaker or in driving mode (CueLoud, 2026-11-30), on top of the page's
+            // lockThinkingGainDb; the peak stays at most -12 dBFS.
+            let db = CueLoudNow.plan(.thinking, who: "bgvoice").gainDb
             NativeAudio.decodeQueue.async {
-                guard let buf = try? NativeAudio.decode(data) else { return self.log("bgvoice-error", ["what": "thinking decode"]) }
+                guard let plain = try? NativeAudio.decode(data) else { return self.log("bgvoice-error", ["what": "thinking decode"]) }
+                let buf = CueLoudNow.louder(plain, db: db)
                 // How loud the loop is and where it goes (2026-11-18: never heard on the lock screen;
                 // the page's pad peaks at -45 dBFS with 95% of its energy under 300 Hz).
-                self.log("bgvoice-thinking-level", ["peakDb": Int(PTTCueProbe.db(PTTCapture.peak(buf)).rounded()), "volume": Double(vol),
+                self.log("bgvoice-thinking-level", ["peakDb": Int(PTTCueProbe.db(PTTCapture.peak(buf)).rounded()), "volume": Double(vol), "louderDb": db,
                                                     "route": AVAudioSession.sharedInstance().currentRoute.outputs.first?.portType.rawValue ?? "none",
                                                     "systemVolume": Double(AVAudioSession.sharedInstance().outputVolume)])
                 NativeAudio.shared.async("bgvoice thinking") {
@@ -849,6 +867,13 @@ final class BgVoice: NSObject, URLSessionWebSocketDelegate {
             log("bgvoice-error", ["what": "not-owner", "owner": ReplySpeech.shared.holder(j.sid) ?? ""])
             return finished("not owner")
         }
+        // The newest reply away (2026-11-30): a single press with nothing speaking says it again
+        // (ButtonLink.noteHeardAway). A press's own replay and the page's spoken lines ("say-") are not one.
+        if !j.replay, !s.turn.hasPrefix("say-"), !s.turn.hasPrefix("latest-"), let p = plan {
+            let all = (p.history + (p.playing.map { [$0] } ?? []) + [s] + p.pending).filter { $0.turn == s.turn }
+            ButtonLink.noteHeardAway(sid: j.sid, turn: s.turn, lines: all.sorted { $0.index < $1.index }.map { ($0.index, $0.text) },
+                                     voice: j.voice, speed: j.speed, name: j.title)
+        }
         setSilent(false)
         let g = gen
         let c = clipGen
@@ -874,6 +899,12 @@ final class BgVoice: NSObject, URLSessionWebSocketDelegate {
                         self.apply(acts)
                     case .success:
                         self.speechKey = key
+                        // The spoken log (bridge spokenlog.py, Dec 10): every line said, with its words. The
+                        // bridge moves "spoken" events out of client.log into that file.
+                        let said: [String: Any] = ["stage": "started", "kind": s.turn.hasPrefix("say-") ? "system" : "reply",
+                                                   "sid": j.sid, "turn": s.turn, "index": s.index, "text": s.text,
+                                                   "voice": j.voice ?? "", "path": "native-bgvoice", "by": j.replay ? "him" : "app"]
+                        DispatchQueue.main.async { NativeEventLog.shared.send("spoken", said) }
                         if self.firstAudioMs == nil {
                             self.firstAudioMs = Int(Date().timeIntervalSince(self.armedAt) * 1000)
                         }
@@ -1012,7 +1043,7 @@ final class BgVoice: NSObject, URLSessionWebSocketDelegate {
 
     private func tts(_ text: String, _ j: Job, done: @escaping (AVAudioPCMBuffer?) -> Void) {
         // Settings > Voice > On this phone (NativeSpeaker.swift): the sentence is made here, with
-        // no network. nil (the setting is the Mac, a blended voice, not loaded, failed): the bridge.
+        // no network. nil (the setting is the Mac, a blend it cannot make, not loaded, failed): the bridge.
         NativeSpeaker.backgroundClip(text: text, voice: j.voice, speed: j.speed) { [weak self] wav in
             guard let self else { return }
             if let wav, let buf = try? NativeAudio.decode(wav) { return self.q.async { done(buf) } }
@@ -1022,7 +1053,7 @@ final class BgVoice: NSObject, URLSessionWebSocketDelegate {
 
     private func bridgeTts(_ text: String, _ j: Job, done: @escaping (AVAudioPCMBuffer?) -> Void) {
         guard let base = baseURL(j), let url = URL(string: "api/tts", relativeTo: base) else { return q.async { done(nil) } }
-        var body: [String: Any] = ["text": text, "speed": j.speed]
+        var body: [String: Any] = ["text": text, "speed": j.speed, "path": "native-bgvoice"] // path: the bridge's spoken log
         if let v = j.voice { body["voice"] = v }
         var r = URLRequest(url: url, timeoutInterval: 30)
         r.httpMethod = "POST"
@@ -1116,8 +1147,13 @@ final class BgVoice: NSObject, URLSessionWebSocketDelegate {
                         if type == "turn_end", ev["external"] as? Bool != true, let t = ev["turn_id"] as? String, self.job?.quiet.contains(t) == true {
                             StatusCues.on { $0.quietTurnEnded(t) }
                         }
+                        // Acknowledgements (BgAck, 2026-12-06): the kind its agent declared, and
+                        // whether a turn he did not start may be a silent "got it".
+                        let gated = type == "turn_start" && BgAck.gated(origin: ev["origin"] as? String, followup: (ev["followup"] as? Bool) ?? false,
+                                                                         quiet: (ev["quiet"] as? Bool) ?? false, attention: (ev["attention"] as? Bool) ?? false)
                         self.event(type, turn: ev["turn_id"] as? String, index: (ev["index"] as? NSNumber)?.intValue,
-                                   text: ev["text"] as? String, external: (ev["external"] as? Bool) ?? false)
+                                   text: ev["text"] as? String, external: (ev["external"] as? Bool) ?? false,
+                                   declared: ev["declared"] as? String, gated: gated)
                     }
                     self.receive(t, g)
                 }

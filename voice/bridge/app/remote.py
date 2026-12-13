@@ -21,7 +21,9 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import procs, site
+from . import outofusage as _outofusage, procs, site
+from .clearhold import parse as parse_selfclear
+from .macplaces import NET_SECTION as _NET_SECTION, parse_net as _parse_net
 from .relay import Tmux
 from .transcript import _iso_ms
 
@@ -105,14 +107,14 @@ def load_hosts(path: Path = HOSTS) -> dict[str, str]:
 
 # Remote deadline. Killing the local ssh on a timeout does NOT stop the remote command: with
 # no tty it gets no hangup, and `A=$(claude agents --json)` never writes, so it never sees
-# SIGPIPE. On workmac `claude agents --json` blocked in a Keychain lookup
+# SIGPIPE. On bluemac (2026-11-13/14) `claude agents --json` blocked in a Keychain lookup
 # (SecItemCopyMatching waiting on securityd) and 1,691 of them piled up, one per poll.
 # This perl watchdog (macOS has no `timeout`) runs the command in its own process group and
 # kills the whole group (TERM, then KILL) at the deadline, whether or not ssh is still there.
 # The child gets its own group from both sides (child and parent call setpgid, so there is no
 # moment where it is still in ours), and a group is signalled only when it is the child's own:
 # its pgid equals its pid, is above 1, and is not the watchdog's own group. Otherwise only the
-# child itself is signalled (never a group that is not its own).
+# child itself is signalled (2026-11-19: never a group that is not its own).
 WATCHDOG = ('$t=shift; $me=getpgrp(0); $p=fork; defined $p or exit 125; '
             'if(!$p){setpgrp(0,0); exec @ARGV; exit 127} '
             'setpgrp($p,$p); '
@@ -162,10 +164,35 @@ async def ssh(target: str, script: str, timeout: float = 10,
     return p.returncode or 0, text
 
 
+# @@HIM: his newest turn per session (the "My latest interaction" sort). Only the last `window`
+# bytes of each transcript are read: an agent that writes more than that after his message (browser
+# and video work, Dec 9, 2026: PromoBot wrote over 4 MB in six minutes) hides it from this tail.
+# The bridge keeps every time it has seen (himmarks.py), so the probe only has to catch a turn once,
+# and a session it never found gets one deeper look (deep_him_script) instead of a bigger window here.
+HIM_WINDOW = 4000000
+HIM_DEEP_WINDOW = 64000000
+HIM_DEEP_MAX_SIDS = 8  # sessions per deeper look on one Mac
+_SID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f-]{27}$")
+
+
+def _him_section(sids_expr: str, window: int) -> str:
+    return ('echo "@@HIM"; for s in ' + sids_expr + '; do '
+            f'for f in ~/.claude/projects/*/$s.jsonl(N); do t=$(tail -c {int(window)} "$f" | grep -E \'"turnOrigin":"(human|sdk)"|"kind":"(channel|human)"\' '
+            '| grep -vE \'"tool_result"|"isSidechain":true|"turnOrigin":"(scheduled|task_notification|system)"|\\[fleet\' '
+            '| tail -1 | grep -oE \'"timestamp":"[^"]+"\' | tail -1); [ -n "$t" ] && echo "$s $t"; done; done 2>/dev/null; ')
+
+
+def deep_him_script(sids: list[str], window: int = HIM_DEEP_WINDOW) -> str:
+    """The deeper one-time look for sessions the probe never found his turn in: the same filter
+    over the last `window` bytes, then the remote clock. Only well-formed session ids go in."""
+    ok = [s for s in sids if _SID_RE.match(str(s))][:HIM_DEEP_MAX_SIDS]
+    return _him_section(" ".join(ok) or "none", window) + 'echo "@@NOW"; date +%s'
+
+
 # The live sessions come from Claude's own per-process records (~/.claude/sessions/<pid>.json,
 # @@SESSIONS) and the process start times (@@STARTS), the same records `claude agents --json`
 # reads. Starting the claude CLI reads the login keychain (about 2 `security` runs per call,
-# measured), and this probe runs every 10 s per Mac per bridge; workmac's securityd
+# measured 2026-11-18), and this probe runs every 10 s per Mac per bridge; bluemac's securityd
 # kept crashing and each crash brought back the keychain password dialog. Reading the files
 # needs no keychain. `claude agents --json` (@@AGENTS) stays only as the fallback for a Mac
 # whose Claude Code has no sessions folder, and runs at most once per 10 minutes per Mac:
@@ -181,16 +208,20 @@ PROBE = ('if [ -d ~/.claude/sessions ]; then A=$(cat ~/.claude/sessions/*.json(N
          'A=$(cat $C/agents.json 2>/dev/null); echo "@@AGENTS"; printf "%s\n" "$A"; fi; '
          'echo "@@MTIMES"; for s in $(printf "%s" "$A" | grep -oE "[0-9a-f]{8}-[0-9a-f-]{27}"); do '
          'for f in ~/.claude/projects/*/$s.jsonl(N); do stat -f "%m %N" "$f"; done; done 2>/dev/null; '
-         'echo "@@HIM"; for s in $(printf "%s" "$A" | grep -oE "[0-9a-f]{8}-[0-9a-f-]{27}"); do '
-         'for f in ~/.claude/projects/*/$s.jsonl(N); do t=$(tail -c 4000000 "$f" | grep -E \'"turnOrigin":"(human|sdk)"|"kind":"(channel|human)"\' '
-         '| grep -vE \'"tool_result"|"isSidechain":true|"turnOrigin":"(scheduled|task_notification|system)"|\\[fleet\' '
-         '| tail -1 | grep -oE \'"timestamp":"[^"]+"\' | tail -1); [ -n "$t" ] && echo "$s $t"; done; done 2>/dev/null; '
+         + _him_section('$(printf "%s" "$A" | grep -oE "[0-9a-f]{8}-[0-9a-f-]{27}")', HIM_WINDOW)
+         # an agent that cannot work now: its newest reply is the usage-limit or sign-in line (outofusage.py)
+         + _outofusage.PROBE_SECTION +
          'echo "@@NOW"; date +%s; '
          'echo "@@NAMESRC"; grep -HoE \'"nameSource":"[a-z]+"\' ~/.claude/sessions/*.json(N) /dev/null 2>/dev/null; '
          'echo "@@RC"; grep -c \'"bridgeSessionId":"[^"]\' ~/.claude/sessions/*.json(N) /dev/null 2>/dev/null; '
-         'echo "@@PANES"; tmux list-panes -a -F "#{pane_pid}\t#{pane_id}\t#{automatic-rename}\t#{window_name}" 2>/dev/null; '
+         'echo "@@PANES"; tmux list-panes -a -F "#{pane_pid}\t#{pane_id}\t#{automatic-rename}\t#{window_name}\t#{session_name}" 2>/dev/null; '
          'echo "@@PS"; ps -A -o pid=,ppid=; '
          'echo "@@PERSONAS"; cat ~/.agentoperator/fleet/personas.json 2>/dev/null; echo; '
+         # open self clears: an approved one that waits shows on its row (clearhold.py, Dec 9)
+         'echo "@@SELFCLEAR"; cat ~/.agentoperator/fleet/self-clear.json 2>/dev/null; echo; '
+         # where the Mac is (macplaces.py, Dec 10): gateway, its ARP entry and the tailnet address;
+         # kernel table reads only, never the Wi-Fi name or Location (those prompt)
+         + _NET_SECTION +
          'echo "@@HOME"; echo "$HOME"')
 
 
@@ -236,6 +267,21 @@ def parse_records(text: str) -> list[dict]:
     return out
 
 
+# pilesum.SUMMARY_ROOT's last part. A `claude -p` writes its per-process record with kind
+# "interactive" (seen 2026-12-05, entrypoint "sdk-cli"), so the kind alone does not keep it out.
+SUMMARY_DIR = "ao-pile-summary"
+# The daily audit's own `claude -p` (voice/scripts/daily_audit.py AUDIT_DIR), once a day at 8 AM.
+AUDIT_DIR = "ao-daily-audit"
+HIDDEN_DIRS = (SUMMARY_DIR, AUDIT_DIR)
+
+
+def summary_call(cwd) -> bool:
+    """A process working in a pile summary's folder (pilesum.py run_claude) or the daily audit's
+    (daily_audit.py), on this Mac or another: never a session."""
+    parts = str(cwd or "").replace("\\", "/").split("/")
+    return any(d in parts for d in HIDDEN_DIRS)
+
+
 def agents_from_records(records: list[dict], starts: dict[int, float | None]) -> list[dict]:
     """What `claude agents --json` prints, built from the same per-process records, without
     starting the claude CLI (which reads the keychain). Mirrors Claude Code 2.1.323's
@@ -255,6 +301,8 @@ def agents_from_records(records: list[dict], starts: dict[int, float | None]) ->
         kind = r.get("kind")
         if kind not in ("interactive", "bg") or r.get("parkedJobId") is not None:
             continue
+        if summary_call(r.get("cwd")):
+            continue  # a pile summary's own `claude -p` (pilesum.py): never a session, on any Mac
         seen.add(pid)
         a: dict = {"pid": pid, "cwd": r.get("cwd"), "kind": "background" if kind == "bg" else "interactive",
                    "startedAt": r.get("startedAt")}
@@ -277,8 +325,8 @@ def agents_from_records(records: list[dict], starts: dict[int, float | None]) ->
 
 # Is a session busy? A relay asks this every 2 s while it waits for a turn to end, the stop
 # button and rename ask it too. It used to run `claude agents --json` over ssh, which reads
-# the login keychain: about 130 runs a minute on workmac until securityd crashed
-# and the keychain came back locked. This reads the same per-process records
+# the login keychain: about 130 runs a minute on bluemac until securityd crashed (2026-11-25,
+# 6:20 PM) and the keychain came back locked. This reads the same per-process records
 # instead (no keychain). @@NOSESSIONS: that Mac has no sessions folder; the caller then
 # falls back to the CLI, rarely (AgentsCache).
 AGENTS_PROBE = ('if [ -d ~/.claude/sessions ]; then echo "@@SESSIONS"; '
@@ -295,8 +343,7 @@ def parse_agents_probe(out: str) -> list[dict] | None:
     return agents_from_records(parse_records(recs), parse_starts(starts.splitlines()))
 
 
-def parse_probe(machine: str, out: str) -> dict:
-    """Split the probe's sections (pure, unit tested)."""
+def _sections(out: str) -> dict[str, list[str]]:
     sec: dict[str, list[str]] = {}
     cur = None
     for line in out.splitlines():
@@ -305,6 +352,44 @@ def parse_probe(machine: str, out: str) -> dict:
             sec[cur] = []
         elif cur:
             sec[cur].append(line)
+    return sec
+
+
+def _skew(sec: dict, now: float) -> float:
+    """This Mac's clock minus the remote one (s), from @@NOW; 0 within SKEW_TOLERANCE."""
+    try:
+        skew = now - float((sec.get("NOW") or [""])[0].strip())
+    except ValueError:
+        return 0.0
+    return 0.0 if abs(skew) < SKEW_TOLERANCE else skew  # ssh latency, not a clock difference
+
+
+def parse_him(lines: list[str], skew: float) -> dict[str, int]:
+    """@@HIM lines "<sid> \"timestamp\":\"<iso>\"": his newest turn per session, epoch ms on
+    this Mac's clock (the remote clock corrected like mtimes)."""
+    him: dict[str, int] = {}
+    for line in lines:
+        sid, _, rest = line.strip().partition(" ")
+        m = re.search(r'"timestamp":"([^"]+)"', rest)
+        t = _iso_ms(m.group(1)) if m else None
+        if sid and t:
+            him[sid] = max(him.get(sid, 0), t + int(skew * 1000))
+    return him
+
+
+async def deep_him(target: str, sids: list[str], timeout: float = 30) -> dict[str, int] | None:
+    """The one-time deeper look (deep_him_script) on another Mac: {sid: his newest turn ms} for
+    the sessions where it found one, or None when the Mac did not answer (look again later)."""
+    rc, out = await ssh(target, deep_him_script(sids), timeout=timeout)
+    if "@@HIM" not in out or "@@NOW" not in out:
+        return None
+    sec = _sections(out)
+    return parse_him(sec.get("HIM", []), _skew(sec, time.time()))
+
+
+def parse_probe(machine: str, out: str) -> dict:
+    """Split the probe's sections (pure, unit tested)."""
+    sec = _sections(out)
     if "AGENTS" in sec:  # the fallback: `claude agents --json` ran there
         try:
             agents = json.loads("\n".join(sec["AGENTS"]) or "[]")
@@ -314,13 +399,14 @@ def parse_probe(machine: str, out: str) -> dict:
         agents = agents_from_records(parse_records("\n".join(sec.get("SESSIONS", []))),
                                      parse_starts(sec.get("STARTS", [])))
     panes, windows = {}, {}
-    from .relay import meaningful_name
+    from .relay import launch_name
     for line in sec.get("PANES", []):
-        parts = line.split("\t", 3)
-        if len(parts) == 4 and parts[0].isdigit():
+        parts = line.split("\t", 4)
+        if len(parts) >= 4 and parts[0].isdigit():
             panes[int(parts[0])] = parts[1]
-            if parts[2] == "0" and meaningful_name(parts[3]):
-                windows[parts[1]] = parts[3].strip()
+            n = launch_name(parts[2], parts[3], parts[4] if len(parts) > 4 else "")
+            if n:
+                windows[parts[1]] = n
     parents = {}
     for line in sec.get("PS", []):
         a = line.split()
@@ -328,33 +414,21 @@ def parse_probe(machine: str, out: str) -> dict:
             parents[int(a[0])] = int(a[1])
     try:
         reg = json.loads("\n".join(sec.get("PERSONAS", [])) or "{}")
-        personas = [{"session_id": k, "name": v.get("name"), "pane": v.get("pane"), "cwd": v.get("cwd")}
-                    for k, v in reg.items() if isinstance(v, dict)]
+        from .relay import persona_view
+        personas = [persona_view(k, v) for k, v in reg.items() if isinstance(v, dict)]
     except (json.JSONDecodeError, AttributeError):
         reg, personas = {}, []
     from .claudeapp import parse_rc_counts
     home = (sec.get("HOME") or [""])[0].strip()
     now = time.time()
-    try:
-        skew = now - float((sec.get("NOW") or [""])[0].strip())
-    except ValueError:
-        skew = 0.0
-    if abs(skew) < SKEW_TOLERANCE:
-        skew = 0.0  # ssh latency, not a clock difference
+    skew = _skew(sec, now)
     mtimes: dict[str, int] = {}
     for line in sec.get("MTIMES", []):
         t, _, path = line.strip().partition(" ")
         sid = path.rsplit("/", 1)[-1].removesuffix(".jsonl")
         if t.isdigit() and sid:
             mtimes[sid] = max(mtimes.get(sid, 0), int((int(t) + skew) * 1000))
-    # @@HIM: "<sid> \"timestamp\":\"<iso>\"", the owner's newest turn (remote clock: corrected like mtimes).
-    him: dict[str, int] = {}
-    for line in sec.get("HIM", []):
-        sid, _, rest = line.strip().partition(" ")
-        m = re.search(r'"timestamp":"([^"]+)"', rest)
-        t = _iso_ms(m.group(1)) if m else None
-        if sid and t:
-            him[sid] = max(him.get(sid, 0), t + int(skew * 1000))
+    him = parse_him(sec.get("HIM", []), skew)
     # @@NAMESRC: ".../sessions/<pid>.json:\"nameSource\":\"user\"": whether a human set the name
     # in Claude ("user") or it is Claude's auto name ("derived"); `claude agents` leaves it out.
     src: dict[int, str] = {}
@@ -369,7 +443,13 @@ def parse_probe(machine: str, out: str) -> dict:
             "panes": panes, "windows": windows, "parents": parents, "personas": personas,
             # the persona registry and which processes hold Remote Control (claudeapp.py)
             "registry": reg if isinstance(reg, dict) else {}, "rc": parse_rc_counts(sec.get("RC", [])),
-            "home": home, "mtimes": mtimes, "him": him, "skew": skew, "ts": now}
+            "home": home, "mtimes": mtimes, "him": him, "skew": skew, "ts": now,
+            "selfclear": parse_selfclear("\n".join(sec.get("SELFCLEAR", []))),
+            # out of usage or signed out, by session, and the quota cache's resets (outofusage.py)
+            "out": _outofusage.parse_out(sec.get("OUT", []), skew),
+            "quota": _outofusage.parse_quota("\n".join(sec.get("QUOTA", [])), skew),
+            # gateway address already hashed (macplaces.prehash); absent from an older probe
+            **({"net": _parse_net(sec["NET"])} if "NET" in sec else {})}
 
 
 async def probe(machine: str, target: str, timeout: float = 8) -> dict:
@@ -402,8 +482,8 @@ class RemoteJsonlTail:
 
     The ssh dies whenever the other Mac drops off the network (sleep, Wi-Fi, a dead
     ControlMaster). It is then reopened, with backoff, from the byte it stopped at, so
-    lines written meanwhile still arrive, once each. Before, the reader just
-    returned on EOF: workmac was unreachable for 16 minutes and one session's follower read an
+    lines written meanwhile still arrive, once each. Before 2026-11-17 the reader just
+    returned on EOF: bluemac was unreachable for 16 minutes and TideOS's follower read an
     empty stream from then on, so no reply reached the app (it sat on "Working")."""
 
     RETRY_FIRST = 1.0  # seconds before the first reopen attempt
@@ -529,11 +609,11 @@ async def remote_history_bytes(target: str, path: str, max_bytes: int = 3_000_00
     history yet), None when the Mac could not be read (ssh down, timed out, a dead
     ControlMaster after the other Mac rebooted). One more try after a failure that came fast (a
     stale shared connection fails at once and the next ssh opens a fresh one); a read that ran
-    out of time is not tried again (a slow link stays slow: one 2 MB tail took 14 s).
+    out of time is not tried again (a slow link stays slow: a 2 MB tail of TIDEOS took 14 s).
 
-    Once, on workmac: one read timed out during a short network drop and the
+    2026-11-19, TIDEOS on bluemac: one read timed out during a short network drop and the
     bridge answered an empty history, so the app showed "No history yet." over hours of
-    conversation and redrew the owner's recent messages under it out of order."""
+    conversation and redrew his recent messages under it out of order."""
     script = f"f={shlex.quote(path)}; [ -f \"$f\" ] || exit 3; tail -c {int(max_bytes)} \"$f\""
     got = await ssh_bytes(target, script, timeout=timeout, tries=tries)
     if got is None:

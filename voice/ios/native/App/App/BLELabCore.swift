@@ -403,7 +403,9 @@ final class BLELabEngine: BLETransportDelegate {
     static let confirmTimeout: TimeInterval = 60
     static let maxWrite = 512
     static let stoppedKey = "ble_stopped"
-    static let stopText = "The owner stopped Bluetooth for agents. They can turn it back on in Settings > Bluetooth lab."
+    /// Who acts from the lab screen itself, in the log and in refusals (never a person's name: the app ships to others).
+    static let owner = "the owner"
+    static let stopText = "Bluetooth for agents is stopped on the iPhone. The owner can turn it back on in Settings > Bluetooth lab."
 
     let transport: BLETransport
     let allow: BLEAllowStore
@@ -515,7 +517,7 @@ final class BLELabEngine: BLETransportDelegate {
     func setStopped(_ on: Bool) {
         stopped = on
         prefs.setBool(on, Self.stoppedKey)
-        record(on ? "stopped" : "resumed", ["by": "The owner"])
+        record(on ? "stopped" : "resumed", ["by": BLELabEngine.owner])
         if on {
             endSession(reason: "stopped by the owner", disconnectAll: true)
         }
@@ -524,7 +526,7 @@ final class BLELabEngine: BLETransportDelegate {
 
     func removeAllow(_ key: String) -> Bool {
         let ok = allow.remove(key)
-        if ok { record("allow-removed", ["key": key, "by": "The owner"]) }
+        if ok { record("allow-removed", ["key": key, "by": BLELabEngine.owner]) }
         emitState()
         return ok
     }
@@ -582,7 +584,7 @@ final class BLELabEngine: BLETransportDelegate {
 
     // MARK: commands
 
-    /// One command. source "agent" (from the bridge) or "owner" (the lab screen's own scan).
+    /// One command. source "agent" (from the bridge), or the lab screen's own token (its own scan, by the owner).
     func run(op: String, args: [String: Any], agent who: String, source: String = "agent", done: @escaping BLEDone) {
         let byOwner = source == "owner"
         if byOwner && op != "scan" && op != "status" && op != "log" {
@@ -604,7 +606,7 @@ final class BLELabEngine: BLETransportDelegate {
         guard limitAll.take(t) else { return refuse(op, who, "rate_limited", "Too many Bluetooth commands; wait a minute.", done) }
         if op == "write", !limitWrite.take(t) { return refuse(op, who, "rate_limited", "Too many writes; wait a minute.", done) }
         if op == "scan", !limitScan.take(t) { return refuse(op, who, "rate_limited", "Too many scans; wait a minute.", done) }
-        let name = byOwner ? "The owner" : (who.isEmpty ? "agent" : String(who.prefix(40)))
+        let name = byOwner ? BLELabEngine.owner : (who.isEmpty ? "agent" : String(who.prefix(40)))
         if !byOwner { noteAgent(name) }
         switch op {
         case "scan": scan(args, by: name, done)
@@ -753,7 +755,7 @@ final class BLELabEngine: BLETransportDelegate {
                 switch r {
                 case .failure(let e): done(.failure(self.opFail(e, id: id)))
                 case .success:
-                    if by != "The owner" { self.connectedByAgent.insert(id) }
+                    if by != BLELabEngine.owner { self.connectedByAgent.insert(id) }
                     self.discoverThen(id, done)
                 }
             }
@@ -882,7 +884,7 @@ final class BLELabEngine: BLETransportDelegate {
         guard let id = a["id"] as? String, !id.isEmpty else { return done(.failure(BLEFail(code: "bad_args", message: "Give the device id."))) }
         if let r = blocked[id] { return refuse("write", by, "blocked", "Refused: looks like a \(r).", done, id: id) }
         guard allow.isAllowed(id: id, name: nameOf(id)) else {
-            return refuse("write", by, "not_allowed", "Writes are off for this device. Ask the owner with ble_allow; they confirm on the phone.", done, id: id)
+            return refuse("write", by, "not_allowed", "Writes are off for this device. Ask the owner with ble_allow; they confirm on the iPhone.", done, id: id)
         }
         guard let (id, svc, ch) = locate(a, done) else { return }
         guard let data = (a["hex"] as? String).flatMap(BLEDecode.parseHex), !data.isEmpty else {
@@ -957,7 +959,7 @@ final class BLELabEngine: BLETransportDelegate {
         if let r = BLESafety.blockedReason(name: name, services: []) ?? pattern.flatMap({ BLESafety.blockedReason(name: $0.replacingOccurrences(of: "*", with: ""), services: []) }) {
             return refuse("allow", by, "blocked", "Refused: the name looks like a \(r).", done)
         }
-        guard let confirm = confirm else { return done(.failure(BLEFail(code: "failed", message: "No way to ask the owner on this phone."))) }
+        guard let confirm = confirm else { return done(.failure(BLEFail(code: "failed", message: "No way to ask the owner on this iPhone."))) }
         let title = "Allow agents to write to '\(name)'?"
         let msg = "\(by) asks to send data to this device. Writes can change how it behaves. Allow only test hardware you own."
             + (note.isEmpty ? "" : "\n\nWhy: \(note)")
@@ -967,7 +969,7 @@ final class BLELabEngine: BLETransportDelegate {
             if settled { return }
             settled = true
             self?.record("allow-no-answer", ["name": name])
-            done(.failure(BLEFail(code: "no_answer", message: "The owner did not answer on the phone; nothing was allowed.")))
+            done(.failure(BLEFail(code: "no_answer", message: "The owner did not answer on the iPhone; nothing was allowed.")))
         }
         confirm(title, msg) { [weak self] answer in
             guard let self = self, !settled else { return }
@@ -977,13 +979,13 @@ final class BLELabEngine: BLETransportDelegate {
                 let iso = ISO8601DateFormatter().string(from: self.now())
                 let e = BLEAllowEntry(name: name, identifier: id, namePattern: pattern, added: iso, note: note, agent: by)
                 self.allow.add(e)
-                self.record("allow-added", ["name": name, "id": id ?? "", "namePattern": pattern ?? "", "agent": by, "by": "The owner"])
+                self.record("allow-added", ["name": name, "id": id ?? "", "namePattern": pattern ?? "", "agent": by, "by": BLELabEngine.owner])
                 self.emitState()
                 done(.success(["allowed": true, "entry": e.dict]))
             } else {
-                self.record(answer == false ? "allow-denied" : "allow-no-answer", ["name": name, "by": "The owner"])
+                self.record(answer == false ? "allow-denied" : "allow-no-answer", ["name": name, "by": BLELabEngine.owner])
                 done(.failure(answer == false ? BLEFail(code: "denied", message: "The owner said no.")
-                                              : BLEFail(code: "no_answer", message: "The owner did not answer on the phone (the app must be open in front); nothing was allowed.")))
+                                              : BLEFail(code: "no_answer", message: "The owner did not answer on the iPhone (the app must be open in front); nothing was allowed.")))
             }
         }
     }

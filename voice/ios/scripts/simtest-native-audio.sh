@@ -3,7 +3,7 @@
 # against the mock bridge (web/dev/mock_server.py, this checkout's web/), no live bridge needed.
 #   ios/scripts/simtest-native-audio.sh [--no-build] [--resume]
 # --resume runs simtest-native-resume.js instead: hands-free on, then another app is opened
-# and this one brought back (the freeze on return), and the return is checked.
+# and this one brought back (the 2026-11-09 15:14 freeze), and the return is checked.
 # --background runs simtest-native-background.js: hands-free on, the app goes to the background
 # for each of FV_AWAY_LIST seconds (default "5,30d,120"; "d": the page ignores live frames, as a
 # frozen page would, so the words must come from the shell's backlog), and comes back; it also

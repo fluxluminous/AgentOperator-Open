@@ -1,7 +1,8 @@
 """History of a session on another Mac: a read that fails is an error, never an empty history.
 
-A history read that times out during a short network drop (say, a session resumed in tmux after
-a reboot) must not answer [], or the app shows "No history yet." over hours of conversation."""
+2026-11-19, TIDE OS on bluemac (resumed in tmux after a reboot): at 1:05 AM PST one history read
+timed out during a short network drop and the bridge answered [], so the app showed
+"No history yet." over hours of conversation."""
 
 import asyncio
 import subprocess
@@ -42,7 +43,7 @@ def _fake_ssh(monkeypatch, results):
 
 
 def _read(**kw):
-    return asyncio.run(remote_mod.remote_history_bytes("workmac", "/x/s.jsonl", **kw))
+    return asyncio.run(remote_mod.remote_history_bytes("bluemac", "/x/s.jsonl", **kw))
 
 
 def test_history_read_tells_unreachable_from_empty(monkeypatch):
@@ -74,16 +75,16 @@ def test_history_after_resume_says_unreachable_not_empty(monkeypatch, tmp_path):
         return []
     m = SessionManager(VoiceStore(tmp_path / "v.json"), tmp_path / "cfg", scratch_root=tmp_path / "scratch",
                        agents_fetcher=agents, sdk_lister=lambda: [])
-    sid = "aaaaaaaa-resumed"
-    home = tmp_path / "workmac-home"  # "workmac"'s files, read by the real remote scripts in a local zsh
-    m.remote_index[sid] = {"machine": "workmac", "target": "workmac", "cwd": "/Users/alex/code/trail-news",
+    sid = "9b5cacae-resumed"
+    home = tmp_path / "bluemac-home"  # "bluemac"'s files, read by the real remote scripts in a local zsh
+    m.remote_index[sid] = {"machine": "bluemac", "target": "bluemac", "cwd": "/Users/me/code/spintoys",
                            "home": str(home), "pane": "%1"}
-    f = Path(remote_mod.remote_jsonl_path(str(home), "/Users/alex/code/trail-news", sid))
+    f = Path(remote_mod.remote_jsonl_path(str(home), "/Users/me/code/spintoys", sid))
     f.parent.mkdir(parents=True)
     up = {"on": False}
 
     async def fake_ssh(target, script, **kw):
-        assert target == "workmac"
+        assert target == "bluemac"
         if not up["on"]:
             return None
         p = await asyncio.to_thread(subprocess.run, ["/bin/zsh", "-c", script], capture_output=True)
@@ -94,7 +95,7 @@ def test_history_after_resume_says_unreachable_not_empty(monkeypatch, tmp_path):
     try:
         with TestClient(main.app) as c:
             r = c.get(f"/api/sessions/{sid}/transcript")
-            assert r.status_code == 503 and "workmac" in r.json()["detail"]
+            assert r.status_code == 503 and "bluemac" in r.json()["detail"]
             up["on"] = True
             assert c.get(f"/api/sessions/{sid}/transcript").json() == []  # no file yet: no history
             f.write_text("".join(json.dumps(r) + "\n" for r in [
@@ -114,7 +115,7 @@ def test_history_after_resume_says_unreachable_not_empty(monkeypatch, tmp_path):
 
 
 def test_history_of_a_fast_clock_mac_carries_its_time_on_this_clock():
-    """A Mac that runs about 100 s fast: its items get "at" on this Mac's clock; ts stays as written."""
+    """bluemac ran about 100 s fast: its items get "at" on this Mac's clock; ts stays as written."""
     items = [{"role": "user", "text": "hi", "ts": "2026-11-19T09:03:40.000Z"},
              {"role": "assistant", "text": "yo", "ts": "2026-11-19T09:05:20.000Z"},
              {"role": "compaction", "text": "s", "ts": None}]

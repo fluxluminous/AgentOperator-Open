@@ -1,5 +1,5 @@
 // Run: node web/tests/talkpause.test.mjs
-// A talk press pauses the reply; one that says nothing gives it back (talkpause.js).
+// A talk press pauses the reply; one that says nothing gives it back (talkpause.js, 2026-11-18).
 import assert from "node:assert/strict";
 import { talkRevoke, nativeTalkVerdict, talkKeepsPause, heldTalkOutcome, NATIVE_TALK_MAX_MS } from "../talkpause.js";
 
@@ -58,8 +58,8 @@ test("an outcome long after the press (a page frozen meanwhile) never resumes", 
   assert.equal(nativeTalkVerdict({ type: "end", uid: "u1", kept: false }, pend({ uid: "u1" }), T0 + NATIVE_TALK_MAX_MS + 1).act, "stop");
 });
 
-// Locked screen: a Bluetooth button's single tap must not lose the reply's place. The failure was:
-// its down paused the reply, the always-on mic's barge ("ownmic") stopped it for good, and the second tap played
+// 2026-11-19 (locked, client.log 13:53:23): a Bluetooth button's single tap paused the reply at
+// its down, the always-on mic's barge ("ownmic") stopped it for good, and the second tap played
 // another reply from its start. A reply paused at the press keeps its place.
 test("a talk over a paused reply keeps it paused (the always-on mic, Push to Talk, the Action button)", () => {
   for (const by of ["ownmic", "ptt-ble", "action-button"]) assert.equal(talkKeepsPause({ by, active: true, paused: true }), true, by);

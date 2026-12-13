@@ -7,9 +7,8 @@
 // Needs Chrome and node 22.
 //   node web/tests/adopt.check.mjs            (SHOTS=/dir saves PNGs per state and size)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -25,7 +24,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const profile = mkdtempSync(join(tmpdir(), "adopt-"));
+const profile = checkTemp("adopt");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", "--mute-audio", `--remote-debugging-port=${DBG}`, `--user-data-dir=${profile}`,
   "--autoplay-policy=no-user-gesture-required", "--window-size=1280,900", "--no-first-run", "about:blank"], { stdio: "ignore" });
@@ -95,7 +94,7 @@ async function openSheet(mobile) {
 }
 
 await cdp("Page.enable");
-for (const [w, h, mobile, target] of [[393, 852, true, "Map scans"], [1280, 800, false, "Bake list"]]) {
+for (const [w, h, mobile, target] of [[393, 852, true, "Tide OS"], [1280, 800, false, "Garden notes"]]) {
   const tag = `${w}x${h}`;
   await cdp("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: mobile ? 3 : 1, mobile });
 
@@ -112,14 +111,14 @@ for (const [w, h, mobile, target] of [[393, 852, true, "Map scans"], [1280, 800,
   await tap('.na-entries [data-entry="existing"]');
   await sleep(900);
   check(`${tag} the existing entry is selected`, (await ev(`document.querySelector('.na-entries [data-entry="existing"]').getAttribute('aria-selected')`)) === "true");
-  check(`${tag} this Mac is chosen`, (await ev("document.getElementById('newAgentExistingMachine').value")) === "studiomac");
+  check(`${tag} this Mac is chosen`, (await ev("document.getElementById('newAgentExistingMachine').value")) === "redmac");
   const ready = await names(".na-session:not(.na-blocked)");
   const blocked = await names(".na-session.na-blocked");
   if (mobile) {
-    check(`${tag} ready ones by their Claude name, newest first`, ready.join("|") === "Map scans|Raced|Bake list|Broken", ready.join("|"));
-    check(`${tag} the rest below, newest first`, blocked.join("|") === "Shelf labels|DesignBot|Old project", blocked.join("|"));
+    check(`${tag} ready ones by their Claude name, newest first`, ready.join("|") === "Tide OS|Raced|Garden notes|Broken", ready.join("|"));
+    check(`${tag} the rest below, newest first`, blocked.join("|") === "Budget review|Sketch2CNC|Old project", blocked.join("|"));
   } else {
-    check(`${tag} the added one is gone, the raced one moved down`, !ready.includes("Map scans") && blocked.includes("Raced") && ready.includes(target), ready.join("|"));
+    check(`${tag} the added one is gone, the raced one moved down`, !ready.includes("Tide OS") && blocked.includes("Raced") && ready.includes(target), ready.join("|"));
   }
   check(`${tag} only ready ones have Add`, (await ev("document.querySelectorAll('.na-blocked .na-add').length")) === 0
     && (await ev("document.querySelectorAll('.na-session:not(.na-blocked) .na-add').length")) === ready.length);
@@ -152,10 +151,10 @@ for (const [w, h, mobile, target] of [[393, 852, true, "Map scans"], [1280, 800,
     await sleep(900);
     check(`${tag} a failed start shows the screen`, /did not start/.test(await text(".na-existing .na-error")) && /No conversation found/.test(await text(".na-existing .na-screen")));
     // another Mac
-    await ev(`(() => { const s = document.getElementById('newAgentExistingMachine'); s.value = 'workmac'; s.dispatchEvent(new Event('change')); return true; })()`);
+    await ev(`(() => { const s = document.getElementById('newAgentExistingMachine'); s.value = 'bluemac'; s.dispatchEvent(new Event('change')); return true; })()`);
     await sleep(900);
-    check(`${tag} another Mac lists its own sessions`, (await names(".na-session")).join("|") === "Spring issue");
-    await ev(`(() => { const s = document.getElementById('newAgentExistingMachine'); s.value = 'studiomac'; s.dispatchEvent(new Event('change')); return true; })()`);
+    check(`${tag} another Mac lists its own sessions`, (await names(".na-session")).join("|") === "Studio mix");
+    await ev(`(() => { const s = document.getElementById('newAgentExistingMachine'); s.value = 'redmac'; s.dispatchEvent(new Event('change')); return true; })()`);
     await sleep(900);
   }
 
@@ -164,7 +163,7 @@ for (const [w, h, mobile, target] of [[393, 852, true, "Map scans"], [1280, 800,
   await tap(`.na-session[data-sid="${targetSid}"] .na-add`);
   await sleep(2500);
   const sent = (await adopts()).filter((p) => p.session_id === targetSid);
-  check(`${tag} one add was sent for that session on this Mac`, sent.length === 1 && sent[0].machine === "studiomac" && sent[0].name === target, JSON.stringify(sent));
+  check(`${tag} one add was sent for that session on this Mac`, sent.length === 1 && sent[0].machine === "redmac" && sent[0].name === target, JSON.stringify(sent));
   const st = await ev(`(() => ({ hidden: document.getElementById('newAgentSheet').hidden, active: __fv.state.activeId,
     name: __fv.state.sessions.find(s => s.session_id === __fv.state.activeId)?.name }))()`);
   check(`${tag} the sheet closed`, st.hidden === true);

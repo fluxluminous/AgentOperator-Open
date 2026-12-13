@@ -1,7 +1,12 @@
-// rebind.js: pure helpers for "the session id changed under us" (the operator pane ran
+// rebind.js: pure helpers for [the owner's words, omitted] (the operator pane ran
 // /clear and the bridge rebound the relay to the successor). Tested in tests/rebind.test.mjs.
 
-export const REBOUND_MESSAGE = "Operator restarted its session; reconnecting";
+export const REBOUND_MESSAGE = "This agent restarted; reconnecting";
+
+/** The quiet line when an agent's session id changed under us, naming the agent. */
+export function reboundMessage(name) {
+  return name ? `${name} restarted; reconnecting` : REBOUND_MESSAGE;
+}
 export const REBOUND_FRESH_MS = 30000;
 
 /** True for the raw texts a dead (replaced) session id produces. */

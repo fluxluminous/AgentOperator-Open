@@ -54,7 +54,7 @@ test("a refusal gives its plain reason, never a status code", () => {
 
 test("a confirmed stop ends the wait for the reply, unless a new turn came meanwhile", () => {
   assert.equal(stopEndsWait(true, 4, 4), true); // no "Thinking" after "Stopped"
-  assert.equal(stopEndsWait(true, 4, 5), false); // the owner's queued message already started its turn
+  assert.equal(stopEndsWait(true, 4, 5), false); // his queued message already started its turn
   assert.equal(stopEndsWait(false, 4, 4), false); // not stopped: it still works
 });
 

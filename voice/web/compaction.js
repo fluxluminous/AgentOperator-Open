@@ -1,6 +1,6 @@
 // compaction.js: Claude Code's context compaction, as one small collapsed row.
 // The bridge sends it as a transcript item {role: "compaction", text, ts, pre_tokens,
-// post_tokens} and as a live {type: "compaction", ...} event. It is not the user's message:
+// post_tokens} and as a live {type: "compaction", ...} event. It is not the owner's message:
 // never a "You" bubble, never spoken, never unread. Pure helpers, so node tests run them.
 
 /** "169k" from 168671; "950" below a thousand; "" when unknown. */

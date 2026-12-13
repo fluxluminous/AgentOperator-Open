@@ -88,7 +88,7 @@ async def main():
         await c.ev("__fv.state.stream.onEvent({type:'restarting'}); true")
         await asyncio.sleep(1.5)
         check("away: 'Updating the app now' shown, not spoken", tts()[n0:] == [], tts()[n0:])
-        # first tap: the held reply plays (no preface: nothing of the owner's since it)
+        # first tap: the held reply plays (no preface: nothing of his since it)
         r = await c.ev("(()=>{const b=document.getElementById('transcript').getBoundingClientRect();return [b.x+20,b.y+20]})()")
         await c.call("Input.dispatchTouchEvent", type="touchStart", touchPoints=[{"x": r[0], "y": r[1]}])
         await c.call("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])

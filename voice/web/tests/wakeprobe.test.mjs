@@ -101,20 +101,20 @@ test("resolve: the same name keeps the words after it (none lost), wake filler d
 
 test("early match usable: hey or name-first, not a bare name at the end of a cut prefix", () => {
   assert.equal(earlyMatchUsable({ id: "op", via: "hey" }), true);
-  assert.equal(earlyMatchUsable({ id: "ab", via: "name", rest: "I just" }), true);
-  assert.equal(earlyMatchUsable({ id: "ab", via: "bare" }), false);
+  assert.equal(earlyMatchUsable({ id: "hb", via: "name", rest: "I just" }), true);
+  assert.equal(earlyMatchUsable({ id: "hb", via: "bare" }), false);
   assert.equal(earlyMatchUsable({ id: "op" }), true, "an older bridge without via");
   assert.equal(earlyMatchUsable(null), false);
-  // "Quietly AtlasBot" (a quiet wake word and a name) opens early; "Quietly, ..." with no
+  // "Quietly FitBot" (a quiet wake word and a name) opens early; "Quietly, ..." with no
   // name waits for the whole clip (the prefix may be a name cut short).
-  assert.equal(earlyMatchUsable({ id: "ab", via: "word", quiet: true, word: "quietly" }), true);
+  assert.equal(earlyMatchUsable({ id: "hb", via: "word", quiet: true, word: "quietly" }), true);
   assert.equal(earlyMatchUsable({ id: null, via: "word", quiet: true, word: "quietly", rest: "check" }), false);
-  assert.equal(earlyMatchUsable({ id: "ab", via: "word", quiet: true, word: "silently" }), true);
+  assert.equal(earlyMatchUsable({ id: "hb", via: "word", quiet: true, word: "silently" }), true);
   assert.equal(earlyMatchUsable({ id: null, via: "word", quiet: true, word: "silently", rest: "check" }), false);
 });
 
 test("resolve: another name wins; no name means nothing is sent", () => {
-  assert.deepEqual(resolveEarly("op", { id: "ab", rest: "x" }), { action: "switch" });
+  assert.deepEqual(resolveEarly("op", { id: "hb", rest: "x" }), { action: "switch" });
   assert.deepEqual(resolveEarly("op", null), { action: "unconfirmed" });
   assert.deepEqual(resolveEarly("op", { id: "op" }), { action: "keep", rest: "" });
 });

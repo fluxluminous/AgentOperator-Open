@@ -1,15 +1,14 @@
-// Headless check: a reply still running when the user sends a message goes on BELOW that message
-// (turnsplit.js). The defect: a send while a long turn ran left the rest of that
-// reply growing the bubble above the message, so one bubble became a stack of replies.
+// Headless check: a reply still running when he sends a message goes on BELOW his message
+// (turnsplit.js). HouseKit, 2026-11-11: he sent while a long turn ran and the rest of that
+// reply kept growing the bubble above his message, so one bubble became a stack of replies.
 // Now: the reply so far stays above, finished; its later words (and its activity line) come
-// in a new bubble of the same turn under the user's message; turn_end fills in only the rest; no
+// in a new bubble of the same turn under his message; turn_end fills in only the rest; no
 // words are shown twice and each sentence is queued for speech once.
 // Needs Chrome and node 22; starts the mock server itself. Muted, no microphone.
 //   node web/tests/turnsplit.check.mjs
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,7 +23,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const PROFILE = mkdtempSync(join(tmpdir(), "turnsplit-"));
+const PROFILE = checkTemp("turnsplit");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", "--mute-audio", `--remote-debugging-port=${DBG}`, `--user-data-dir=${PROFILE}`,
   "--autoplay-policy=no-user-gesture-required", "--window-size=393,852", "--no-first-run", "about:blank"], { stdio: "ignore" });
@@ -61,12 +60,12 @@ await cdp("Page.enable");
 await cdp("Emulation.setDeviceMetricsOverride", { width: 393, height: 852, deviceScaleFactor: 2, mobile: true });
 await cdp("Page.navigate", { url: `http://127.0.0.1:${PORT}/?mock=1&quiet=1` });
 await sleep(2500);
-const ATLAS = "55555555-aaaa-4bbb-8ccc-000000000005";
-await ev(`(__fv.selectSession(${JSON.stringify(ATLAS)}), true)`);
+const HEALTH = "55555555-aaaa-4bbb-8ccc-000000000005";
+await ev(`(__fv.selectSession(${JSON.stringify(HEALTH)}), true)`);
 await sleep(1500);
 await ev("__fv.state.stream.notifySend = () => {}; window.__fvNoVad = true; true");
 
-// The conversation as the user sees it: the user's bubbles, turn s1's bubbles and the activity line, in order.
+// The conversation as he sees it: his bubbles, turn s1's bubbles and the activity line, in order.
 const order = (turn) => ev(`[...document.querySelectorAll('#transcript .msg.user, #transcript .msg.assistant[data-turn-id="${turn}"], #transcript .line.activity')]
   .map((e) => e.classList.contains("activity") ? "activity"
     : e.classList.contains("user") ? "you"
@@ -76,40 +75,40 @@ const on = (e) => ev(`(__fv.state.stream.onEvent(${JSON.stringify(e)}), true)`);
 const spokenBefore = await ev(`(__fv.state.recentSpoken || []).length`);
 const tail = (a, n) => JSON.stringify(a.slice(-n));
 
-await send("check the new arrivals");
+await send("watch the stream");
 await sleep(400);
 await on({ type: "turn_start", turn_id: "s1" });
-await on({ type: "delta", turn_id: "s1", text: "Checking the new arrivals." });
-await on({ type: "sentence", turn_id: "s1", index: 0, text: "Checking the new arrivals." });
+await on({ type: "delta", turn_id: "s1", text: "Watching the stream." });
+await on({ type: "sentence", turn_id: "s1", index: 0, text: "Watching the stream." });
 await on({ type: "tool", turn_id: "s1", name: "Bash" });
 await sleep(200);
 let o = await order("s1");
-check("before he sends: his message, the reply, its activity line", tail(o, 3) === JSON.stringify(["you", "reply:Checking the new arrivals.", "activity"]), JSON.stringify(o));
+check("before he sends: his message, the reply, its activity line", tail(o, 3) === JSON.stringify(["you", "reply:Watching the stream.", "activity"]), JSON.stringify(o));
 
 await send("and a second thing");
 await sleep(400);
 await on({ type: "delta", turn_id: "s1", text: "\n\n" });
-await on({ type: "delta", turn_id: "s1", text: "Shelf 2 holds 5 new arrivals." });
-await on({ type: "sentence", turn_id: "s1", index: 1, text: "Shelf 2 holds 5 new arrivals." });
+await on({ type: "delta", turn_id: "s1", text: "Hold button 2 for 5 seconds." });
+await on({ type: "sentence", turn_id: "s1", index: 1, text: "Hold button 2 for 5 seconds." });
 await on({ type: "tool", turn_id: "s1", name: "Bash" });
 await sleep(200);
 o = await order("s1");
 check("his message, then the reply's later words under it, then the activity line",
-  tail(o, 5) === JSON.stringify(["you", "reply:Checking the new arrivals.", "you", "reply:Shelf 2 holds 5 new arrivals.", "activity"]), JSON.stringify(o));
+  tail(o, 5) === JSON.stringify(["you", "reply:Watching the stream.", "you", "reply:Hold button 2 for 5 seconds.", "activity"]), JSON.stringify(o));
 const live = await ev(`[...document.querySelectorAll('#transcript .msg.assistant[data-turn-id="s1"]')].map((b) => b.classList.contains("live"))`);
 check("two bubbles of the turn: the first finished, the newest live", JSON.stringify(live) === "[false,true]", JSON.stringify(live));
 
-await on({ type: "turn_end", turn_id: "s1", text: "Checking the new arrivals.\n\nShelf 2 holds 5 new arrivals." });
+await on({ type: "turn_end", turn_id: "s1", text: "Watching the stream.\n\nHold button 2 for 5 seconds." });
 await sleep(300);
 o = await order("s1");
 check("turn_end fills in only the rest, no words twice, activity gone",
-  tail(o, 4) === JSON.stringify(["you", "reply:Checking the new arrivals.", "you", "reply:Shelf 2 holds 5 new arrivals."]), JSON.stringify(o));
+  tail(o, 4) === JSON.stringify(["you", "reply:Watching the stream.", "you", "reply:Hold button 2 for 5 seconds."]), JSON.stringify(o));
 const texts = await ev(`[...document.querySelectorAll('#transcript .msg.assistant[data-turn-id="s1"]')].map((e) => e.dataset.text)`);
-check("each bubble's play text is its own part", JSON.stringify(texts) === JSON.stringify(["Checking the new arrivals.", "Shelf 2 holds 5 new arrivals."]), JSON.stringify(texts));
+check("each bubble's play text is its own part", JSON.stringify(texts) === JSON.stringify(["Watching the stream.", "Hold button 2 for 5 seconds."]), JSON.stringify(texts));
 const spoken = await ev(`(__fv.state.recentSpoken || []).slice(${spokenBefore}).map((r) => r.text)`);
-check("each sentence queued for speech once", JSON.stringify(spoken) === JSON.stringify(["Checking the new arrivals.", "Shelf 2 holds 5 new arrivals."]), JSON.stringify(spoken));
+check("each sentence queued for speech once", JSON.stringify(spoken) === JSON.stringify(["Watching the stream.", "Hold button 2 for 5 seconds."]), JSON.stringify(spoken));
 
-// A turn with no new words after the user's message stays one bubble.
+// A turn with no new words after his message stays one bubble.
 await send("third");
 await sleep(300);
 await on({ type: "turn_start", turn_id: "s2" });

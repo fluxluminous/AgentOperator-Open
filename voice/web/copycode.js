@@ -1,7 +1,8 @@
 // copycode.js: copy terminal commands out of reply bubbles. Every fenced code block gets a
 // small copy button (top right); app.js makes a short tap on inline code copy it too. Every
-// blockquote (a drafted message for the owner to send on) gets the same button, copying the quote's
-// plain text. Every message (the owner's and the bot's) has a copy icon beside its time that copies
+// blockquote (a text for him to copy) gets the same button, copying the quote's
+// plain text. A copy card (a fenced block tagged `copy`) gets it too, copying its text as
+// written. Every message (his and the bot's) has a copy icon beside its time that copies
 // the whole message.
 // Copies only on an explicit tap. On the phone, Universal Clipboard carries it to the Mac.
 //
@@ -25,6 +26,15 @@ export function codeText(raw) {
 
 /** A blockquote's plain text: no ">" markers (the renderer already dropped them), links as
  *  their text, line breaks kept, paragraphs one blank line apart, no trailing spaces. */
+/** A quote's words as he wrote them: a link's label, not the address shown after it (links.js
+ *  showDest adds " (https://...)" so a link never hides where it goes; a copied draft keeps the
+ *  label only, as before). */
+export function shownWords(node) {
+  const c = node.cloneNode(true);
+  for (const d of c.querySelectorAll(".msg-link-dest")) d.remove();
+  return c.textContent;
+}
+
 export function quoteText(raw) {
   return String(raw ?? "").replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
 }
@@ -125,7 +135,7 @@ export function messageCopyButton(getText, onCopy, doc = globalThis.document) {
 }
 
 /**
- * Give every fenced block and every blockquote in a rendered reply (renderMarkdown's .md-body)
+ * Give every fenced block, copy card and blockquote in a rendered reply (renderMarkdown's .md-body)
  * a copy button. A quote's button is the code block's (same look, same strip at the top right).
  * The button keeps its pointer events to itself: never a message tap (read, stop a replay),
  * a long-press read-from-here or a scrub. onCopy(text, button) does the copy and the feedback.
@@ -139,13 +149,23 @@ export function addCopyButtons(root, onCopy, doc = globalThis.document) {
     wrap.append(pre);
     wrap.append(quietButton(doc, "code-copy", "Copy code", (b) => onCopy(codeText(pre.textContent), b)));
   }
+  // A copy card (a fenced block tagged `copy`, copyblock.js): the same button, copying the
+  // block's text exactly (no fence, no trailing newline).
+  for (const card of root.querySelectorAll(".md-copy")) {
+    if (card.parentElement?.classList.contains("code-wrap")) continue;
+    const wrap = doc.createElement("div");
+    wrap.className = "code-wrap copy-wrap";
+    card.replaceWith(wrap);
+    wrap.append(card);
+    wrap.append(quietButton(doc, "code-copy", "Copy text", (b) => onCopy(codeText(card.textContent), b)));
+  }
   for (const q of root.querySelectorAll("blockquote")) {
     if (q.parentElement?.classList.contains("quote-wrap")) continue;
     const wrap = doc.createElement("div");
     wrap.className = "quote-wrap";
     q.replaceWith(wrap);
     wrap.append(q);
-    wrap.append(quietButton(doc, "code-copy quote-copy", "Copy quote", (b) => onCopy(quoteText(q.textContent), b)));
+    wrap.append(quietButton(doc, "code-copy quote-copy", "Copy quote", (b) => onCopy(quoteText(shownWords(q)), b)));
   }
   return root;
 }

@@ -123,7 +123,7 @@ async def main():
         await asyncio.sleep(1)
         vp = await c.ev("document.querySelector('meta[name=viewport]').content")
         check("viewport forbids zoom", "user-scalable=no" in vp and "maximum-scale=1" in vp, vp)
-        for name, dx, dy in (("swipe right", 120, 0), ("swipe left", -120, 0)):  # sideways is "confirm only", up cancels
+        for name, dx, dy in (("swipe right", 120, 0), ("swipe left", -120, 0)):  # sideways is "confirm only", up cancels (2026-11-11)
             # its own words: the same voice text again within 4 s is blocked as a repeat (dupSend, 7aada79)
             await c.ev(f"__sttText='confirm only test, {name}'; true")
             s0 = len(reqs('/send'))

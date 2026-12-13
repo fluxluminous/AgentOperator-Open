@@ -2,7 +2,7 @@
 # Build once, then install on every Mac in the list, relaunching wherever it was running.
 #   desktop/scripts/ship.sh [--launch] [--no-build] [host ...]
 # Hosts: the arguments, else this Mac plus voice/config/site.json mac.install_hosts
-# (for example studiomac workmac travelmac). A host that does not answer ssh within a few
+# (the owner's: redmac + bluemac greenmac graymac). A host that does not answer ssh within a few
 # tries is skipped with a SKIP line; a failed install prints FAIL and the rest still run.
 # Exit status: 0 if every reachable host installed, 1 if any install failed.
 set -uo pipefail

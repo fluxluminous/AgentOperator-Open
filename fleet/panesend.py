@@ -6,14 +6,14 @@ which imports this file from the repo's fleet/ folder). stdlib only, no I/O: it 
 captured pane and decides; each sender does its own tmux and transcript I/O and drives
 `Submit` with what it sees.
 
-Learned live:
+Learned 2026-11-11 (docs/wiki/LESSONS.md):
 - Text typed with `tmux send-keys -l` past about 1 KB loses its first 1022 bytes: Claude
   Code takes that first read as a paste, shows "[Pasted text #N]" and drops it on submit.
   Text now goes in as ONE bracketed paste (`set-buffer` + `paste-buffer -p`), which keeps
   every byte (long ones arrive as <pasted_content> in the prompt) and makes the Enter after
   it a plain keypress.
-- Enter did not always submit (a load spike, load average near 285). The relay counted "our
-  words are not in the box 1 s after Enter" as delivered, but the slow terminal had not
+- Enter did not always submit (a load spike, load average near 285). The relay counted [the owner's words, omitted]
+  as delivered, but the slow terminal had not
   drawn them yet; they then sat unsent for 12 minutes and held every later message.
   Delivered now needs positive evidence: the prompt in the transcript, our words echoed
   above the box, or the box seen holding our words and then letting go.
@@ -33,9 +33,33 @@ ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[()][A-Za-z0-9]|\x1b[=>]")
 # The input box's top rule can carry a title ("──── Agent Operator ─"), so only the
 # start of the line has to be rule characters.
 RULE = re.compile(r"^\s*[─━]{10,}")
+# The box's top rule with a long session title on it keeps only one rule character before the
+# title: "─ [fleet] You have 1 unread ... (Branch) ─" (OperatorLab, 2026-12-09). Read as no box,
+# the idle pane was "a menu is open": wakes were held for hours and "tokens" in the task rows
+# under the box made a false "password or code" card.
+# Any title of any length: cut short ("…", no closing rule) or wrapped onto a second row that
+# ends in rule characters.
+TOP_RULE = re.compile(r"^\s*(?:[─━]{10,}|[─━]{1,9} \S.*$)")
+_RULE_TAIL = re.compile(r"\S [─━]+\s*$")
 PROMPT_CHARS = ("❯", ">")
 PLACEHOLDER = re.compile(r"\[Pasted text #\d+[^\]]*\]")
 _PASTE_WRAP = re.compile(r"^\s*<pasted_content[^>]*>\s*(.*?)\s*</pasted_content[^>]*>\s*$", re.S)
+# Text the fleet types into a pane starts with a lowercase tag: "[fleet] You have 1 unread fleet
+# inbox message ...", "[live handoff] ...", "[clock] ...". Claude Code may title a session from
+# its first prompt (a copy made after an account change: "<first prompt> (Branch)"), so such a
+# title is never a session's name (OperatorLab, 2026-12-09).
+_FLEET_TAG = re.compile(r"^\s*\[[a-z][a-z0-9 _:.-]{0,40}\]")
+_BRANCH = re.compile(r"\s*\(Branch\)\s*$")
+
+
+def fleet_typed(text: str | None) -> bool:
+    """Is this the start of a message the fleet types into panes (a nudge), not a name?"""
+    return bool(_FLEET_TAG.match(str(text or "")))
+
+
+def branch_title(text: str | None) -> bool:
+    """Claude Code's automatic title for a copied session: "<first prompt> (Branch)"."""
+    return bool(_BRANCH.search(str(text or "")))
 
 # Submit policy (seconds after the first Enter).
 RETRY_AT = (1.5, 4.0, 8.0, 15.0)  # Enter again, only while our words are visibly in the box
@@ -43,11 +67,11 @@ NOT_SUBMITTED_AT = 4.0  # still ours this long: say "typed, not submitted yet"
 STUCK_AFTER = 20.0      # still not taken after the retries: stuck, say so plainly
 # A patient sender (the voice bridge; the owner waits on the bubble, not on a blocking call) keeps
 # pressing Enter while the box holds exactly its own words, then gives up and says so. Never
-# a question for words it typed itself (of course the user wants to send what was just sent).
-# Claude Code has been seen taking 50 s to take an Enter; the old policy stopped at 15 s and
-# asked the user.
+# a question for words it typed itself (the owner, 2026-11-19: [the owner's words, omitted]
+# ). OperatorLab, 2026-11-19 2:21 AM: Claude Code took
+# 50 s to take an Enter; the old policy stopped at 15 s and asked him.
 PATIENT_RETRY_AT = (25.0, 40.0, 60.0, 90.0, 120.0, 180.0)
-GIVE_UP_AFTER = 240.0   # still exactly ours this long: not sent (GAVE_UP), the words kept
+GIVE_UP_AFTER = 240.0   # still exactly ours this long: not sent (GAVE_UP), his words kept
 LET_GO = 1.0            # box held our words, then empty this long while the session works: taken
 QUIET_LET_GO = 8.0      # ... empty this long with no sign at all: taken (or, once stuck, cleared)
 NOT_SEEN_AFTER = 60.0   # never saw our words nor any sign the terminal took them: not sent
@@ -74,9 +98,23 @@ def plain_lines(screen: str) -> list[str]:
 def box_index(plain: list[str]) -> int | None:
     """Line index of the input box's prompt row (a prompt char under a rule), else None."""
     for i in range(len(plain) - 1, 0, -1):
-        if plain[i].lstrip().startswith(PROMPT_CHARS) and RULE.match(plain[i - 1]):
+        if not plain[i].lstrip().startswith(PROMPT_CHARS):
+            continue
+        if TOP_RULE.match(plain[i - 1]):
+            return i
+        if (i >= 2 and _RULE_TAIL.search(plain[i - 1]) and not RULE.match(plain[i - 2])
+                and TOP_RULE.match(plain[i - 2])):
+            return i  # a title wrapped onto a second row
+        if _RULE_TAIL.search(plain[i - 1]) and not plain[i - 1].lstrip().startswith(PROMPT_CHARS) \
+                and any(RULE.match(ln) for ln in plain[i + 1:i + 1 + BOX_ROWS_MAX]):
+            # A title as wide as the pane leaves no rule character before it, only one after:
+            # " [fleet] You have 1 unread ... prompt.… ─" over "❯ <his text>" and the box's full
+            # bottom rule (Sketch2CNC on goldmac, 2026-12-09, 4 AM: read as a one-option menu).
             return i
     return None
+
+
+BOX_ROWS_MAX = 20  # the most rows of typed text looked through for the box's bottom rule
 
 
 def _starts_dim(seg: str) -> bool:
@@ -328,7 +366,7 @@ class Submit:
     box with our words and more, held that long, is STUCK as "other". `patient` (the bridge):
     while the box holds exactly our words it is never STUCK; Enter goes on at
     PATIENT_RETRY_AT, and still there at GIVE_UP_AFTER is GAVE_UP (not sent; the caller says
-    so and keeps the words). A busy Mac that looks late loses no retry: each overdue one is one
+    so and keeps his words). A busy Mac that looks late loses no retry: each overdue one is one
     press on its own look, and GAVE_UP needs every retry pressed and the same quiet wait after
     the last one as on time (a loaded bridge, load 500, must not give up after two presses)."""
 

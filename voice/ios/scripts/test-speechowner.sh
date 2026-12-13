@@ -1,6 +1,6 @@
 #!/bin/bash
 # Unit test of the one speech owner (SpeechOwnerPure.swift), compiled alone for macOS: who may
-# speak, at most once per device, a start the owner asked for stops the holder and waits for its
+# speak, at most once per device, a start he asked for stops the holder and waits for its
 # silence, and (fuzzed) producers that obey the floor never sound together. The three phone
 # reports of 2026-11-11 are replayed as cases.
 #   ios/scripts/test-speechowner.sh
@@ -23,7 +23,7 @@ func isDeny(_ v: SpeechVerdict) -> Bool { if case .deny = v { return true }; ret
 let S = "sid-1"
 func reply(_ who: String, _ turn: String, sid: String = S) -> SpeechClaim { SpeechClaim(who: who, kind: .reply, sid: sid, turn: turn) }
 
-// Report 2: the page, awake behind the lock screen, speaks the reply as it
+// Report 2 (11:48 PM to 12:01 AM): the page, awake behind the lock screen, speaks the reply as it
 // streams; the Action button's speaker asks for the same reply when the turn ends.
 var a = SpeechArbiter()
 var v = a.request(reply("page", "T1"), now: 0)
@@ -56,7 +56,7 @@ a.release(a2)
 v = a.request(reply("page", "T3"), now: 6)
 check(tok(v) != nil && a.mayStart(tok(v)!), "released: the page goes on")
 
-// Report 1: Pause on the lock screen while the page spoke; the Action button's
+// Report 1 (11:49:06 PM): Pause on the lock screen while the page spoke; the Action button's
 // speaker started 0.6 s later. Now the paused page holds the floor: nothing else starts.
 a = SpeechArbiter()
 let p3 = tok(a.request(reply("page", "T4"), now: 0))!
@@ -72,7 +72,7 @@ check(isDeny(v), "the paused reply itself: never by another speaker")
 a.report(p3, paused: false, now: 501)
 check(a.mayStart(p3), "Play: the same item goes on")
 
-// Report 3: Previous on the lock screen restarted the page's reply; the native
+// Report 3 (11:58:11 PM): Previous on the lock screen restarted the page's reply; the native
 // speaker joined 1.2 s later. Previous is the page's own next item; the native one is refused.
 a = SpeechArbiter()
 _ = tok(a.request(reply("page", "T6"), now: 0))!
@@ -81,7 +81,7 @@ let p6 = tok(v)!
 check(a.mayStart(p6) && a.holder == "page", "report 3: Previous on the page's reply: the page keeps the floor")
 check(isDeny(a.request(reply("action", "T6"), now: 21)), "report 3: the native speaker asks for that reply: refused")
 
-// Report 4 (build 2611120258): a message from the lock screen (Action button,
+// Report 4 (2026-11-12 10:42, build 2611120258): a message from the lock screen (Action button,
 // shortcut). The page, awake behind the lock screen, took the floor for the reply at 10:42:35
 // and never made a sound; it released "idle" at 10:43:15. The reply was marked spoken by the
 // page at the grant, so the native speaker would have been refused: nobody could say it.
@@ -123,7 +123,7 @@ check(isDeny(a.request(reply("action", "R8"), now: 61)), "rule 8: the Action but
 a.away = false
 check(a.silentBy.isEmpty, "rule 8: back in front, the silent marks are cleared")
 
-// Rule 8 never touches what the owner asked for, a paused reply, or the app in front (the wrapper only
+// Rule 8 never touches what he asked for, a paused reply, or the app in front (the wrapper only
 // asks while away; silent() itself only looks at the grant).
 a = SpeechArbiter()
 a.away = true
@@ -137,7 +137,7 @@ a.report(p8, paused: false, now: 31)
 _ = a.sound("page", on: true, now: 31.2) // an AVAudioPlayer or WebKit start: heard at once
 check(!a.silent(p8, now: 60), "rule 8: heard (a player that is audible as it starts): never dropped")
 
-// A start the owner asked for takes the floor, and waits for the old voice to be silent.
+// A start he asked for takes the floor, and waits for the old voice to be silent.
 a = SpeechArbiter()
 let b1 = tok(a.request(reply("bgvoice", "T7"), now: 0))!
 _ = a.sound("bgvoice", on: true, now: 0)
@@ -152,7 +152,7 @@ check(tok(c1) != nil && !a.mayStart(tok(c1)!), "a talk starts: the name cue wait
 _ = a.confirm(r1)
 check(a.mayStart(tok(c1)!), "page silent: the name plays")
 
-// A replay the owner asked for may say a reply again; an automatic one never does.
+// A replay he asked for may say a reply again; an automatic one never does.
 a = SpeechArbiter()
 let x = tok(a.request(reply("action", "T8"), now: 0))!
 a.release(x)

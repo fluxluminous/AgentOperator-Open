@@ -5,18 +5,17 @@
 // not spoken here (another session's, dropped at play time), a barge-in and its resume, a
 // session switch mid-speech, the page hidden mid-speech (the element paused under the queue)
 // and back, and playback failures (TTS errors with retries, a play() that never settles, as
-// the iPhone shell's interruption hold does). The speaking dot must never flash while nothing
-// is being said.
+// the iPhone shell's interruption hold does). Casey 2026-11-10: [the owner's words, omitted]
+// 
 // Also: only sound pulses (standby, listening, thinking are steady; I1), a switch while
 // thinking does not carry "thinking" over (W1), a dropped link while waiting says
 // "reconnecting" (I5).
-// TTS is slowed to 1.5 s per clip, as on a real phone (idle -> playing to first sound: 1.6 to 1.8 s).
+// TTS is slowed to 1.5 s per clip, as on his phone (idle -> playing to first sound: 1.6 to 1.8 s).
 //   node web/tests/speakdot.check.mjs        (SHOTS=/some/dir saves phone screenshots)
 // Needs Chrome and node 22. Silent: headless, --mute-audio, no microphone.
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -33,7 +32,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "sd-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("sd")}`,
   "--autoplay-policy=no-user-gesture-required", "--mute-audio", "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
 process.on("exit", cleanup);

@@ -1,16 +1,16 @@
-// Injected by ios/scripts/simtest-heldreply.sh (nineteenth build): a Bluetooth button's
+// Injected by ios/scripts/simtest-heldreply.sh (nineteenth build, 2026-11-19): a Bluetooth button's
 // single tap pauses the reply being spoken and the next single tap goes on with the same reply
 // from where it was, also when the press runs on the always-on mic (OwnMic.swift) with the page
-// not taking presses (as behind the lock screen). Locked design; the bug it guards: a single press
-// paused an agent, and the next press jumped back to a previous message. In client.log the tap
-// paused the reply, the always-on mic's barge
+// not taking presses (as behind the lock screen). The owner, 2026-11-19 1:58 PM, locked: [the owner's words, omitted]
+//
+// client.log 13:53:23: the tap paused the reply, the always-on mic's barge
 // at that same down stopped it for good, and the second tap's Play spoke another reply from its start.
 //   A  setup: the scripted button connected, the always-on mic live, the page deaf to presses
 //   T  a reply speaks; tap: paused (the clip held where it was, not stopped, the reply still queued
 //      from the same sentence); tap again: the same sentence goes on from that place, no other reply
 //   E  (twentieth build) a hold over the speaking reply that says nothing: the reply pauses at the
-//      down and, the recording dropped, goes on with the same sentence from where it was (pick up
-//      where the voice left off; in the app this was 03ac9ab)
+//      down and, the recording dropped, goes on with the same sentence from where it was (the owner,
+//      2026-11-19: [the owner's words, omitted]; in the app this was 03ac9ab)
 //   H  a hold over the paused reply with words: sent, the paused reply stops for good (as before);
 //      the page here gets no talk events (deaf, as frozen), so the shell's "ownmic-send" stops it
 //      once the words are sent (HeldTalkWait)
@@ -53,7 +53,7 @@
     const s1 = fv.state.sessions.filter((s) => s.attachable !== false)[0];
     if (fv.state.activeId !== s1.session_id) await fv.selectSession(s1.session_id);
     const sid = fv.state.activeId;
-    const sc = await LAB.run({ op: "scan", args: { seconds: 1.5 }, agent: "The owner", source: "owner" });
+    const sc = await LAB.run({ op: "scan", args: { seconds: 1.5 }, agent: "the owner", source: "owner" });
     check(sc.ok, "lab scan");
     await until(async () => (await BL.status()).suggested.some((x) => x.id === PRYME), 4000);
     check((await BL.use({ id: PRYME, name: "" })).ok === true, "Use as my button");

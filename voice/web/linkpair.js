@@ -297,10 +297,15 @@ export function mountLinkPair(root, opts = {}) {
       root.append(el("p", "lp-line", WORDS.scan));
       const box = el("div", "lp-qr");
       box.innerHTML = qrSvg(st.code); // our own SVG text from the encoder, no outside markup
+      box.dataset.private = ""; // blacked out in a feedback screenshot (fbsnap.js)
       root.append(box, el("p", "lp-line lp-count", countdownText(st.seconds)), el("p", "lp-line lp-dim", WORDS.waitingNext));
       root.append(rowOf(button(WORDS.cancel, "", cancel), button(WORDS.copy, "", copy)));
       if (st.note) root.append(el("p", `lp-line ${st.noteBad ? "lp-bad" : "lp-dim"}`, st.note));
-      if (st.showCode) root.append(el("div", "lp-code", st.code));
+      if (st.showCode) {
+        const code = el("div", "lp-code", st.code);
+        code.dataset.private = ""; // blacked out in a feedback screenshot (fbsnap.js)
+        root.append(code);
+      }
       return;
     }
     if (st.view === "ended") {

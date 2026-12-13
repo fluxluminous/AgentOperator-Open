@@ -1,6 +1,8 @@
 // Run: node web/tests/soundmeaning.test.mjs
-// One sound per meaning, in every context (press start, press end, sent, received and failed
-// sound the same in the app, on the lock screen or with another app open). The sound the page plays
+// One sound per meaning, in every context (Casey, 2026-11-18: [the owner's words, omitted]
+//
+//
+// ). The sound the page plays
 // in the app is the canonical one; every other context must be that sound. This test fails when
 // two contexts use different parameters or assets for the same meaning:
 //  - every bundled file the iPhone app plays (ios/www/cues, NATIVE_SOUNDS) against the page's own
@@ -128,7 +130,7 @@ test("the desktop dictation helper uses the page's mic on, mic off and cancel so
   }
 });
 
-// ---- every meaning, in every context (sent, delivered, failed, done and the wait
+// ---- every meaning, in every context (2026-11-19: sent, delivered, failed, done and the wait
 // sounds away from the app). The in-app sound is the page's cue for the meaning; each context
 // below names the code that plays it there, read from the source, and must name the same sound.
 const PAGE_CUE = { sending: "sending", shh: "shh", retry: "send_retry", delivered: "received", failed: "send_failed", done: "typed" };

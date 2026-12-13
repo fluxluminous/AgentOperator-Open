@@ -413,7 +413,7 @@ final class LockProbe {
                 }
                 do {
                     try e.start()
-                    player.play()
+                    player.play() // speaker-gate: exempt (lock probe keep engine: silence only)
                     keepEngine = e
                     keepPlayer = player
                     keep = want

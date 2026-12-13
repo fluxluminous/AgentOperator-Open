@@ -1,12 +1,12 @@
-[38;5;246m⏺[39m Cleaning up and telling the channel.
+[38;5;246m⏺[39m Tidying up and logging the result.
 
 [38;5;153m────────────────────────────────────────────────────────────────────────────────
 [39m [1m[38;5;153mBash command[0m
- [38;5;246mClear the cache and post to the channel[39m
+ [38;5;246mRemove temp files and log the cleanup[39m
 [38;5;239m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌[39m
- rm -rf build/cache && curl -X POST https://hooks.example.com/services/T000/B000
- /abcdefghijklmnopqrstuvwxyz0123456789 -d '{"text":"deploy finished"}' && echo
- done
+ rm -rf dist/tmp && curl -X POST https://logs.example.org/api/v2/ingest/team-alp
+ ha/builds/abcdefghijklmnopqrstuvwxyz0123456789 -d '{"note":"cache cleared"}' &&
+ echo cleaned
 [38;5;239m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
 [39m Do you want to proceed?
  [38;5;153m❯[39m [38;5;246m1. [38;5;153mYes[39m

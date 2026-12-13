@@ -6,9 +6,8 @@
 // Needs Chrome and node 22; starts the mock server itself.
 //   node web/tests/rename.check.mjs        (NAME_SHOT=/path.png saves screenshots)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -25,7 +24,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const profile = mkdtempSync(join(tmpdir(), "rename-"));
+const profile = checkTemp("rename");
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${profile}`,
   "--autoplay-policy=no-user-gesture-required", "--mute-audio", "--window-size=393,852", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); try { rmSync(profile, { recursive: true, force: true }); } catch {} };
@@ -91,14 +90,14 @@ const claudeRenames = async () => (await fetch(`${BASE}/mock/claude-renames`)).j
 const busy = (sid, on) => fetch(`${BASE}/mock/rename-busy`, { method: "POST", body: JSON.stringify({ sid, on }) });
 const rmsgs = () => ev(`[...document.querySelectorAll('#renameMsgs li')].map(l=>l.className+': '+l.textContent)`);
 await open();
-check("TrailBot listed", (await rowNames()).includes("TrailBot"));
-await openSheet("TrailBot");
+check("DeskBot listed", (await rowNames()).includes("DeskBot"));
+await openSheet("DeskBot");
 check("menu has Rename beside Nicknames", (await ev(`[...document.querySelectorAll('#ctlName .ctl-row button')].map(b=>b.textContent).join()`)) === "Rename,Nicknames");
 await shot("-menu");
 await ev(`document.getElementById('ctlRename').click()`);
 await sleep(300);
 check("rename sheet open, menu closed", await ev(`Boolean(document.getElementById('renameSheet')) && !document.getElementById('ctlSheet')`));
-check("field holds the current name", (await ev(`document.getElementById('renameInput').value`)) === "TrailBot");
+check("field holds the current name", (await ev(`document.getElementById('renameInput').value`)) === "DeskBot");
 check("live session: says it renames in Claude too", /^Renames it in Claude too\./.test(await ev(`document.getElementById('renameNote').textContent`)), await ev(`document.getElementById('renameNote').textContent`));
 check("same name: nothing to save", await ev(`document.getElementById('renameSave').disabled`));
 await type("renameInput", "/exit");
@@ -108,26 +107,26 @@ check("no sideways scroll", await ev(`document.documentElement.scrollWidth <= wi
 await shot("-bad");
 
 // Busy: the plain reason, and the offer to wait.
-const sid = await ev(`__fv.state.sessions.find(s=>s.name==='TrailBot').session_id`);
+const sid = await ev(`__fv.state.sessions.find(s=>s.name==='DeskBot').session_id`);
 await busy(sid, true);
-await type("renameInput", "Map Buddy");
+await type("renameInput", "Biz Buddy");
 await ev(`document.getElementById('renameSave').click()`);
 await sleep(700);
-check("busy: the plain reason is shown", (await ev(`document.getElementById('renameWhy')?.textContent`)) === "TrailBot cannot be renamed right now: it is working.", JSON.stringify(await rmsgs()));
+check("busy: the plain reason is shown", (await ev(`document.getElementById('renameWhy')?.textContent`)) === "DeskBot cannot be renamed right now: it is working.", JSON.stringify(await rmsgs()));
 check("busy: offers Rename when it is idle", (await ev(`(()=>{const b=document.getElementById('renameLater');return !b.hidden && b.textContent})()`)) === "Rename when it is idle");
-check("busy: nothing renamed", (await rowNames()).includes("TrailBot") && (await claudeRenames()).length === 0);
+check("busy: nothing renamed", (await rowNames()).includes("DeskBot") && (await claudeRenames()).length === 0);
 await shot("-busy");
 await ev(`document.getElementById('renameLater').click()`);
 await sleep(900);
 let m = await rmsgs();
-check("queued: the sheet says it is waiting, with a 12-hour time", m.some((x) => /Waiting to rename it to "Map Buddy": it is working\. Gives up at \d{1,2}:\d{2} (AM|PM)\./.test(x)), JSON.stringify(m));
+check("queued: the sheet says it is waiting, with a 12-hour time", m.some((x) => /Waiting to rename it to "Biz Buddy": it is working\. Gives up at \d{1,2}:\d{2} (AM|PM)\./.test(x)), JSON.stringify(m));
 check("queued: the bridge got it with the device", (await claudeRenames()).at(-1)?.queued === true && /^dev-/.test((await claudeRenames()).at(-1)?.by || ""), JSON.stringify(await claudeRenames()));
 check("queued: Cancel is offered", !(await ev(`document.getElementById('renameCancel').hidden`)));
 await shot("-waiting");
 await ev(`document.querySelector('#renameSheet .ctl-close').click()`);
 await sleep(200);
-await openSheet("TrailBot");
-check("queued: the menu shows it too", /Waiting to rename it to "Map Buddy"/.test((await ev(`document.getElementById('ctlRenameWait')?.textContent`)) || ""));
+await openSheet("DeskBot");
+check("queued: the menu shows it too", /Waiting to rename it to "Biz Buddy"/.test((await ev(`document.getElementById('ctlRenameWait')?.textContent`)) || ""));
 await ev(`document.getElementById('ctlRename').click()`);
 await sleep(300);
 await ev(`document.getElementById('renameCancel').click()`);
@@ -136,29 +135,29 @@ check("cancelled: no longer waiting", (await ev(`document.getElementById('rename
 
 // Idle: Save renames it in Claude and the list follows.
 await busy(sid, false);
-await type("renameInput", "  Map   Buddy ");
+await type("renameInput", "  Biz   Buddy ");
 await ev(`document.getElementById('renameSave').click()`);
 await sleep(1200);
 const rn = (await claudeRenames()).at(-1);
-check("saved: renamed on the bridge with the device", rn?.old === "TrailBot" && rn?.name === "Map Buddy" && rn.queued === false && /^dev-/.test(rn.by || ""), JSON.stringify(rn));
+check("saved: renamed on the bridge with the device", rn?.old === "DeskBot" && rn?.name === "Biz Buddy" && rn.queued === false && /^dev-/.test(rn.by || ""), JSON.stringify(rn));
 check("saved: the sheet closed", !(await ev(`Boolean(document.getElementById('renameSheet'))`)));
-check("saved: the list shows the new name", (await rowNames()).includes("Map Buddy") && !(await rowNames()).includes("TrailBot"), JSON.stringify(await rowNames()));
+check("saved: the list shows the new name", (await rowNames()).includes("Biz Buddy") && !(await rowNames()).includes("DeskBot"), JSON.stringify(await rowNames()));
 await open();
-check("after a reload: still the new name", (await rowNames()).includes("Map Buddy"));
-await openSheet("Map Buddy");
-check("menu shows the new name", (await ev(`document.querySelector('#ctlName .name-now')?.textContent`)) === "Hey Map Buddy");
+check("after a reload: still the new name", (await rowNames()).includes("Biz Buddy"));
+await openSheet("Biz Buddy");
+check("menu shows the new name", (await ev(`document.querySelector('#ctlName .name-now')?.textContent`)) === "Hey Biz Buddy");
 await shot("-done");
 
-// Done keeps what was typed (a new name typed, then Done tapped, once did nothing).
+// Done keeps what he typed (2026-11-19: he typed a new name, tapped Done, and nothing happened).
 await ev(`document.getElementById('ctlRename').click()`);
 await sleep(300);
-await type("renameInput", "Map Pal");
+await type("renameInput", "Biz Pal");
 await ev(`document.querySelector('#renameSheet .ctl-close').click()`);
 await sleep(1200);
-check("Done saves a typed name", (await claudeRenames()).at(-1)?.name === "Map Pal" && (await rowNames()).includes("Map Pal"), JSON.stringify((await claudeRenames()).at(-1)));
+check("Done saves a typed name", (await claudeRenames()).at(-1)?.name === "Biz Pal" && (await rowNames()).includes("Biz Pal"), JSON.stringify((await claudeRenames()).at(-1)));
 check("Done: the sheet closed", !(await ev(`Boolean(document.getElementById('renameSheet'))`)));
 const before = (await claudeRenames()).length;
-await openSheet("Map Pal");
+await openSheet("Biz Pal");
 await ev(`document.getElementById('ctlRename').click()`);
 await sleep(300);
 await ev(`document.querySelector('#renameSheet .ctl-close').click()`);
@@ -168,10 +167,10 @@ check("Done with nothing changed just closes", (await claudeRenames()).length ==
 // Closed while saving: the refusal is said in the status line, not lost in a closed sheet.
 await busy(sid, true);
 await fetch(`${BASE}/mock/rename-busy`, { method: "POST", body: JSON.stringify({ delay_ms: 1500 }) });
-await openSheet("Map Pal");
+await openSheet("Biz Pal");
 await ev(`document.getElementById('ctlRename').click()`);
 await sleep(300);
-await type("renameInput", "Map Later");
+await type("renameInput", "Biz Later");
 await ev(`document.getElementById('renameSave').click()`);
 await sleep(100);
 check("saving: Save says so and cannot be pressed twice", await ev(`(()=>{const b=document.getElementById('renameSave');return b.disabled && b.textContent==='Saving'})()`));
@@ -180,16 +179,16 @@ await sleep(200);
 check("saving: Done closes the sheet", !(await ev(`Boolean(document.getElementById('renameSheet'))`)));
 await sleep(1800);
 const fl = await ev(`(()=>{const f=document.getElementById('statusFlash');return f && !f.hidden ? f.textContent : ''})()`);
-check("closed while saving: the refusal shows in the status line", fl === 'Not renamed to "Map Later". Map Pal cannot be renamed right now: it is working.', JSON.stringify(fl));
-check("closed while saving: one request, nothing renamed", (await claudeRenames()).length === before && (await rowNames()).includes("Map Pal"));
+check("closed while saving: the refusal shows in the status line", fl === 'Not renamed to "Biz Later". Biz Pal cannot be renamed right now: it is working.', JSON.stringify(fl));
+check("closed while saving: one request, nothing renamed", (await claudeRenames()).length === before && (await rowNames()).includes("Biz Pal"));
 await fetch(`${BASE}/mock/rename-busy`, { method: "POST", body: JSON.stringify({ sid, on: false, delay_ms: 0 }) });
 
 // A waiting rename that gave up is said once.
-await fetch(`${BASE}/mock/rename-failed`, { method: "POST", body: JSON.stringify({ sid, name: "Map Wait", reason: "never idle in 15 minutes: it is working" }) });
+await fetch(`${BASE}/mock/rename-failed`, { method: "POST", body: JSON.stringify({ sid, name: "Biz Wait", reason: "never idle in 15 minutes: it is working" }) });
 await ev(`__fv.loadSessions({quiet:true})`);
 await sleep(300);
 const gave = await ev(`document.getElementById('statusFlash')?.textContent`);
-check("gave up: said in the status line", gave === 'Map Pal: Not renamed to "Map Wait". Never idle in 15 minutes: it is working.', JSON.stringify(gave));
+check("gave up: said in the status line", gave === 'Biz Pal: Not renamed to "Biz Wait". Never idle in 15 minutes: it is working.', JSON.stringify(gave));
 await ev(`(()=>{const f=document.getElementById('statusFlash');f.textContent=''})()`);
 await ev(`__fv.loadSessions({quiet:true})`);
 await sleep(300);

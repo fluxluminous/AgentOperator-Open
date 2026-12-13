@@ -1,7 +1,8 @@
-"""Automatic wake of a message's recipient.
+"""Automatic wake of a message's recipient (2026-11-24).
 
-A message_session from one agent (MabelBot on workmac) to another (designbot on studiomac)
-must not sit in the recipient's inbox until someone wakes it by hand. Now the recipient's Mac nudges an idle recipient through its live tmux pane, never
+ZestFX on bluemac asked sketch2cnc (redmac) for data with message_session; the message sat
+in sketch2cnc's inbox until someone woke it by hand, because message_session only ever wrote
+the inbox. Now the recipient's Mac nudges an idle recipient through its live tmux pane, never
 over unsent text, never mid-turn, never by relaunching, and tells the sender what happened.
 Everything here is fake: a fake pane, fake tmux, temp folders. No real session is touched."""
 import json
@@ -17,17 +18,17 @@ SCREENS = {
     "ready": "\n".join(["⏺ earlier reply", "", RULE, "❯ ", RULE, "  status"]),
     "placeholder": "\n".join(["⏺ earlier reply", "", RULE, '❯ \x1b[2mTry "fix lint"\x1b[0m', RULE]),
     "busy": "\n".join(["⏺ working", "✻ Thinking… (esc to interrupt)", "", RULE, "❯ ", RULE]),
-    "typed": "\n".join(["⏺ earlier reply", "", RULE, "❯ half a thought from the owner", RULE]),
+    "typed": "\n".join(["⏺ earlier reply", "", RULE, "❯ half a thought from Casey", RULE]),
     "menu": "\n".join([RULE, " Do you want to proceed?", " ❯ 1. Yes", "   2. No"]),
-    # Modeled on the shape of real captures, all text invented. Idle at the prompt with
+    # Modeled on real captures (2026-11-24, private text replaced). Idle at the prompt with
     # background shells and agents: Claude's record said "shell" or "busy" for these.
     "idle_bg": "\n".join([
-        "⏺ Running the build check… done, and esc to interrupt was on screen back then.",
-        "  Which shelf label layout do you want?",
+        "⏺ Running the board check… done, and esc to interrupt was on screen back then.",
+        "  Which jumper did you fit?",
         "✻ Sautéed for 22s · done 7:59 PM · 8 shells still running",
         " " * 60 + "✔ Update installed · Restart to update",
-        RULE + " DesignBot ─", "❯ ", RULE,
-        "  Design-Bot  master  Fable 5.2  ctx: 14%",
+        RULE + " Sketch2CNC ─", "❯ ", RULE,
+        "  Sketch-to-CNC  master  Fable 5.2  ctx: 14%",
         "  ⏵⏵ bypass permissions on · 8 shells",
         "  ⏺ main",
         "  ◯ fork             Stopping stale benchmark jobs…        3h 9m 30s · ↓ 341.2k tokens",
@@ -36,7 +37,7 @@ SCREENS = {
         "  Until then it waits on the agents.",
         "✻ Waiting for 3 background agents to finish",
         " " * 60 + "✔ Update installed · Restart to update",
-        RULE + " DevBot ─", "❯ ", RULE,
+        RULE + " OperatorLab ─", "❯ ", RULE,
         "  AgentOperator  main  Fable 5.2  ctx: 15%",
         "  ⏵⏵ bypass permissions on · 15 shells · ⧉ 4",
         "  ⏺ main",
@@ -50,6 +51,7 @@ SCREENS = {
 
 @pytest.fixture()
 def rig(tmp_path, monkeypatch):
+    monkeypatch.setenv("FLEET_OWNER_NAME", "Casey")  # the owner's name comes from settings
     d = tmp_path / "fleet"
     d.mkdir()
     monkeypatch.setattr(fleet, "FLEET_DIR", d)
@@ -58,16 +60,16 @@ def rig(tmp_path, monkeypatch):
     monkeypatch.setattr(fleet, "MESSAGES_LOG", d / "messages.jsonl")
     monkeypatch.setattr(fleet, "AUTOWAKE_STATE", d / "autowake.json")
     monkeypatch.setattr(fleet, "CLAUDE_SESSIONS", tmp_path / "claude-sessions")
-    reg = {"sid-v": {"name": "designbot", "pane": "%8", "external": True, "cwd": "/w/logos"},
+    reg = {"sid-v": {"name": "sketch2cnc", "pane": "%8", "external": True, "cwd": "/w/s2cnc"},
            "sid-cx": {"name": "codexy", "pane": "%9", "harness": "codex"}}
     monkeypatch.setattr(fleet, "_personas", lambda: reg)
     monkeypatch.setattr(fleet, "_predecessors", lambda sid, succ=None: [])
-    monkeypatch.setattr(fleet, "_route", lambda ref: ({"designbot": "sid-v"}.get(ref, ref), None))
-    monkeypatch.setattr(fleet, "_this_machine", lambda: "studiomac")
+    monkeypatch.setattr(fleet, "_route", lambda ref: ({"sketch2cnc": "sid-v"}.get(ref, ref), None))
+    monkeypatch.setattr(fleet, "_this_machine", lambda: "redmac")
     st = {"screen": "ready", "typed": [], "alerts": [], "popen": [], "type_result": "delivered",
           # tmux list-panes: pane, its shell, tmux session, folder, server start (the pane guard)
-          "panes": "%8\t801\tlogos\t/w/logos\t100\n%9\t901\tso-codexy\t/w/cx\t100\n"
-                   "%2\t201\tatlasbot\t/w/atlas\t100\n"}
+          "panes": "%8\t801\tv2cnc\t/w/s2cnc\t100\n%9\t901\tso-codexy\t/w/cx\t100\n"
+                   "%2\t201\tbizbot\t/w/biz\t100\n"}
 
     def fake_run(argv, **kw):
         if argv[1] == "capture-pane":
@@ -113,7 +115,7 @@ def inbox(rig, sid="sid-v", n=1):
     p.mkdir(exist_ok=True)
     with (p / f"{sid}.jsonl").open("a") as f:
         for i in range(n):
-            f.write(json.dumps({"ts": time.time(), "from": "MabelBot", "text": f"m{i}"}) + "\n")
+            f.write(json.dumps({"ts": time.time(), "from": "ZestFX", "text": f"m{i}"}) + "\n")
 
 
 def state(rig, sid="sid-v"):
@@ -160,7 +162,7 @@ def _record(tmp_path, status):
     cs = tmp_path / "claude-sessions"
     cs.mkdir(exist_ok=True)
     (cs / "4242.json").write_text(json.dumps({"pid": __import__("os").getpid(), "sessionId": "sid-v",
-                                              "status": status, "tmux": "logos:@8.%8"}))
+                                              "status": status, "tmux": "s2cnc:@8.%8"}))
 
 
 @pytest.mark.parametrize("screen", ["ready", "idle_bg", "idle_waiting"])
@@ -340,6 +342,7 @@ def test_stuck_nudge_alerts_owner(rig):
     inbox(rig)
     r = fleet._auto_wake("sid-v")
     assert r["status"] == "queued_cannot_wake" and len(rig["alerts"]) == 1
+    assert r["why"] == "the nudge was typed but Enter did not take; Casey was alerted"
 
 
 def test_empty_inbox_is_not_a_wake(rig):
@@ -373,7 +376,7 @@ def _claude_rec(tmp_path, sid, tmux, pid):
 def test_non_persona_in_a_tmux_pane_is_woken_through_claudes_own_record(rig, tmp_path, monkeypatch):
     import os
     me = os.getpid()
-    _claude_rec(tmp_path, "sid-plain", "trailbot:@2.%2", me)
+    _claude_rec(tmp_path, "sid-plain", "deskbot:@2.%2", me)
     rig["panes"] = "%1\t111\n%2\t5000\n"
     monkeypatch.setattr(fleet, "_proc_table", lambda: {me: (5000, "", "claude"), 5000: (1, "", "zsh")})
     inbox(rig, sid="sid-plain")
@@ -384,7 +387,7 @@ def test_non_persona_in_a_tmux_pane_is_woken_through_claudes_own_record(rig, tmp
 def test_non_persona_pane_not_hosting_it_is_refused(rig, tmp_path, monkeypatch):
     import os
     me = os.getpid()
-    _claude_rec(tmp_path, "sid-plain", "trailbot:@2.%2", me)
+    _claude_rec(tmp_path, "sid-plain", "deskbot:@2.%2", me)
     rig["panes"] = "%2\t7777\n"  # %2 on this server is someone else's shell
     monkeypatch.setattr(fleet, "_proc_table", lambda: {me: (5000, "", "claude"), 5000: (1, "", "zsh")})
     inbox(rig, sid="sid-plain")
@@ -439,7 +442,7 @@ def test_two_agents_replying_to_each_other_stop_until_a_person_writes(rig):
     inbox(rig)
     r = fleet._auto_wake("sid-v")
     assert r["status"] == "queued_rate_limited" and "loop guard" in r["why"]
-    fleet._autowake_on_hook("UserPromptSubmit", "sid-v", "hey, Alex here")  # a person
+    fleet._autowake_on_hook("UserPromptSubmit", "sid-v", "hey, Casey here")  # a person
     assert state(rig)["chain"] == 0
     assert fleet._auto_wake("sid-v")["status"] == "woken"
 
@@ -447,7 +450,7 @@ def test_two_agents_replying_to_each_other_stop_until_a_person_writes(rig):
 # ------------------------------------------------------------------ opt-out
 
 def test_policy_turns_it_off_for_one_session(rig):
-    (rig["d"] / "policy.json").write_text(json.dumps({"auto_wake_off": ["designbot"]}))
+    (rig["d"] / "policy.json").write_text(json.dumps({"auto_wake_off": ["sketch2cnc"]}))
     inbox(rig)
     assert fleet._auto_wake("sid-v")["status"] == "not_requested" and rig["typed"] == []
 
@@ -462,7 +465,7 @@ def test_message_wake_defaults(rig, monkeypatch):
     calls = []
     monkeypatch.setattr(fleet, "_auto_wake", lambda sid, reason="message": calls.append(sid)
                         or {"status": "woken"})
-    session = {"trust": "remote", "session_id": "sid-mb", "machine": "workmac"}
+    session = {"trust": "remote", "session_id": "sid-zest", "machine": "bluemac"}
     assert fleet._message_wake("sid-v", session)["status"] == "woken"
     assert fleet._message_wake("sid-v", session, False)["status"] == "not_requested"
     assert fleet._message_wake("sid-v", {"trust": "unverified", "claimed": "cron"})["status"] == "not_requested"
@@ -475,10 +478,10 @@ def test_message_wake_defaults(rig, monkeypatch):
 # ------------------------------------------------------------------ the message paths
 
 def test_fleet_msg_on_the_recipient_mac_wakes_and_reports(rig, monkeypatch, capsys):
-    """What workmac's message_session runs on studiomac over ssh."""
+    """What bluemac's message_session runs on redmac over ssh."""
     monkeypatch.setattr(fleet, "_arriving_sender", lambda label, carried="": {
-        "trust": "remote", "session_id": "sid-mb", "name": "MabelBot", "machine": "workmac"})
-    fleet.cmd_msg(["designbot", "send me the data", "MabelBot", "--priority", "2",
+        "trust": "remote", "session_id": "sid-zest", "name": "ZestFX", "machine": "bluemac"})
+    fleet.cmd_msg(["sketch2cnc", "send me the data", "ZestFX", "--priority", "2",
                    "--from-json", "{}", "--wake"])
     out = json.loads(capsys.readouterr().out)
     assert out["wake"] == {"status": "woken"} and out["delivered"] == "now (recipient woken)"
@@ -490,8 +493,8 @@ def test_fleet_msg_on_the_recipient_mac_wakes_and_reports(rig, monkeypatch, caps
 
 def test_fleet_msg_no_wake_flag(rig, monkeypatch, capsys):
     monkeypatch.setattr(fleet, "_arriving_sender", lambda label, carried="": {
-        "trust": "remote", "session_id": "sid-mb", "machine": "workmac"})
-    fleet.cmd_msg(["designbot", "fyi", "MabelBot", "--no-wake"])
+        "trust": "remote", "session_id": "sid-zest", "machine": "bluemac"})
+    fleet.cmd_msg(["sketch2cnc", "fyi", "ZestFX", "--no-wake"])
     out = json.loads(capsys.readouterr().out)
     assert out["wake"]["status"] == "not_requested" and rig["typed"] == []
     assert out["delivered"] == "on next turn"
@@ -499,8 +502,8 @@ def test_fleet_msg_no_wake_flag(rig, monkeypatch, capsys):
 
 def test_fleet_msg_from_a_plain_label_keeps_old_behaviour(rig, monkeypatch, capsys):
     monkeypatch.setattr(fleet, "_arriving_sender", lambda label, carried="": {
-        "trust": "unverified", "claimed": "cron", "machine": "studiomac"})
-    fleet.cmd_msg(["designbot", "nightly report ready"])
+        "trust": "unverified", "claimed": "cron", "machine": "redmac"})
+    fleet.cmd_msg(["sketch2cnc", "nightly report ready"])
     out = json.loads(capsys.readouterr().out)
     assert out["wake"]["status"] == "not_requested" and rig["typed"] == []
 
@@ -509,10 +512,10 @@ def test_fleet_msg_from_a_plain_label_keeps_old_behaviour(rig, monkeypatch, caps
 def mcp(rig, monkeypatch):
     fastmcp = pytest.importorskip("mcp.server.fastmcp")
     monkeypatch.setattr(fleet, "OPERATOR", rig["d"] / "operator.json")
-    monkeypatch.setattr(fleet, "_hosts", lambda: {"workmac": {"ssh": "workmac@workmac"}})
+    monkeypatch.setattr(fleet, "_hosts", lambda: {"bluemac": {"ssh": "bluemac@bluemac"}})
     sessions = {"sid-v": {"state": "idle"}, "sid-me": {"state": "working"}}
     monkeypatch.setattr(fleet, "_load_sessions", lambda: sessions)
-    monkeypatch.setattr(fleet, "_resolve", lambda ref: {"designbot": "sid-v"}.get(ref, ref))
+    monkeypatch.setattr(fleet, "_resolve", lambda ref: {"sketch2cnc": "sid-v"}.get(ref, ref))
     monkeypatch.setattr(fleet, "_session_of_process", lambda *a, **k: {
         "session_id": "sid-me", "pid": 1, "via": "claude", "title": ""})
     rig["remote"] = []
@@ -527,35 +530,35 @@ def mcp(rig, monkeypatch):
 
 
 def test_message_session_local_wakes_by_default(rig, mcp):
-    out = json.loads(mcp["message_session"](session_id="designbot", message="data please"))
+    out = json.loads(mcp["message_session"](session_id="sketch2cnc", message="data please"))
     assert out["wake"] == {"status": "woken"} and "woken" in out["delivery"]
     assert rig["typed"][0][0] == "%8"
 
 
 def test_message_session_wake_false_only_queues(rig, mcp):
-    out = json.loads(mcp["message_session"](session_id="designbot", message="fyi", wake=False))
+    out = json.loads(mcp["message_session"](session_id="sketch2cnc", message="fyi", wake=False))
     assert out["wake"]["status"] == "not_requested" and rig["typed"] == []
     assert out["delivered"] == "on next turn"
 
 
 def test_message_session_busy_reports_queued_busy(rig, mcp):
     rig["screen"] = "busy"
-    out = json.loads(mcp["message_session"](session_id="designbot", message="data please"))
+    out = json.loads(mcp["message_session"](session_id="sketch2cnc", message="data please"))
     assert out["wake"]["status"] == "queued_busy" and "queued (busy)" in out["delivery"]
 
 
 def test_cross_host_wake_is_decided_on_the_recipient_mac(rig, mcp):
     rig["remote_reply"] = {"wake": {"status": "woken"}, "delivered": "now (recipient woken)"}
-    out = json.loads(mcp["message_session"](session_id="sid-x", message="hi", machine="workmac"))
+    out = json.loads(mcp["message_session"](session_id="sid-x", message="hi", machine="bluemac"))
     args = rig["remote"][-1]
     assert args[0] == "msg" and "--wake" in args and "--no-wake" not in args
     assert out["wake"] == {"status": "woken"} and rig["typed"] == []  # nothing typed here
-    mcp["message_session"](session_id="sid-x", message="hi", machine="workmac", wake=False)
+    mcp["message_session"](session_id="sid-x", message="hi", machine="bluemac", wake=False)
     assert "--no-wake" in rig["remote"][-1]
 
 
 def test_cross_host_to_an_older_fleet_says_it_cannot_wake(rig, mcp):
-    out = json.loads(mcp["message_session"](session_id="sid-x", message="hi", machine="workmac"))
+    out = json.loads(mcp["message_session"](session_id="sid-x", message="hi", machine="bluemac"))
     assert out["wake"]["status"] == "queued_cannot_wake" and "older fleet" in out["wake"]["why"]
 
 

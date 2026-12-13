@@ -1,4 +1,4 @@
-// ActionTalkControl.swift: the Talk button as an iOS 18 control, for the Lock Screen's
+// ActionTalkControl.swift: the Talk button as an iOS 18 control (2026-11-11), for the Lock Screen's
 // two bottom corners, Control Center and the Action button. Compiled into the app and into the
 // widget extension AgentOperatorLive (add-live-target.rb), which builds with AO_LIVE_EXTENSION.
 //

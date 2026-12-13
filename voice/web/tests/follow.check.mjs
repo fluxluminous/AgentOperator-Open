@@ -3,8 +3,8 @@
 // played by each entry point. For each: the transcript scrolls so the spoken sentence is on
 // screen (inside the transcript box, not just the bubble top), the highlight advances
 // sentence by sentence, the bubble is marked playing, and everything clears at the end, on
-// stop, on a barge-in and when another playback starts. (An earlier reply played back once
-// did not scroll up to highlight its text.)
+// stop, on a barge-in and when another playback starts. Casey 2026-11-11: [the owner's words, omitted]
+// .
 // Entry points: the play button, holding it (a run), a long press on the text (read from
 // here), "repeat that" (voice), a scrub, the spoken catch-up after a reload ("From earlier:"
 // unheard, by turn id with no bubble carrying it), another session's held replies spoken on
@@ -12,9 +12,8 @@
 //   node web/tests/follow.check.mjs            (SHOTS=/some/dir saves phone and desktop shots)
 // Needs Chrome and node 22. Silent: headless, --mute-audio, no microphone.
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -29,7 +28,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const profile = mkdtempSync(join(tmpdir(), "follow-"));
+const profile = checkTemp("follow");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${profile}`,
   "--autoplay-policy=no-user-gesture-required", "--mute-audio", "--window-size=393,852", "--no-first-run", "about:blank"], { stdio: "ignore" });
@@ -222,7 +221,7 @@ await toBottom();
 await ev(`${bubbleAt(OLD)}.querySelector('.replay-btn').click()`);
 results.playButton = report("play button", await watch(OLD));
 await shot("phone-old-reply-playing", 393, 852);
-await ev(`${bubbleAt(OLD)}.querySelector('.replay-btn').click()`); // a tap again stops it
+await ev(`document.querySelector('#transport .tp-stop').click()`); // the transport's Stop (its own button pauses)
 await cleared("play button, stopped");
 
 // 2. Holding the play button: this reply and the unplayed ones after it (a run).
@@ -265,7 +264,7 @@ results.markdown = report("markdown reply", await watch(8));
 await stopAll();
 check("markdown is rendered again after", await ev(`!!${bubbleAt(8)}.querySelector('strong')`));
 
-// 4c. The user scrolls away during an old reply: that place is held (as for a live reply; viewfollow.check.mjs
+// 4c. He scrolls away himself during an old reply: his place is held (as for a live reply; viewfollow.check.mjs
 // checks the return when the hold ends).
 await toBottom();
 await ev(`${bubbleAt(OLD)}.querySelector('.replay-btn').click()`);
@@ -319,16 +318,17 @@ await ev(`(() => { const i = document.getElementById('typeInput'); i.value = 'te
 results.live = report("live reply", await watch(20, 12000, { live: true }));
 await cleared("live reply");
 
-// 9. Scrubbing during playback (it once paused about 10 s after a scrub, lost the markdown
-// formatting and spoke the asterisks). The
+// 9. Scrubbing during playback (Casey: [the owner's words, omitted]
+// , [the owner's words, omitted]). The
 // TTS acts like the real voice service here (600 ms each, one at a time).
 const drag = async (x0, y, dx) => {
   await cdp("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x0, y }] });
+  await sleep(320); // held still a quarter of a second first: the scrub arms (scrubhold.js ARM_MS)
   for (let k = 1; k <= 6; k++) { await cdp("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x0 + (dx * k) / 6, y }] }); await sleep(16); }
   await cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   return ev(`performance.now()`);
 };
-/** From the release to the first sound of the new position (ms), or null. */
+/** From his release to the first sound of the new position (ms), or null. */
 const resumeMs = async (t0, prev) => {
   for (let i = 0; i < 200; i++) {
     const r = await ev(`(() => { const s = __fv.queue.started; return s && s.text !== ${JSON.stringify(prev)} ? { at: performance.now(), text: s.text } : null; })()`);

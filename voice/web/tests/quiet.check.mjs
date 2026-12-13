@@ -1,19 +1,18 @@
-// Headless check: quiet background replies (background.js; the bridge decides,
+// Headless check: quiet background replies (background.js, 2026-11-25; the bridge decides,
 // quietmode.py). In the operator session: three quiet replies from history and their fleet
 // prompts fold into one line "Background: 3 updates · <time>", nothing spoken, nothing unheard;
 // a live quiet reply joins it unspoken and never shows while it streams; the line opens in
 // place and a reply in it plays with its own play button; collapsed replies are not reachable by
-// Previous / Next (no layout); an [attention] reply is spoken; a quiet reply during dictation
-// does nothing; a normal reply waits during dictation or while fresh unsent words are in the box,
-// then plays; the "Background replies" setting reads quiet in every session and is
+// Previous / Next (no layout); an [attention] reply is spoken; a quiet reply while he dictates
+// does nothing; a normal reply waits while he dictates or has fresh unsent words in the box,
+// then plays; the "Background replies" setting reads quiet in every session (2026-11-26) and is
 // stored per session; in another session a fleet nudge's prompt is a small system line, never a
 // "You" bubble, and neither its quiet reply nor a task notification's is spoken, while an answer
 // hop ("answer", fleet.py _answer_hop) is spoken as a normal reply; all of it selectable. SHOTS=<dir> saves phone-size screenshots.
 // Muted Chrome, mock server, transcript faked in the page. Needs Chrome, node 22.
 //   node web/tests/quiet.check.mjs
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -28,7 +27,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const profile = mkdtempSync(join(tmpdir(), "quiet-"));
+const profile = checkTemp("quiet");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${profile}`, "--mute-audio", "--use-mock-keychain",
   "--autoplay-policy=no-user-gesture-required", "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
@@ -75,7 +74,7 @@ const shot = async (name) => {
 
 const BASE = `http://127.0.0.1:${PORT}`;
 const OP = "44444444-aaaa-4bbb-8ccc-000000000004"; // Agent Operator (mock)
-const OTHER = "22222222-aaaa-4bbb-8ccc-000000000002"; // DesignBot
+const OTHER = "22222222-aaaa-4bbb-8ccc-000000000002"; // Sketch2CNC
 const tts = async () => (await (await fetch(`${BASE}/mock/tts-log`)).json()).map((x) => x.text);
 const fake = () => ev(`(() => {
   window.__tx ||= null;
@@ -115,7 +114,7 @@ const look = () => ev(`(() => {
   }; })()`);
 const iso = (ms) => new Date(ms).toISOString();
 const now = Date.now();
-const QUIETS = ["Read the inbox: two status notes, nothing for you.", "WriterBot finished the README check. No changes.", "AtlasBot filed the new arrivals. Nothing new."];
+const QUIETS = ["Read the inbox: two status notes, nothing for you.", "SproutBot finished the BOM check. No changes.", "FitBot logged the run. Nothing new."];
 
 await cdp("Page.enable");
 await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
@@ -123,7 +122,7 @@ await cdp("Page.navigate", { url: `${BASE}/?mock=1&quiet=1` });
 await sleep(2500);
 await fake();
 
-// 1. History: the user's exchange, then three fleet wakes with quiet replies (the bridge marked them).
+// 1. History: his exchange, then three fleet wakes with quiet replies (the bridge marked them).
 const tx = [
   { role: "user", text: "What is waiting on me?", ts: iso(now - 30 * 60000) },
   { role: "assistant", text: "Nothing right now. I will tell you when something needs you.", ts: iso(now - 30 * 60000 + 4000) },
@@ -160,7 +159,7 @@ s = await look();
 check("live: joins the line (4 updates), unheard never", s.heads.length === 1 && s.heads[0].startsWith("Background: 4 updates") && s.bgOutlined === 0, JSON.stringify(s));
 check("live: nothing spoken", (await tts()).length === n0, JSON.stringify((await tts()).slice(n0)));
 
-// 3. A quiet reply during dictation: nothing held, nothing spoken.
+// 3. A quiet reply while he dictates: nothing held, nothing spoken.
 await ev(`(__fv.state.utterancePipeline = 1, true)`);
 await ev(`(() => { const on = (e) => __fv.state.stream.onEvent(e);
   on({ type: 'turn_start', turn_id: 'ext-q2', external: true, source: 'terminal', origin: 'agent', quiet: true });
@@ -187,26 +186,26 @@ await shot("expanded.png");
 n0 = (await tts()).length;
 const played = await ev(`(() => { const b = [...document.querySelectorAll('.bg-run .msg.assistant')][1]; const p = b.querySelector('.replay-btn'); if (!p) return 'no play button'; p.click(); return 'clicked'; })()`);
 for (let i = 0; i < 40 && (await tts()).length === n0; i++) await sleep(250);
-check("open: a reply in it plays with its play button", played === "clicked" && (await tts()).slice(n0).join(" ").includes("WriterBot"), `${played} ${JSON.stringify((await tts()).slice(n0))}`);
+check("open: a reply in it plays with its play button", played === "clicked" && (await tts()).slice(n0).join(" ").includes("SproutBot"), `${played} ${JSON.stringify((await tts()).slice(n0))}`);
 await ev(`(__fv.queue.flush?.(), true)`);
 await ev(`(document.querySelector('.bg-run-head').click(), true)`);
 await sleep(1500);
 
 // 5. [attention] in a fleet-started turn: spoken as a normal reply, not folded.
 n0 = (await tts()).length;
-const ATT = "AtlasBot needs you to pick a shelf.";
+const ATT = "FitBot needs you to pick a vendor.";
 await ev(`(() => { const on = (e) => __fv.state.stream.onEvent(e);
   on({ type: 'turn_start', turn_id: 'ext-a1', external: true, source: 'terminal', origin: 'agent', attention: true });
   on({ type: 'delta', turn_id: 'ext-a1', text: ${JSON.stringify(ATT)}, external: true, attention: true });
   on({ type: 'sentence', turn_id: 'ext-a1', index: 0, text: ${JSON.stringify(ATT)}, external: true, attention: true });
   on({ type: 'turn_end', turn_id: 'ext-a1', text: ${JSON.stringify(ATT)}, external: true, origin: 'agent', attention: true });
   return true; })()`);
-for (let i = 0; i < 40 && !(await tts()).slice(n0).some((x) => x.includes("pick a shelf")); i++) await sleep(250);
-check("attention: spoken", (await tts()).slice(n0).some((x) => x.includes("pick a shelf")), JSON.stringify((await tts()).slice(n0)));
-check("attention: a normal bubble, not in the line", await ev(`(() => { const b = [...document.querySelectorAll('#transcript .msg.assistant')].find((x) => x.textContent.includes('pick a shelf')); return Boolean(b) && !b.closest('.bg-run') && b.dataset.bg !== '1'; })()`));
+for (let i = 0; i < 40 && !(await tts()).slice(n0).some((x) => x.includes("vendor")); i++) await sleep(250);
+check("attention: spoken", (await tts()).slice(n0).some((x) => x.includes("vendor")), JSON.stringify((await tts()).slice(n0)));
+check("attention: a normal bubble, not in the line", await ev(`(() => { const b = [...document.querySelectorAll('#transcript .msg.assistant')].find((x) => x.textContent.includes('pick a vendor')); return Boolean(b) && !b.closest('.bg-run') && b.dataset.bg !== '1'; })()`));
 await sleep(2500);
 
-// 6. A normal reply while fresh unsent words are in the box waits; it plays once they are sent or cleared.
+// 6. A normal reply while he has fresh unsent words in the box waits; it plays once he sends or clears.
 n0 = (await tts()).length;
 await ev(`(() => { const f = document.getElementById('typeInput'); f.value = 'my answer to your question'; f.dispatchEvent(new Event('input')); return true; })()`);
 const NORM = "Here is the summary you asked for.";
@@ -223,7 +222,7 @@ await ev(`(() => { const f = document.getElementById('typeInput'); f.value = '';
 for (let i = 0; i < 40 && !(await tts()).slice(n0).some((x) => x.includes("summary")); i++) await sleep(250);
 check("composing: it plays once the box is cleared", (await tts()).slice(n0).some((x) => x.includes("summary")));
 await sleep(2000);
-// ... and during dictation (the earlier rule, kept).
+// ... and while he dictates (today's rule, kept).
 n0 = (await tts()).length;
 await ev(`(__fv.state.utterancePipeline = 1, true)`);
 await ev(`(() => { const on = (e) => __fv.state.stream.onEvent(e);
@@ -238,7 +237,7 @@ await ev(`(__fv.state.utterancePipeline = 0, true)`);
 for (let i = 0; i < 40 && !(await tts()).slice(n0).some((x) => x.includes("green")); i++) await sleep(250);
 check("dictating: it plays when he is done", (await tts()).slice(n0).some((x) => x.includes("green")));
 
-// 7. The setting elsewhere: quiet by default too.
+// 7. The setting elsewhere: quiet by default too (2026-11-26).
 await open(OTHER, 2500);
 check("setting reads quiet for another session", (await ev(`document.getElementById('bgReplies').value`)) === "quiet");
 await fake();
@@ -269,7 +268,7 @@ await ev(`(() => { const on = (e) => __fv.state.stream.onEvent(e);
 await sleep(1500);
 check("task notification: not spoken, no You bubble", !(await tts()).slice(n0).some((x) => x.includes("deploy"))
   && (await youBubbles()) === 0, JSON.stringify((await tts()).slice(n0)));
-const ANS = "BakeHQ says the oven powers up fine.";
+const ANS = "ZestFX says the board powers up fine.";
 await ev(`(() => { const on = (e) => __fv.state.stream.onEvent(e);
   on({ type: 'turn_start', turn_id: 'ext-h1', external: true, source: 'terminal', origin: 'answer' });
   on({ type: 'delta', turn_id: 'ext-h1', text: ${JSON.stringify(ANS)}, external: true });

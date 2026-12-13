@@ -18,8 +18,8 @@ var n = 0
 func check(_ ok: Bool, _ what: String) { n += 1; print((ok ? "ok   " : "FAIL ") + what); if !ok { fails += 1 } }
 
 // Payload
-var p = PTTPushPayload.parse(["aps": [String: Any](), "activeSpeaker": "Quill", "sid": "sess-a", "turn": "abc123def456"], fallbackName: "Operator")
-check(p == PTTPushPayload(speaker: "Quill", sid: "sess-a", turn: "abc123def456", test: false), "payload: speaker, session, turn")
+var p = PTTPushPayload.parse(["aps": [String: Any](), "activeSpeaker": "Pip", "sid": "sess-a", "turn": "abc123def456"], fallbackName: "Operator")
+check(p == PTTPushPayload(speaker: "Pip", sid: "sess-a", turn: "abc123def456", test: false), "payload: speaker, session, turn")
 p = PTTPushPayload.parse(["aps": [String: Any]()], fallbackName: "Operator")
 check(p.speaker == "Operator" && p.sid == nil && p.turn == nil && !p.test, "no speaker: the channel's name; no turn")
 p = PTTPushPayload.parse(["activeSpeaker": "Agent Operator", "test": true], fallbackName: "x")

@@ -5,9 +5,7 @@
 // back" for a failed message of another session goes to that session's draft.
 // Needs Chrome and node 22; starts the mock server itself.   node web/tests/drafts.check.mjs
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,7 +22,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "drafts-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("drafts")}`,
   "--autoplay-policy=no-user-gesture-required", "--mute-audio", "--window-size=393,852", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
 process.on("exit", cleanup);
@@ -101,10 +99,10 @@ check("focus stays in the field across a switch", await ev(`document.activeEleme
 await typeIn("bravo draft");
 await select(A);
 check("back to A: A's words", (await field()) === "alpha draft", await field());
-check("draft mark on both rows", JSON.stringify((await marks()).sort()) === JSON.stringify(["DesignBot", "voice test"]), JSON.stringify(await marks()));
+check("draft mark on both rows", JSON.stringify((await marks()).sort()) === JSON.stringify(["Sketch2CNC", "voice test"]), JSON.stringify(await marks()));
 
 // A switch by voice ("switch to X") is the same switch.
-await ev(`__fv.handleText("Hey Command, switch to DesignBot")`);
+await ev(`__fv.handleText("Hey Command, switch to Sketch2CNC")`);
 await waitFor(`__fv.state.activeId === ${JSON.stringify(B)}`, 3000);
 await sleep(300);
 check("voice switch: B's words", (await field()) === "bravo draft", await field());
@@ -136,7 +134,7 @@ await ev(`document.getElementById('typeForm').requestSubmit()`);
 await sleep(600);
 check("send in A clears A", (await field()) === "" && (await draftOf(A)) === "", await draftOf(A));
 check("B kept", (await draftOf(B)) === "bravo draft");
-check("mark only on B", JSON.stringify(await marks()) === JSON.stringify(["DesignBot"]), JSON.stringify(await marks()));
+check("mark only on B", JSON.stringify(await marks()) === JSON.stringify(["Sketch2CNC"]), JSON.stringify(await marks()));
 
 // Swipe down to text, then a switch before the transcription lands.
 await fetch(`${BASE}/mock/stt`, { method: "POST", body: JSON.stringify({ text: "dictated for alpha" }) });
@@ -163,15 +161,15 @@ check("and says where", /voice test's text field, not this one/.test(fl), fl);
 await select(A);
 check("A shows it", (await field()) === "nobody home", await field());
 
-// Sort "My latest interaction": hidden until the bridge gives last_user_active; then the owner's
-// latest first, sessions the owner never addressed after.
+// Sort "My latest interaction": hidden until the bridge gives last_user_active; then his
+// latest first, sessions he never addressed after.
 check("sort option hidden on an older bridge", await ev(`document.querySelector('#rosterSort option[value=mine]').hidden`));
 await mockPost("/mock/session", { session_id: "55555555-aaaa-4bbb-8ccc-000000000005", last_user_active: Date.now() - 1000 });
 await mockPost("/mock/session", { session_id: B, last_user_active: Date.now() });
 await ev(`__fv.loadSessions().then(() => true)`);
 await ev(`(() => { const s = document.getElementById('rosterSort'); s.value = 'mine'; s.dispatchEvent(new Event('change')); return true; })()`);
 const order = await ev(`[...document.querySelectorAll('#sessionList button.session .s-name')].map(n => n.textContent)`);
-check("sorted by my latest interaction", !(await ev(`document.querySelector('#rosterSort option[value=mine]').hidden`)) && order[0] === "DesignBot" && order[1] === "AtlasBot", JSON.stringify(order));
+check("sorted by my latest interaction", !(await ev(`document.querySelector('#rosterSort option[value=mine]').hidden`)) && order[0] === "Sketch2CNC" && order[1] === "FitBot", JSON.stringify(order));
 
 console.log(fails ? `${fails} failed` : "all passed");
 process.exit(fails ? 1 : 0);

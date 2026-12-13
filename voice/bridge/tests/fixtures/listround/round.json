@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "owner": "okrbot",
+  "generated_at": "2026-12-06T07:00:00-07:00",
+  "list_rev": 167,
+  "date": "2026-12-06",
+  "not_before": "2026-12-06T10:00:00-07:00",
+  "weekend": true,
+  "size": 4,
+  "remaining_after": 35,
+  "answer_format": "[todo <slug>] done | doing start: <ISO> | date: <words> | hand: <agent> | drop",
+  "round_done": false,
+  "future_field": {"ignored": true},
+  "items": [
+    {"slug": "water-plants", "spoken": "Water the plants", "estimate_min": 10, "kind": "quick",
+     "why": "fixture: oldest unraised", "assignee": "Casey",
+     "prompt": "Water the plants, about 10 minutes. Do it now?"},
+    {"slug": "shop-cleanup", "spoken": "Shop cleanup", "estimate_min": null, "kind": "project",
+     "why": "fixture: project", "assignee": "",
+     "prompt": "Shop cleanup. Still on, park it with a date, or drop it?"},
+    {"slug": "call-dentist", "spoken": "Dentist", "estimate_min": 5, "kind": "quick",
+     "why": "fixture: health item by short title", "assignee": "Casey"},
+    {"slug": "felix-sanding", "spoken": "Sanding for the panel", "estimate_min": 30, "kind": "quick",
+     "why": "fixture: someone else's", "assignee": "Felix", "prompt": "Sanding, about 30 minutes."},
+    {"spoken": "No slug", "prompt": "Never read."}
+  ]
+}

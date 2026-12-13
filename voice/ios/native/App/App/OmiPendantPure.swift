@@ -21,7 +21,7 @@ enum TalkMic: String {
     case headset
 
     static let key = "talk_mic"
-    /// Pendant unless the owner chose otherwise (it only applies while a pendant is linked).
+    /// Pendant unless he chose otherwise (it only applies while a pendant is linked).
     static func parse(_ s: String?) -> TalkMic { TalkMic(rawValue: s ?? "") ?? .pendant }
     var label: String { self == .pendant ? "Pendant" : "Headset or phone" }
 }

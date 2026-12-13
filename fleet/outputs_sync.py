@@ -2,10 +2,10 @@
 """Agent Outputs sync: copy files meant for a human, one way, from this Mac to another
 Mac's Google Drive. Stdlib only; calls the system rsync and ssh.
 
-Convention: an agent puts a file it wants the owner to see in
+Convention (2026-11-25): an agent puts a file it wants the owner to see in
   ~/.agentoperator/for-owner/<AgentName>/...
 and it appears in
-  <remote_base>/<AgentName>/...   (workmac: My Drive/Agent Outputs/<AgentName>/)
+  <remote_base>/<AgentName>/...   (bluemac: My Drive/Agent Outputs/<AgentName>/)
 Each first-level folder of the root is an agent; a new one is picked up with no config
 edit. Files directly in the root are ignored (and reported by --status).
 
@@ -14,12 +14,12 @@ Ledger rules (the Drive side belongs to the owner once a file lands there):
   last sent, when, and the destination name it was written as.
 - Sent only when new (not in the ledger) or changed (hash differs; size and mtime are the
   cheap pre-check). A file whose ledger entry matches is never sent again, even if the
-  Drive copy is gone: the owner's deletes, moves and renames stick.
+  Drive copy is gone: his deletes, moves and renames stick.
 - Changed file: the Drive copy we last wrote is still as we wrote it (same size, and same
   mtime or same sha256): replaced in place. Gone: the new version is written at that same
-  name. Edited by the owner: never touched; the new version goes beside it as
+  name. Edited by him: never touched; the new version goes beside it as
   "name (agent update YYYY-MM-DD).ext" (" 2", " 3" on collisions).
-- New file and something already sits at that name on the Drive (ledger lost, or the owner's own
+- New file and something already sits at that name on the Drive (ledger lost, or his own
   file): never overwritten; written beside the same way. If it is byte-for-byte our
   version already (a crashed run, a lost ledger), it is just recorded.
 - Nothing is ever deleted or moved on either side; source files are never modified.
@@ -78,10 +78,10 @@ BUILD_FILES = ("*.pyc", "*.pyo", "*.o", "*.class")
 
 # Actions, as the dry runs print them.
 A_NEW = "send new"
-A_CHANGED = "send changed (replace in place, or write beside if the owner edited it)"
+A_CHANGED = "send changed (replace in place, or write beside if he edited it)"
 A_REPLACE = "replace in place"
 A_RESEND = "send changed (Drive copy gone, written at the same name)"
-A_BESIDE = "write beside (their edit kept)"
+A_BESIDE = "write beside (his edit kept)"
 A_BESIDE_NEW = "write beside (a different file is already there)"
 A_ADOPT = "record only (Drive already has this version)"
 A_SKIP = "skip (already sent)"
@@ -582,7 +582,7 @@ class Runner:
             return A_ADOPT, dest                       # already there (crash, lost ledger)
         if e:
             if r["kind"] == "M":
-                return A_RESEND, dest                  # removed there; new content, same name
+                return A_RESEND, dest                  # he removed it; new content, same name
             if self._matches(r, e["size"], e["mtime"], e["sha256"]):
                 return A_REPLACE, dest                 # untouched since we wrote it
         elif r["kind"] == "M":
@@ -774,7 +774,7 @@ class Runner:
                 b += x["size"]
                 if a in (A_BESIDE, A_BESIDE_NEW):
                     led["beside_count"] = led.get("beside_count", 0) + 1
-                    why = "their edit kept" if a == A_BESIDE else "a different file was already there"
+                    why = "his edit kept" if a == A_BESIDE else "a different file was already there"
                     natural = x["entry"]["dest"] if x["entry"] else x["src"]
                     self.log(f"wrote beside {dest} ({why} at {natural})")
                 elif a == A_REPLACE:
@@ -827,7 +827,7 @@ class Runner:
             w(f"last sent: {ls['dest']} at {when(ls.get('at', 0))}\n")
         else:
             w("last sent: none\n")
-        w(f"written beside (their edit kept, or a different file already there): "
+        w(f"written beside (his edit kept, or a different file already there): "
           f"{led.get('beside_count', 0)}\n")
         cutoff = time.time() - 86400
         n = 0

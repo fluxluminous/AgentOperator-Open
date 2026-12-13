@@ -18,6 +18,16 @@ import Capacitor
 //   cursor back (state) when it returns, so one alert pops up once, here or there.
 // - In front, a notification is never shown (willPresent: none); the page has the banner.
 // - Logs (NativeEventLog -> client.log) carry ids and counts, never the words.
+//
+// Allow and Deny (2026-12-01): a prompt alert (kind "prompt": a session stopped at a permission
+// prompt) carries no words. The shell reads that prompt itself (GET api/sessions/<sid>/screen
+// with the paired device token the page hands over in configure) and, when the bridge offers a
+// notice, posts it with the prompt's words and two buttons (category ao.prompt). Allow needs the
+// phone unlocked (authenticationRequired); Deny works from the lock screen. Neither opens the
+// app: iOS wakes it in the background, it posts api/sessions/<sid>/answer {fingerprint, choice}
+// (the card's own route, same checks: the pane must still show that prompt), then a short
+// follow-up notification says what happened, including "nothing was sent" for a stale one.
+// Still no Apple push for alerts: the prompt is only seen while the app runs in the background.
 
 final class PhoneAlertsLink: NSObject, UNUserNotificationCenterDelegate {
     static let shared = PhoneAlertsLink()
@@ -47,6 +57,7 @@ final class PhoneAlertsLink: NSObject, UNUserNotificationCenterDelegate {
     /// AppDelegate, every launch: the delegate first, so a tap that launched the app is not lost.
     func launch() {
         UNUserNotificationCenter.current().delegate = self
+        UNUserNotificationCenter.current().setNotificationCategories([Self.promptCategory()])
         guard observers.isEmpty else { return }
         let nc = NotificationCenter.default
         observers.append(nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
@@ -60,8 +71,18 @@ final class PhoneAlertsLink: NSObject, UNUserNotificationCenterDelegate {
         })
     }
 
-    /// The page, on its way out (and when the setting changes).
-    func configure(enabled on: Bool, cursor page: Double?) {
+    /// Allow (unlocked phone only) and Deny (also from the lock screen). Neither opens the app.
+    private static func promptCategory() -> UNNotificationCategory {
+        let allow = UNNotificationAction(identifier: PhoneAlertsPure.allowAction, title: "Allow", options: [.authenticationRequired])
+        let deny = UNNotificationAction(identifier: PhoneAlertsPure.denyAction, title: "Deny", options: [])
+        return UNNotificationCategory(identifier: PhoneAlertsPure.promptCategory, actions: [allow, deny],
+                                      intentIdentifiers: [], options: [])
+    }
+
+    /// The page, on its way out (and when the setting changes). `token`: this device's pairing
+    /// token, so the shell can read a prompt and answer it while the page is frozen.
+    func configure(enabled on: Bool, cursor page: Double?, token: String? = nil) {
+        if let t = token, !t.isEmpty, t != PTTAuth.get() { PTTAuth.set(t) }
         q.async {
             self.enabled = on
             self.cursor = PhoneAlertsPure.merge(cursor: self.cursor, page: page)
@@ -130,7 +151,9 @@ final class PhoneAlertsLink: NSObject, UNUserNotificationCenterDelegate {
                 guard !pick.post.isEmpty else { return }
                 self.cursor = pick.cursor
                 self.seen = pick.seen
-                for a in pick.post { self.post(a) }
+                for a in pick.post {
+                    if PhoneAlertsPure.wantsPrompt(a) { self.postPrompt(a) } else { self.post(a) }
+                }
             }
         }.resume()
     }
@@ -149,6 +172,54 @@ final class PhoneAlertsLink: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    /// A prompt alert: read the prompt and post it with Allow and Deny, else the plain alert.
+    private func postPrompt(_ a: PhoneAlert) {
+        PTTPushHTTP.call("GET", PhoneAlertsPure.sessionPath(a.sid, "screen"), timeout: 8) { [weak self] code, j in
+            guard let self else { return }
+            guard code == 200, let n = PhoneAlertsPure.notice(screen: j, sid: a.sid) else {
+                NativeEventLog.shared.send("phone-prompt-notice", ["id": a.id, "buttons": false, "code": code])
+                return self.post(a)
+            }
+            let c = UNMutableNotificationContent()
+            c.title = n.title
+            c.body = n.body.isEmpty ? a.text : n.body
+            c.sound = nil // silent, as every alert
+            c.interruptionLevel = .active
+            c.threadIdentifier = "agent-alerts"
+            c.categoryIdentifier = PhoneAlertsPure.promptCategory
+            c.userInfo = PhoneAlertsPure.userInfo(n, alert: a.id)
+            let req = UNNotificationRequest(identifier: PhoneAlertsPure.identifier(a), content: c, trigger: nil)
+            UNUserNotificationCenter.current().add(req) { err in
+                NativeEventLog.shared.send("phone-prompt-notice", ["id": a.id, "buttons": true, "ok": err == nil])
+            }
+        }
+    }
+
+    /// A button: answer through the card's route, then say what happened. done() when finished.
+    private func answer(_ p: PhoneAlertsPure.Pressed, alert: String, done: @escaping () -> Void) {
+        NativeEventLog.shared.ensureBaseURL()
+        var bg = UIBackgroundTaskIdentifier.invalid
+        bg = UIApplication.shared.beginBackgroundTask(withName: "prompt-answer") {
+            if bg != .invalid { UIApplication.shared.endBackgroundTask(bg); bg = .invalid }
+        }
+        PTTPushHTTP.call("POST", PhoneAlertsPure.sessionPath(p.sid, "answer"), json: PhoneAlertsPure.answerBody(p), timeout: 20) { code, j in
+            let o = PhoneAlertsPure.outcome(p, status: code, json: j)
+            NativeEventLog.shared.send("phone-prompt-answer", ["id": alert, "allow": p.allow, "code": code, "sent": o.sent])
+            let c = UNMutableNotificationContent()
+            c.title = o.title
+            c.body = o.body
+            c.sound = nil
+            c.interruptionLevel = .active
+            c.threadIdentifier = "agent-alerts"
+            c.userInfo = ["sid": p.sid]
+            let req = UNNotificationRequest(identifier: "ao.answer." + alert, content: c, trigger: nil)
+            UNUserNotificationCenter.current().add(req) { _ in
+                done()
+                if bg != .invalid { UIApplication.shared.endBackgroundTask(bg); bg = .invalid }
+            }
+        }
+    }
+
     // MARK: UNUserNotificationCenterDelegate
 
     /// In front: no notification (the page shows its banner).
@@ -160,7 +231,14 @@ final class PhoneAlertsLink: NSObject, UNUserNotificationCenterDelegate {
     /// A tap: open the app on that session (the page's listener, or the page asks at its return).
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
-        let sid = response.notification.request.content.userInfo["sid"] as? String ?? ""
+        let info = response.notification.request.content.userInfo
+        if let p = PhoneAlertsPure.pressed(action: response.actionIdentifier, info: info) {
+            // His own tap on Allow or Deny: the one way this answers a prompt.
+            return DispatchQueue.main.async {
+                self.answer(p, alert: info["alert"] as? String ?? "", done: completionHandler)
+            }
+        }
+        let sid = info["sid"] as? String ?? ""
         if !sid.isEmpty, response.actionIdentifier == UNNotificationDefaultActionIdentifier {
             DispatchQueue.main.async {
                 if self.emitOpen?(sid) != true { self.q.async { self.pendingOpen = sid } }
@@ -187,9 +265,10 @@ public class PhoneAlertsPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    /// {enabled, cursor}: the page's setting and the newest alert it handled.
+    /// {enabled, cursor, token?}: the page's setting, the newest alert it handled, its pairing token.
     @objc func configure(_ call: CAPPluginCall) {
-        PhoneAlertsLink.shared.configure(enabled: call.getBool("enabled") ?? true, cursor: call.getDouble("cursor"))
+        PhoneAlertsLink.shared.configure(enabled: call.getBool("enabled") ?? true, cursor: call.getDouble("cursor"),
+                                         token: call.getString("token"))
         call.resolve()
     }
 

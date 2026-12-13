@@ -14,7 +14,7 @@ from pathlib import Path
 
 DEFAULT_VOICE = "af_heart"
 DEFAULT_SPEED = 1.0
-# The saved speed a reply is heard at, up to 4x. Kokoro synthesizes at
+# The saved speed a reply is heard at (the owner, 2026-11-12: [the owner's words, omitted]). Kokoro synthesizes at
 # most SYNTH_MAX (it blurs words above about 1.25); the clients play the clip faster on top,
 # pitch kept: the page makes 4x at 1.25 and plays it at 3.2, the phone's AVAudioPlayer
 # speakers at 2 and 2 (voice/web/voicespeed.js, NativeSpeakerPure.speedSplit).
@@ -132,6 +132,76 @@ class VoiceStore:
                 self._data[key] = cur
             self._save()
         return self.get(session_id, cwd)
+
+    # ---- the agent's own record: its voice follows it to a new session id (namecheck.py)
+    # "agent:<machine>:<persona>": {voice, speed, greeting, ids: [newest session id first]}. The
+    # old ids' entries stay as history; a carried entry names the id it came from.
+    CARRIED = ("voice", "speed", "greeting")
+
+    @staticmethod
+    def agent_key(machine: str | None, persona: str | None) -> str | None:
+        p = str(persona or "").strip().casefold()
+        return f"agent:{str(machine or '').strip().lower()}:{p}" if p else None
+
+    def follow(self, session_id: str, cwd: str | None, machine: str | None, persona: str | None,
+               moved_from: str | None = None, replaces: str | None = None, old_cwd: str | None = None,
+               taken=()) -> dict | None:
+        """Keep a fleet agent's voice with it across session ids and Macs. A session that has a
+        voice (its own entry or its folder's) refreshes the agent's record. One that has none (a
+        copy to another account, a move to another Mac: Dec 9, 2026, 2DBot and CoinBot came back
+        on the default voice) gets the agent's record, else the record on the Mac it moved from,
+        else the id it replaced, else the folder it left. Returns what was carried ({from,
+        source_key, voice?, speed?, greeting?, conflict?}) or None. A voice in `taken` (another
+        agent's) is never given: no two agents share a voice; the caller reports the conflict."""
+        akey = self.agent_key(machine, persona)
+        if not session_id or not akey:
+            return None
+        with self._lock:
+            own = self._data.get(session_id) or {}
+            dk = self.dir_key(cwd)
+            here = own if own.get("voice") else (self._data.get(dk) or {}) if dk else {}
+            rec = self._data.get(akey) or {}
+            if here.get("voice"):
+                new = {**{k: here[k] for k in self.CARRIED if k in here},
+                       "ids": [session_id] + [i for i in rec.get("ids") or [] if i != session_id][:9]}
+                if rec != new:
+                    self._data[akey] = new
+                    self._save()
+                return None
+            sources = [(akey, rec)]
+            mk = self.agent_key(moved_from, persona) if moved_from else None
+            if mk:
+                sources.append((mk, self._data.get(mk) or {}))
+            if replaces:
+                sources.append((replaces, self._data.get(replaces) or {}))
+            ok = self.dir_key(old_cwd)
+            if ok:
+                sources.append((ok, self._data.get(ok) or {}))
+            key, src = next(((k, s) for k, s in sources if isinstance(s, dict) and s.get("voice")), (None, None))
+            if not src:
+                return None
+            carried = {k: src[k] for k in self.CARRIED if k in src}
+            ids = src.get("ids") or rec.get("ids") or []
+            out = {"from": ids[0] if ids else key, "source_key": key, **carried}
+            if carried.get("voice") in set(taken or ()):
+                out["conflict"] = carried.pop("voice")
+                out.pop("voice", None)
+            entry = dict(carried, carried_from=out["from"])
+            if self._data.get(session_id) == entry:
+                return None  # carried before (a voice another agent holds stays out): nothing new
+            self._data[session_id] = entry
+            if dk and not self._data.get(dk) and carried.get("voice"):
+                self._data[dk] = {k: v for k, v in carried.items()}
+            if carried.get("voice"):
+                self._data[akey] = dict(carried, ids=[session_id] + [i for i in ids if i != session_id][:9])
+            self._save()
+            return out
+
+    def agent_voices(self) -> dict:
+        """{agent key: voice} for every agent record (who holds which voice)."""
+        with self._lock:
+            return {k: v.get("voice") for k, v in self._data.items()
+                    if k.startswith("agent:") and isinstance(v, dict) and v.get("voice")}
 
     # ---- saved blends ("My voices"): {"blends": {slug: {"name": str, "parts": [[voice, weight]]}}}
 

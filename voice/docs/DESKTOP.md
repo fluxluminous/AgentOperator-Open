@@ -2,7 +2,8 @@
 
 One codebase: the Mac app is a Tauri 2 shell (WKWebView) around the same web client the
 bridge serves from `web/`, like the iPhone app (docs/IOS.md). It loads
-`https://studiomac.your-tailnet.ts.net:8444/`, so the web UX is exactly the web one and every
+the bridge URL from its settings (for example
+`https://redmac.tail-example.ts.net:8444/`), so the web UX is exactly the web one and every
 `scripts/deploy.sh` reaches the Mac app on its next load (an open window reloads into the new
 `/v/<hash>/` version by itself).
 
@@ -27,7 +28,8 @@ Shell updates should be rare. There is no auto-update of the shell itself.
 
 ## Scripts
 
-- `desktop/scripts/ship.sh [--launch]`: build once, install on studiomac and workmac. The one to run.
+- `desktop/scripts/ship.sh [--launch]`: build once, install on this Mac and the configured hosts (see
+  "Installing on the other Macs"). The one to run.
 - `desktop/scripts/build.sh`: `npx tauri build --bundles app` (release), then `codesign` with
   hardened runtime and `src-tauri/Entitlements.plist` (audio input, camera, network client).
   Identity: the first "Apple Development" certificate in the keychain (your own),
@@ -35,8 +37,8 @@ Shell updates should be rare. There is no auto-update of the shell itself.
   macOS ties the microphone grant to the signature, so ad hoc builds may ask again after
   each update. Output: `desktop/build/Agent Operator.app` and `AgentOperator.zip`.
 - `desktop/scripts/install-local.sh [--launch]`: install on this Mac.
-- `desktop/scripts/install-remote.sh [--launch]`: copy the zip and `install-app.sh` to another Mac
-  over ssh and run it there (`FLEETVOICE_HOST=kitchenmac` for another Mac).
+- `desktop/scripts/install-remote.sh [--launch]`: copy the zip and `install-app.sh` to another
+  Mac over ssh and run it there (`FLEETVOICE_HOST=<host>`, else the first of `mac.install_hosts`).
 - `desktop/scripts/install-app.sh <zip> [--launch]`: runs on the target. Unzips next to the
   destination (`/Applications` if writable, else `~/Applications`), quits a running copy
   (Apple Event, then `pkill` after 5 s), swaps the bundle with two same-volume renames,
@@ -72,9 +74,14 @@ Needs Rust (rustup) and Node; `build.sh` runs `npm install` in `desktop/` the fi
   Settings File, Quit.
 - Offline: the window starts on a bundled loader (`desktop/www/index.html`) that goes to the
   bridge as soon as `api/health` answers; otherwise it says what is not answering (this Mac's
-  Agent Operator service, or another Mac) and retries every
+  Agent Operator service, or another Mac, where it mentions Tailscale) and retries every
   10 s, with a Try again button. Once the page is up, the web client's own reconnect handles
   bridge restarts; menu bar Reload goes back through the loader.
+- A page that stops working gets a fresh start (I-071, Dec 10; needs a new app build): the page
+  calls `fvNative.alive()` every 15 s; silent 90 s while the window shows, or 30 s when the window
+  is opened again (Dock, `open -a`, Show), and when the page's stall watch asks
+  (`fvNative.recoverNetwork(why)`, web/stallwatch.js), the shell drops WebKit's network process
+  (`_terminateNetworkProcess`, guarded) and goes back through the loader. At most once a minute.
 - `window.fvNative` (same shape as iOS): `platform` ("macos"), `shellVersion`, `hotkey`,
   `haptic(kind)` (no-op on a Mac), `keepAwake(on)` (runs `caffeinate -di` while on), `onHotkey`.
   `window.FV_BRIDGE_URL` is set too. The bridge origin may call only the shell's three commands
@@ -101,8 +108,10 @@ defaults on first run (menu bar, Open Settings File); quit and reopen after edit
 ```
 
 `FLEETVOICE_URL=<url>` overrides the bridge URL for one run. The built-in default is the
-Agent Operator service on the same Mac, `http://127.0.0.1:8010/`; a build can bake in another
-with `AO_BRIDGE_URL=<url> scripts/build.sh` (read at compile time).
+Agent Operator service on the same Mac, `http://127.0.0.1:8010/`; a build bakes in another
+with `AO_BRIDGE_URL=<url> scripts/build.sh` (read at compile time). Without it, `build.sh` takes
+`mac.bridge_url` from `voice/config/site.json`, else the phone's `bridge_url` there; a release
+build for other people has no site.json and keeps the same-Mac default.
 
 ## Ready-made app for other Macs
 
@@ -117,21 +126,21 @@ microphone again after each app update; web client updates need no new app.
 
 `desktop/scripts/ship.sh [--launch] [--no-build] [host ...]` builds once and installs on each
 host: the arguments, else this Mac plus `mac.install_hosts` in `voice/config/site.json`
-(for example studiomac, workmac, travelmac, kitchenmac). A host that does not answer ssh after 3 tries
+(for example redmac, bluemac, greenmac, graymac). A host that does not answer ssh after 3 tries
 (10 s each) gets a `SKIP` line and the rest go on; a summary ends the run. Only system tools are
 used on the target (no Homebrew needed). `--no-build` reuses `desktop/build/AgentOperator.zip`.
 
-Gatekeeper: the app is signed with the owner's Apple Development certificate, not notarized, so
+Gatekeeper: the app is signed with your Apple Development certificate, not notarized, so
 `spctl --assess` says "rejected". That does not matter for these installs: `scp` copies carry
 no quarantine flag (and `install-app.sh` clears it), so macOS opens the app with no dialog,
 also on a Mac that never saw it. Only a copy downloaded through a browser, Mail or AirDrop would
 be blocked; then System Settings > Privacy & Security > "Open Anyway" once.
 
-Macs without a voice service (travelmac, kitchenmac): the web client already gets speech from the
-bridge on studiomac, and dictation falls back from `127.0.0.1:8000` to the bridge's `api/stt`
+Macs without a voice service (greenmac and graymac in the runs below): the web client already
+gets speech from the bridge Mac, and dictation falls back from `127.0.0.1:8000` to the bridge's `api/stt`
 over Tailscale (about 0.7 to 0.9 s for a short phrase). The first hold or hands-free on each
-Mac shows the macOS microphone prompt once; dictation also needs Accessibility once, if the owner
-turns it on there.
+Mac shows the macOS microphone prompt once; dictation also needs Accessibility once, if you
+turn it on there.
 
 ## Dictation (system-wide hold to dictate)
 
@@ -171,7 +180,7 @@ macOS is never asked for Accessibility until it is turned on from the menu bar.
   the app and pastes into an empty TextEdit document (`--keys` instead holds fn with synthetic
   events, the WAV standing in for the mic). `dictation/postkeys.swift` posts the key events.
 
-## Verified
+## Verified (2026-11-08)
 
 How: `desktop/scripts/selftest.sh [seconds] [app]` launches the app through `open` with
 `FV_SELFTEST` set, so the shell injects `src-tauri/src/selftest.js`, which reports over the
@@ -180,28 +189,37 @@ bridge page booting (`window.__fvBooted`), roster rows, `window.fvNative`, `getU
 a hotkey hold through `fvNative._hotkey` (Escape cancels it, so nothing is sent).
 `FV_SELFTEST_NOMIC=1` skips the microphone part; `FLEETVOICE_URL=...` points it elsewhere.
 
-- Installed build on macOS 15 and macOS 26: the loader, then the bridge page, booted with its
-  roster rows and "voice ok"; `fvNative.platform` is "macos" and the bridge page's IPC call is
-  allowed. `getUserMedia` works with no WebKit prompt; the mic label goes Off, Holding (hotkey
-  down), Off (Escape, release).
-- Microphone grant: macOS asks once; a later rebuild signed with the same certificate is
-  granted with no prompt.
-- Global hotkey: Option+Space sent while another app is frontmost brings Agent Operator forward
-  and WebKit opens and closes the microphone (a quick tap toggles hands-free, like Space).
-- Offline: with `FLEETVOICE_URL=https://127.0.0.1:9/` the offline page shows "Retrying every
+- redmac (macOS 15.7, installed /Applications build): loader then
+  `https://redmac.tail-example.ts.net:8444/`, booted, 38 roster rows, "voice ok",
+  `fvNative.platform` "macos", the bridge page's IPC call allowed. `getUserMedia` ok
+  ("MacBook Air Microphone", live) with no WebKit prompt; the mic label went Off, Holding
+  (hotkey down), Off (Escape, release). PASS.
+- Microphone grant: macOS asked once (tccd `AUTHREQ_PROMPTING` for
+  com.example.agentoperator.mac); after Allow, a later rebuild signed with the same
+  certificate was granted with no prompt (WebKit log `action: Grant`, `grantRequest ...
+  MacBook Air Microphone`).
+- Real global hotkey: Option+Space sent with System Events while Finder was frontmost
+  brought Agent Operator forward and WebKit opened and closed the microphone (a quick tap toggles
+  hands-free, like Space).
+- Offline: with `FLEETVOICE_URL=https://127.0.0.1:9/` the offline page showed "Retrying every
   10 s (tried 1 times)".
-- Remote install: `install-remote.sh` and `ship.sh --no-build <host> ...` install over ssh with no
-  Gatekeeper dialog, and the self-test over ssh (no mic) boots the page. A Mac that has never
-  been asked for the microphone shows the macOS prompt on the first hold or hands-free.
-- Dictation: the helper, run from a terminal that has Accessibility, pastes the transcript into
-  an empty TextEdit document and restores the clipboard. With synthetic events on fn, a short
-  tap and an fn+Space chord are ignored, Escape cancels, a hold of a few seconds is transcribed
-  and pasted. Inside the app (`dictation-selftest.sh`) transcription works and the paste is
-  refused until Agent Operator has Accessibility, which only the owner can grant. When the local
-  speech service refuses, the self-test transcribes through the bridge.
-- Not checked by hand: the Enable flow and its alert, a physical fn hold, the menu bar menu
-  (Mute checkmark, Show in Dock), window position restore after a relaunch, a long physical
-  Option+Space hold that sends, talk-back audio.
+- bluemac (macOS 15.5): `install-bluemac.sh` installed /Applications/Agent Operator.app, `open -a "Agent Operator"` over ssh launched it, and the self-test over ssh (no mic) booted the page with
+  38 roster rows and "voice ok". PASS. bluemac has not been asked for the microphone yet: the
+  first hold or hands-free there shows the macOS prompt.
+- Dictation (redmac): the helper, run from a terminal that has Accessibility, pasted
+  "Hello from the dictation test. This is working." into an empty TextEdit document (read back
+  through Accessibility) and restored the clipboard; Parakeet took 0.2 s. With synthetic events
+  on fn: a 0.1 s tap and an fn+Space chord were ignored, Escape cancelled, a 3.3 s hold was
+  transcribed and pasted. Inside the app (`dictation-selftest.sh`) transcription works and the
+  paste is refused until Agent Operator has Accessibility, which only the owner can grant. Not tried:
+  the Enable flow and its alert, a physical fn hold, the real microphone in the helper.
+- greenmac (macOS 26.4.1) and graymac (macOS 26.3.1), first install: `ship.sh --no-build greenmac
+  graymac` installed both; the app opened with no Gatekeeper dialog, the page booted (38 roster
+  rows, "voice ok"), and the dictation self-test transcribed through the bridge after the local
+  service refused ("Testing dictation on this Mac.", 0.7 s on greenmac, 0.9 s on graymac). Left
+  running on both, dictation off.
+- Not checked by hand: the menu bar menu (Mute checkmark, Show in Dock), window position
+  restore after a relaunch, a long physical Option+Space hold that sends, talk-back audio.
 
 ## Layout
 

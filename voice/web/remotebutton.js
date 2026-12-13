@@ -1,4 +1,4 @@
-// remotebutton.js: Flic (and any HTTP) buttons, the page side.
+// remotebutton.js: Flic (and any HTTP) buttons, the page side (2026-11-12).
 //
 // The Flic app on the iPhone sends an "Internet Request" per press type to the bridge
 // (GET /api/button/<action>, header "Authorization: Button <key>"; bridge app/remotebutton.py).

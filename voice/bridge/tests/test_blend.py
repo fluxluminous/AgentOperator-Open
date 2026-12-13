@@ -89,6 +89,19 @@ def test_blend_file_is_weighted_mix(env):
     assert blend.ensure_file([("af_heart", 0.5), ("bm_george", 0.5)], tmp / "cache") == p  # cached
 
 
+def test_voice_pack_endpoint_serves_raw_floats(env):
+    """The phone fetches blend components from the Mac (never the internet): the raw float32 body."""
+    c, _, _, _ = env
+    r = c.get("/api/voices/pack/af_heart")
+    assert r.status_code == 200 and r.headers["content-type"] == "application/octet-stream"
+    a = array("f")
+    a.frombytes(r.content)
+    assert list(a) == [1.0, 2.0, 3.0, 4.0]
+    assert c.get("/api/voices/pack/xx_nope").status_code == 404
+    assert c.get("/api/voices/pack/..%2Fevil").status_code == 404
+    assert c.get("/api/voices/pack/AF_HEART").status_code == 404
+
+
 def test_preview_endpoint_sends_blended_path(env):
     c, m, fake, tmp = env
     r = c.post("/api/voices/blend", json={"parts": [{"voice": "af_heart", "weight": 1},
@@ -96,6 +109,7 @@ def test_preview_endpoint_sends_blended_path(env):
     assert r.status_code == 200 and r.headers["content-type"] == "audio/mpeg"
     sent = fake.posts[-1]
     assert sent["voice"].endswith(".safetensors") and "blend-cache" in sent["voice"]
+    assert sent["input"] == "Hi Casey, this is my blended voice."  # his name from site.json owner_name
     assert sent["lang_code"] in ("a", "b")
     assert c.post("/api/voices/blend", json={"parts": [{"voice": "xx_nope", "weight": 1}]}).status_code == 400
 
@@ -134,7 +148,7 @@ def test_latin_text_with_chinese_voice_uses_english_pipeline(env):
 
 
 def test_saved_speed_goes_to_four_synthesis_stays_at_two(env):
-    """The saved speed goes up to 4; a clip is synthesized at most
+    """Casey, 2026-11-12: [the owner's words, omitted]. The saved speed goes to 4; a clip is synthesized at most
     at 2 (the clients play it faster on top), so an old phone build sending 4 gets a 2x clip."""
     c, _, fake, _ = env
     assert c.put("/api/sessions/s1/voice", json={"speed": 4}).json()["speed"] == 4.0

@@ -1,5 +1,5 @@
 // Run: node web/tests/talkback.test.mjs
-// Talk-back muted means silent on every path (talkback.js).
+// Talk-back muted means silent on every path (talkback.js, 2026-11-17).
 import assert from "node:assert/strict";
 import { mutedBlocks, reportTalkBack } from "../talkback.js";
 

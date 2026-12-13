@@ -1,8 +1,9 @@
 """History of a session on another Mac, kept here so a switch reads only what is new.
 
-Message history is just text and small, so it is cached instead of loaded whole on every
-switch. Before this, every switch to a session on another Mac read the last 3 MB of its transcript over
-ssh (one long session: 2 MB, 11 to 14 s from workmac) and parsed it again.
+The owner, 2026-11-19: [the owner's words, omitted]
+
+Before this, every switch to a session on another Mac read the last 3 MB of its transcript over
+ssh (TIDEOS: 2 MB, 11 to 14 s from bluemac) and parsed it again.
 
 Per session id: the end of its transcript as bytes (at most MAX_BYTES, cut at a line), the file
 offset it reaches, and the parsed history for that offset. A read asks the other Mac for the
@@ -173,7 +174,7 @@ class HistoryCache:
                             self.stats["same"] += 1
                         return await self._keep(sid, e, changed=bool(new))
                     log.info("history %s: the file changed under the cache (size %s, ours %s): read again", sid[:8], size, e.end)
-            # From scratch: the last first_bytes (a slow link: 2 MB took 14 to 60 s from workmac);
+            # From scratch: the last first_bytes (a slow link: 2 MB took 14 to 60 s from bluemac);
             # extend() fills in the rest up to max_bytes in the background.
             got = await ssh_run(target, _full_script(path, self.first_bytes))
             if got is None:

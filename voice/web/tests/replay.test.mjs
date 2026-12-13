@@ -10,7 +10,7 @@ function test(name, fn) {
 }
 
 const A = "The build passed. Two tests were flaky! Should I rerun them?";
-const B = "Also, AtlasBot asked about the timer.";
+const B = "Also, FitBot asked about the timer.";
 
 test("sentences with ranges", () => {
   const s = splitSentences(A);
@@ -48,6 +48,21 @@ test("locate a spoken sentence in the bubble text", () => {
   assert.equal(locateSentence(A, "..."), null);
 });
 
+test("whole matches only (loose: false): a sentence that differs by its numbers is not this one", () => {
+  // Dec 10, followsmooth c-rerender: "Paragraph 3 line 4" was lit as "Paragraph 1 line 3" of the
+  // turn's earlier bubble, and the view went up to it. The page asks every bubble whole first.
+  const P = (p) => [1, 2, 3, 4].map((i) => `Paragraph ${p} line ${i} is long enough to wrap.`).join(" ");
+  const earlier = `${P(1)}\n${P(2)}`;
+  const s = "Paragraph 3 line 4 is **long enough** to wrap.";
+  assert.notEqual(locateSentence(earlier, s, earlier.length), null); // the loose match (kept as the fallback)
+  assert.equal(locateSentence(earlier, s, earlier.length, { loose: false }), null);
+  const later = P(3);
+  const r = locateSentence(later, s, 0, { loose: false });
+  assert.equal(later.slice(r[0], r[1]), "Paragraph 3 line 4 is long enough to wrap.");
+  // spelled for speech still counts as whole ("15.8.3" heard as words)
+  assert.notEqual(locateSentence("Version 15.8.3 is out.", "Version fifteen point eight point three is out.", 0, { loose: false }), null);
+});
+
 console.log(`${passed} passed`);
 
 test("runGroup: the pressed reply, then every later one with text, heard or not, in order", () => {
@@ -59,12 +74,60 @@ test("runGroup: the pressed reply, then every later one with text, heard or not,
   assert.deepEqual(runGroup([a, c], b("x", true)).length, 1);
 });
 
+import { alignShown } from "../replay.js";
+import { renderMarkdown } from "../markdown.js";
+test("alignShown: a tap on the drawn reply maps to its own text, and back (2026-12-04)", () => {
+  // The rendered reply's visible text, as the page's text nodes join it (a tiny fake document).
+  class N { constructor(t) { this.tag = t; this.children = []; this.className = ""; }
+    append(...c) { this.children.push(...c); } set textContent(v) { this.children = [{ text: String(v) }]; } }
+  const doc = { createElement: (t) => new N(t), createTextNode: (t) => ({ text: t }) };
+  const texts = (n) => (n.text !== undefined ? [n.text] : n.children.flatMap(texts));
+  const src = [
+    "**Her side**",
+    "",
+    "| | Employee | Contractor |",
+    "|---|---|---|",
+    "| Gross pay | $52,000 | $52,000 |",
+    "| Misclassification risk | none | high at 40 hours |",
+    "",
+    "- First, buy the **seeds**.",
+    "2. Then water them.",
+    "Done here.",
+  ].join("\n");
+  const pieces = texts(renderMarkdown(src, doc));
+  const shown = pieces.join("");
+  assert.ok(!shown.includes("|") && !shown.includes("**"), shown);
+  const map = alignShown(src, pieces);
+  for (const w of ["Her", "Employee", "Gross", "Misclassification", "high", "hours", "First", "seeds", "Then", "Done"]) {
+    const i = shown.indexOf(w);
+    assert.equal(src.slice(map.toSource(i), map.toSource(i) + w.length), w, `shown ${w} -> source`);
+    assert.equal(shown.slice(map.toShown(src.indexOf(w)), map.toShown(src.indexOf(w)) + w.length), w, `source ${w} -> shown`);
+  }
+  // A word start with its markers ("**Her") lands on the word shown; the end maps to the end.
+  assert.equal(map.toShown(src.indexOf("**Her")), shown.indexOf("Her"));
+  assert.equal(map.toShown(src.length), shown.length);
+  // "52" twice in a row: each lands on its own cell, in order.
+  const second = shown.indexOf("52", shown.indexOf("52") + 1);
+  assert.equal(map.toSource(second), src.indexOf("52", src.indexOf("52") + 1));
+  // Plain text: offsets are the same.
+  const plain = alignShown("Just words. More.", "Just words. More.");
+  assert.equal(plain.toSource(6), 6);
+  assert.equal(plain.toShown(12), 12);
+});
+
 import { planFrom as planForTable } from "../replay.js";
 {
+  // A table is one line, never read (Casey, 2026-12-05: [the owner's words, omitted]
+  // ).
+  const T = "There is a table in the chat.";
   const plan = planForTable(["Intro.\n| a | b |\n|---|---|\n| 1 | 2 |\n| 3 |  |\nAfter."]);
-  assert.deepEqual(plan.map((p) => p.text), ["Intro.", "a: 1, b: 2.", "a: 3.", "After."]); // every row, with its header
-  assert.deepEqual(planForTable(["| x | y |\n| z | w |"]).map((p) => p.text), ["x, y.", "z, w."]); // no header
-  assert.deepEqual(planForTable(["| Only | Head |\n|---|---|\nDone."]).map((p) => p.text), ["Only, Head.", "Done."]);
+  assert.deepEqual(plan.map((p) => p.text), ["Intro.", T, "After."]);
+  assert.deepEqual(planForTable(["| x | y |\n| z | w |"]).map((p) => p.text), [T]); // no header
+  assert.deepEqual(planForTable(["| Only | Head |\n|---|---|\nDone."]).map((p) => p.text), [T, "Done."]);
+  assert.deepEqual(planForTable(["| a |\n| b |\nMid.\n| c |\n| d |"]).map((p) => p.text), [T, "Mid.", T]); // once per table
+  const src = "Intro.\n| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\nAfter.";
+  const mid = planForTable([src], 0, src.indexOf("| 3"));
+  assert.deepEqual(mid.map((p) => p.text), [T, "After."]); // read from inside a table: still one line
 }
 
 import { findSpokenText } from "../replay.js";

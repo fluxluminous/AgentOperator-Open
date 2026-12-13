@@ -1,8 +1,8 @@
 """holds: work a session holds that a restart would stop (its scheduled tasks, background
 shells, monitors and background agents), read from the conversation's own transcript.
 
-Why this exists: a restart typed /exit into a session that held a session-only scheduled
-task ("MAPSCAN watch", every 2 hours). It had been created days earlier by an
+Why this exists (2026-11-12, Sketch2CNC): a restart typed /exit into a session that held a
+session-only scheduled task ("FABCO watch", every 2 hours). It had been created on Nov 5 by an
 earlier process of the same conversation and was carried over by a resume, so a look at
 "what this process did" missed it. Claude Code answered /exit with "Background work is
 running ... 1. Exit and stop tasks" (Enter there stops them). So restart now asks first:
@@ -11,7 +11,7 @@ running ... 1. Exit and stop tasks" (Enter there stops them). So restart now ask
   CronCreate succeeded anywhere in the transcript, no CronDelete removed it, and it has not
   expired (recurring: 7 days after creation, or what its result says; one-shot: its fire
   time has not passed). Claude Code restores exactly these on --resume (its docs, and seen
-  in a throwaway session on 2.1.322), which is how an older task reaches a newer process.
+  in a throwaway session on 2.1.322), which is how the Nov 5 task reached the Nov 7 process.
 - Background shells, monitors and agents: only those started by the CURRENT process (since
   it started), not finished (a task-notification with an end status) and not stopped
   (TaskStop / KillShell). They are this process's children; a resume does not restart them.
@@ -41,6 +41,7 @@ _NOTE = re.compile(r"<task-id>([^<]+)</task-id>(?:(?!<task-notification>).)*?<st
 _NOTE_TOOL = re.compile(r"<tool-use-id>([^<]+)</tool-use-id>(?:(?!<task-notification>).)*?<status>([a-z_]+)</status>", re.S)
 _BG_TEXT = re.compile(r"in background with ID: ([A-Za-z0-9_-]+)")
 _JOB_TEXT = re.compile(r"\bjob ([0-9a-f]{6,})|\btask ([0-9a-f]{6,})")
+_OUT_TEXT = re.compile(r"Output is being written to: (\S+?\.output)")
 _EXPIRES = re.compile(r"Auto-expires after (\d+) days?")
 
 
@@ -73,7 +74,7 @@ def _text(content) -> str:
 
 
 def name_of(prompt: str) -> str:
-    """'MAPSCAN watch (see memory ...): 1) Check the scan queue ...' gives 'MAPSCAN watch'."""
+    """'FABCO watch (see memory ...): 1) Search Gmail ...' gives 'FABCO watch'."""
     s = " ".join((prompt or "").split())
     s = re.split(r"[:(\n.;]| - | — ", s, maxsplit=1)[0].strip()
     if len(s) > 40:
@@ -160,7 +161,9 @@ def scan(paths, now: float, since: float | None = None) -> dict:
                             deleted.add(jid)
                     elif tool in ("TaskStop", "KillShell", "KillBash"):
                         tid = str(inp.get("task_id") or inp.get("shell_id") or inp.get("id") or tur.get("task_id") or "")
-                        if tid and not err:
+                        # "No task found": Claude Code no longer has it, so it has ended
+                        # (PromoBot, Dec 9: its TaskStop of a download killed long before).
+                        if tid and (not err or "no task found" in text.lower()):
                             ended_ids.add(tid)
                     else:
                         tid, kind = "", ""
@@ -178,6 +181,13 @@ def scan(paths, now: float, since: float | None = None) -> dict:
                         rec = bg.setdefault(tid, {"id": tid, "kind": kind, "tool_use_id": b["tool_use_id"],
                                                   "label": str(inp.get("description") or tur.get("description")
                                                                or inp.get("command") or tool)})
+                        # Kept for bgwork (2026-12-07): the command classifies it, the output
+                        # path (.../tasks/<id>.output) is what its live processes hold.
+                        if inp.get("command") and not rec.get("command"):
+                            rec["command"] = str(inp["command"])[:500]
+                        out = tur.get("backgroundOutputPath") or (_OUT_TEXT.search(text) or [None, None])[1]
+                        if out and not rec.get("output"):
+                            rec["output"] = str(out)
                         if ts is not None:
                             rec["started"] = min(ts, rec.get("started", ts))
                         if isinstance(tur.get("timeoutMs"), (int, float)) and not tur.get("persistent"):
@@ -205,7 +215,8 @@ def scan(paths, now: float, since: float | None = None) -> dict:
             continue  # started by an earlier process: it ended with that process
         if r.get("timeout") and r.get("started") is not None and now >= r["started"] + r["timeout"]:
             continue
-        background.append({"id": tid, "kind": r["kind"], "name": name_of(r["label"]), "started": r.get("started")})
+        background.append({"id": tid, "kind": r["kind"], "name": name_of(r["label"]), "started": r.get("started"),
+                           "command": r.get("command") or "", "output": r.get("output") or ""})
     tasks.sort(key=lambda t: (t["created"] or 0, t["id"]))
     background.sort(key=lambda t: (t["started"] or 0, t["id"]))
     return {"tasks": tasks, "background": background, "unreadable": bad}
@@ -216,7 +227,7 @@ def _n(items: list, one: str, many: str) -> str:
 
 
 def refusal(held: dict) -> str:
-    """'Not restarted: it is running a scheduled task (MAPSCAN watch, every 2 hours) that a
+    """'Not restarted: it is running a scheduled task (FABCO watch, every 2 hours) that a
     restart would stop.' ('' when it holds nothing)."""
     parts = []
     t = held.get("tasks") or []

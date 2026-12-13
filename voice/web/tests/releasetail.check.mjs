@@ -1,5 +1,5 @@
-// Headless check: a hold released while the user is still talking (releasetail.js,
-// cut-off-message), and what every hold outcome does to a reply that is speaking. The real app.js in
+// Headless check: a hold released while he is still talking (releasetail.js, cut-off-message
+// 2026-11-11), and what every hold outcome does to a reply that is speaking. The real app.js in
 // mock mode, the iPhone shell faked, the detector's speech frames scripted (segFrames):
 //  1. released quiet (the normal case): sent at once, the end sound at the lift, no tail
 //  1b. released right at the last word, no speech after the lift (most releases): a short
@@ -12,14 +12,13 @@
 //  6. a double tap is still hands-free (no tail)
 //  7. a reply speaking: a hold stops it, and it stays stopped (unheard, not resumed) after a
 //     swipe down to text, a plain send, a sideways send and a tail with a re-press; a swipe up
-//     (cancelled, nothing sent) resumes it (emptypress.check.mjs has the rest);
+//     (cancelled, nothing sent) resumes it (2026-11-18, emptypress.check.mjs has the rest);
 //     a tap leaves it playing
 // Muted, fake media devices only (no real microphone), closes what it starts.
 //   node web/tests/releasetail.check.mjs        (needs Chrome and node 22)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -35,7 +34,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const PROFILE = mkdtempSync(join(tmpdir(), "rtail-"));
+const PROFILE = checkTemp("rtail");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${PROFILE}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
@@ -77,7 +76,7 @@ const waitFor = async (expr, ms = 20000) => {
 
 // The fake shell, visibility and network, installed before app.js runs (and on a reload).
 const FAKE = `(() => {
-  // A phone that has used the mic before (a first launch starts in Mic off and asks
+  // A phone that has used the mic before (2026-11-11: a first launch starts in Mic off and asks
   // for no mic until a touch; these checks are about the warm mic of a phone in use).
   try { localStorage.setItem("fleetvoice.micGranted", "true"); } catch {}
   let vis = "visible";
@@ -300,7 +299,7 @@ check("5: cancelled, nothing uploaded or sent", c5.stt === c0.stt && c5.sends ==
 check("5: no hold left", await ev("!__fv.state.hold"));
 await sleep(1000);
 
-// 6. A two-finger tap turns hands-free on (the double tap is a press count now), with no tail.
+// 6. A two-finger tap turns hands-free on (2026-11-19; the double tap is a press count now), with no tail.
 const mode0 = await ev("__fv.micMode()");
 const rn = (await releases()).length;
 P = await micPoint();
@@ -326,12 +325,12 @@ const clogN = (name) => ev(`(window.__clogData || []).filter((e) => e.ev === ${J
 async function stoppedFor(name, turn, ms = 3000) {
   const resumed = await clogN("barge-resume");
   await sleep(ms);
-  // The reply to the user's own message may be speaking by now; the cut turn must not be.
+  // The reply to his own message may be speaking by now; the cut turn must not be.
   const st = await ev(`({ cutPlaying: __fv.queue.snapshot().some((x) => x.meta?.turn_id === ${JSON.stringify(turn)}), interrupted: !!__fv.state.interrupted })`);
   check(`7 ${name}: the reply stopped and stayed stopped (not resumed)`, !st.cutPlaying && !st.interrupted && (await clogN("barge-resume")) === resumed, JSON.stringify(st));
 }
 {
-  // Cancelled: nothing was sent, the reply comes back.
+  // Cancelled: nothing was sent, the reply comes back (Casey, 2026-11-18).
   await sttSays("reply case swipe up (cancel)");
   const turn = await reply();
   const resumed = await clogN("barge-resume");
@@ -376,7 +375,7 @@ for (const [name, opts] of [["swipe down to text", { dy: 120, quietMs: 600 }], [
 }
 {
   const turn = await reply();
-  await press(); await sleep(80); await lift(); // a tap: the single press, the reply pauses where it is
+  await press(); await sleep(80); await lift(); // a tap: the single press (2026-11-19), the reply pauses where it is
   await sleep(1200);
   check("7 a tap (not a hold) pauses the reply, never stops it", await ev("__fv.queue.isActive && __fv.queue.paused && !__fv.state.interrupted"), JSON.stringify(await ev(`({ interrupted: !!__fv.state.interrupted, muted: __fv.state.mutedTurns.has(${JSON.stringify(turn)}) })`)));
 }

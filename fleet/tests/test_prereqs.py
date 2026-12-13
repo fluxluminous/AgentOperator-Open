@@ -1,10 +1,11 @@
 """Prerequisites: install.sh checks them before it changes anything (and installs tmux with
-Homebrew), `create` with no tmux answers one sentence instead of a traceback, and `fleet.py doctor` lists every piece with its fix.
+Homebrew), `create` with no tmux answers one sentence instead of a traceback (greenmac,
+2026-11-18), and `fleet.py doctor` lists every piece with its fix.
 
 install.sh runs against fake programs only (AO_INSTALL_PATH, a temp HOME, a fake
 launchctl and claude), so no real LaunchAgent, hook or MCP registration is touched.
 
-Run: voice/bridge/.venv/bin/python -m pytest fleet/tests/test_prereqs.py -q
+Run: backend/.venv/bin/python -m pytest fleet/tests/test_prereqs.py -q
 """
 import json
 import os
@@ -83,9 +84,38 @@ def test_brew_installs_tmux_then_the_install_runs_and_is_idempotent(box):
     assert "brew install tmux" in box["calls"]() and "launchctl load" in box["calls"]()
     hooks = json.loads((box["home"] / ".claude" / "settings.json").read_text())["hooks"]
     assert set(fleet.HOOK_EVENTS) <= set(hooks)
+    # The sub-agent cap is off by default (Casey, 2026-12-05): its hook is not wired.
+    assert "subagentctx.py" not in json.dumps(hooks.get("PostToolUse", []))
     r2 = box["run"]()
     assert r2.returncode == 0 and "hooks: already in place" in r2.stdout
     assert box["calls"]().count("brew install tmux") == 1
+
+
+def test_fleethelper_step_only_reports_and_never_fails(box):
+    """fleetHelper: no repo -> a note; repo but no CLI -> the one command and the two grants;
+    CLI there -> its status line. Never runs the helper's installer, exit 0 every time."""
+    _exe(box["bin"] / "tmux", "")
+    r = box["run"]("--dry-run")
+    assert r.returncode == 0, r.stderr
+    assert "fleethelper: skipped, no" in r.stdout
+    repo = box["home"] / "code" / "fleetHelper"
+    repo.mkdir(parents=True)
+    _exe(repo / "install.sh", f'echo "fleethelper-install $*" >> {box["log"]}')
+    r = box["run"]("--dry-run")
+    assert r.returncode == 0, r.stderr
+    assert f"Run: cd {repo} && ./install.sh --no-permissions" in r.stdout
+    assert "Screen & System Audio Recording" in r.stdout and "Accessibility" in r.stdout
+    status = {"ok": True, "permissions": {"screenRecording": True, "accessibility": False,
+                                          "postEvents": True}, "paused": False}
+    _exe(box["bin"] / "fleet-helper",
+         f'echo "fleet-helper $*" >> {box["log"]}\ncat <<\'J\'\n{json.dumps(status)}\nJ')
+    r = box["run"]("--dry-run")
+    assert r.returncode == 0, r.stderr
+    assert ("fleethelper: installed, screenRecording=true accessibility=false postEvents=true "
+            "(grants missing)") in r.stdout
+    assert "fleet-helper status" in box["calls"]()
+    assert "fleethelper-install" not in box["calls"]()
+    assert "request-permissions" not in box["calls"]()
 
 
 def test_missing_claude_cli_is_named_with_its_installer(box):
@@ -154,7 +184,7 @@ def test_other_file_errors_keep_their_traceback():
 @pytest.fixture()
 def doc(tmp_path, monkeypatch):
     """A Mac where everything is in place; tests take pieces away."""
-    world = {"bins": {n: f"/opt/bin/{n}" for n in ("tmux", "claude", "git", "brew", "codex")},
+    world = {"bins": {n: f"/opt/bin/{n}" for n in ("tmux", "claude", "git", "brew")},
              "ssh": {}, "launchctl": 0}
     monkeypatch.setattr(fleet, "TMUX", "tmux")
     monkeypatch.setattr(fleet, "_find_bin", lambda n: world["bins"].get(n, ""))
@@ -172,7 +202,7 @@ def doc(tmp_path, monkeypatch):
     def run(argv, timeout=10):
         argv = [str(a) for a in argv]
         if argv[0] == "git":
-            return 0, "git@github.com:your-org/AgentOperator.git\n", ""
+            return 0, "git@github.com:exampleorg/AgentOperator.git\n", ""
         if argv[0] == "launchctl":
             return world["launchctl"], "", ""
         if argv[0] == "ssh":
@@ -213,10 +243,10 @@ def test_doctor_names_missing_tmux_with_its_fix_and_exits_1(doc, capsys):
     assert "missing  tmux" in out and "fix: brew install tmux" in out
 
 
-def test_doctor_missing_brew_or_codex_is_not_fatal(doc):
-    del doc["bins"]["brew"], doc["bins"]["codex"]
+def test_doctor_missing_brew_is_not_fatal_and_codex_is_not_checked(doc):
+    del doc["bins"]["brew"]
     rows = rows_by_item()
-    assert rows["brew"]["status"] == "warn" and rows["codex"]["status"] == "info"
+    assert rows["brew"]["status"] == "warn" and "codex" not in rows
     assert not [r for r in rows.values() if r["status"] == "missing"]
 
 
@@ -226,14 +256,6 @@ def test_doctor_reports_unwired_hooks_and_unloaded_agents(doc):
     rows = rows_by_item()
     assert rows["hooks"]["status"] == "missing" and "install.sh" in rows["hooks"]["fix"]
     assert rows["launchd dashboard"]["status"] == "missing"
-
-
-def test_doctor_reads_each_host_and_says_why_one_fails(doc):
-    doc["ssh"] = {"workmac": "workmac@workmac", "travelmac": "travelmac@travelmac"}
-    doc["ssh_result"] = {"travelmac@travelmac": (255, "", "ssh: Could not resolve hostname travelmac.local")}
-    rows = rows_by_item()
-    assert rows["host workmac"]["status"] == "ok"
-    assert rows["host travelmac"]["status"] == "warn" and "tailnet name" in rows["host travelmac"]["fix"]
 
 
 def test_doctor_one_mac_never_requires_ssh_or_perl(doc, monkeypatch):
@@ -260,8 +282,16 @@ def test_doctor_https_origin_is_fine(doc, monkeypatch):
     assert rows_by_item()["git origin"]["status"] == "ok"
 
 
+def test_doctor_reads_each_host_and_says_why_one_fails(doc):
+    doc["ssh"] = {"bluemac": "bluemac@bluemac", "greenmac": "greenmac@greenmac"}
+    doc["ssh_result"] = {"greenmac@greenmac": (255, "", "ssh: Could not resolve hostname greenmac.local")}
+    rows = rows_by_item()
+    assert rows["host bluemac"]["status"] == "ok"
+    assert rows["host greenmac"]["status"] == "warn" and "tailnet name" in rows["host greenmac"]["fix"]
+
+
 def test_ssh_fix_names_each_known_failure():
-    assert "ssh-keygen -R travelmac" in fleet._ssh_fix(
-        "@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@", "travelmac")
-    assert "ssh-copy-id me@kitchenmac" in fleet._ssh_fix("Permission denied (publickey).", "me@kitchenmac")
+    assert "ssh-keygen -R greenmac" in fleet._ssh_fix(
+        "@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@", "greenmac")
+    assert "ssh-copy-id me@graymac" in fleet._ssh_fix("Permission denied (publickey).", "me@graymac")
     assert "Remote Login" in fleet._ssh_fix("ssh: connect to host x port 22: Operation timed out", "x")

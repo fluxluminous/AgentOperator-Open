@@ -1,6 +1,6 @@
 // Run: node web/tests/meter.test.mjs
-// After a long stay in the background (rAF paused, mic frames still fed) the meter's queue
-// could hold ~170k levels and Math.max(...queue) threw "Maximum call stack size
+// 2026-11-16 3:12 PM: after 92 minutes in the background (rAF paused, mic frames still fed)
+// the meter's queue held ~170k levels and Math.max(...queue) threw "Maximum call stack size
 // exceeded" on every tick. The meter now keeps a running peak, so a long gap costs nothing.
 import assert from "node:assert/strict";
 

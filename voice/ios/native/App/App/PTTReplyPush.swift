@@ -22,9 +22,9 @@
 //    (the bridge's own sentences), api/tts per sentence (the session's voice and speed, the
 //    next one fetched while one plays), AVAudioPlayer through the channel's session, then the
 //    speaker is cleared and the sentences heard are reported (api/sessions/<sid>/receipts), so
-//    the page does not say them again when the owner opens the app.
+//    the page does not say them again when he opens the app.
 //  - One voice: the single reply speaker (ReplySpeech, BgVoice.swift) is asked before every
-//    sentence; in front, the page speaks (the push is let go at once); the owner's own transmission
+//    sentence; in front, the page speaks (the push is let go at once); his own transmission
 //    stops it.
 // Telemetry (no words, no tokens): ptt-push-token, ptt-push-await, ptt-push-in, ptt-push-reply.
 
@@ -185,6 +185,9 @@ final class PTTReplyPush: NSObject, AVAudioPlayerDelegate {
             self.regAttempts += 1
             PushToTalkLink.tele("ptt-push-token", ["op": "set", "why": why, "code": code, "attempt": self.regAttempts])
             guard code == 0 || code == 429 || code >= 500 else { return } // refused: wait for a new token or the switch
+            // A Mac with no push set up (503 "not wired") or out of reach: a few quiet tries, then
+            // wait for the next launch, new token or daily check, never a retry every 5 minutes forever.
+            guard self.regAttempts < 6 else { self.regAttempts = 0; return }
             let w = DispatchWorkItem { [weak self] in self?.register(why: "retry") }
             self.regTimer?.cancel()
             self.regTimer = w
@@ -299,7 +302,17 @@ final class PTTReplyPush: NSObject, AVAudioPlayerDelegate {
         job?.plan = plan
         job?.voice = r["voice"] as? String
         job?.speed = (r["speed"] as? NSNumber)?.doubleValue
+        Self.noteLatest(p, plan, r)
         fetchAhead(my)
+    }
+
+    /// The newest reply away (2026-11-30): a Bluetooth single press with nothing speaking says it
+    /// again (ButtonLink.noteHeardAway). Lines the bridge did not number get their place.
+    private static func noteLatest(_ p: PTTPushPayload, _ plan: PTTReplyPlan, _ r: [String: Any]) {
+        let numbered = !plan.lines.contains { $0.index < 0 }
+        let lines = plan.lines.enumerated().map { (numbered ? $0.element.index : $0.offset, $0.element.text) }
+        ButtonLink.noteHeardAway(sid: p.sid, turn: p.turn, lines: lines, voice: r["voice"] as? String,
+                                 speed: (r["speed"] as? NSNumber)?.doubleValue, name: p.speaker)
     }
 
     // MARK: a push came: speak the reply through the channel
@@ -378,6 +391,7 @@ final class PTTReplyPush: NSObject, AVAudioPlayerDelegate {
             self.job?.plan = plan
             self.job?.voice = r["voice"] as? String
             self.job?.speed = (r["speed"] as? NSNumber)?.doubleValue
+            Self.noteLatest(p, plan, r)
             self.fetchAhead(my)
         }
     }
@@ -390,7 +404,7 @@ final class PTTReplyPush: NSObject, AVAudioPlayerDelegate {
             guard let line, j.clips[at] == nil, !j.fetching.contains(at) else { continue }
             job?.fetching.insert(at)
             let synth = j.speed.map { NativeSpeakerPure.speedSplit($0).synth } // up to 4x: made at synth, played at rate
-            PTTHTTP.tts(base: base, text: line.text, voice: j.voice, speed: synth) { [weak self] data in
+            PTTHTTP.tts(base: base, text: line.text, voice: j.voice, speed: synth, path: "native-ptt-reply") { [weak self] data in
                 DispatchQueue.main.async {
                     guard let self, my == self.gen, self.job != nil else { return }
                     self.job?.fetching.remove(at)
@@ -403,7 +417,7 @@ final class PTTReplyPush: NSObject, AVAudioPlayerDelegate {
     }
 
     private func playIfReady() {
-        // Not over the owner's own transmission (full duplex lets a push in while the owner talks): the end of
+        // Not over his own transmission (full duplex lets a push in while he talks): the end of
         // it announces the session again (PushToTalkLink.ended).
         guard sessionActive, !PushToTalkLink.shared.transmitting, !OwnMicLink.micOpenNow, player == nil, !engineClip, let j = job, j.skip == nil, !j.playing,
               j.plan.current != nil, let data = j.clips[j.plan.pos] else { return }
@@ -431,6 +445,8 @@ final class PTTReplyPush: NSObject, AVAudioPlayerDelegate {
             return
         }
         guard SpeechOwner.shared.holds("ptt", floor) else { return finish(why: "floor-lost") }
+        // The speaker gate (SpeakerGate.swift): his headset went away, not his choice.
+        guard SpeakerGuard.shared.allows("ptt-push") else { return finish(why: "speaker held") }
         if NativeAudio.shared.engineHint {
             // One audio owner (build 18): on VoiceCore's engine, the one that records, plays the cues
             // and holds the session; never a second player (Apple DTS for Push to Talk, forum 804205;
@@ -499,7 +515,7 @@ final class PTTReplyPush: NSObject, AVAudioPlayerDelegate {
         return true
     }
 
-    /// PushToTalkLink.deactivated: iOS took the session back (a call, the owner's press, the speaker cleared).
+    /// PushToTalkLink.deactivated: iOS took the session back (a call, his press, the speaker cleared).
     func sessionDeactivated() {
         sessionActive = false
         guard job != nil else { return }
@@ -520,7 +536,7 @@ final class PTTReplyPush: NSObject, AVAudioPlayerDelegate {
         return rec
     }
 
-    /// The owner's transmission, a button's Stop speaking, the switch off, a newer push.
+    /// His transmission, a button's Stop speaking, the switch off, a newer push.
     func cancel(why: String) {
         guard job != nil else { return }
         finish(why: why)
@@ -550,7 +566,7 @@ final class PTTReplyPush: NSObject, AVAudioPlayerDelegate {
         }
         guard let sid = j.payload.sid else { return end() }
         if j.skip == nil { ReplySpeech.shared.release("ptt", sid: sid) }
-        // Heard here: the page will not say these again when the owner opens the app.
+        // Heard here: the page will not say these again when he opens the app.
         guard let turn = j.payload.turn, !j.plan.heard.isEmpty, let base = NativeEventLog.shared.baseURL else { return end() }
         PTTPushHTTP.heard(base: base, sid: sid, turn: turn, indices: j.plan.heard, end)
     }

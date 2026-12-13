@@ -1,8 +1,8 @@
-"""Bridge-hosted sessions are fleet members for messaging.
+"""Bridge-hosted sessions are fleet members for messaging (2026-11-11).
 
-A session (MabelPantry) must reach a scratch session the voice bridge hosts ("Shelf Labels")
-even though fleet never launched it, and even after the bridge let it go (30 minutes idle, a
-bridge restart) and it reads "closed". A hosted session answers to its bridge name
+CoinProjects could not reach the scratch session "Hire Nora" the voice bridge hosts: fleet
+knew no such name, and once the bridge let the session go (30 minutes idle, a bridge restart)
+it read "closed", so even its id was refused. Now a hosted session answers to its bridge name
 (any case, spaces or hyphens) and takes messages while resting; it reads them when it next
 runs. A session nobody hosts still reads closed."""
 import json
@@ -12,7 +12,7 @@ import pytest
 import fleet
 
 HOSTED = {
-    "sid-shelf": {"name": "Shelf Labels", "cwd": "/x/voice/scratch/Shelf-Labels", "created": 10.0},
+    "sid-nora": {"name": "Hire Nora", "cwd": "/x/voice/scratch/Hire-Nora", "created": 10.0},
     "sid-blue-old": {"name": "blue check", "cwd": "/x/voice/scratch/blue-check", "created": 1.0},
     "sid-blue-new": {"name": "blue check", "cwd": "/x/voice/scratch/blue-check", "created": 5.0},
 }
@@ -31,16 +31,16 @@ def fx(tmp_path, monkeypatch):
     monkeypatch.setattr(fleet, "POLICY", d / "policy.json")
     monkeypatch.setattr(fleet, "MESSAGES_LOG", d / "messages.jsonl")
     monkeypatch.setattr(fleet, "INBOX_DIR", d / "inbox")
-    monkeypatch.setattr(fleet, "_this_machine", lambda: "studiomac")
+    monkeypatch.setattr(fleet, "_this_machine", lambda: "redmac")
     monkeypatch.setattr(fleet, "_hosts", lambda: {})
-    monkeypatch.setattr(fleet, "_personas", lambda: {"sid-mabel": {"name": "mabelbot"}})
+    monkeypatch.setattr(fleet, "_personas", lambda: {"sid-profit": {"name": "coinbot"}})
     monkeypatch.setattr(fleet, "_follow", lambda sid, succ=None: [sid])
-    sessions = {"sid-mabel": {"state": "idle"}, "sid-shelf": {"state": "closed"},
+    sessions = {"sid-profit": {"state": "idle"}, "sid-nora": {"state": "closed"},
                 "sid-blue-new": {"state": "idle"}, "sid-gone": {"state": "closed"}}
     monkeypatch.setattr(fleet, "_load_sessions", lambda: sessions)
     asked = []
     monkeypatch.setattr(fleet, "_ask_approval", lambda q, *a, **k: asked.append(q) or {
-        "outcome": "no_answer", "machine": "studiomac", "timeout": 300, "detail": "x",
+        "outcome": "no_answer", "machine": "redmac", "timeout": 300, "detail": "x",
         "via": "timeout", "device": None, "app": False})
     monkeypatch.setattr(fastmcp.FastMCP, "run", lambda self, *a, **k: None)
     monkeypatch.delenv("FLEET_MCP_ONLY", raising=False)
@@ -48,9 +48,9 @@ def fx(tmp_path, monkeypatch):
     return {"t": tools, "d": d, "asked": asked}
 
 
-@pytest.mark.parametrize("ref", ["Shelf Labels", "Shelf-Labels", "shelf labels", "SHELF_LABELS"])
+@pytest.mark.parametrize("ref", ["Hire Nora", "Hire-Nora", "hire nora", "HIRE_NORA"])
 def test_hosted_name_resolves(fx, ref):
-    assert fleet._resolve(ref) == "sid-shelf"
+    assert fleet._resolve(ref) == "sid-nora"
 
 
 def test_newest_hosted_session_wins_a_shared_name(fx):
@@ -58,23 +58,23 @@ def test_newest_hosted_session_wins_a_shared_name(fx):
 
 
 def test_persona_name_still_wins_and_unknown_stays_unknown(fx):
-    assert fleet._resolve("mabelbot") == "sid-mabel"
+    assert fleet._resolve("coinbot") == "sid-profit"
     assert fleet._resolve("nobody here") == "nobody here"
 
 
 def test_message_reaches_a_resting_hosted_session_by_name(fx):
-    out = json.loads(fx["t"]["message_session"](session_id="Shelf-Labels", message="hours",
-                                                sender="MabelPantry"))
-    assert out["delivered"] == "on next turn" and out["to"] == "sid-shelf", out
-    row = json.loads((fx["d"] / "inbox" / "sid-shelf.jsonl").read_text())
+    out = json.loads(fx["t"]["message_session"](session_id="Hire-Nora", message="hours",
+                                                sender="CoinProjects"))
+    assert out["delivered"] == "on next turn" and out["to"] == "sid-nora", out
+    row = json.loads((fx["d"] / "inbox" / "sid-nora.jsonl").read_text())
     assert row["text"] == "hours" and fx["asked"] == []
     log = [json.loads(l) for l in (fx["d"] / "messages.jsonl").read_text().splitlines()]
-    assert log[-1]["outcome"] == "sent" and log[-1]["target_sid"] == "sid-shelf"
+    assert log[-1]["outcome"] == "sent" and log[-1]["target_sid"] == "sid-nora"
 
 
 def test_a_closed_session_nobody_hosts_still_reads_closed(fx):
     out = json.loads(fx["t"]["message_session"](session_id="sid-gone", message="x",
-                                                sender="mabelbot"))
+                                                sender="coinbot"))
     assert "closed" in out["error"] and fx["asked"] == []
 
 
@@ -83,6 +83,6 @@ def test_wildcard_grant_lets_the_old_gate_allow_every_pair(fx, monkeypatch):
     grants from policy.json on every call, so one {"from": "*", "to": "*"} grant opens it."""
     (fx["d"] / "policy.json").write_text(json.dumps({"grants": [{"from": "*", "to": "*"}]}))
     monkeypatch.setattr(fleet, "_persona_for", lambda sid, reg=None: None)
-    assert fleet._allowed("MabelPantry", "sid-shelf")
-    assert all(g.get("from") in ("homebot", "*") and g.get("to") in ("plannerbot", "*")
+    assert fleet._allowed("CoinProjects", "sid-nora")
+    assert all(g.get("from") in ("housekit", "*") and g.get("to") in ("okrbot", "*")
                for g in fleet._policy())

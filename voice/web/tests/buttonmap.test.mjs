@@ -30,7 +30,7 @@ const SMART = [
 ];
 
 // --- map ---
-await test("default: main holds to talk, the second goes back (hold: slower), the third skips forward (hold: faster)", () => {
+await test("default: main holds to talk, the second goes back (hold: slower), the third skips forward (hold: faster) (2026-11-19)", () => {
   assert.deepEqual(defaultButtons(SMART), {
     ptt: { press: null, hold: "talk" },
     ch_up: { press: "playPrev", hold: "speedDown", presses: { 2: "msgPrev" } },
@@ -125,14 +125,14 @@ await test("hold to talk: a quick press is dropped silently", () => {
   p.onDown("ptt", 0, TALK);
   assert.deepEqual(p.onUp("ptt", MIN_TALK_MS - 1, TALK), [{ do: "talk-cancel" }]);
 });
-await test("a learned button on a faster link (BTECH BS-PTT, 195 ms grid, from a phone log): quick taps never talk, 0.88 s does", () => {
+await test("a learned button on a faster link (BTECH BS-PTT, 195 ms grid, his phone Nov 16): quick taps never talk, 0.88 s does", () => {
   const p = new PressTracker();
   for (const [down, up] of [[0, 0], [0, 195], [0, 390]]) {
     p.onDown("b1", down, TALK);
     assert.deepEqual(p.onUp("b1", up, TALK), [{ do: "talk-cancel" }]);
   }
-  p.onDown("b1", 5000013, TALK); // 0100 at .013, 0000 at .893 (native times)
-  assert.deepEqual(p.onUp("b1", 5000893, TALK), [{ do: "talk-end" }]);
+  p.onDown("b1", 1794851304013, TALK); // 10:48:24: 0100 at .013, 0000 at .893 (native times)
+  assert.deepEqual(p.onUp("b1", 1794851304893, TALK), [{ do: "talk-end" }]);
 });
 await test("press stop, hold talk on one button", () => {
   const b = { press: "stop", hold: "talk" };
@@ -271,7 +271,7 @@ await test("page: a hold talks to the target, a press of another button runs its
   P.listeners.button({ device: "d1", button: "ptt", phase: "down", t: 0 });
   P.listeners.button({ device: "d1", button: "ptt", phase: "up", t: 1500 });
   assert.deepEqual(calls, [["begin", { quiet: false, to: "a", undo: false }], ["end"]], "an old shell (no multi-press), no Cancel on a side button: no hold-back");
-  // The user maps channel up: press = next, and the talk target to the operator.
+  // He maps channel up: press = next, and the talk target to the operator.
   localStorage._["fleetvoice.buttonMap"] = JSON.stringify({ ...noDoubles(assign(bm.map, "d1", "ch_up", "press", "next")), target: "operator" });
   const bm2 = mountButtonMap(ctx, P, { now: () => clock, timer: (fn, ms) => pending.push([clock + ms, fn]) });
   await bm2.refresh();
@@ -317,10 +317,11 @@ await test("Pinned agent K actions exist for press and hold, natively", () => {
   assert.deepEqual(normalizeMap({ devices: { d: { buttons: { a: { press: "pin2", hold: "pin3" } } } } }).devices.d.buttons.a, { press: "pin2", hold: "pin3" });
 });
 await test("grammarLines: the rule and the numbered pins", () => {
-  const g = grammarLines([{ name: "Operator" }, { name: "AtlasBot" }, { name: "WriterBot" }]);
-  assert.match(g.rule, /^Hold: talk\. One press: pause the agent speaking, or resume it; otherwise nothing\. More presses: as set above \(unless you change them, a double press picks pinned agent 1, a triple press picks pinned agent 2, and so on\)\. While an agent is speaking \(not paused\), a double press goes to the next message instead \(the switch below\)\./);
+  const g = grammarLines([{ name: "Operator" }, { name: "FitBot" }, { name: "SproutBot" }]);
+  assert.match(g.rule, /^Hold: talk\. One press: unless you change it \(Single above\), pause the agent speaking, or resume it, otherwise play the latest message\. More presses: as set above \(unless you change them, a double press picks pinned agent 1, a triple press picks pinned agent 2, and so on\)\. While an agent is speaking \(not paused\), a double press goes to the next message instead \(the switch below\)\./);
   assert.doesNotMatch(grammarLines([], { next: false }).rule, /next message/, "the switch off: the rule does not claim it");
-  assert.deepEqual(g.pins, ["Pinned agent 1: Operator", "Pinned agent 2: AtlasBot", "Pinned agent 3: WriterBot"]);
+  assert.match(g.rule, /In Lightning round a double press goes to its next agent and a triple press leaves the round\./, "the round's presses (Dec 10)");
+  assert.deepEqual(g.pins, ["Pinned agent 1: Operator", "Pinned agent 2: FitBot", "Pinned agent 3: SproutBot"]);
   assert.match(grammarLines([]).pins[0], /No pinned agents/);
 });
 await test("multipress: a quick press of the talk button runs nothing on the page", () => {
@@ -467,13 +468,13 @@ await test("reload: a map changed through the bridge (an agent) is read again an
   assert.equal(P.sent.at(-1).map.devices.d1.buttons.ch_down.press, "stop");
 });
 
-// --- a Pryme button: presses reach the phone on a 390 ms grid ---
-// Native receive times from a device log: every quick press measured 0 or 390 ms, every gap 390 ms.
+// --- his Pryme (2026-11-12): presses reach the phone on a 390 ms grid ---
+// Native receive times from his log: every quick press measured 0 or 390 ms, every gap 390 ms.
 await test("a 390 ms press (one link step) is a press, never a talk; two steps talk", () => {
   assert.equal(MIN_TALK_MS, 600);
   const p = new PressTracker();
   p.onDown("ptt", 0, TALK);
-  assert.deepEqual(p.onUp("ptt", 390, TALK), [{ do: "talk-cancel" }], "a logged one like this was sent as a 6 character message");
+  assert.deepEqual(p.onUp("ptt", 390, TALK), [{ do: "talk-cancel" }], "12:24:34: this one was sent as a 6 character message");
   p.onDown("ptt", 1000, TALK);
   assert.deepEqual(p.onUp("ptt", 1000 + 780, TALK), [{ do: "talk-end" }]);
 });
@@ -489,13 +490,13 @@ await test("PressGrammar (page port): his double presses from the log select; 0 
     return out;
   };
   const presses = (evs) => evs.filter((e) => e.presses != null).map((e) => e.presses);
-  // down at .929, up at .930, down at .320, up at .321 (both 1 ms, gap 390)
+  // 12:31:59.929 down, .930 up, 12:32:00.320 down, .321 up (both 1 ms, gap 390)
   assert.deepEqual(presses(runG([["d", 0], ["u", 1], ["d", 391], ["u", 392]])), [2]);
-  // down at 8.900, up at 9.290 (390 ms), down at 9.680, up at 9.681
+  // 12:32:08.900 down, 09.290 up (390 ms), 09.680 down, 09.681 up
   assert.deepEqual(presses(runG([["d", 0], ["u", 390], ["d", 780], ["u", 781]])), [2]);
-  // a lone 0 ms press: one press, nothing
+  // 12:33:10.815 a lone 0 ms press: one press, nothing
   assert.deepEqual(presses(runG([["d", 0], ["u", 0]])), [1]);
-  // a hold for 23 s
+  // a hold: 12:32:15.827 for 23 s
   const hold = runG([["d", 0], ["u", 23011]]);
   assert.ok(hold.some((e) => e.hold && e.prior === 0) && hold.some((e) => e.holdEnd) && !presses(hold).length);
   // two presses then a hold: the hold knows its 2 prior presses
@@ -628,7 +629,7 @@ await test("sounds: a quick tap with no multi-press is the thud at once; an acti
   assert.equal(P.sent.at(-1).pressSounds, false);
 });
 
-// --- the single tap: pause a reply being spoken, resume a paused one, else nothing ---
+// --- the single tap (Casey, 2026-11-12): pause a reply being spoken, resume a paused one, else nothing ---
 async function tapRig(status, agents = [{ sid: "op", name: "Operator" }], { map = null, next = "skipped", nextOn = null } = {}) {
   localStorage._ = map ? { "fleetvoice.buttonMap": JSON.stringify(map) } : {};
   const P = fakePlugin({ supported: true, devices: [{ id: "d1", buttons: SMART }], ...status });
@@ -697,7 +698,7 @@ await test("single tap while paused: resumes (after the gap); a tap with nothing
   assert.deepEqual(r.speechCalls(), ["resume"], "nothing new");
   assert.deepEqual(r.sounds.heard.at(-1), ["nothing", "single press"]);
 });
-await test("triple press while speaking: paused at once, not stopped when the agent is picked (the switch parks it); a hold stops it as talking starts", async () => {
+await test("triple press while speaking: paused at once, not stopped when the agent is picked (the switch parks it, 2026-11-19); a hold stops it as talking starts", async () => {
   const r = await tapRig(OLD, [{ sid: "op", name: "Operator" }, { sid: "b", name: "B" }]);
   r.speech = "playing";
   r.press(0, 1);
@@ -720,9 +721,10 @@ await test("triple press while speaking: paused at once, not stopped when the ag
   assert.deepEqual(r.speechCalls(), ["pause", "stop"]);
   assert.ok(r.calls.some((x) => x[0] === "end"), "the hold is sent");
 });
-// A double press while an agent is speaking goes to the next message, and paused counts as not
-// speaking (a double press while paused once did nothing: it ran msgNext, which had no message
-// after the newest reply the user had paused, and a paused reply is not resumed).
+// Casey, 2026-11-26: [the owner's words, omitted],
+// and that afternoon: "Paused should count as not speaking" (a double press while paused did
+// nothing: it ran msgNext, which had no message after the newest reply he had paused, and a
+// paused reply is not resumed, so nothing happened at all).
 await test("talkPressAction: a double press while a reply plays is the next message, whatever is set; paused or the setting off: as set", () => {
   assert.equal(talkPressAction(null, 2, "playing"), "msgNext");
   assert.equal(talkPressAction(null, 2, "paused"), "pin1", "paused counts as not speaking: the double press as set (default pinned agent 1)");
@@ -740,7 +742,7 @@ await test("talkPressAction: a double press while a reply plays is the next mess
   const his = { 2: "swap", 3: "pin1", 4: "pin2", 5: "pin3", 6: "pin4", 7: "pin5", 8: "pin6", 9: "pin7", 10: "pin8" };
   for (const speech of ["playing", "paused", "none"]) for (let n = 3; n <= 10; n++) assert.equal(talkPressAction(his, n, speech), `pin${n - 2}`, `his map, ${n} presses (${speech})`);
 });
-await test("a full custom map: double swap, triple pinned agent 1 ... 10 presses pinned agent 8; kept exactly", () => {
+await test("his personal map: double swap, triple pinned agent 1 ... 10 presses pinned agent 8; kept exactly", () => {
   const his = { 2: "swap", 3: "pin1", 4: "pin2", 5: "pin3", 6: "pin4", 7: "pin5", 8: "pin6", 9: "pin7", 10: "pin8" };
   const m = normalizeMap({ target: "screen", gapMs: 450, pv: 2, devices: { d1: { name: "PTT-1", buttons: { b1: { press: null, hold: "talk", presses: his } } } } });
   assert.deepEqual(m.devices.d1.buttons.b1.presses, his, "every count kept (none equals its default)");
@@ -763,22 +765,22 @@ for (const [label, status, app] of [["page counts", OLD, false], ["app counts (g
   const SWAP_MAP = { target: "screen", gapMs: 450, pv: 2, devices: { d1: { name: "", buttons: { ptt: { press: null, hold: "talk", presses: { 2: "swap", 3: "pin1", 4: "pin2" } }, ch_up: { press: "playPrev", hold: null }, ch_down: { press: "playNext", hold: null } } } } };
   const dbl = (r) => (r.press(0, 1), r.press(391, 1), end(r, 2), r.c.until(2000));
   const acts = (r) => r.calls.filter((x) => ["pause", "resume", "stop", "msgNext", "select", "swap"].includes(x[0])).map((x) => x[0]);
-  await test(`double press while a reply plays (${label}): the next message plays; paused at the first down, never stopped, no agent picked`, async () => {
-    const r = await tapRig(status);
+  await test(`double press while a reply plays, switch on (${label}): the next message plays; paused at the first down, never stopped, no agent picked`, async () => {
+    const r = await tapRig(status, undefined, { nextOn: true });
     r.speech = "playing";
     dbl(r);
     assert.deepEqual(acts(r), ["pause", "msgNext"]);
     assert.equal(r.speech, "playing", "the next message is playing, not left paused");
     assert.ok(r.calls.some((x) => x[1] === "button-presses" && x[2].action === "msgNext" && x[2].speaking));
   });
-  await test(`double press while a reply plays, set to swap (${label}): the next message all the same`, async () => {
-    const r = await tapRig(status, undefined, { map: SWAP_MAP });
+  await test(`double press while a reply plays, set to swap, switch on (${label}): the next message all the same`, async () => {
+    const r = await tapRig(status, undefined, { map: SWAP_MAP, nextOn: true });
     r.speech = "playing";
     dbl(r);
     assert.deepEqual(acts(r), ["pause", "msgNext"]);
   });
   await test(`double press while paused, no next message (${label}): pinned agent 1, not a no-op (the reported bug)`, async () => {
-    const r = await tapRig(status, undefined, { next: "" }); // the paused reply is the newest: msgNext would find nothing
+    const r = await tapRig(status, undefined, { next: "" }); // the reply he paused is the newest: msgNext would find nothing
     r.speech = "paused";
     dbl(r);
     assert.deepEqual(acts(r), ["select"], "pinned agent 1 picked; no msgNext, no resume of his pause");
@@ -793,8 +795,8 @@ for (const [label, status, app] of [["page counts", OLD, false], ["app counts (g
     assert.ok(r.calls.some((x) => x[0] === "select" && x[1].sid === "op"), "swapped to the agent before this one (A -> Operator)");
     assert.ok(r.calls.some((x) => x[1] === "button-presses" && x[2].action === "swap"));
   });
-  await test(`double press while a reply plays, no next message (${label}): msgNext's own answer, the reply goes on where it was`, async () => {
-    const r = await tapRig(status, undefined, { next: "" });
+  await test(`double press while a reply plays, no next message, switch on (${label}): msgNext's own answer, the reply goes on where it was`, async () => {
+    const r = await tapRig(status, undefined, { next: "", nextOn: true });
     r.speech = "playing";
     dbl(r);
     assert.deepEqual(acts(r), ["pause", "msgNext", "resume"]);
@@ -804,6 +806,16 @@ for (const [label, status, app] of [["page counts", OLD, false], ["app counts (g
     dbl(r);
     assert.ok(r.calls.some((x) => x[0] === "select" && x[1].sid === "op"));
     assert.ok(!r.calls.some((x) => x[0] === "msgNext"));
+  });
+  // Casey, Dec 3: [the owner's words, omitted]
+  // . Off by default since 2026-12-06 (B-053).
+  await test(`by default, nothing set (${label}): a double press while a reply plays does what it is set to`, async () => {
+    const r = await tapRig(status, [{ sid: "op", name: "Operator" }, { sid: "b", name: "B" }]);
+    r.speech = "playing";
+    dbl(r);
+    assert.ok(r.calls.some((x) => x[0] === "select" && x[1].sid === "op"), "pinned agent 1, not the next message");
+    assert.ok(!r.calls.some((x) => x[0] === "msgNext"));
+    assert.ok(r.calls.some((x) => x[1] === "button-presses" && x[2].action === "pin1" && x[2].nextSwitch === false), "logged with the switch off");
   });
   await test(`the setting off (${label}): a double press while a reply plays does what it is set to`, async () => {
     const r = await tapRig(status, [{ sid: "op", name: "Operator" }, { sid: "b", name: "B" }], { nextOn: false });
@@ -831,8 +843,8 @@ await test("double press next: the app learns the setting with the map; a change
   r.bm.nextChanged();
   assert.equal(r.P.sent.at(-1).doublePressNext, false, "the app's copy follows a change through the bridge");
 });
-await test("mic button: two taps while a reply plays are the next message too (the talk button's counts); paused or nothing speaking: pinned agent 1", async () => {
-  const r = await tapRig({ multipress: { gapMs: 450, grammar: 2, plan: 1 } });
+await test("mic button, switch on: two taps while a reply plays are the next message too (the talk button's counts); paused or nothing speaking: pinned agent 1", async () => {
+  const r = await tapRig({ multipress: { gapMs: 450, grammar: 2, plan: 1 } }, undefined, { nextOn: true });
   r.speech = "paused"; // the first tap paused it (app.js micTap)
   r.bm.micPresses(2, "playing");
   assert.deepEqual(r.calls.filter((x) => ["select", "msgNext", "stop"].includes(x[0])).map((x) => x[0]), ["msgNext"]);
@@ -843,6 +855,14 @@ await test("mic button: two taps while a reply plays are the next message too (t
   r.bm.micPresses(2, "none");
   assert.ok(r.calls.some((x) => x[0] === "select" && x[1].sid === "op"));
   assert.ok(!r.calls.some((x) => x[0] === "msgNext"));
+});
+await test("mic button, by default: two taps while a reply plays do what the double press is set to (2026-12-06)", async () => {
+  const r = await tapRig({ multipress: { gapMs: 450, grammar: 2, plan: 1 } });
+  r.speech = "paused";
+  r.bm.micPresses(2, "playing");
+  assert.ok(r.calls.some((x) => x[0] === "select" && x[1].sid === "op"), "pinned agent 1");
+  assert.ok(!r.calls.some((x) => x[0] === "msgNext"));
+  assert.equal(r.P.sent.at(-1)?.doublePressNext, false, "the iPhone app is told off too");
 });
 await test("new shell (grammar 2): the app's run end decides the tap; a hold stops; the page pauses at the down", async () => {
   const r = await tapRig({ multipress: { gapMs: 450, grammar: 2 } });
@@ -862,9 +882,9 @@ await test("new shell (grammar 2): the app's run end decides the tap; a hold sto
   assert.deepEqual(r.sounds.heard.at(-1), ["nothing", "single press"], "nothing speaking: the thud");
 });
 
-// If nothing is said during the hold, the reply goes on: with the page's talkOver, a hold over a
-// playing reply pauses it for the talk instead of stopping it (the talk's outcome decides,
-// talkpause.js); one the user had paused before the press still stops.
+// 2026-11-18 (Casey: [the owner's words, omitted]): with the page's
+// talkOver, a hold over a playing reply pauses it for the talk instead of stopping it (the talk's
+// outcome decides, talkpause.js); one he had paused before the press still stops.
 for (const [label, status] of [["page counts", OLD], ["app counts (grammar 2)", { multipress: { gapMs: 450, grammar: 2 } }]]) {
   await test(`talkOver (${label}): a hold over a playing reply hands it to the talk, never Stop; paused before: talkOver("paused")`, async () => {
     const r = await tapRig(status);
@@ -876,7 +896,7 @@ for (const [label, status] of [["page counts", OLD], ["app counts (grammar 2)", 
     assert.deepEqual(r.speechCalls(), ["pause"], "paused at the down, never stopped");
     assert.deepEqual(over, ["playing"], "the hold handed the playing reply to the talk");
     r.calls.length = 0;
-    r.speech = "paused"; // paused by the user (a single tap earlier)
+    r.speech = "paused"; // he paused it himself (a single tap earlier)
     r.press(5000, 2000);
     r.c.until(8000);
     assert.deepEqual(r.speechCalls(), [], "nothing paused or stopped by the run itself");
@@ -887,7 +907,7 @@ for (const [label, status] of [["page counts", OLD], ["app counts (grammar 2)", 
 // --- after a talk's release: the hold-back window (holdback.js), the one finger gestures ---
 const HIS_SIDES = { target: "screen", gapMs: 450, pv: 2, devices: { d1: { name: "PTT-M", buttons: { ptt: { press: null, hold: "talk", presses: { 2: "swap" } }, ch_up: { press: "prev", hold: null }, ch_down: { press: "next", hold: null } } } } };
 async function afterRig(status = OLD, { windowMs = 500, actions = {}, map = null } = {}) {
-  localStorage._ = map ? { "fleetvoice.buttonMap": JSON.stringify(map), "fleetvoice.buttonDefaultsV": "3" } : SIDE_UNDO(); // Left cancels, Right sends silently (a user's choice; the defaults go back and forward)
+  localStorage._ = map ? { "fleetvoice.buttonMap": JSON.stringify(map), "fleetvoice.buttonDefaultsV": "3" } : SIDE_UNDO(); // Left cancels, Right sends silently (his choice; the defaults go back and forward)
   const P = fakePlugin({ supported: true, devices: [{ id: "d1", buttons: SMART }], ...status });
   P.setPins = async () => {};
   const calls = [];
@@ -999,9 +1019,9 @@ await test("a new hold inside the window (a slipped finger): the same message go
   await r.flush(6500);
   assert.deepEqual(r.verdicts, [[1, "join"], [2, "send"]], "one message goes");
 });
-await test("logged case A (BTECH b1): a 51 ms release after a 19 s hold, held 1.7 s more: one message", async () => {
+await test("his 7:17 PM log (2026-11-22, BTECH b1): a 51 ms release after a 19 s hold, held 1.7 s more: one message", async () => {
   const r = await afterRig();
-  // 29.107 s down; 48.263 s up (lag 44 ms); 48.314 s down; 50.015 s up.
+  // 19:17:29.107 down; 19:17:48.263 up (lag 44 ms); 19:17:48.314 down; 19:17:50.015 up.
   r.ev("ptt", "down", 29107);
   r.ev("ptt", "up", 48263);
   r.ev("ptt", "down", 48314);
@@ -1013,7 +1033,7 @@ await test("logged case A (BTECH b1): a 51 ms release after a 19 s hold, held 1.
   assert.equal(r.calls.filter((x) => x[0] === "end").length, 2, "two releases, one message: the first carried into the second");
   assert.ok(!r.calls.some((x) => x[0] === "select" || x[0] === "drop"), "no agent, nothing dropped");
 });
-await test("logged case B: a 223 ms release after a 5.3 s hold, held 0.94 s talking: one message", async () => {
+await test("his 4:35 PM log: a 223 ms release after a 5.3 s hold, held 0.94 s talking: one message", async () => {
   const r = await afterRig();
   r.ev("ptt", "down", 22529);
   r.ev("ptt", "up", 27794);
@@ -1022,7 +1042,7 @@ await test("logged case B: a 223 ms release after a 5.3 s hold, held 0.94 s talk
   await r.flush(29460);
   assert.deepEqual(r.verdicts, [[1, "join"], [2, "send"]]);
 });
-await test("logged case C: a 503 ms press 0.5 s after a release (no speech): still a tap, sent silently", async () => {
+await test("his 5:29 PM log: a 503 ms press 0.5 s after a release (no speech): still a tap, sent silently", async () => {
   const r = await afterRig();
   r.ev("ptt", "down", 54050);
   r.ev("ptt", "up", 64980);
@@ -1031,7 +1051,7 @@ await test("logged case C: a 503 ms press 0.5 s after a release (no speech): sti
   await r.flush(65976 + 450);
   assert.deepEqual(r.verdicts, [[1, "quiet"]]);
 });
-await test("the app counts (grammar 2, as on the phone): case A's slip joins; one tap still sends silently; two cancel", async () => {
+await test("the app counts (grammar 2, as on his phone): the 7:17 PM slip joins; one tap still sends silently; two cancel", async () => {
   const G2 = { multipress: { gapMs: 450, grammar: 2, plan: 1 } };
   const r = await afterRig(G2);
   r.ev("ptt", "down", 29107);
@@ -1090,11 +1110,11 @@ await test("Left and Right inside the window (the shared code): Left cancels at 
   await r.flush(9000);
   assert.deepEqual(r.verdicts, [[1, "cancel"], [2, "quiet"]]);
 });
-await test("logged case D: holding talk, Left down comes with talk up (one button at a time): Left sends it silently, once", async () => {
+await test("his 1:05 PM log: holding talk, Left down comes with talk up (one button at a time): Left sends it silently, once", async () => {
   const r = await afterRig();
-  // 14.190 s talk down; 16.920 s Left down and talk up in one delivery (the page gets the
-  // up 40 ms after Left's down); 17.309 s Left up. Left while holding talk: send silently
-  // (decision 10), whatever Left is set to (here Cancel).
+  // 13:05:14.190 talk down; 13:05:16.920 Left down and talk up in one delivery (the page gets the
+  // up 40 ms after Left's down); 13:05:17.309 Left up. Left while holding talk: send silently
+  // (decision 10, 2026-11-19), whatever Left is set to (here Cancel).
   r.ev("ptt", "down", 14190);
   r.ev("ch_up", "down", 16920);
   r.ev("ptt", "up", 16920);
@@ -1102,8 +1122,8 @@ await test("logged case D: holding talk, Left down comes with talk up (one butto
   await r.flush(20000);
   assert.ok(r.calls.some((x) => x[0] === "quiet-live"), "Left sent the live talk silently");
   assert.ok(!r.calls.some((x) => x[0] === "end" || x[0] === "cancel-live"), "no second send, nothing else");
-  // 31.739 s talk down; 50.850 s Left down, talk up, 50.851 s Left up; then the
-  // device reports talk down again (still held): no new talk.
+  // 13:05:31.739 talk down; 13:05:50.850 Left down, talk up, 13:05:50.851 Left up; then the
+  // device reports talk down again (he still holds it): no new talk.
   r.calls.length = 0;
   r.ev("ptt", "down", 31739);
   r.ev("ch_up", "down", 50850);
@@ -1123,7 +1143,7 @@ await test("decision 10, Right while holding talk cancels it; both orders of arr
   r.ev("ch_down", "down", 3000);
   r.ev("ptt", "up", 3040);
   r.ev("ch_down", "up", 3300);
-  r.ev("ptt", "down", 3301); // talk still held: the device says so again
+  r.ev("ptt", "down", 3301); // he still holds talk: the device says so again
   r.ev("ptt", "up", 4000);
   await r.flush(6000);
   assert.deepEqual(r.calls.filter((x) => ["begin", "quiet-live", "cancel-live", "end", "drop", "cancel-held", "quiet-held"].includes(x[0])).map((x) => x[0]), ["begin", "cancel-live"], "cancelled once, no second release");
@@ -1175,14 +1195,14 @@ await test("the defaults move: his paired Pryme with the old Left = Cancel, Righ
   assert.ok(saved >= 1, "and the bridge's (agents see it)");
   assert.equal(localStorage._["fleetvoice.buttonDefaultsV"], "3");
   assert.equal(bm.map.devices.d1.buttons.ch_up.hold, "speedDown", "and the hold step ran after it");
-  // The user sets Cancel back: not moved again.
+  // He sets Cancel back himself: not moved again.
   localStorage._["fleetvoice.buttonMap"] = JSON.stringify(old);
   const bm2 = mountButtonMap({ activeId: () => "a", sessions: () => sessions, settingsCard: () => null, actions: {} }, P);
   await bm2.refresh();
   assert.equal(bm2.map.devices.d1.buttons.ch_up.press, "cancel");
 });
 
-// --- press counts: a double press swaps to the previous agent; each count settable ---
+// --- press counts (Casey, 2026-11-19): a double press swaps to the previous agent; each count settable ---
 await test("default press counts (version 2): double = pinned agent 1, triple = pinned agent 2, then 3 ... 9", () => {
   assert.equal(defaultPress(2), "pin1");
   assert.equal(pressFor(undefined, 2), "pin1");
@@ -1201,21 +1221,22 @@ await test("manual assignment: a count set, Nothing, one agent, back to the defa
   assert.deepEqual(m.devices.d1.buttons.ptt, { press: null, hold: "talk", presses: { 2: "swap" } });
   m = assignPress(m, "d1", "ptt", 3, "stop");
   m = assignPress(m, "d1", "ptt", 4, null);
-  m = assignPress(m, "d1", "ptt", 5, "agent:trail-123");
-  assert.deepEqual(m.devices.d1.buttons.ptt.presses, { 2: "swap", 3: "stop", 4: null, 5: "agent:trail-123" });
+  m = assignPress(m, "d1", "ptt", 5, "agent:flow-123");
+  assert.deepEqual(m.devices.d1.buttons.ptt.presses, { 2: "swap", 3: "stop", 4: null, 5: "agent:flow-123" });
   assert.equal(pressFor(m.devices.d1.buttons.ptt.presses, 4), null, "Nothing");
   m = assignPress(m, "d1", "ptt", 2, "pin1");
   assert.ok(!("2" in m.devices.d1.buttons.ptt.presses), "the default again: not stored");
   m = assignPress(m, "d1", "ptt", 3, "talk"); // a hold only action: refused
   m = assignPress(m, "d1", "ptt", 3, "agent:bad id");
   assert.equal(m.devices.d1.buttons.ptt.presses["3"], "stop");
-  assert.deepEqual(cleanPresses({ 1: "stop", 11: "stop", 2: "fly", 3: "pin2", 6: "repeat" }), { 6: "repeat" }, "count 1 and 11, unknown, and a default: dropped");
+  assert.deepEqual(cleanPresses({ 1: "stop", 11: "stop", 2: "fly", 3: "pin2", 6: "repeat" }), { 1: "stop", 6: "repeat" }, "11, unknown, and a default: dropped; 1 is the single press since B-022 (Dec 6)");
+  assert.deepEqual(cleanPresses({ 1: "stop", 6: "repeat" }, "side"), { 6: "repeat" }, "a side key has no count 1");
   assert.deepEqual(normalizeMap(JSON.parse(JSON.stringify(m))), m, "the stored map round trips");
 });
 const plEnv = (over = {}) => ({
-  pins: [{ sid: "p1", name: "Operator" }, { sid: "p2", name: "AtlasBot" }, { sid: "p3", name: "WriterBot" }],
-  current: "trail",
-  recent: [{ sid: "trail", name: "TrailBot" }, { sid: "od", name: "Dev Bot" }],
+  pins: [{ sid: "p1", name: "Operator" }, { sid: "p2", name: "FitBot" }, { sid: "p3", name: "SproutBot" }],
+  current: "flow",
+  recent: [{ sid: "flow", name: "TideOS" }, { sid: "od", name: "Operator Lab" }],
   isHere: (sid) => sid !== "gone",
   info: (sid) => (sid === "gone" ? null : { sid, name: sid.toUpperCase(), voice: "", speed: 1 }),
   roleAgent: (r) => (r === "operator" ? { sid: "p1", name: "Operator" } : null),
@@ -1231,17 +1252,17 @@ await test("resolvePick: swap, a pinned agent, next, one agent, the operator; no
   assert.equal(resolvePick("agent:gone", plEnv()), null);
   assert.equal(resolvePick("operator", plEnv()).sid, "p1");
   assert.equal(resolvePick("lastSpoke", plEnv()), null);
-  assert.equal(resolvePick("swap", plEnv({ recent: [{ sid: "trail" }] })), null, "no previous agent");
-  assert.equal(resolvePick("swap", plEnv({ recent: [{ sid: "trail" }, { sid: "gone", name: "Old" }] })), null, "gone");
-  assert.equal(refusalWords("swap", plEnv({ recent: [{ sid: "trail" }] })), "No previous agent.");
-  assert.equal(refusalWords("swap", plEnv({ recent: [{ sid: "trail" }, { sid: "gone", name: "Old" }] })), "Old is not here now.");
+  assert.equal(resolvePick("swap", plEnv({ recent: [{ sid: "flow" }] })), null, "no previous agent");
+  assert.equal(resolvePick("swap", plEnv({ recent: [{ sid: "flow" }, { sid: "gone", name: "Old" }] })), null, "gone");
+  assert.equal(refusalWords("swap", plEnv({ recent: [{ sid: "flow" }] })), "No previous agent.");
+  assert.equal(refusalWords("swap", plEnv({ recent: [{ sid: "flow" }, { sid: "gone", name: "Old" }] })), "Old is not here now.");
   assert.equal(refusalWords("pin4", plEnv()), "No pinned agent 4.");
 });
 await test("pressPlan (the installed app's list): the pins by default, a swap where set; a count that picks nobody holds the current agent", () => {
   assert.deepEqual(pressPlan(null, plEnv()).map((p) => p.sid), ["p1", "p2", "p3"]);
   assert.deepEqual(pressPlan({ 2: "swap" }, plEnv()).map((p) => p.sid), ["od", "p2", "p3"], "double set to swap: the previous agent");
-  assert.deepEqual(pressPlan({ 2: "swap" }, plEnv({ recent: [] })).map((p) => p.sid), ["trail", "p2", "p3"], "no previous agent yet: triple still picks pinned agent 2");
-  assert.deepEqual(pressPlan({ 2: "pin1", 3: "stop" }, plEnv()).map((p) => p.sid), ["p1", "trail", "p3"]);
+  assert.deepEqual(pressPlan({ 2: "swap" }, plEnv({ recent: [] })).map((p) => p.sid), ["flow", "p2", "p3"], "no previous agent yet: triple still picks pinned agent 2");
+  assert.deepEqual(pressPlan({ 2: "pin1", 3: "stop" }, plEnv()).map((p) => p.sid), ["p1", "flow", "p3"]);
   assert.deepEqual(pressPlan({ 3: null, 4: null }, plEnv()).map((p) => p.sid), ["p1"], "trailing counts that pick nobody: left out");
   assert.deepEqual(pressPlan(null, plEnv({ pins: [], recent: [] })), []);
 });
@@ -1302,7 +1323,7 @@ await test("a press-plan app (next build) gets the real pins, the recent agents 
   assert.deepEqual(last.agents.map((p) => p.sid), ["c"]);
 });
 
-// The mic button's single tap is the Bluetooth single press: one decision
+// The mic button's single tap is the Bluetooth single press (2026-11-19): one decision
 // (singlePressAct) and the same handlers, so the two inputs cannot drift.
 await test("single press rule: playing pauses, paused resumes, otherwise nothing", () => {
   assert.equal(singlePressAct("playing"), "pause");
@@ -1332,7 +1353,7 @@ await test("the mic tap uses the button's rule and the button's own handlers", (
   assert.doesNotMatch(action, /voiceOff\(|leaveHandsFree\(/, "a tap never turns the mic off or leaves hands-free");
 });
 
-// Press count defaults, version 2: a fresh install gets double = pinned
+// Press count defaults, version 2 (2026-11-19 evening): a fresh install gets double = pinned
 // agent 1; a map saved before keeps its double press as it was (swap), written out.
 await test("press defaults: a map saved before the change keeps swap; a fresh install gets the new defaults", () => {
   const old = { target: "screen", gapMs: 450, devices: { d1: { name: "PTT-Z", buttons: { ptt: { press: null, hold: "talk" }, ch_up: { press: "prev", hold: null } } } } };
@@ -1351,7 +1372,7 @@ await test("press defaults: a map saved before the change keeps swap; a fresh in
   r = pressDefaultsMap(r.map);
   assert.ok(!r.migrated, "once only (pv)");
   assert.deepEqual(r.map.devices.d1.buttons.ptt.presses, { 2: "swap" });
-  const later = assignPress(r.map, "d1", "ptt", 2, "pin1"); // the new default picked later: not stored
+  const later = assignPress(r.map, "d1", "ptt", 2, "pin1"); // he picks the new default later: not stored
   assert.equal(pressFor(pressDefaultsMap(later).map.devices.d1.buttons.ptt.presses, 2), "pin1", "never migrated again");
   r = pressDefaultsMap(null);
   assert.ok(!r.migrated);
@@ -1392,14 +1413,100 @@ await test("press defaults: a stored map from before is migrated at load, saved,
   assert.equal(JSON.parse(localStorage._["fleetvoice.buttonMap"]).devices.d1.buttons.ptt.presses["2"], "swap");
 });
 
-// The mic button's taps share the talk key's press counts (decision 2): one map, two inputs.
+// Casey, Dec 5, 11:15 PM: [the owner's words, omitted]
+//
+// 
+// Dec 10, about 9:30 AM: [the owner's words, omitted]
+// The triple press leaves the round (was its back).
+await test("Lightning round on: a double press is its skip, a triple press leaves it, whatever is set; off: as set", () => {
+  assert.equal(talkPressAction({ 2: "swap", 3: "stop" }, 2, "none", { rapid: true }), "rapidNext");
+  assert.equal(talkPressAction({ 2: "operator", 3: "swap" }, 2, "none", { rapid: true }), "rapidNext", "his own map (2 operator): the round's next, never the operator");
+  assert.equal(talkPressAction({ 2: "swap", 3: "stop" }, 2, "playing", { rapid: true }), "rapidNext", "also while a reply plays (not the next message)");
+  assert.equal(talkPressAction({ 2: "swap", 3: "stop" }, 3, "paused", { rapid: true }), "rapidExit");
+  assert.equal(talkPressAction({ 2: "operator", 3: "swap" }, 3, "none", { rapid: true }), "rapidExit", "his own map (3 swap): leaves the round");
+  assert.equal(talkPressAction({ 2: "operator", 3: "rapidFire" }, 3, "none", { rapid: false }), "rapidFire", "off, set to Lightning round: the triple press enters it");
+  assert.equal(talkPressAction({ 2: "operator", 3: "swap" }, 3, "none", { rapid: false }), "swap", "off: his triple press as set");
+  assert.equal(talkPressAction(null, 4, "none", { rapid: true }), "pin3", "four presses: as set");
+  assert.equal(talkPressAction({ 2: "swap", 3: "stop" }, 2, "none", { rapid: false }), "swap", "off: his double press");
+  assert.equal(talkPressAction({ 2: "swap", 3: "stop" }, 3, "none"), "stop", "off: his triple press");
+  assert.equal(talkPressAction(null, 2, "playing"), "msgNext", "off: the next message while a reply plays, as before");
+});
+await test("Lightning round presses through the map: the button and the mic taps; nobody to go to: the nothing sound", async () => {
+  const stub = { status: async () => ({ supported: false, devices: [] }), addListener: () => {} };
+  localStorage._ = { "fleetvoice.buttonMap": JSON.stringify({ target: "screen", gapMs: 500, devices: { d1: { name: "", buttons: { ptt: { press: null, hold: "talk", presses: { 2: "swap", 3: "stop" } } } } } }) };
+  let on = true;
+  let waiting = true;
+  const calls = [];
+  const base = mpCtx(calls, [{ sid: "op", name: "Operator" }]);
+  const ctx = { ...base, rapidOn: () => on, sounds: { nothing: (why) => calls.push(["nothing", why]) },
+    actions: { ...base.actions, stop: () => calls.push(["stop"]), resumeSpeech: () => calls.push(["resume"]),
+      rapidNext: () => (calls.push(["rapidNext"]), waiting), rapidExit: (o) => (calls.push(["rapidExit", o]), on) } };
+  const bm = mountButtonMap(ctx, stub, { now: () => 1000, timer: () => {} });
+  await bm.refresh();
+  bm.micPresses(2, "none");
+  bm.micPresses(3, "playing");
+  assert.deepEqual(calls, [["rapidNext"], ["rapidExit", { speech: "playing" }]], "skip, then leave (the paused reply is the exit's to resume); no swap, no stop");
+  calls.length = 0;
+  waiting = false;
+  bm.micPresses(2, "playing");
+  assert.deepEqual(calls, [["rapidNext"], ["resume"], ["nothing", "lightning round: nobody else waiting"]], "nobody else: the reply goes on, the nothing sound");
+  calls.length = 0;
+  on = false;
+  bm.micPresses(3, "none");
+  bm.micPresses(2, "none");
+  await new Promise((r) => setTimeout(r, 0));
+  assert.ok(calls.some((x) => x[0] === "stop"), "off: his triple press (Stop speaking)");
+  assert.ok(calls.some((x) => x[0] === "select"), "off: his double press (swap)");
+  assert.ok(!calls.some((x) => x[0] === "rapidNext" || x[0] === "rapidExit"));
+});
+await test("Lightning round's triple press with the round already off elsewhere: the reply goes on, the nothing sound", async () => {
+  const stub = { status: async () => ({ supported: false, devices: [] }), addListener: () => {} };
+  localStorage._ = { "fleetvoice.buttonMap": JSON.stringify({ target: "screen", gapMs: 500, devices: { d1: { name: "", buttons: { ptt: { press: null, hold: "talk", presses: { 2: "operator", 3: "swap" } } } } } }) };
+  const calls = [];
+  const base = mpCtx(calls, [{ sid: "op", name: "Operator" }]);
+  const ctx = { ...base, rapidOn: () => true, sounds: { nothing: (why) => calls.push(["nothing", why]) },
+    actions: { ...base.actions, resumeSpeech: () => calls.push(["resume"]), rapidExit: () => (calls.push(["rapidExit"]), false) } };
+  const bm = mountButtonMap(ctx, stub, { now: () => 1000, timer: () => {} });
+  await bm.refresh();
+  bm.micPresses(3, "playing");
+  assert.deepEqual(calls, [["rapidExit"], ["resume"], ["nothing", "lightning round: already off"]]);
+});
+// H-046 (Dec 8): his next at the round's end answers with the round's end sound (actions.roundEnd
+// true), never the thud as well; off or muted (roundEnd false): the thud as before. Back is unchanged.
+await test("Lightning round's end: next with nobody to go to plays the end sound, not the thud", async () => {
+  const stub = { status: async () => ({ supported: false, devices: [] }), addListener: () => {} };
+  localStorage._ = { "fleetvoice.buttonMap": JSON.stringify({ target: "screen", gapMs: 500, devices: { d1: { name: "", buttons: { ptt: { press: null, hold: "talk", presses: { 2: "swap", 3: "stop" } } } } } }) };
+  let handled = true;
+  const calls = [];
+  const base = mpCtx(calls, [{ sid: "op", name: "Operator" }]);
+  const ctx = { ...base, rapidOn: () => true, sounds: { nothing: (why) => calls.push(["nothing", why]) },
+    actions: { ...base.actions, stop: () => calls.push(["stop"]), resumeSpeech: () => calls.push(["resume"]),
+      rapidNext: () => (calls.push(["rapidNext"]), false), rapidExit: () => (calls.push(["rapidExit"]), true),
+      roundEnd: (how) => (calls.push(["roundEnd", how]), handled) } };
+  const bm = mountButtonMap(ctx, stub, { now: () => 1000, timer: () => {} });
+  await bm.refresh();
+  bm.micPresses(2, "playing");
+  assert.deepEqual(calls, [["rapidNext"], ["resume"], ["roundEnd", "button-presses"]], "the reply goes on, the end sound, no thud");
+  calls.length = 0;
+  bm.micPresses(2, "none");
+  assert.deepEqual(calls, [["rapidNext"], ["roundEnd", "button-presses"]], "every press");
+  calls.length = 0;
+  handled = false;
+  bm.micPresses(2, "none");
+  assert.deepEqual(calls, [["rapidNext"], ["roundEnd", "button-presses"], ["nothing", "lightning round: nobody else waiting"]], "off or muted: the thud as before");
+  calls.length = 0;
+  handled = true;
+  bm.micPresses(3, "none");
+  assert.deepEqual(calls, [["rapidExit"]], "the triple press at the end: leaves the round, no end sound, no thud (its own sound is the round's, app.js rapidSet)");
+});
+// The mic button's taps share the talk key's press counts (decision 2, 2026-11-19): one map, two inputs.
 await test("mic taps: the talk button's counts, through runPress, also without the ButtonLink plugin", async () => {
   const stub = { status: async () => ({ supported: false, devices: [] }), addListener: () => {} };
   const ctxOf = (calls, agents) => {
     const base = mpCtx(calls, agents);
     return { ...base, recent: () => [{ sid: "a", name: "A" }, { sid: "op", name: "Operator" }], actions: { ...base.actions, stop: () => calls.push(["stop"]), refuse: (w, o) => calls.push(["refuse", w, o]), resumeSpeech: () => calls.push(["resume"]) } };
   };
-  // A user's map (saved before the change: double = swap) on a browser with no plugin.
+  // His map (saved before the change: double = swap) on a browser with no plugin.
   localStorage._ = { "fleetvoice.buttonMap": JSON.stringify({ target: "screen", gapMs: 500, devices: { d1: { name: "", buttons: { ptt: { press: null, hold: "talk", presses: { 3: "stop" } } } } } }) };
   let calls = [];
   let bm = mountButtonMap(ctxOf(calls, [{ sid: "op", name: "Operator" }, { sid: "c", name: "Cee" }]), stub, { now: () => 1000, timer: () => {} });
@@ -1422,7 +1529,7 @@ await test("mic taps: the talk button's counts, through runPress, also without t
   bm.micPresses(5, "playing");
   assert.ok(calls.some((x) => x[0] === "flash" || x[0] === "refuse") || calls.some((x) => x[0] === "resume"), "no pinned agent 4: nothing switched");
 });
-// --- side keys: holds step the speed, migration, the page runs their gestures ---
+// --- side keys (Casey, 2026-11-19): holds step the speed, migration, the page runs their gestures ---
 await test("side holds move once: Left = slower, Right = faster where he never set a hold; his holds and presses stay", () => {
   const map = { target: "screen", gapMs: 450, devices: { d1: { name: "", buttons: { ptt: { press: null, hold: "talk" }, ch_up: { press: "playPrev", hold: null }, ch_down: { press: "stop", hold: "repeat" } } } } };
   const r = migrateSideHolds(map, [{ id: "d1", buttons: SMART }]);
@@ -1488,7 +1595,7 @@ await test("page: Left and Right speaking skip and step the speed; a hold steps 
   calls.length = 0;
   ev("ch_down", "down", 1000);
   run(1821);
-  assert.deepEqual(calls, [], "821 ms down (a tap on a ring button's grid): no step yet (side hold line 1 s)");
+  assert.deepEqual(calls, [], "821 ms down (a tap on his ring's grid): no step yet (side hold line 1 s)");
   run(2000);
   run(2800);
   ev("ch_down", "up", 2900);
@@ -1529,7 +1636,7 @@ await test("page: the grid (one Buttons line) shows Talk, Left and Right; a cell
   delete globalThis.document.createElement;
 });
 
-// Left and Right together (decision 4, from a device test): hands-free on or off; neither key's own
+// Left and Right together (decision 4, his 8:22 PM test): hands-free on or off; neither key's own
 // gesture, nor the first key's phantom up 40 ms later.
 await test("Left and Right together: hands-free toggles, neither key's action runs (the phantom up too)", async () => {
   const hf = [];
@@ -1567,14 +1674,14 @@ await test("a lone Left or Right still runs its own action; a quick one waits at
   r.ev("ch_down", "up", 2390); // a normal 390 ms press: at once
   assert.deepEqual(hf, ["prev", "next"]);
   r.ev("ch_up", "down", 4000);
-  r.ev("ch_down", "down", 4400); // 400 ms apart (a fourth try): two presses, no chord
+  r.ev("ch_down", "down", 4400); // 400 ms apart (his fourth try): two presses, no chord
   r.ev("ch_up", "up", 4790);
   r.ev("ch_down", "up", 4800);
   await r.flush(6000);
   assert.deepEqual(hf, ["prev", "next", "prev", "next"]);
 });
 
-// Decision 6: a single press with nothing speaking or paused plays the topmost reply on
+// Decision 6 (2026-11-19): a single press with nothing speaking or paused plays the topmost reply on
 // screen (app.js playTopVisible); none on screen: the thud.
 await test("single press, nothing speaking: the topmost reply on screen plays; none there: the thud", async () => {
   const r = await tapRig({ multipress: { gapMs: 450, grammar: 2 } });
@@ -1597,9 +1704,9 @@ await test("single press, nothing speaking: the topmost reply on screen plays; n
   assert.deepEqual(r.speechCalls().at(-1), "resume");
 });
 
-// An agent invoked with the Hey keyword, then a press to cancel: it only cancels and never
-// triggers a play. client.log: wake
-// (AtlasBot) -> b1 down/up (talk-begin, talk-cancel: dictation-cancel "cancel button") ->
+// Casey, 2026-11-22 4:40 PM: [the owner's words, omitted]
+// client.log 16:34:50: wake
+// (FitBot) -> b1 down/up (talk-begin, talk-cancel: dictation-cancel "cancel button") ->
 // button-multipress n 1 by app -> button-tap nothing -> play-top. A press that ends listening is
 // consumed by the cancel.
 await test("single press while listening (a Hey message): it cancels, and nothing plays or resumes", async () => {
@@ -1608,7 +1715,7 @@ await test("single press while listening (a Hey message): it cancels, and nothin
     const played = [];
     r.installPlayTop(() => (played.push("top"), true));
     r.speech = speech;
-    r.listening = true; // the "Hey AtlasBot" message is being taken
+    r.listening = true; // the "Hey FitBot" message is being taken
     r.press(1000, 220);
     r.listening = false; // the talk cancel ended it
     r.P.listeners.presses({ device: "d1", button: "ptt", n: 1 });
@@ -1686,7 +1793,62 @@ await test("the app gets the reply topmost on screen (top), for a single press a
   assert.ok(!("top" in P.sent.at(-1)), "none: not sent");
 });
 
-// Decision 8: a reply the app set aside away (a switch) reaches the page's chip.
+// Casey, 2026-12-03: [the owner's words, omitted]
+// The page's word is sent with no top too (topSid), so the app's own older reply never wins away.
+await test("topSid: the session the word is about goes with every push, with a top or without", async () => {
+  localStorage._ = {};
+  const P = fakePlugin({ supported: true, devices: [{ id: "d1", buttons: SMART }] });
+  P.setPins = async () => {};
+  let top = { sid: "a", turn_id: "t1", texts: ["One."] };
+  let sid = "a";
+  const ctx = { ...mpCtx([], []), topReply: () => top, topSid: () => sid };
+  const bm = mountButtonMap(ctx, P, { now: () => 1000, timer: () => {} });
+  await bm.refresh();
+  assert.equal(P.sent.at(-1).topSid, "a");
+  top = null;
+  bm.retarget();
+  assert.ok(!("top" in P.sent.at(-1)) && P.sent.at(-1).topSid === "a", "nothing newer than his message: no top, the session still named");
+  sid = null;
+  bm.retarget();
+  assert.ok(!("topSid" in P.sent.at(-1)), "no session: none");
+  const old = mountButtonMap({ ...mpCtx([], []), topReply: () => ({ sid: "b", turn_id: "t2", texts: ["Two."] }) }, P, { now: () => 1000, timer: () => {} });
+  await old.refresh();
+  assert.equal(P.sent.at(-1).topSid, "b", "a page context without topSid: the top's own session");
+});
+
+// Loop L-114 (2026-12-03): away from the app a single tap pauses another app's media; the switch
+// sits with the other button settings, on by default, shown only when the app can do it.
+await test("pause other media: the app learns the switch with the map; shown only when the app has it", async () => {
+  localStorage._ = {};
+  const P = fakePlugin({ supported: true, multipress: { grammar: 2, plan: 1 }, away: { top: true, pauseOthers: true }, devices: [{ id: "d1", name: "SMART", connected: true, confidence: "confirmed", buttons: SMART }] });
+  P.setPins = async () => {};
+  let on = true;
+  let html = "";
+  const listeners = {};
+  const sec = { id: "buttonsSection", addEventListener: (n, fn) => (listeners[n] = fn), set innerHTML(v) { html = v; }, get innerHTML() { return html; }, remove() {} };
+  const card = { querySelector: () => (card.sec ? sec : null), appendChild: () => (card.sec = true) };
+  globalThis.document.createElement = () => sec;
+  const bm = mountButtonMap({ activeId: () => "a", sessions: () => sessions, settingsCard: () => card, saved() {}, pinnedAgents: () => [], actions: {},
+    pauseOtherMedia: () => on, setPauseOtherMedia: (v) => (on = v) }, P);
+  await bm.refresh();
+  assert.equal(P.sent.at(-1).pauseOtherMedia, true, "on by default, sent with the map");
+  assert.match(html, /id="buttonsPauseOthers" checked/);
+  listeners.change({ target: { id: "buttonsPauseOthers", checked: false } });
+  assert.equal(on, false);
+  assert.equal(P.sent.at(-1).pauseOtherMedia, false, "the app's copy follows");
+  on = true;
+  bm.othersChanged();
+  assert.equal(P.sent.at(-1).pauseOtherMedia, true, "a change through the bridge follows too");
+  const P2 = fakePlugin({ supported: true, multipress: { grammar: 2, plan: 1 }, devices: [{ id: "d1", name: "SMART", connected: true, confidence: "confirmed", buttons: SMART }] });
+  P2.setPins = async () => {};
+  const bm2 = mountButtonMap({ activeId: () => "a", sessions: () => sessions, settingsCard: () => card, saved() {}, pinnedAgents: () => [], actions: {} }, P2);
+  await bm2.refresh();
+  assert.doesNotMatch(html, /buttonsPauseOthers/, "an older app: no switch");
+  assert.equal(P2.sent.at(-1).pauseOtherMedia, true, "no context setting: on");
+  delete globalThis.document.createElement;
+});
+
+// Decision 8 (2026-11-19): a reply the app set aside away (a switch) reaches the page's chip.
 await test("parked replies from the app: taken from status() and events, then the app is told to forget them", async () => {
   localStorage._ = {};
   const P = fakePlugin({ supported: true, devices: [{ id: "d1", buttons: SMART }], parked: [{ sid: "a", turn_id: "t1", index: 2, at: 1, by: "swap" }] });
@@ -1705,6 +1867,45 @@ await test("parked replies from the app: taken from status() and events, then th
   assert.equal(P.sent.at(-1).clearParked, true);
   P.listeners.unparked({ sid: "b", turn_id: "t2" });
   assert.deepEqual(gone.map((p) => p.sid), ["b"]);
+});
+
+// --- B-022 (Casey, Dec 5, 4:25 PM: [the owner's words, omitted]):
+// the talk button's single press is his to set; only press and hold stays fixed. ---
+await test("single press: stored as presses[\"1\"] on a talk button only; Nothing kept; default not stored", async () => {
+  const m0 = normalizeMap({ target: "screen", devices: { d1: { name: "", buttons: { ptt: { press: null, hold: "talk" }, ch_up: { press: "prev", hold: null } } } } });
+  let m = assignPress(m0, "d1", "ptt", 1, "swap");
+  assert.deepEqual(m.devices.d1.buttons.ptt.presses, { 1: "swap" });
+  m = assignPress(m, "d1", "ptt", 1, null);
+  assert.deepEqual(m.devices.d1.buttons.ptt.presses, { 1: null }, "Nothing is a choice, not the default");
+  m = assignPress(m, "d1", "ptt", 1, "default");
+  assert.ok(!m.devices.d1.buttons.ptt.presses, "back to the built-in rule");
+  m = assignPress(m0, "d1", "ch_up", 1, "stop");
+  assert.ok(!m.devices.d1.buttons.ch_up.presses, "a side key's single press is its press slot");
+  assert.deepEqual(cleanPresses({ 1: "msgNext", 2: "pin1" }), { 1: "msgNext" }, "2 = pin1 is the default; 1 kept");
+  assert.equal(cleanPresses({ 1: "talk" }), null, "a hold-only action cannot go on a press");
+  assert.ok(!("1" in explicitPresses({ 1: "swap" })), "the app's copy (counts 2 up) is unchanged until its own build");
+});
+await test("single press set: the button runs it (as a press count), the mic tap follows it; unset: pause or resume as before", async () => {
+  const map = { target: "screen", gapMs: 450, pv: PRESS_DEFAULTS_V, devices: { d1: { name: "", buttons: { ptt: { press: null, hold: "talk", presses: { 1: "stop" } } } } } };
+  const r = await tapRig(OLD, undefined, { map });
+  r.speech = "none";
+  r.press(0, 1);
+  r.c.until(2000);
+  assert.ok(r.calls.some((x) => x[1] === "button-tap" && x[2].act === "set" && x[2].action === "stop"), "logged as his own");
+  assert.ok(r.calls.some((x) => x[1] === "button-presses" && x[2].n === 1 && x[2].action === "stop"));
+  assert.ok(!r.sounds.heard.some((h) => h[0] === "nothing" && h[1] === "single press"), "not the built-in rule's thud");
+  assert.equal(r.bm.singleSet(), true, "the mic tap asks this and goes through micPresses(1)");
+  const r2 = await tapRig(OLD, undefined, { map: { ...map, devices: { d1: { name: "", buttons: { ptt: { press: null, hold: "talk", presses: { 1: null } } } } } } });
+  r2.speech = "playing";
+  r2.press(0, 1);
+  r2.c.until(2000);
+  assert.deepEqual(r2.speechCalls(), ["pause", "resume"], "Nothing set: the reply paused at the down goes on");
+  const r3 = await tapRig(OLD);
+  assert.equal(r3.bm.singleSet(), false);
+  r3.speech = "paused";
+  r3.press(0, 1);
+  r3.c.until(2000);
+  assert.deepEqual(r3.speechCalls(), ["resume"], "unset: the built-in rule");
 });
 
 if (failed) {

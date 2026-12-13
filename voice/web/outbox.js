@@ -1,4 +1,4 @@
-// outbox.js: what the user said must survive a dropped link or a reload. Each utterance
+// outbox.js: what the owner said must survive a dropped link or a reload. Each utterance
 // (its audio, then its transcript) is kept in IndexedDB until the bridge has it.
 // Keyed by utterance id; the bridge drops a repeat of the same id.
 
@@ -50,9 +50,9 @@ async function tx(mode, fn) {
   });
 }
 
-// A DELETE THAT NEVER LANDED: a message sent while the page was hidden behind the
+// A DELETE THAT NEVER LANDED (2026-11-11): a message sent while the page was hidden behind the
 // lock screen stayed in the store (the delete failed without a word), and 18 minutes later a
-// reload showed and "sent" it again as the owner's newest message. So: writes run one after another
+// reload showed and "sent" it again as his newest message. So: writes run one after another
 // (a put can never land after the delete that follows it), and a delete is first noted in
 // localStorage (synchronous, survives a reload). all() never returns a noted id and tries the
 // delete again, so what was sent is never replayed, whatever IndexedDB did.
@@ -79,7 +79,7 @@ function goneSet(id, on) {
   goneWrite(m);
 }
 
-// WORDS NEVER WAIT ON INDEXEDDB: iOS aborts IndexedDB writes of a page in the
+// WORDS NEVER WAIT ON INDEXEDDB (2026-11-12): iOS aborts IndexedDB writes of a page in the
 // background (client.log: outbox-error put "aborted", hidden, 12:39 and 13:28). A message
 // written then, with the recording it replaced deleted (the delete is noted synchronously), was
 // gone after a reload. So every record that carries words (a message, a transcript, the phone's

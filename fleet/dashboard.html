@@ -34,6 +34,7 @@
   .working { color: var(--working); } .idle { color: var(--idle); }
   .needs_attention, .blocked { color: var(--attn); } .starting { color: var(--working); }
   .done { color: var(--live); }
+  .hardblock { color: var(--dead); font-size: 12px; font-weight: 600; user-select: text; }
   .closed { color: var(--idle); font-style: italic; }
   .proj { color: var(--text); }
   .hint, .age, .sid { color: var(--dim); font-size: 12px; }
@@ -180,14 +181,15 @@ function setSort(mode) {
     b => b.classList.toggle("active", b.dataset.sort === mode));
   if (lastData) render(lastData);
 }
-const stateRank = s => ({needs_attention: 0, blocked: 0, idle: 1, done: 2, working: 3}[s.state] ?? 4);
+const stateRank = s => s.hard_block ? -1 : ({needs_attention: 0, blocked: 0, idle: 1, done: 2, working: 3}[s.state] ?? 4);
 const isWaiting = s => ["needs_attention", "blocked", "idle"].includes(s.state);
 
 // Minimal markdown: code blocks, inline code, bold/italic, links, headings,
 // bullets, paragraphs. Input is escaped first; good enough for transcripts.
 function md(src) {
   const blocks = [];
-  let s = esc(src).replace(/```(\w*)\n?([\s\S]*?)```/g, (_, lang, code) => {
+  // The whole info line goes ("```text copy" left " copy" at the top of the block).
+  let s = esc(src).replace(/```([^\n`]*)\n?([\s\S]*?)```/g, (_, lang, code) => {
     blocks.push(`<pre><code>${code.replace(/\n$/, "")}</code></pre>`);
     return `\x00${blocks.length - 1}\x00`;
   });
@@ -278,6 +280,12 @@ function inboxNote(ib) {
     title="${esc((ib.wake && ib.wake.why) || "")}">inbox ${ib.n} unread${w ? " · " + esc(w) : ""}</span>`;
 }
 
+// A hard block (blocked_on_owner): the agent's work is stopped until the owner acts.
+function hardBlockNote(hb) {
+  if (!hb || !hb.ask) return "";
+  return `<br><span class="hardblock">Blocked since ${esc(hb.since || "")}: ${esc(hb.ask)}${hb.what_unblocks ? " · unblocks when: " + esc(hb.what_unblocks) : ""}</span>`;
+}
+
 function sessionRow(s, machine, badge, p) {
   const working = s.state === "working";
   const ageCell = isWaiting(s)
@@ -286,12 +294,12 @@ function sessionRow(s, machine, badge, p) {
     : fmtAge(s.last_event_age_s);
   const badgeCell = badge ? `<td><span class="machine-badge">${esc(machine)}</span></td>` : "";
   const name = p
-    ? `<span class="dot" style="background:var(--${p.live ? "live" : "dead"})"></span> <span class="proj" style="font-weight:600">${esc(p.name)}</span> <span class="hint">· ${esc(proj(s.cwd))}</span>`
+    ? `<span class="dot" style="background:var(--${p.live ? "live" : "dead"})"></span> <span class="proj" style="font-weight:600">${esc(p.title || p.name)}</span> <span class="hint">· ${esc(proj(s.cwd))}</span>`
     : `<span class="proj">${esc(proj(s.cwd))}</span>`;
   return `<tr class="session" data-act="convo" data-sid="${esc(s.session_id)}" data-machine="${esc(machine)}" data-wake="${esc(s.wake || "")}" data-label="${esc(p ? p.name : proj(s.cwd).split("/").pop())}">
     ${badgeCell}<td class="state ${s.state}${working ? " pulse" : ""}">${s.state.replace("_", " ")}</td>
     <td>${name}<br>
-        <span class="hint${["blocked","needs_attention"].includes(s.state) ? " blocked" : ""}">${esc((["working", "starting"].includes(s.state) ? (s.hint || "") : (s.summary || "summarizing…")).slice(0, 110))}</span>${inboxNote(s.inbox)}</td>
+        <span class="hint${["blocked","needs_attention"].includes(s.state) ? " blocked" : ""}">${esc((["working", "starting"].includes(s.state) ? (s.hint || "") : (s.summary || "summarizing…")).slice(0, 110))}</span>${hardBlockNote(s.hard_block)}${inboxNote(s.inbox)}</td>
     <td class="age">${ageCell}</td>
     <td class="sid">${esc(s.session_id.slice(0, 8))}<span class="copy" title="copy resume command"
         data-act="copy-resume" data-sid="${esc(s.session_id)}">⧉</span><span
@@ -299,24 +307,26 @@ function sessionRow(s, machine, badge, p) {
         data-act="mute" data-sid="${esc(s.session_id)}">🔕</span></td></tr>`;
 }
 
-// Personas with no status row yet (codex panes have no hooks) still get a line.
+// Personas with no status row yet (a pane not yet in its session) still get a line.
 function syntheticRow(p, machine, badge) {
   const badgeCell = badge ? `<td><span class="machine-badge">${esc(machine)}</span></td>` : "";
   return `<tr class="session" data-act="convo" data-sid="${esc(p.session_id)}" data-machine="${esc(machine)}" data-wake="instant" data-label="${esc(p.name)}">
     ${badgeCell}<td class="state idle">${p.live ? "pane up" : "pane down"}</td>
-    <td><span class="dot" style="background:var(--${p.live ? "live" : "dead"})"></span> <span class="proj" style="font-weight:600">${esc(p.name)}</span> <span class="hint">· ${esc(proj(p.cwd))}${p.harness === "codex" ? " · codex" : ""}</span></td>
+    <td><span class="dot" style="background:var(--${p.live ? "live" : "dead"})"></span> <span class="proj" style="font-weight:600">${esc(p.title || p.name)}</span> <span class="hint">· ${esc(proj(p.cwd))}</span></td>
     <td class="age"></td><td class="sid">${esc(String(p.session_id).slice(0, 8))}</td></tr>`;
 }
 
 // The operator's hidden support agent (persona "hidden": true in the fleet registry): kept out
 // of the lists above, as it is kept out of the apps, and shown only in one small "system" card
 // at the bottom so a technical person can find it. The operator is the way to reach it.
+// A fleet with no hidden agent renders exactly as before.
 function splitHidden(machines) {
   const hidden = [];
   const shown = machines.map(m => {
     if (m.error) return m;
     const hp = (m.personas || []).filter(p => p.hidden);
     const hs = (m.sessions || []).filter(s => s.hidden);
+    if (!hp.length && !hs.length) return m;
     const gone = new Set([...hp.map(p => p.session_id), ...hs.map(s => s.session_id)]);
     for (const p of hp) hidden.push({ p, s: hs.find(s => s.session_id === p.session_id) || null, machine: m.machine });
     for (const s of hs) if (!hp.some(p => p.session_id === s.session_id)) hidden.push({ p: null, s, machine: m.machine });

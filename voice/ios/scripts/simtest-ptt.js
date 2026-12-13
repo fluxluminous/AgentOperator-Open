@@ -32,14 +32,14 @@
     const st0 = await P.status();
     log("status " + JSON.stringify(st0));
     check(st0.supported === true && st0.enabled === false, "supported (simulated), off by default");
-    // A session open, as when the owner uses it.
+    // A session open, as when he uses it.
     await until(() => fv.state.sessions?.length, 10000);
     const sessions = fv.state.sessions.filter((s) => s.attachable !== false);
     const s1 = sessions[0], s2 = sessions[1];
     if (fv.state.activeId !== s1.session_id) await fv.selectSession(s1.session_id);
     await until(() => fv.state.activeId === s1.session_id, 5000);
-    const sec = await until(() => document.getElementById("lockTalkSection"), 8000);
-    check(Boolean(sec) && !document.getElementById("lockTalkToggle") && /pair a Bluetooth button/.test(sec?.textContent || ""), "Settings: no switch, a line (no button yet)");
+    await sleep(1500);
+    check(!document.getElementById("lockTalkSection") && !document.getElementById("lockTalkToggle"), "Settings: no switch and no status-only Lock screen section (removed 2026-12-12)");
     const events = [];
     P.addListener("ptt", (e) => events.push(e));
     await P.setEnabled({ on: true, sid: s1.session_id, name: s1.name || "" }); // what the old switch did (no button in this check)
@@ -75,7 +75,7 @@
     await mock("mock/stt", { text: "Lock screen test message number two." });
     events.length = 0;
     await P.simulate({ op: "deaf", seconds: 9 });
-    // The owner's button under the kept speaker (talk(), as ButtonLink): the speaker is cleared first,
+    // His button under the kept speaker (talk(), as ButtonLink): the speaker is cleared first,
     // then the transmission asked for, and the capture waits for its own activation.
     await P.talk({ on: true });
     await sleep(1600);

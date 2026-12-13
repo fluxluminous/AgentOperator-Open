@@ -1,6 +1,6 @@
 // filedrop.js: drag files from Finder (or a browser) onto the conversation and they join the
 // draft's attachments, the same tray the "+" button fills. Nothing is sent until Send.
-// A photo dragged into a message thread is simply dropped in.
+// The owner (2026-11-16): [the owner's words, omitted].
 // Only file drags count: dragged text or links keep their usual behavior. A file dropped
 // anywhere else on the page is swallowed, so the page never navigates away to the file.
 
@@ -33,6 +33,7 @@ export function installFileDrop({ zone, doc = zone.ownerDocument, onFiles, idleM
 
   const onOver = (e) => {
     if (!dragHasFiles(e.dataTransfer)) return;
+    if (e.fvClaimed) return off(); // a sidebar row takes it (sidedrop.js)
     e.preventDefault(); // a file drop is ours: never the browser's "open this file"
     const here = inZone(e);
     if (e.dataTransfer) e.dataTransfer.dropEffect = here ? "copy" : "none";
@@ -48,6 +49,7 @@ export function installFileDrop({ zone, doc = zone.ownerDocument, onFiles, idleM
   };
   const onDrop = (e) => {
     if (!dragHasFiles(e.dataTransfer)) return;
+    if (e.fvClaimed) return off(); // dropped on a sidebar row (sidedrop.js): that one is not ours
     e.preventDefault();
     const here = inZone(e);
     off();

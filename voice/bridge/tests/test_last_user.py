@@ -1,5 +1,5 @@
-"""last_user_active: when the owner last started a turn in a session (the "My latest interaction"
-sort). The owner's turns move it; routine and other agents' turns never do. Local from the transcript,
+"""last_user_active: when Casey last started a turn in a session (the "My latest interaction"
+sort). His turns move it; routine and other agents' turns never do. Local from the transcript,
 remote from the existing probe (skew corrected). Records are scrubbed shapes (test_origin)."""
 
 import asyncio
@@ -40,7 +40,7 @@ def test_his_turn_counts_routine_and_agent_do_not(tmp_path):
     with open(p, "a") as f:  # more routine and agent turns: no move (appended bytes only)
         f.write(_line(SCHEDULED, 7000) + _line(FLEET_TYPED, 8000))
     assert tr.last_him_ms(p) == 1_000_000
-    with open(p, "a") as f:  # the owner's Telegram message is theirs
+    with open(p, "a") as f:  # his Telegram message is his
         f.write(_line(CHANNEL, 9000))
     assert tr.last_him_ms(p) == 9_000_000
     with open(p, "a") as f:
@@ -70,14 +70,14 @@ def test_probe_parses_his_turn_with_skew(monkeypatch):
     out = PROBE_OUT + "\n" + "\n".join([
         "@@HIM", f'r-home "timestamp":"{_iso(1000)}"', "garbage", "@@NOW", "1100"])
     monkeypatch.setattr(remote_mod.time, "time", lambda: 1000.0)  # this Mac 100 s behind
-    d = remote_mod.parse_probe("kitchenmac", out)
+    d = remote_mod.parse_probe("graymac", out)
     assert d["him"] == {"r-home": 900_000}
-    assert remote_mod.parse_probe("kitchenmac", PROBE_OUT)["him"] == {}
+    assert remote_mod.parse_probe("graymac", PROBE_OUT)["him"] == {}
 
 
 @pytest.mark.skipif(not shutil.which("zsh"), reason="zsh")
 def test_probe_shell_picks_his_latest_turn(tmp_path):
-    """The probe's own shell lines, run here on a fake home: the timestamp of the owner's newest turn,
+    """The probe's own shell lines, run here on a fake home: the newest his-turn timestamp,
     never a routine, agent, fleet or tool record after it."""
     proj = tmp_path / ".claude" / "projects" / "-Users-x-code-y"
     proj.mkdir(parents=True)
@@ -88,7 +88,7 @@ def test_probe_shell_picks_his_latest_turn(tmp_path):
     agents = json.dumps([{"sessionId": SID}])
     r = subprocess.run(["zsh", "-fc", 'A=$1; ' + seg, "zsh", agents], capture_output=True, text=True,
                        env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"}, timeout=20)
-    d = remote_mod.parse_probe("kitchenmac", "@@HIM\n" + r.stdout.split("@@HIM", 1)[-1])
+    d = remote_mod.parse_probe("graymac", "@@HIM\n" + r.stdout.split("@@HIM", 1)[-1])
     assert d["him"] == {SID: 2_000_000}, r.stdout + r.stderr
 
 
@@ -101,13 +101,13 @@ def test_roster_rows_carry_it(tmp_path, monkeypatch):
     m.relay_file_finder = lambda sid, cwd=None: jsonl if sid == "mine" else None
     rows = [{"session_id": "mine", "machine": m.machine, "live": True},
             {"session_id": "other", "machine": m.machine, "live": True},
-            {"session_id": "far", "machine": "kitchenmac", "last_user_active": 5}]
+            {"session_id": "far", "machine": "graymac", "last_user_active": 5}]
     m._annotate_him(rows)
     assert [r["last_user_active"] for r in rows] == [1_000_000, None, 5]
 
     now = time.time()
     out = PROBE_OUT + f'\n@@HIM\nr-home "timestamp":"{_iso(now - 60)}"\n@@NOW\n{int(now)}'
-    m.hosts_loader = lambda: {"kitchenmac": "kitchenmac"}
+    m.hosts_loader = lambda: {"graymac": "graymac"}
 
     async def prober(machine, target):
         return remote_mod.parse_probe(machine, out)

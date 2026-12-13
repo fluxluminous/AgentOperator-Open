@@ -98,7 +98,7 @@ REFUSED_HEADERS = [
     {"Tailscale-User-Login": "someone@example.com"},          # tailscale serve
     {"Tailscale-Headers-Info": "x"},
     {"Host": "evil.example"},                                 # DNS rebinding
-    {"Host": "mymac.tail1234.ts.net"},
+    {"Host": "redmac.tail1234.ts.net"},
     {"Host": "127.0.0.1.evil.example:8010"},
     {"Origin": "https://evil.example"},                       # another web page (CSRF)
     {"Origin": "null"},
@@ -119,7 +119,7 @@ def test_refused_unless_owner_at_this_mac(home, method, path, hdrs):
 
 
 @pytest.mark.parametrize("method,path", ROUTES)
-@pytest.mark.parametrize("peer", ["100.101.102.103", "192.168.1.20", "testclient"])
+@pytest.mark.parametrize("peer", ["100.64.0.5", "192.168.1.20", "testclient"])
 def test_refused_when_peer_not_loopback(home, method, path, peer):
     add_device(home, DEV_A, "Phone A")
     r = getattr(make_client(peer=peer), method)(path)
@@ -160,9 +160,9 @@ def test_status_follows_the_window(home, monkeypatch):
     c.post("/api/link/pair")
     s = c.get("/api/link/pair/status").json()
     assert s["state"] == "waiting" and s["seconds"] > 0
-    add_device(home, DEV_B, "Jordan's iPhone")
+    add_device(home, DEV_B, "Casey's iPhone")
     s = c.get("/api/link/pair/status").json()
-    assert s == {"state": "paired", "device": {"id": DEV_B, "name": "Jordan's iPhone"}}
+    assert s == {"state": "paired", "device": {"id": DEV_B, "name": "Casey's iPhone"}}
     assert c.get("/api/link/pair/status").headers["cache-control"] == "no-store"
 
 
@@ -282,3 +282,22 @@ def test_real_ao_link_against_a_temp_home(tmp_path, monkeypatch):
     assert c.delete(f"/api/link/devices/{DEV_A}").json() == {"ok": True, "devices": []}
     assert c.delete("/api/link/pair").json() == {"ok": True}
     assert not (h / "pairing.json").exists()
+
+
+def test_link_bin_prefers_the_installed_helper_then_a_local_build(tmp_path, monkeypatch):
+    """voice/link/install.sh puts the helper at ~/.agentoperator/bin/ao-link; a Mac without it
+    keeps using a local cargo build in this checkout, as before."""
+    monkeypatch.delenv("AO_LINK_BIN", raising=False)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    built = tmp_path / "voice" / "link" / "target" / "release" / "ao-link"
+    monkeypatch.setattr(linkpair, "BRIDGE_DIR", tmp_path / "voice" / "bridge")
+    assert linkpair.link_bin() is None
+    built.parent.mkdir(parents=True)
+    built.write_text("#!/bin/sh\n")
+    built.chmod(0o755)
+    assert linkpair.link_bin() == built
+    inst = tmp_path / ".agentoperator" / "bin" / "ao-link"
+    inst.parent.mkdir(parents=True)
+    inst.write_text("#!/bin/sh\n")
+    inst.chmod(0o755)
+    assert linkpair.link_bin() == inst

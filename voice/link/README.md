@@ -21,16 +21,9 @@ phone app: WKWebView -> http://127.0.0.1:P (in-app proxy) == iroh QUIC, E2E ==> 
 | `ao-link-client pair --payload-file F` / `proxy --listen 127.0.0.1:18444 [--relay-only]` | test client playing the phone |
 | `tests/e2e.sh` | end-to-end proof on one Mac (stub bridge for writes, live bridge read-only) |
 
-## Install (no Rust needed)
-
-`voice/link/install.sh` downloads the ready-made universal helper pinned in `RELEASE` (built by
-`.github/workflows/ao-link-release.yml` on a tag `ao-link-vX.Y.Z`), checks its sha256, puts it at
-`~/.agentoperator/bin/ao-link`, writes `~/Library/LaunchAgents/com.agentoperator.link.plist` from
-the template `com.agentoperator.link.plist`, starts it, and waits for `status.json`. Idempotent,
-no password. `--from-source` builds with cargo instead; `--direct` drops the default
-`--relay-only` (direct paths can raise the macOS Local Network prompt). The job raises the
-open-file limit to 4096 (launchd's default soft limit is 256). The bridge's "Connect your
-iPhone" card uses the same helper and `~/.agentoperator/link`.
+`com.agentoperator.link.plist` is the launchd job installed by hand on the bridge Mac
+(its paths are that Mac's; an installer that writes it with `$HOME` paths comes later). It raises
+the open-file limit to 4096 (launchd's default soft limit is 256).
 
 The endpoint never runs iroh's portmapper (UPnP, PCP, NAT-PMP): its UPnP discovery is SSDP
 multicast, which can raise the macOS Local Network dialog. Relay and hole punching still work.
@@ -65,7 +58,7 @@ accepted socket over a single long-lived connection. Target byte values other th
 reserved (1 = ssh for the fleet later) and refused today.
 
 **`agentoperator/pair/1` (pairing).** Accepted only while `pairing.json` exists and is unexpired.
-The device opens one stream and sends one JSON line `{"v":1,"secret":"<26 char base32>","name":"The owner's iPhone"}`.
+The device opens one stream and sends one JSON line `{"v":1,"secret":"<26 char base32>","name":"Casey's iPhone"}`.
 The Mac compares sha256(secret) in constant time; on a match it deletes the window first
 (single use), then adds the device key; it answers `{"ok":true,"mac_name":"..."}`. Five wrong
 codes close the window.
@@ -93,4 +86,5 @@ otherwise claim any client address. `ao-link serve --relay-only` is a test switc
 ## Not done here
 
 Bridge-side device identity (the bridge still sees every link client as 127.0.0.1), Keychain
-storage, the 127.0.0.1 QR web page, the phone side.
+storage, the 127.0.0.1 QR web page, the phone side. See the handoff
+`~/.agentoperator/operator/handoff/link-mac-side-2026-11-11.md`.

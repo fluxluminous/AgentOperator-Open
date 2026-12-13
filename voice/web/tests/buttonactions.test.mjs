@@ -74,7 +74,7 @@ test("defaults modelled on the swipes", () => {
   assert.deepEqual(defaultSlots([{ key: "only" }]), { only: { press: null, hold: "talk" } });
 });
 
-test("side keys: counts from 2 up are Nothing by default; speed steps go on a press or a hold", () => {
+test("side keys (2026-11-19): counts from 2 up are Nothing by default; speed steps go on a press or a hold", () => {
   assert.equal(defaultPress(2, "side"), null);
   assert.equal(pressFor(undefined, 3, "side"), null);
   assert.equal(pressFor({ 2: "stop" }, 2, "side"), "stop");

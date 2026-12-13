@@ -60,7 +60,7 @@ export function sameImages(a, b) {
 export function attachImages(bubble, images, { doc = document, copy } = {}) {
   const list = (images || []).filter((x) => x && x.token && x.thumb);
   if (!bubble || !list.length) return null;
-  const old = bubble.querySelector(":scope > .agent-imgs");
+  const old = bubble.querySelector(":scope > .agent-imgs:not(.agent-sent)");
   if (old?._images && sameImages(old._images, list)) return old;
   const strip = doc.createElement("div");
   strip.className = "att-strip agent-imgs"; // .att-strip: never part of the bubble's spoken text
@@ -80,6 +80,97 @@ export function attachImages(bubble, images, { doc = document, copy } = {}) {
   else if (ts) ts.before(strip);
   else bubble.append(strip);
   return strip;
+}
+
+// ---------- files an agent sent on purpose ----------
+// Claude Code's SendUserFile and the fleet's publish_file (bridge images.py sent_group): shown
+// where they were sent in the reply, in the same boxes and viewer as the images above, a file
+// that is not an image as the same chip his own attached files get (attach.js .att-chip), and
+// the caption (the agent's own words) under them. One strip per send.
+
+/** Rows the page can draw: images with a thumb, files with a url. */
+export function sentParts(group) {
+  const images = (group?.images || []).filter((x) => x && x.token && x.thumb);
+  const files = (group?.files || []).filter((x) => x && x.token && x.url);
+  return { images, files, caption: typeof group?.caption === "string" ? group.caption.trim() : "" };
+}
+
+/** Where a send's strip goes in its bubble: "top" (before the words) or "end" (after them). */
+export const sentAt = (group) => (group?.at === "end" ? "end" : "top");
+
+/** Put one send in a bubble. The same send again (by its call id) replaces its strip. */
+export function attachSent(bubble, group, { doc = document, copy, at = sentAt(group) } = {}) {
+  const { images, files, caption } = sentParts(group);
+  if (!bubble || (!images.length && !files.length)) return null;
+  const key = String(group.call || images.concat(files).map((x) => x.token).join(","));
+  const old = [...bubble.querySelectorAll(":scope > .agent-sent")].find((x) => x.dataset.call === key);
+  const strip = doc.createElement("div");
+  strip.className = "att-strip agent-imgs agent-sent"; // .att-strip: never part of the bubble's spoken text
+  strip.dataset.call = key;
+  strip.dataset.at = at;
+  strip._images = images;
+  images.slice(0, SHOW).forEach((img, i) => strip.append(thumbTile(doc, images, i, copy)));
+  const more = moreLabel(images.length);
+  if (more) {
+    const b = doc.createElement("button");
+    b.type = "button";
+    b.className = "aimg-more";
+    b.textContent = more;
+    b.addEventListener("click", (e) => (e.stopPropagation(), openViewer(images, SHOW, { doc, copy })));
+    strip.append(b);
+  }
+  for (const f of files) {
+    const chip = doc.createElement("a");
+    chip.className = "att-chip";
+    chip.href = f.url;
+    chip.target = "_blank";
+    chip.rel = "noopener";
+    chip.textContent = f.name || "file";
+    chip.title = f.path || f.name || "";
+    for (const ev of ["pointerdown", "touchstart"]) chip.addEventListener(ev, (e) => e.stopPropagation(), { passive: true });
+    chip.addEventListener("click", (e) => e.stopPropagation());
+    strip.append(chip);
+  }
+  if (caption) {
+    const c = doc.createElement("div");
+    c.className = "aimg-caption";
+    c.textContent = caption;
+    strip.append(c);
+  }
+  if (old) old.replaceWith(strip);
+  else if (at === "top") {
+    const lead = [...bubble.querySelectorAll(":scope > .who, :scope > .src-tag, :scope > .agent-sent[data-at=top]")].pop();
+    if (lead) lead.after(strip);
+    else bubble.prepend(strip);
+  } else {
+    const ts = bubble.querySelector(":scope > .ts");
+    if (ts) ts.before(strip);
+    else bubble.append(strip);
+  }
+  return strip;
+}
+
+/** A bubble's sent strips, taken out before its words are drawn again (keepSent puts them back). */
+export function takeSent(bubble) {
+  const out = [...(bubble?.querySelectorAll(":scope > .agent-sent") || [])];
+  out.forEach((x) => x.remove());
+  return out;
+}
+
+/** Sent strips back in a bubble after its words were drawn again: "top" ones before the words
+ *  (after its labels), "end" ones after them (before its time). */
+export function keepSent(bubble, strips) {
+  for (const s of strips || []) {
+    if (s.dataset.at === "top") {
+      const lead = [...bubble.querySelectorAll(":scope > .who, :scope > .src-tag, :scope > .agent-sent[data-at=top]")].pop();
+      if (lead) lead.after(s);
+      else bubble.prepend(s);
+    } else {
+      const ts = bubble.querySelector(":scope > .ts");
+      if (ts) ts.before(s);
+      else bubble.append(s);
+    }
+  }
 }
 
 function thumbTile(doc, list, i, copy) {

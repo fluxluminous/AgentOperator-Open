@@ -1,11 +1,11 @@
 // SpeechOwnerPure.swift: the one speech owner, decision logic only (2026-11-12). Compiled alone
 // by ios/scripts/test-speechowner.sh; SpeechOwner.swift is the live wrapper.
 //
-// Several phone reports of two voices at once (pause starting another voice, the reply after a
-// lock screen talk in two voices, Previous on the lock screen). Structural blocks make that
-// impossible.
+// The owner, 2026-11-11, four phone reports in one hour: two voices at once (pause [the owner's words, omitted]
+// , the reply after a lock screen talk in two voices, Previous on the lock screen).
+// "There should be just structural blocks to ensure that that is never even a possibility."
 //
-// The cause (client.log): the page, kept awake in the background by the live microphone,
+// The cause (his client.log): the page, kept awake in the background by the live microphone,
 // spoke each reply as it streamed in, while the Action button's native reply speaker
 // (ActionReply) waited for the turn to end and spoke the same reply again. The old token
 // (ReplySpeechOwners) covered only the native speakers; the page was never asked.
@@ -17,10 +17,10 @@
 //
 // Rules:
 //  1. Every start asks first: a reply (automatic), or a replay, previous, resume or spoken cue
-//     (the user asked for it). Nothing may sound without the current grant (mayStart).
+//     (he asked for it). Nothing may sound without the current grant (mayStart).
 //  2. At most once per device: an automatic reply (sid + turn) that one producer has started is
-//     refused to every other producer. Only something the user asks for says it again.
-//  3. Something the user asks for always takes the floor: the current holder is told to stop, and the
+//     refused to every other producer. Only something he asks for says it again.
+//  3. Something he asks for always takes the floor: the current holder is told to stop, and the
 //     new one may sound only once the old one confirmed it is silent (confirm).
 //  4. An automatic start never cuts another producer: it waits while the floor is held (also
 //     while paused: a pause holds the one current item), unless the holder went stale (no sound
@@ -28,7 +28,7 @@
 //  5. The same producer moving on (the page's queue to its next reply) keeps the floor.
 //  6. Invariant: players report when they start and stop sounding. Two producers sounding at
 //     once is reported (and the one without the floor is stopped by the wrapper).
-//  7. Started means heard: an automatic reply counts as said by a
+//  7. Started means heard (2026-11-12, report 4): an automatic reply counts as said by a
 //     producer once its player is heard (an AVAudioPlayer started, VoiceCore rendered its
 //     frames), not when the floor was granted. A producer that took the floor and made no sound
 //     never keeps the reply from the others.
@@ -41,12 +41,12 @@ import Foundation
 
 enum SpeechKind: String, Equatable {
     case reply      // an automatic reply (or a spoken system line)
-    case replay     // the user asked to hear a reply again (a bubble, Play on the bar, Repeat)
+    case replay     // he asked to hear a reply again (a bubble, Play on the bar, Repeat)
     case previous   // Previous (the bar, the lock screen)
     case resume     // Play after a pause
     case cue        // a spoken cue (the agent's name when a talk starts)
 
-    /// The user asked for it: it may take the floor and may say a reply again.
+    /// He asked for it: it may take the floor and may say a reply again.
     var asked: Bool { self != .reply }
 }
 
@@ -126,7 +126,7 @@ struct SpeechArbiter {
     private mutating func grant(_ c: SpeechClaim, _ now: Double, paused: Bool = false) -> Int {
         nextToken += 1
         current = SpeechGrant(token: nextToken, claim: c, paused: paused, seen: now, at: now)
-        // Something the user asked for counts at once; an automatic reply once it is heard (rule 7).
+        // Something he asked for counts at once; an automatic reply once it is heard (rule 7).
         if c.kind == .resume || c.kind == .replay || c.kind == .previous { markSpoken(c) }
         return nextToken
     }

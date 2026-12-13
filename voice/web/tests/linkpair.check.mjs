@@ -7,11 +7,10 @@
 // technical words are shown. Needs Chrome and node 22.
 //   node web/tests/linkpair.check.mjs
 import { createServer } from "node:http";
-import { readFileSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync } from "node:fs";
 import { join, dirname, normalize, extname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { freePort, launchChrome, until } from "./harness.mjs";
+import { freePort, launchChrome, until, checkTemp } from "./harness.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -67,7 +66,7 @@ const server = createServer((req, res) => {
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 
 // ---- the browser ----
-const profile = mkdtempSync(join(tmpdir(), "lp-"));
+const profile = checkTemp("lp");
 const chrome = await launchChrome(CHROME, ["--headless=new", "--mute-audio", `--remote-debugging-port=${DBG}`, `--user-data-dir=${profile}`,
   "--window-size=1280,900", "--no-first-run", "about:blank"], { stdio: "ignore" });
 process.on("exit", () => { server.close(); chrome.kill(); try { rmSync(profile, { recursive: true, force: true }); } catch {} });

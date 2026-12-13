@@ -1,12 +1,14 @@
-// sidekeys.js: the gestures of a Bluetooth button that does not talk (a Pryme's Left and
+// sidekeys.js: the gestures of a Bluetooth button that does not talk (his Pryme's Left and
 // Right keys, any other side button): single, double, triple and more presses, and a hold,
 // each set in the button map (buttonmap.js) from the one action list (buttonactions.js).
 //
-// Left and Right each have independent single, double, triple and hold controls. While an agent
-// talks, Left skips back and Right skips forward; holding Right raises the speed by 0.5x per
-// step for the rest of that reply (release keeps it, another hold adds another 0.5x), and
-// holding Left slows it the same way.
-// Skip granularity: by sentence within the reply.
+// The owner, 2026-11-19: [the owner's words, omitted]
+//
+//
+//
+//
+// 
+// Skip granularity (his answer, the same night): by sentence within the reply.
 //
 // The pure parts are node tested (tests/sidekeys.test.mjs); the app has the same rules in
 // ButtonLinkPure.swift (SideGesture, SideSpeed, SideSkip) for a press with the page frozen.
@@ -14,8 +16,8 @@
 /** One speed step, and how often another clicks in while the key stays held. */
 export const SPEED_STEP = 0.5;
 export const SPEED_REPEAT_MS = 800;
-/** A side key's hold line, and its multi-press window counted from the downs (measured on a Pryme
- *  PTT-MA28 ring): the ring reports a release only on its link's ~390 ms
+/** A side key's hold line, and its multi-press window counted from the downs (the owner's Pryme
+ *  PTT-MA28 ring, 2026-11-21 4:46 PM): the ring reports a release only on its link's ~390 ms
  *  grid, so a quick tap reads 43, 430 or 821 ms held and a real one second hold 1212 ms or more.
  *  The talk key's 600 ms line (buttonmap.js HOLD_MS) turned an 821 ms tap into a speed step;
  *  1000 sits between the 821 and 1212 steps. A double press there measured 735 ms from the first
@@ -27,10 +29,10 @@ export const SPEED_REPEAT_MS = 800;
 export const SIDE_HOLD_MS = 1000;
 export const SIDE_DOWN_GAP_MS = 950;
 /** The speeds a hold can reach (the voice's own speed numbers, as the Speed button shows them).
- *  The owner's normal speed is the session's (voiceFor(sid).speed, saved per session on the bridge). */
+ *  His normal speed is the session's (voiceFor(sid).speed, saved per session on the bridge). */
 export const STEP_SPEED_MIN = 0.5;
 export const STEP_SPEED_MAX = 3;
-/** Skip while a reply speaks: "sentence" (the user's choice) or "message" (the play bar's Previous / Next). */
+/** Skip while a reply speaks: "sentence" (his choice) or "message" (the play bar's Previous / Next). */
 export const SKIP_BY = "sentence";
 
 export const SPEED_ACTIONS = new Set(["speedUp", "speedDown"]);
@@ -48,7 +50,7 @@ export function stepSpeed(cur, dir) {
 
 /** The sentence a skip goes to: an index in the reply, or null (forward past the last one: the
  *  reply ends as if it finished). index: the sentence now. Back is always the sentence before,
- *  however far into this one; at the first sentence, the first again. */
+ *  however far into this one (the owner, 2026-11-21); at the first sentence, the first again. */
 export function skipTarget(dir, index, count) {
   if (dir > 0) return index + 1 < count ? index + 1 : null;
   return Math.max(0, index - 1);
@@ -56,8 +58,8 @@ export function skipTarget(dir, index, count) {
 
 /**
  * A single press of Left or Right while a reply speaks or is paused in place: a sentence back
- * (Left) or on (Right), whatever is saved for the plain press (a press during speech is about that speech,
- * even where an older map had Previous / Next pinned agent). The saved press
+ * (Left) or on (Right), whatever is saved for the plain press (the owner, 2026-11-21: [the owner's words, omitted]
+ ; his older map had Previous / Next pinned agent there). The saved press
  * applies only with nothing speaking. speech: "playing" | "paused" | "none"; role: "left" |
  * "right" | null. The answer is the action to run instead, or null (the saved one runs).
  */
@@ -66,14 +68,15 @@ export function speakingPress(role, speech) {
   return role === "left" ? "playPrev" : role === "right" ? "playNext" : null;
 }
 
-/** A message back or on (a double tap skips a whole message forward or back): the play bar's Previous / Next, by reply, never by sentence. */
+/** A message back or on (the owner, 2026-11-21: [the owner's words, omitted]
+ ): the play bar's Previous / Next, by reply, never by sentence. */
 export const MESSAGE_ACTIONS = new Set(["msgPrev", "msgNext"]);
 /** Single presses that only move through replies: a double press after one of them may act at
  *  once (it starts from the reply the single press was in). */
 const PLAYBACK_SINGLES = new Set(["playPrev", "playNext", "msgPrev", "msgNext"]);
 
 /**
- * The run decides each press at its release, without waiting for more (no
+ * The run decides each press at its release, without waiting for more (the owner, 2026-11-21: no
  * delay on the single press): the double press is a message skip (MESSAGE_ACTIONS), nothing is
  * set from three presses up, and the single press moves through the reply (a sentence while a
  * reply speaks, over: speakingPress's answer) or is itself a playback step or Nothing. With an
@@ -232,7 +235,7 @@ export function makeSideKeys(deps) {
           out.push("nothing");
           continue;
         }
-        out.push(kindOf(deps.act(s.dev, s.key, a, { hold: false })));
+        out.push(kindOf(deps.act(s.dev, s.key, a, { hold: false, presses: ev.presses })));
       } else if (ev.hold != null) {
         const a = b.hold || null;
         if (ev.hold === 0) deps.log?.("button-side", { key: s.key, hold: a || "none" });

@@ -15,6 +15,7 @@ import io
 import itertools
 import json
 import math
+import os
 import re
 import struct
 import threading
@@ -25,34 +26,66 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 WEB_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = WEB_ROOT.parent.parent
 LOCK = threading.Lock()
+_EXT_MOD = []
+
+
+def _extensions():
+    """[(name, folder)] of the extensions to load, by the one discovery rule (fleet/extensions.py
+    discover(): AO_EXTENSIONS=off loads none), or [] when it cannot be read. GET /api/extensions
+    lists their page modules and /x/<name>/<path> serves extensions/<name>/web/<path>, as the bridge
+    does; with no extension present there is nothing."""
+    try:
+        if not _EXT_MOD:
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("ao_mock_extensions", REPO_ROOT / "fleet" / "extensions.py")
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            _EXT_MOD.append(mod)
+        return list(_EXT_MOD[0].discover())
+    except Exception as err:  # noqa: BLE001 - the mock goes on without extensions
+        print(f"[mock] extensions: {type(err).__name__}: {err}")
+        return []
 CTX: dict[str, int] = {}
 
 SESSIONS = [
     {"session_id": "11111111-aaaa-4bbb-8ccc-000000000001", "name": "voice test",
-     "cwd": "/Users/alex/code/AgentOperator/voice/scratch/voice-test", "live": False, "owner": None,
+     "cwd": "/Users/sam/code/AgentOperator/voice/scratch/voice-test", "live": False, "owner": None,
      "status": "idle", "summary": "Scratch session for voice tests", "voice": "af_heart", "speed": 1.0},
-    {"session_id": "22222222-aaaa-4bbb-8ccc-000000000002", "name": "DesignBot",
-     "cwd": "/Users/alex/code/DesignBot", "live": False, "owner": None,
-     "status": "idle", "summary": "Turns sketches into posters", "voice": "am_michael", "speed": 1.1,
-     "state": "blocked", "need": "Pick the poster size for the spring issue, then tell it which trail map goes on the cover page"},
-    {"session_id": "33333333-aaaa-4bbb-8ccc-000000000003", "name": "TrailBot",
-     "cwd": "/Users/alex/code/TrailBot", "live": True, "owner": "terminal", "name_source": "claude",
-     "status": "busy", "summary": "Hiking club newsletter", "voice": "bf_emma", "speed": 1.0},
-    # wake-phrase targets ("Hey operator", "Hey AtlasBot"); "done" sorts them after the others
+    {"session_id": "22222222-aaaa-4bbb-8ccc-000000000002", "name": "Sketch2CNC",
+     "cwd": "/Users/sam/code/Sketch2CNC", "live": False, "owner": None,
+     "status": "idle", "summary": "Vector art to PCB converter", "voice": "am_michael", "speed": 1.1,
+     "state": "blocked", "need": "Pay the $12.40 FABCO fixtures invoice under Order History by Nov 12, then tell it which board revision to fab next"},
+    {"session_id": "33333333-aaaa-4bbb-8ccc-000000000003", "name": "DeskBot",
+     "cwd": "/Users/sam/code/DeskBot", "live": True, "owner": "terminal", "name_source": "claude",
+     "status": "busy", "summary": "Business bot", "voice": "bf_emma", "speed": 1.0},
+    # wake-phrase targets ("Hey operator", "Hey FitBot"); "done" sorts them after the others
     {"session_id": "44444444-aaaa-4bbb-8ccc-000000000004", "name": "Agent Operator", "aliases": ["Agent Operator", "operator"],
-     "cwd": "/Users/alex/.agentoperator/operator", "live": True, "owner": None, "mode": "relay", "attachable": True, "state": "done",
-     "status": "idle", "summary": "The operator", "voice": "af_heart", "speed": 1.0, "machine": "studiomac"},
-    {"session_id": "55555555-aaaa-4bbb-8ccc-000000000005", "name": "AtlasBot", "aliases": ["AtlasBot", "atlasbot"],
-     "cwd": "/Users/alex/code/AtlasBot", "persona": "atlasbot", "name_source": "persona", "live": True, "owner": None, "mode": "relay", "attachable": True, "state": "done",
-     "status": "idle", "summary": "Atlas bot", "voice": "af_bella", "speed": 1.0, "machine": "studiomac",
+     "cwd": "/Users/sam/.agentoperator/operator", "live": True, "owner": None, "mode": "relay", "attachable": True, "state": "done",
+     "status": "idle", "summary": "The operator", "voice": "af_heart", "speed": 1.0, "machine": "redmac"},
+    {"session_id": "55555555-aaaa-4bbb-8ccc-000000000005", "name": "FitBot", "aliases": ["FitBot", "fitbot"],
+     "cwd": "/Users/sam/code/FitBot", "persona": "fitbot", "name_source": "persona", "live": True, "owner": None, "mode": "relay", "attachable": True, "state": "done",
+     "status": "idle", "summary": "Fit Bot", "voice": "af_bella", "speed": 1.0, "machine": "redmac",
      "model": "claude-opus-4-8[1m]"},  # an older model: the picker shows it inside "More models"
 ]
 VOICE_IDS = ["af_heart", "af_bella", "af_nicole", "am_michael", "am_adam", "bf_emma", "bm_fable", "bm_george", "ff_siwis", "jf_alpha", "zf_xiaobei"]
 DEFAULTS = {"voice": "af_heart", "speed": 1.0}  # /api/voices/defaults (system_voice once set)
+RECEIPTS: dict = {}  # sid -> receipt rows (GET /api/sessions/{sid}/receipts)
+BRIEFS: dict = {}  # sid -> the bridge's unheard set U (pilesum.py brief), on the session row and the scan (POST /mock/brief)
+PILES: dict = {}  # sid -> the bridge's pile answer (GET /api/sessions/{sid}/pile; set with POST /mock/pile)
+PILE_HEARD: list = []  # [{sid, hash}] POST /api/sessions/{sid}/pile/heard
+PILE_DELAY: dict = {}  # sid -> ms each GET of its pile takes (a slow bridge; POST /mock/pile {"delayMs"})
+PILE_GETS: list = []  # [{sid, t}] every GET of a pile (arrivalgap.check.mjs)
+SEEN_POSTS: list = []  # [{sid, ...body}] POST /api/sessions/{sid}/receipts with seen
+PHONE_VIEW = [None]  # the phone's session for a mirroring computer (GET /api/device/active phone_view; POST /mock/phone-view)
+RECEIPTS_VER = [0]  # the change token of GET /api/receipts/latest (bumped by POST /mock/receipts)
+RECEIPTS_DELAY = [0]  # ms GET /api/receipts/latest waits before answering (POST /mock/receipts-delay {"ms"}; lightningbatch.check.mjs A6)
+RECEIPT_READS = {"per_session": 0, "latest": 0, "latest_304": 0, "max_open": 0, "open": 0, "ps_open": 0, "ps_max_open": 0}  # GET /mock/receipt-reads
 PINS = {"pins": [], "updated": None}  # /api/roster/pins (pinned agents, web/pins.js)
 WS_SUBS: dict = {}  # sid -> open WebSocket streams (the shell's background voice)
 WS_LOG = []  # connects and closes, and every scripted event sent (GET /mock/ws-log)
+PLAY_ACKS = []  # every POST /api/play_sounds/ack/{id} (GET /mock/play-acks); playsounds.check.mjs
 
 
 def ws_send(sid, ev):
@@ -84,6 +117,18 @@ def script_turn(sid, turn_id, sentences, delay_ms, gap_ms):
     threading.Thread(target=run, daemon=True).start()
 
 
+# Lightning round loops (bridge loopfeed.py): what GET /api/loops/owner answers (POST /mock/loops sets
+# it) and every POST /api/loops/answered (GET /mock/loop-answers). loopround.check.mjs.
+LOOPS = {"on": True, "items": [], "excluded": {}, "by_agent": {}}
+LOOP_ANSWERS = []
+# The open loops list (GET /api/loops/all; POST /mock/loops-all sets it) and the list round
+# (GET /api/listround, POST /mock/listround sets it; POST /api/listround/answer recorded, GET
+# /mock/listround-answers). listround.check.mjs.
+LOOPS_ALL = {"items": [], "at": 0}
+LISTROUND = {"on": True, "mode": "all", "feeds": ["todos"], "todos": None}
+LISTROUND_ANSWERS = []
+FEEDBACK = []  # every POST /api/feedback (GET /mock/feedback); feedback.check.mjs. 409 while feedbackSession is empty, as the bridge.
+LOOP_TIMES = []  # every POST /api/loops/time (the loop timers; GET /mock/loop-times). listround.check.mjs.
 TTS_LOG = []  # every /api/tts request: {"text", "voice"} (GET /mock/tts-log, for the system voice check)
 # A slow Mac (ttsbudget.check.mjs): POST /mock/tts-delay {"ms": 10000 | -1 (forever), "match": "words"}
 # holds every /api/tts (or only those whose text contains match) that long; a new POST lets the
@@ -109,6 +154,9 @@ for _s in SESSIONS[1:]:  # every session has a few distinct turns (edge swipe pr
 MOCK_IMAGES = {"tok-plot-0001-aaaaaaaa": (1200, 700, 0), "tok-shot-0002-bbbbbbbb": (390, 844, 1),
                "tok-wide-0003-cccccccc": (1600, 500, 2)}
 MOCK_IMAGES.update({f"tok-many-{i:04d}-dddddddd": (300 + 20 * i, 300, i % 3) for i in range(14)})
+MOCK_IMAGES.update({"tok-sent-0001-ffffffff": (1000, 600, 1), "tok-sent-0002-ffffffff": (400, 800, 2)})
+# Files an agent sent that are not images (bridge images.py ?v=file): served as themselves.
+MOCK_FILES = {"tok-file-0001-ffffffff": ("spec.pdf", "application/pdf", b"%PDF-1.4 mock spec")}
 _PNG_CACHE: dict = {}
 
 
@@ -149,7 +197,7 @@ TRANSCRIPTS[SESSIONS[0]["session_id"]] += [
     {"role": "user", "text": "make me a plot", "ts": "2026-11-08T08:01:00Z"},
     {"role": "assistant", "text": "Here is the plot and a screenshot of the page.", "ts": "2026-11-08T08:01:09Z",
      "images": image_rows(SESSIONS[0]["session_id"], ["tok-plot-0001-aaaaaaaa", "tok-shot-0002-bbbbbbbb", "tok-wide-0003-cccccccc"])
-     + image_rows(SESSIONS[0]["session_id"], ["tok-down-0004-eeeeeeee"], machine="kitchenmac")},
+     + image_rows(SESSIONS[0]["session_id"], ["tok-down-0004-eeeeeeee"], machine="graymac")},
 ]
 
 # Wake phrases: the bridge's own matcher (stdlib only).
@@ -168,6 +216,9 @@ NAMES = _names.NamesStore(Path(_tempfile.mkdtemp(prefix="mock-names-")) / "sessi
 # GET /mock/settings-log is its change log (who, what, when).
 from app import settings as _settings  # noqa: E402
 SETTINGS = _settings.SettingsStore(NAMES.path.parent / "settings.json")
+# The mock is a developer's page: it starts as an install that existed (Developer mode on, so the
+# checks that open the Developer box see it); devmode.check.mjs turns it off for a new user's page.
+SETTINGS.migrate_developer_mode(existing=True)
 RENAMES = []
 # Rename in Claude (POST /api/sessions/{sid}/rename, the bridge's rename.py): GET
 # /mock/claude-renames lists them; POST /mock/rename-busy {"sid", "on"} makes a session answer
@@ -178,12 +229,12 @@ RENAME_BUSY = set()
 RENAME_CTL = {"delay_ms": 0}
 PERSONA_POSTS = []  # POST /api/personas bodies, newest last (GET /mock/personas)
 # The New agent sheet's permission picker (GET /api/personas/modes): each Mac's Claude has its
-# own list (workmac runs an older CLI, where asking is "default" and there is no auto or
+# own list (bluemac runs an older CLI, where asking is "default" and there is no auto or
 # dontAsk; any other Mac cannot list any), and the preselected mode is the last agent's. No agent has
-# been made in the app yet, so studiomac starts from the fleet session started last there.
-MOCK_MODES = {"studiomac": {"modes": ["acceptEdits", "auto", "bypassPermissions", "manual", "dontAsk", "plan"], "default": "manual",
-                            "suggested": {"mode": "bypassPermissions", "source": "last_started", "name": "TrailBot", "machine": "studiomac"}},
-              "workmac": {"modes": ["acceptEdits", "bypassPermissions", "default", "plan"], "default": "default",
+# been made in the app yet, so redmac starts from the fleet session started last there.
+MOCK_MODES = {"redmac": {"modes": ["acceptEdits", "auto", "bypassPermissions", "manual", "dontAsk", "plan"], "default": "manual",
+                            "suggested": {"mode": "bypassPermissions", "source": "last_started", "name": "DeskBot", "machine": "redmac"}},
+              "bluemac": {"modes": ["acceptEdits", "bypassPermissions", "default", "plan"], "default": "default",
                          "suggested": {"mode": "default", "source": "launcher_default"}}}
 MOCK_LAST_MODE = {}  # {mode, name, machine}: the last agent made in the sheet
 
@@ -205,7 +256,7 @@ def _mock_modes(mach):
     return {"machine": mach, "modes": info["modes"], "default": info["default"], "selected": sug["mode"], "source": sug["source"],
             "from": sug.get("name", ""), "from_machine": sug.get("machine", ""), "at": 0}
 
-# Add a Mac (bridge app/addmac.py), scripted: "kiosk" is a live installation; a dry run goes
+# Add a Mac (bridge app/addmac.py), scripted: "gallery" is a live installation; a dry run goes
 # straight through; anything else needs a password ("open sesame"), runs a moment, then needs a
 # Claude sign-in by token, then is done.
 # GET /mock/addmac: every answer's kind and which fields it carried (never a value).
@@ -239,16 +290,16 @@ def _addmac(method, path, data, authed):
         return {"detail": "this device is not paired"}, 401
     job = ADDMAC["job"]
     if path == "/api/macs/add" and method == "GET":
-        return {"here": "studiomac", "job": job and _am_public(job), "key": "ssh-ed25519 AAAAmockkey studiomac"}, 200
+        return {"here": "redmac", "job": job and _am_public(job), "key": "ssh-ed25519 AAAAmockkey redmac"}, 200
     if path == "/api/macs/add" and method == "POST":
         if job and job["state"] in ("running", "needs"):
             return {"detail": f"{job['name']} is still being added.", "job": _am_public(job)}, 409
         tgt = data.get("target") or ""
         job = ADDMAC["job"] = {"id": uuid.uuid4().hex[:12], "name": data.get("name"), "target": tgt,
-                               "dry_run": bool(data.get("dry_run")), "here": "studiomac", "need": None, "state": "running",
+                               "dry_run": bool(data.get("dry_run")), "here": "redmac", "need": None, "state": "running",
                                "steps": [{"id": i, "label": lab, "state": "pending", "say": ""} for i, lab in _AM_STEPS]}
-        if data.get("name") == "kiosk":
-            _am_set(job, 0, "failed", "kiosk is marked as a live installation, so Agent Operator is never "
+        if data.get("name") == "gallery":
+            _am_set(job, 0, "failed", "gallery is marked as a live installation, so Agent Operator is never "
                                       "installed there. Nothing was done.")
         elif job["dry_run"]:
             _am_set(job, len(_AM_STEPS), "ok")
@@ -258,7 +309,7 @@ def _addmac(method, path, data, authed):
             job["steps"][0]["say"] = f"{job['name']}, reached as {tgt}."
             _am_set(job, 1, "needs", "This Mac has no key on that Mac yet.",
                     {"step": "reach", "kind": "password", "account": tgt.split("@")[0] if "@" in tgt else "",
-                     "host": tgt.split("@")[-1], "key": "ssh-ed25519 AAAAmockkey studiomac"})
+                     "host": tgt.split("@")[-1], "key": "ssh-ed25519 AAAAmockkey redmac"})
         return _am_public(job), 202
     if not job or not path.startswith(f"/api/macs/add/{job['id']}"):
         return {"detail": "no such add"}, 404
@@ -297,8 +348,8 @@ def _addmac(method, path, data, authed):
                                                "the Claude app.")
         return {"ok": True, "job": _am_public(job)}, 200
     return {"detail": "Unknown answer."}, 409
-MOCK_DIRS = {"/Users/alex/code": ["AgentOperator", "garden", "Notes"], "/Users/alex/code/garden": ["beds", "seeds"],
-             "/Users/alex": ["code", "Documents"], "/Users/sam/code": ["studio"], "/Users/sam": ["code"]}
+MOCK_DIRS = {"/Users/sam/code": ["AgentOperator", "garden", "Notes"], "/Users/sam/code/garden": ["beds", "seeds"],
+             "/Users/sam": ["code", "Documents"], "/Users/alex/code": ["studio"], "/Users/alex": ["code"]}
 CONTROLS = []  # POST /api/sessions/{sid}/control calls, newest last (GET /mock/controls)
 # Stop task (bridge stoptask.py): POST /mock/stop {"sid", "working": bool, "answer": "stopped" |
 # "question" | "not_running", "delay_ms"} sets a session working and what its next stop answers;
@@ -320,21 +371,21 @@ def _adopt_row(sid, name, cwd, ago_min, started="terminal", **kw):
 
 
 MOCK_ADOPTABLE = {
-    "studiomac": [
-        _adopt_row("a0000000-0000-4000-8000-000000000001", "Map scans", "/Users/alex/code/mapscans", 5, "desktop"),
-        _adopt_row("a0000000-0000-4000-8000-000000000002", "Shelf labels", "/Users/alex/Documents/shelves", 20, "desktop",
+    "redmac": [
+        _adopt_row("a0000000-0000-4000-8000-000000000001", "Tide OS", "/Users/sam/code/TideOS", 5, "desktop"),
+        _adopt_row("a0000000-0000-4000-8000-000000000002", "Budget review", "/Users/sam/Documents/budget", 20, "desktop",
                    open=True, where="desktop", addable=False,
                    reason="It is open in the Claude desktop app right now. Quit the Claude desktop app, then add it."),
-        _adopt_row("a0000000-0000-4000-8000-000000000003", "Bake list", "/Users/alex/code/bakery", 60 * 26),
-        _adopt_row("a0000000-0000-4000-8000-000000000004", "DesignBot", "/Users/alex/code/Design-Bot", 90,
+        _adopt_row("a0000000-0000-4000-8000-000000000003", "Garden notes", "/Users/sam/code/garden", 60 * 26),
+        _adopt_row("a0000000-0000-4000-8000-000000000004", "Sketch2CNC", "/Users/sam/code/Sketch-to-CNC", 90,
                    open=True, where="terminal", addable=False,
                    reason="It is open in a terminal right now. Close it there, then add it."),
-        _adopt_row("a0000000-0000-4000-8000-000000000005", "Raced", "/Users/alex/code/raced", 30, "desktop"),
-        _adopt_row("a0000000-0000-4000-8000-000000000006", "Broken", "/Users/alex/code/broken", 60 * 24 * 4),
-        _adopt_row("a0000000-0000-4000-8000-000000000007", "Old project", "/Users/alex/code/gone", 60 * 24 * 9,
+        _adopt_row("a0000000-0000-4000-8000-000000000005", "Raced", "/Users/sam/code/raced", 30, "desktop"),
+        _adopt_row("a0000000-0000-4000-8000-000000000006", "Broken", "/Users/sam/code/broken", 60 * 24 * 4),
+        _adopt_row("a0000000-0000-4000-8000-000000000007", "Old project", "/Users/sam/code/gone", 60 * 24 * 9,
                    addable=False, reason="Its folder is no longer on this Mac."),
     ],
-    "workmac": [_adopt_row("b0000000-0000-4000-8000-000000000001", "Spring issue", "/Users/sam/code/studio", 15, "desktop")],
+    "bluemac": [_adopt_row("b0000000-0000-4000-8000-000000000001", "Studio mix", "/Users/alex/code/studio", 15, "desktop")],
 }
 
 STT_NEXT = {"text": None, "near": False, "relay": False, "relay_as": None, "wake_delay_ms": 0, "no_text_path": False, "audio_down": False}
@@ -376,7 +427,7 @@ def form_field(body: bytes, name: str):
 
 STT_LINES = itertools.cycle([
     "What is two plus two, answer in two sentences.",
-    "Switch to DesignBot.",
+    "Switch to Sketch2CNC.",
     "Tell me about the project.",
     "Talk to voice test.",
 ])
@@ -449,6 +500,27 @@ class Handler(SimpleHTTPRequestHandler):
         image = ctype.startswith("image/")
         return self._json({"path": f"/mock/voice/uploads/{rel}", "url": f"api/uploads/{rel}", "name": name, "size": size, "image": image})
 
+    def _ext_file(self, path):
+        """/x/<name>/<path>: a file of extensions/<name>/web/ (never outside it), else 404."""
+        name, _, rel = path[len("/x/"):].partition("/")
+        folder = next((d for n, d in _extensions() if n == name), None)
+        f = None
+        if folder and rel:
+            root = (folder / "web").resolve()
+            f = (root / rel).resolve()
+            if root not in f.parents or not f.is_file():
+                f = None
+        if not f:
+            return self._json({"error": "not found"}, status=404)
+        data = f.read_bytes()
+        types = {".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json"}
+        self.send_response(200)
+        self.send_header("Content-Type", types.get(f.suffix, "application/octet-stream"))
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
     def _body(self) -> bytes:
         n = int(self.headers.get("Content-Length") or 0)
         return self.rfile.read(n) if n else b""
@@ -463,6 +535,9 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json({"token": RUN_TOKEN})
         if path == "/mock/sends":
             return self._json(DELIVERY["sends"])
+        if path == "/mock/receipt-reads":  # how many receipts reads the page made (rapidfire.check.mjs part 13)
+            with LOCK:
+                return self._json(dict(RECEIPT_READS))
         if path == "/mock/history-log":
             return self._json(HISTORY_LOG)
         if path == "/mock/controls":
@@ -484,14 +559,29 @@ class Handler(SimpleHTTPRequestHandler):
             if not (self.headers.get("Authorization") or "").startswith("Device "):
                 return self._json({"detail": "this device is not paired"}, 401)
             from urllib.parse import parse_qs, urlsplit
-            mach = (parse_qs(urlsplit(self.path).query).get("machine") or ["studiomac"])[0]
+            mach = (parse_qs(urlsplit(self.path).query).get("machine") or ["redmac"])[0]
             with LOCK:
                 rows = [dict(r) for r in MOCK_ADOPTABLE.get(mach, [])]
             return self._json({"machine": mach, "checked": True, "sessions": rows})
         if path == "/mock/tts-log":
             return self._json(TTS_LOG)
+        if path == "/mock/loop-answers":
+            with LOCK:
+                return self._json(list(LOOP_ANSWERS))
+        if path == "/mock/listround-answers":
+            with LOCK:
+                return self._json(list(LISTROUND_ANSWERS))
+        if path == "/mock/feedback":
+            return self._json(FEEDBACK)
+        if path == "/api/feedback/options":  # a customer's install offers a copy to the makers (feedback.py)
+            return self._json({"makers": bool(os.environ.get("MOCK_FEEDBACK_MAKERS"))})
+        if path == "/mock/loop-times":
+            with LOCK:
+                return self._json(list(LOOP_TIMES))
         if path == "/mock/ws-log":
             return self._json(WS_LOG)
+        if path == "/mock/play-acks":
+            return self._json(PLAY_ACKS)
         if path == "/mock/claude-renames":
             return self._json(CLAUDE_RENAMES)
         if path == "/mock/renames":
@@ -502,9 +592,14 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(STT_DEBUG_LOG)
         if path == "/mock/addmac":
             return self._json(ADDMAC["log"])
+        if path == "/mock/pile-log":  # what the page reported about a pile (pile.check.mjs)
+            with LOCK:
+                return self._json({"heard": PILE_HEARD, "seen": SEEN_POSTS})
         am = _addmac("GET", path, {}, (self.headers.get("Authorization") or "").startswith("Device "))
         if am:
             return self._json(am[0], am[1])
+        if path.startswith("/x/"):  # an extension's page files (before the static files: never from web/)
+            return self._ext_file(path)
         if not path.startswith("/api/"):
             return super().do_GET()
         if path == "/api/sessions":
@@ -513,7 +608,8 @@ class Handler(SimpleHTTPRequestHandler):
                 for s in SESSIONS:
                     v = VOICES.get(s["session_id"], {})
                     out.append({**s, **v, "attachable": s.get("attachable", (not s["live"]) or s["owner"] == "bridge"),
-                                "context_tokens": 150000, "context_window": 200000, "model": s.get("model", "claude-sonnet-4")})
+                                "context_tokens": 150000, "context_window": 200000, "model": s.get("model", "claude-sonnet-4"),
+                                **({"unheard": BRIEFS[s["session_id"]]} if s["session_id"] in BRIEFS else {})})
             return self._json(_names.apply(out, NAMES.load()))
         if path == "/api/delivery":
             if DELIVERY["mode"] != "lifecycle":
@@ -525,14 +621,14 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/health":
             return self._json({"bridge": "ok", "voice_service": True})
         if path == "/api/machines":
-            return self._json({"local": "studiomac", "machines": [
+            return self._json({"local": "redmac", "machines": [
                 {"machine": n, "display": n, "emoji": "", "default_emoji": "", "default_display": n}
-                for n in ("studiomac", "workmac")]})
+                for n in ("redmac", "bluemac")]})
         if path == "/api/personas/modes":  # the New agent sheet's permission picker (paired devices only)
             if not (self.headers.get("Authorization") or "").startswith("Device "):
                 return self._json({"detail": "this device is not paired"}, 401)
             from urllib.parse import parse_qs, urlsplit
-            mach = (parse_qs(urlsplit(self.path).query).get("machine") or ["studiomac"])[0]
+            mach = (parse_qs(urlsplit(self.path).query).get("machine") or ["redmac"])[0]
             with LOCK:
                 return self._json(_mock_modes(mach))
         if path == "/api/dirs":  # the New agent sheet's folder browser (paired devices only)
@@ -540,7 +636,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"detail": "this device is not paired"}, 401)
             from urllib.parse import parse_qs, urlsplit
             q = parse_qs(urlsplit(self.path).query)
-            mach, p = (q.get("machine") or ["studiomac"])[0], (q.get("path") or [""])[0]
+            mach, p = (q.get("machine") or ["redmac"])[0], (q.get("path") or [""])[0]
             home = f"/Users/{mach}"
             p = p or f"{home}/code"
             with LOCK:
@@ -565,6 +661,21 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json({"status": "safe", "rows": []})
         if path == "/api/roster/pins":
             return self._json(PINS)
+        if path == "/api/device/active":  # the floor (none here) and the phone's session (POST /mock/phone-view)
+            return self._json({"phone_view": PHONE_VIEW[0]})
+        if path == "/api/loops/owner":
+            with LOCK:
+                return self._json(dict(LOOPS))
+        if path == "/api/loops/all":
+            with LOCK:
+                return self._json(dict(LOOPS_ALL))
+        if path == "/api/extensions":
+            exts = _extensions()
+            return self._json({"loaded": [n for n, _ in exts], "errors": [],
+                               "web": [f"/x/{n}/index.js" for n, d in exts if (d / "web" / "index.js").is_file()]})
+        if path == "/api/listround":
+            with LOCK:
+                return self._json(json.loads(json.dumps(LISTROUND)))
         if path == "/api/settings":
             return self._json(SETTINGS.get())
         if path == "/api/voices/defaults":
@@ -572,6 +683,58 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/voices":
             return self._json({"data": [{"id": v, "name": v} for v in VOICE_IDS] + [
                 {"id": f"my:{k}", "name": b["name"], "custom": True, "parts": b["parts"]} for k, b in BLENDS.items()]})
+        m = re.fullmatch(r"/api/sessions/([^/]+)/pile", path)
+        if m:  # the pile of unseen replies and its summary (bridge pilesum.py; POST /mock/pile)
+            with LOCK:
+                delay = PILE_DELAY.get(m.group(1), 0)
+                PILE_GETS.append({"sid": m.group(1), "t": time.time()})
+            if delay:
+                time.sleep(delay / 1000)
+            with LOCK:
+                return self._json({"pile": PILES.get(m.group(1))})
+        m = re.fullmatch(r"/api/sessions/([^/]+)/receipts", path)
+        if m:  # what was heard or seen of its last turns (set with POST /mock/receipts; none by default)
+            with LOCK:
+                RECEIPT_READS["per_session"] += 1
+                RECEIPT_READS["ps_open"] = RECEIPT_READS.get("ps_open", 0) + 1
+                RECEIPT_READS["ps_max_open"] = max(RECEIPT_READS.get("ps_max_open", 0), RECEIPT_READS["ps_open"])
+                rows = RECEIPTS.get(m.group(1), [])
+            try:
+                time.sleep(0.05)  # a moment in flight, so a burst shows in ps_max_open
+                return self._json(rows)
+            finally:
+                with LOCK:
+                    RECEIPT_READS["ps_open"] -= 1
+        if path == "/api/receipts/latest":  # every session's receipts in one answer (bridge receipts.py latest)
+            if RECEIPTS_DELAY[0]:
+                time.sleep(RECEIPTS_DELAY[0] / 1000)  # a slow link right after a reload
+            with LOCK:
+                RECEIPT_READS["latest"] += 1
+                RECEIPT_READS["open"] += 1
+                RECEIPT_READS["max_open"] = max(RECEIPT_READS["max_open"], RECEIPT_READS["open"])
+                ver = f"mock-{RECEIPTS_VER[0]}"
+                body = {"version": ver, "sessions": {k: v for k, v in RECEIPTS.items() if v}, **({"unheard": dict(BRIEFS)} if BRIEFS else {})}
+            try:
+                time.sleep(0.05)  # a moment in flight, so two at once would show in max_open
+                etag = f'W/"{ver}"'
+                if self.headers.get("If-None-Match") == etag:
+                    with LOCK:
+                        RECEIPT_READS["latest_304"] += 1
+                    self.send_response(304)
+                    self.send_header("ETag", etag)
+                    self.end_headers()
+                    return
+                data = json.dumps(body).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("ETag", etag)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
+            finally:
+                with LOCK:
+                    RECEIPT_READS["open"] -= 1
         m = re.fullmatch(r"/api/sessions/([^/]+)/context", path)
         if m:
             CTX[m.group(1)] = CTX.get(m.group(1), 400000) + 12345  # grows each turn
@@ -582,7 +745,16 @@ class Handler(SimpleHTTPRequestHandler):
             tok = m.group(2)
             time.sleep(0.3)  # a real bridge encodes first: the boxes must not jump when it lands
             if tok.startswith("tok-down-"):
-                return self._json({"detail": "Image on kitchenmac could not be loaded", "machine": "kitchenmac"}, 502)
+                return self._json({"detail": "Image on graymac could not be loaded", "machine": "graymac"}, 502)
+            if tok in MOCK_FILES and "v=file" in self.path:
+                name, ctype, body = MOCK_FILES[tok]
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Disposition", f'inline; filename="{name}"')
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if tok not in MOCK_IMAGES:
                 return self._json({"detail": "unknown image"}, 404)
             w, h, hue = MOCK_IMAGES[tok]
@@ -754,6 +926,9 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         path = self.path.split("?", 1)[0]
         body = self._body()
+        if path.startswith("/api/play_sounds/ack/"):  # the page's answers to an agent's play_sounds (GET /mock/play-acks)
+            PLAY_ACKS.append({"id": path.rsplit("/", 1)[1], **json.loads(body or b"{}")})
+            return self._json({"ok": True})
         if path == "/mock/turn":  # a scripted turn on the shell's stream (BgVoice test)
             d = json.loads(body or b"{}")
             script_turn(d["sid"], d.get("turn_id") or f"turn-{uuid.uuid4().hex[:8]}", d.get("sentences") or ["Hello."],
@@ -769,6 +944,35 @@ class Handler(SimpleHTTPRequestHandler):
                 STOPS["answer"][d.get("sid")] = d.get("answer") or "stopped"
                 STOPS["delay"][d.get("sid")] = int(d.get("delay_ms") or 0)
             return self._json({"ok": True})
+        if path == "/mock/loops":
+            with LOCK:
+                LOOPS.clear()
+                LOOPS.update(json.loads(body or b"{}"))
+            return self._json({"ok": True})
+        if path in ("/mock/loops-all", "/mock/listround"):
+            with LOCK:
+                t = LOOPS_ALL if path == "/mock/loops-all" else LISTROUND
+                t.clear()
+                t.update(json.loads(body or b"{}"))
+            return self._json({"ok": True})
+        if path == "/api/listround/answer":
+            with LOCK:
+                LISTROUND_ANSWERS.append(json.loads(body or b"{}"))
+            return self._json({"ok": True, "sent": True})
+        if path == "/api/loops/answered":
+            with LOCK:
+                LOOP_ANSWERS.append(json.loads(body or b"{}"))
+            return self._json({"ok": True})
+        if path == "/api/feedback":
+            if not str(SETTINGS.value("feedbackSession") or "").strip():
+                return self._json({"ok": False, "sent": False, "why": "off"}, 409)
+            with LOCK:
+                FEEDBACK.append(json.loads(body or b"{}"))
+            return self._json({"ok": True, "sent": True, "id": f"fb-mock-{len(FEEDBACK)}", "to": SETTINGS.value("feedbackSession")})
+        if path == "/api/loops/time":
+            with LOCK:
+                LOOP_TIMES.append(json.loads(body or b"{}"))
+            return self._json({"ok": True, "kept": True})
         if path == "/api/upload":
             return self._upload(body)
         m = re.fullmatch(r"/api/sessions/([^/]+)/stop", path)
@@ -821,7 +1025,7 @@ class Handler(SimpleHTTPRequestHandler):
             if b'name="file"' not in body and (not phone or STT_NEXT["no_text_path"]):
                 return self._json({"detail": "multipart field 'file' required"}, 422)
             if phone and not (form_field(body, "text") or ""):
-                # As the bridge: FastAPI reads an empty form field as missing.
+                # As the bridge: FastAPI reads an empty form field as missing (proven 2026-11-11).
                 return self._json({"detail": "send an audio file, or text transcribed on the phone"}, 400)
             if phone:
                 text = (form_field(body, "text") or "").strip()
@@ -938,6 +1142,54 @@ class Handler(SimpleHTTPRequestHandler):
                     DELIVERY["items"].clear()
                     DELIVERY["sends"].clear()
             return self._json({k: v for k, v in DELIVERY.items() if k not in ("items", "sends")})
+        if path == "/mock/brief":  # {"sid", "brief": {...} | null}: the bridge's U for a session (arrival.js)
+            d = json.loads(body or b"{}")
+            with LOCK:
+                BRIEFS[d["sid"]] = d.get("brief")
+                RECEIPTS_VER[0] += 1
+            return self._json({"ok": True})
+        if path == "/mock/pile":  # {"sid", "pile": {...} | null}: the bridge's pile answer for a session
+            d = json.loads(body or b"{}")
+            with LOCK:
+                PILES[d["sid"]] = d.get("pile")
+                if "delayMs" in d:  # a slow bridge: each GET of this session's pile answers this late (arrivalgap.check.mjs)
+                    PILE_DELAY[d["sid"]] = float(d.get("delayMs") or 0)
+            return self._json({"ok": True})
+        m = re.fullmatch(r"/api/sessions/([^/]+)/receipts", path)
+        if m:  # the page's heard / seen report: only the "seen" ones are kept (pile.check.mjs)
+            d = json.loads(body or b"{}")
+            if d.get("seen") is True:
+                with LOCK:
+                    SEEN_POSTS.append({"sid": m.group(1), **d})
+            return self._json({"turn_id": d.get("turn_id"), "heard": len(d.get("heard") or []), "seen": d.get("seen")})
+        m = re.fullmatch(r"/api/sessions/([^/]+)/pile/heard", path)
+        if m:
+            d = json.loads(body or b"{}")
+            with LOCK:
+                PILE_HEARD.append({"sid": m.group(1), "hash": d.get("hash")})
+                p = PILES.get(m.group(1))
+                ok = bool(p and p.get("hash") == d.get("hash"))
+                if ok:
+                    PILES[m.group(1)] = None
+            return self._json({"ok": ok, "marked": len(p.get("turns") or []) if ok else 0})
+        if path == "/mock/receipts":  # {"sid", "rows": [...]}: the bridge's receipts of a session (Lightning round's backlog)
+            d = json.loads(body or b"{}")
+            with LOCK:
+                RECEIPTS[d["sid"]] = d.get("rows") or []
+                RECEIPTS_VER[0] += 1
+            return self._json({"ok": True})
+        if path == "/mock/phone-view":  # {"device", "session_id", "at"} or {}: the session the phone shows (mirror.check.mjs)
+            d = json.loads(body or b"{}")
+            PHONE_VIEW[0] = d if d.get("session_id") else None
+            return self._json({"ok": True})
+        if path == "/mock/receipts-delay":  # {"ms"}: how long GET /api/receipts/latest waits
+            RECEIPTS_DELAY[0] = int(json.loads(body or b"{}").get("ms") or 0)
+            return self._json({"ok": True})
+        if path == "/mock/receipt-reads":  # reset the counts
+            with LOCK:
+                for k in RECEIPT_READS:
+                    RECEIPT_READS[k] = 0
+            return self._json({"ok": True})
         if path == "/mock/session":  # upsert a roster row (e.g. a session on another Mac whose turn just ended)
             d = json.loads(body or b"{}")
             with LOCK:
@@ -1020,7 +1272,7 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/adopt":  # bring an existing session in: it shows live under its Claude name
             data = json.loads(body or b"{}")
             ADOPT_POSTS.append(data)
-            mach = data.get("machine") or "studiomac"
+            mach = data.get("machine") or "redmac"
             with LOCK:
                 rows = MOCK_ADOPTABLE.get(mach, [])
                 r = next((x for x in rows if x["session_id"] == data.get("session_id")), None)
@@ -1052,11 +1304,11 @@ class Handler(SimpleHTTPRequestHandler):
                 if data["name"] in MOCK_DIRS.setdefault(data["path"], []):
                     return self._json({"detail": f"'{data['name']}' already exists there."}, 400)
                 MOCK_DIRS[data["path"]].append(data["name"])
-            return self._json({"machine": data.get("machine") or "studiomac", "path": new, "parent": data["path"], "dirs": [], "recent": []}, 201)
+            return self._json({"machine": data.get("machine") or "redmac", "path": new, "parent": data["path"], "dirs": [], "recent": []}, 201)
         if path == "/api/personas":  # a new agent: a live terminal session on the chosen Mac
             data = json.loads(body or b"{}")
             PERSONA_POSTS.append(data)
-            mach, mode = data.get("machine") or "studiomac", data.get("permission_mode") or ""
+            mach, mode = data.get("machine") or "redmac", data.get("permission_mode") or ""
             if mode and mode not in MOCK_MODES.get(mach, {}).get("modes", []):  # checked on the server, as the bridge does
                 return self._json({"detail": f"That permission mode is not one Claude on {mach} has."}, 422)
             if data.get("name") == "Stuck":  # a launch that never starts: the screen comes back
@@ -1065,7 +1317,7 @@ class Handler(SimpleHTTPRequestHandler):
             sid = str(uuid.uuid4())
             row = {"session_id": sid, "name": data["name"], "cwd": data["cwd"], "live": True, "owner": "terminal",
                    "status": "idle", "summary": None, "attachable": True, "voice": "af_heart", "speed": 1.0,
-                   "machine": data.get("machine") or "studiomac", "model": data.get("model") or "claude-sonnet-4"}
+                   "machine": data.get("machine") or "redmac", "model": data.get("model") or "claude-sonnet-4"}
             with LOCK:
                 SESSIONS.insert(0, row)
                 VOICES[sid] = {"voice": "af_heart", "speed": 1.0}

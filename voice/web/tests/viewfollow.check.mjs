@@ -1,30 +1,29 @@
-// Headless check: the view follows the action. One arbiter decides where
+// Headless check: "the view follows the action" (Casey, 2026-11-11). One arbiter decides where
 // the transcript is (viewfollow.js). On a phone (393 x 852, touch) and a desktop (1280 x 800,
 // wheel), with real input gestures (CDP), against the mock server:
-//  1. scrolled up, then a voice message: the view goes to the bottom, the user's words in view
-//  2. a reply spoken while scrolled up (the user's hold over): the spoken sentence comes into view
-//  3. the user's own drag during speech: the place is held (shortened hold, real time), then the view
+//  1. scrolled up, then a voice message: the view goes to the bottom, his words in view
+//  2. a reply spoken while scrolled up (his hold over): the spoken sentence comes into view
+//  3. his own drag during speech: the place is held (shortened hold, real time), then the view
 //     returns to the spoken sentence; "Jump to current" shows during the hold
 //  4. "Jump to current" returns at once and ends the hold
-//  5. a drag away and back to the bottom by hand ends the hold
+//  5. a drag away and back to the bottom himself ends the hold
 //  6. a text selection extends the hold until it ends
-//  7. the keyboard opening (the transcript shrinks) is not a user scroll
+//  7. the keyboard opening (the transcript shrinks) is not a scroll of his
 //  8. replay (play button) and scrub paths: the same rules as a live reply
 //  9. the real default: held at 15 s, back by 21 s (desktop only, one real-time assertion)
-// 10. the spoken sentence kept in a band, 25 % to 60 % of the visible area (replacing
-//     the earlier centre rule), at speed 1.3, phone 393 x 852, 320 x 568 and
+// 10. the spoken sentence kept in a band, 25 % to 60 % of the visible area (Casey, 2026-11-12,
+//     replacing the centre of 2026-11-11), at speed 1.3, phone 393 x 852, 320 x 568 and
 //     desktop, scrollTop and the sentence's place in the area sampled every frame: a far replay
 //     glides (no jump, no reversal), each sentence settles in the band, the keyboard open
-//     brings it into the band of the smaller area, a scrub and Previous/Next glide, a user drag
+//     brings it into the band of the smaller area, a scrub and Previous/Next glide, his drag
 //     stops the loop at once (held), Back to speaking returns, the very bottom and very top
 //     clamp without fighting, and Reduce Motion positions directly (SAMPLES=dir saves samples)
 // Muted. One Chrome, closed at the end.
 //   node web/tests/viewfollow.check.mjs     (SHOTS=dir saves screenshots, DEBUG=1 traces, QUICK=1 skips 9,
 //   CENTER_ONLY=1 runs only 10, SAMPLES=dir saves its per-frame samples)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -41,7 +40,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "vf-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("vf")}`,
   "--mute-audio", "--autoplay-policy=no-user-gesture-required", "--window-size=393,852", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
 process.on("exit", cleanup);
@@ -132,7 +131,7 @@ const voiceSend = async (text) => {
   await ev(`(() => { const pcm = new Float32Array(16000); for (let i = 0; i < pcm.length; i++) pcm[i] = Math.sin(i / 7) * 0.2;
     __fv.handleUtterance(pcm, { uid: 'vf-${Date.now()}-${++uidN}' }); return true; })()`);
 };
-/** A reply that arrives and is spoken without a send of the user's (n sentences). */
+/** A reply that arrives and is spoken without a send of his (n sentences). */
 let turnN = 0;
 const injectReply = async (n = 40, speak = true) => {
   const tid = `vf-turn-${++turnN}`;
@@ -173,7 +172,7 @@ async function open(width, height, mobile) {
 async function suite(label) {
   const L = (s) => `${label}: ${s}`;
 
-  // 1. Scrolled up, then a voice message: to the bottom, the user's words in view.
+  // 1. Scrolled up, then a voice message: to the bottom, his words in view.
   await scrollBy(1500);
   let p = await P();
   dbg("scrolled up", JSON.stringify(p));
@@ -189,7 +188,7 @@ async function suite(label) {
   await sleep(4000); // its reply finishes streaming (nothing happening from here)
   await stopAll();
 
-  // 2. A reply spoken while scrolled up, the user's hold over: the spoken sentence comes into view.
+  // 2. A reply spoken while scrolled up, his hold over: the spoken sentence comes into view.
   await scrollBy(1500);
   await sleep(4600); // the 4 s hold runs out with nothing happening: the view stays
   p = await P();
@@ -200,7 +199,7 @@ async function suite(label) {
   p = await P();
   check(L("2. a reply spoken while scrolled up: the spoken sentence is in view"), p.mark && p.vis, JSON.stringify(p));
 
-  // 3. The user's own drag during speech: held (real time, 4 s hold), then back to the spoken sentence.
+  // 3. His own drag during speech: held (real time, 4 s hold), then back to the spoken sentence.
   await scrollBy(phone ? 900 : 900);
   const away = (await P()).top;
   await sleep(1500);
@@ -208,7 +207,7 @@ async function suite(label) {
   dbg("held 1.5 s", JSON.stringify(p));
   check(L("3a. his drag during speech: the place is held"), p.active && Math.abs(p.top - away) < 30, `(${away} -> ${p.top}) ${JSON.stringify(p)}`);
   check(L("3b. 'Jump to current' shows during the hold"), p.jump, JSON.stringify(p));
-  if (phone) await shot("view-follow-hold");
+  if (phone) await shot("view-follow-2026-11-11-hold");
   await sleep(1300);
   p = await P();
   check(L("3c. still held 2.8 s after his drag"), Math.abs(p.top - away) < 30 && p.jump, `(${away} -> ${p.top})`);
@@ -218,7 +217,7 @@ async function suite(label) {
   await waitMark(2000); // not between two sentences
   p = await P();
   check(L("3d. after the hold the view returns to the spoken sentence"), p.mark && p.vis && !p.jump, JSON.stringify(p));
-  if (phone) await shot("view-follow-returned");
+  if (phone) await shot("view-follow-2026-11-11-returned");
 
   // 4. "Jump to current" returns at once and ends the hold.
   await scrollBy(1600); // far enough that the spoken sentence leaves the view
@@ -233,10 +232,11 @@ async function suite(label) {
   p = await P();
   check(L("4b. and keeps following after"), p.mark ? p.vis : true, JSON.stringify(p));
 
-  // 8a. A scrub (sideways drag) during speech is not a user scroll: it keeps following.
+  // 8a. A scrub (sideways drag) during speech is not a scroll of his: it keeps following.
   if (phone) {
     const drag = async (x0, y0, x1, y1) => {
       await cdp("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x0, y: y0 }] });
+      await sleep(320); // held still a quarter of a second first: the scrub arms (scrubhold.js ARM_MS)
       for (let s = 1; s <= 8; s++) { await cdp("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x0 + ((x1 - x0) * s) / 8, y: y0 + ((y1 - y0) * s) / 8 }] }); await sleep(16); }
       await cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     };
@@ -248,11 +248,11 @@ async function suite(label) {
   }
   await stopAll();
 
-  // 5. A drag away and back to the bottom by hand ends the hold: new content follows.
+  // 5. A drag away and back to the bottom himself ends the hold: new content follows.
   await ev(`(document.getElementById('transcript').scrollTop = 1e9, true)`);
   await sleep(300);
   await scrollBy(800);
-  await injectReply(2, false); // something new at the bottom while the user is away
+  await injectReply(2, false); // something new at the bottom while he is away
   await sleep(300);
   p = await P();
   check(L("5a. new content during his hold does not move him"), !p.atBottom && p.jump, JSON.stringify(p));
@@ -277,8 +277,8 @@ async function suite(label) {
   await ev(`(getSelection().removeAllRanges(), true)`);
   await sleep(1200);
   p = await P();
-  // Nothing spoken: the view stays where it was left, with Jump to current offered
-  // since new content came below; the button goes there.
+  // Nothing spoken: the view stays where he left it (2026-11-12), with Jump to current offered
+  // since new content came below; the button takes him there.
   check(L("6. the selection gone, nothing spoken: the view stays, Jump to current offered"), !p.atBottom && p.jump, JSON.stringify(p));
   await ev(`(document.getElementById('jumpNow')?.click(), true)`);
   await sleep(1200);
@@ -286,7 +286,7 @@ async function suite(label) {
   check(L("6b. Jump to current: the newest, the button gone"), p.atBottom && !p.jump, JSON.stringify(p));
   await setHold(4000);
 
-  // 7. The keyboard opening (the transcript shrinks) is not a user scroll.
+  // 7. The keyboard opening (the transcript shrinks) is not a scroll of his.
   if (phone) {
     await ev(`(document.getElementById('typeInput').focus(), window.__kb(452), true)`);
     await sleep(600);
@@ -440,7 +440,7 @@ async function centerSuite(label, { phoneish }) {
   dbg("a", JSON.stringify(m), JSON.stringify(st));
   check(L("a. the glide is smooth: velocity-capped, eased in, one direction, small steps while following"), smooth(m) && m.moved >= 6, JSON.stringify(m));
   check(L("a. each sentence settles within the band"), st.length >= 2 && inBand(st), JSON.stringify(st));
-  if (label === "phone") await shot("center-follow-phone");
+  if (label === "phone") await shot("center-follow-2026-11-11-phone");
 
   // b. The keyboard opens mid-reply: back in the band of the smaller area, no jump.
   if (phoneish) {
@@ -453,7 +453,7 @@ async function centerSuite(label, { phoneish }) {
     m = motion(rows);
     st = settled(rows.filter((r) => r.area === rows[rows.length - 1].area)); // in the smaller area
     check(L("b. keyboard open: in the band of the area above it, smooth, no hold"), inBand(st) && smooth(m) && !rows.some((r) => r.jump), `${JSON.stringify(m)} ${JSON.stringify(st)}`);
-    if (label === "320") await shot("center-follow-320-keyboard");
+    if (label === "320") await shot("center-follow-2026-11-11-320-keyboard");
     await ev(`(window.__kb(null), document.getElementById('typeInput').blur(), true)`);
     await sleep(1200);
   }
@@ -463,6 +463,7 @@ async function centerSuite(label, { phoneish }) {
     const w = await ev(`innerWidth`);
     await sampleOn();
     await cdp("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 30, y: 300 }] });
+    await sleep(320); // held still a quarter of a second first: the scrub arms (scrubhold.js ARM_MS)
     for (let k = 1; k <= 8; k++) { await cdp("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 30 + ((w - 60) * k) / 8, y: 302 }] }); await sleep(16); }
     await cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await sleep(3500);
@@ -489,7 +490,7 @@ async function centerSuite(label, { phoneish }) {
     check(L(`d. ${btn === "tp-next" ? "Next" : "Previous"}: a smooth glide to the other message, in the band`), moved && smooth(m) && inBand(st), `${JSON.stringify(m)} ${JSON.stringify(st)} (was ${before})`);
   }
 
-  // e. A user drag mid-glide: the loop stops at once (held, nothing moves), Back to speaking returns.
+  // e. His drag mid-glide: the loop stops at once (held, nothing moves), Back to speaking returns.
   await scrollBy(phoneish ? 500 : 500);
   await sampleOn();
   await sleep(1500);
@@ -567,7 +568,7 @@ if (!ONLY_CENTER) await suite("desktop");
 if (process.env.SAMPLES) writeFileSync(join(process.env.SAMPLES, "center-follow-samples.json"), JSON.stringify(allSamples));
 
 // 9. The real default, once: held at 15 s; by 21 s the hold is over, and with nothing spoken
-// the view stays where it is, Jump to current offered for the new content.
+// the view stays where he is (2026-11-12), Jump to current offered for the new content.
 if (!process.env.QUICK && !ONLY_CENTER) {
   await ev(`(localStorage.removeItem('fleetvoice.viewHoldMs'), true)`);
   check("9. the hold constant is 20 s by default", (await ev(`__fv.viewHoldMs ? __fv.viewHoldMs() : null`)) === 20000);
@@ -576,7 +577,7 @@ if (!process.env.QUICK && !ONLY_CENTER) {
   await scrollBy(800);
   const t0 = Date.now();
   const away = (await P()).top;
-  await injectReply(3, false); // something new at the bottom while the user is away
+  await injectReply(3, false); // something new at the bottom while he is away
   while (Date.now() - t0 < 15000) await sleep(500);
   let p = await P();
   check("9a. default hold: still held 15 s after his scroll", Math.abs(p.top - away) < 30 && p.jump, JSON.stringify(p));

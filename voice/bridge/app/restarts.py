@@ -10,7 +10,7 @@ refused while any process is still on that conversation. For a session on anothe
 same command runs there over ssh, like every other remote call.
 
 Rules here: a paired device only; never automatic (only these requests start one, and
-"when_idle" is the owner's explicit choice, cancellable, given up after 2 hours); every request is
+"when_idle" is his explicit choice, cancellable, given up after 2 hours); every request is
 logged to the fleet approvals log; rate limited with the other pane actions.
 """
 

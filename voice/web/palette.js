@@ -1,7 +1,8 @@
-// palette.js: every short cue the app plays, as one description.
+// palette.js: every short cue the app plays, as one description (2026-11-12).
 //
-// Each event has its own distinct sound (listening started, sending, failed send and retry,
-// silent send, cancel), and each should evoke what it does, like the "shh" for a quiet send
+// The owner, 2026-11-12: [the owner's words, omitted]
+//
+//
 // (onomatopoeia: each sound is its action).
 //
 // Each cue is made in code here (sines with pitch glides and harmonics, filtered noise, short
@@ -160,7 +161,7 @@ export const PALETTE = {
   listen_start: {
     label: "Microphone on",
     metaphor: "a latch clicks open and a bubble rises: bloop up",
-    when: "the mic starts taking the user's voice: a hold confirmed, hands-free hears speech begin, the greeting's end, Waiting for Hey",
+    when: "the mic starts taking his voice: a hold confirmed, hands-free hears speech begin, the greeting's end, Waiting for Hey",
     trimDb: 0,
     ms: 150,
     build(o, r) {
@@ -216,7 +217,7 @@ export const PALETTE = {
   cancel: {
     label: "Cancelled",
     metaphor: "paper crumpled, then dropped: a crackle and one falling boop",
-    when: "what the user said is thrown away (cancel, a swipe up, \"never mind\")",
+    when: "what he said is thrown away (cancel, a swipe up, \"never mind\")",
     trimDb: 0,
     ms: 220,
     build(o, r) {
@@ -258,7 +259,7 @@ export const PALETTE = {
   link_up: {
     label: "Connected to the Mac",
     metaphor: "a plug clicks in, two beeps join upward and hold together",
-    when: "the link to the Mac is back after a drop the user heard",
+    when: "the link to the Mac is back after a drop he heard",
     trimDb: -2,
     ms: 300,
     build(o, r) {
@@ -329,11 +330,24 @@ export const PALETTE = {
     label: "\"Hey\" heard",
     metaphor: "a quick grace note into a bright bell: ding",
     when: "a wake phrase (\"Hey X\") is recognized: the switch is made",
-    trimDb: 3, // heard over the user's own voice
+    trimDb: 3, // heard over his own voice
     ms: 200,
     build(o, r) {
       tone(o, r, { at: 0, dur: 0.045, f0: 1567.98, attack: 0.002, tau: 0.012, release: 0.01, amp: 0.55 });
       tone(o, r, { at: 0.035, dur: 0.165, f0: 2093, attack: 0.002, tau: 0.055, release: 0.03, harm: [[2.76, 0.3]] });
+    },
+  },
+  // "Briefly X" (2026-12-03, the owner: [the owner's words, omitted]). Retune here:
+  // the two pips' pitch (f0), spacing (the second's `at`) and length (dur, tau).
+  brief: {
+    label: "\"Briefly\" heard",
+    metaphor: "short and to the point: two quick bright pips, dit-dit",
+    when: "\"Briefly X\" is recognized: a message for a one-line answer, without switching",
+    trimDb: 3, // heard over his own voice, as the wake tone
+    ms: 150,
+    build(o, r) {
+      tone(o, r, { at: 0, dur: 0.055, f0: 1760, attack: 0.002, tau: 0.016, release: 0.012, amp: 0.9, harm: [[2.76, 0.25]] });
+      tone(o, r, { at: 0.075, dur: 0.075, f0: 1760, attack: 0.002, tau: 0.022, release: 0.02, harm: [[2.76, 0.25]] });
     },
   },
   handsfree_on: {
@@ -372,7 +386,7 @@ export const PALETTE = {
   needs: {
     label: "Needs you",
     metaphor: "knock, knock, knock at the door",
-    when: "a send waits on the user (a menu, unsent text, typed but not submitted)",
+    when: "a send waits on him (a menu, unsent text, typed but not submitted)",
     trimDb: 0,
     ms: 280,
     build(o, r) {
@@ -435,6 +449,7 @@ export const EVENTS = {
   button_up: "btn_release",
   button_nothing: "btn_nothing",
   wake: "wake",
+  brief_wake: "brief",
   handsfree_on: "handsfree_on",
   handsfree_off: "handsfree_off",
   reply_done: "typed",
@@ -447,7 +462,7 @@ export const EVENTS = {
 /** The Settings list order: the talk cycle first, then the link, buttons, the rest. */
 export const ORDER = ["listen_start", "listen_stop", "sending", "received", "shh", "cancel", "send_retry", "send_failed",
   "link_up", "link_down", "link_failed", "btn_press", "btn_release", "btn_nothing",
-  "wake", "handsfree_on", "handsfree_off", "typed", "needs", "alert", "pause", "resume"];
+  "wake", "brief", "handsfree_on", "handsfree_off", "typed", "needs", "alert", "pause", "resume"];
 
 const cache = new Map();
 

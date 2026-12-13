@@ -1,5 +1,5 @@
-"""Hold-to-record swipes in every listening mode (a hold started outside listening mode must
-still allow a swipe to cancel).
+"""Hold-to-record swipes in every listening mode (2026-11-10, Casey: [the owner's words, omitted]
+).
 
 The cause on the phone was a finger iOS never ended (no pointerup or pointercancel): it stayed
 in the "fingers down" set, every later hold counted as two fingers and its swipes were ignored.
@@ -8,7 +8,7 @@ touch input (Input.dispatchTouchEvent) on the mic button, from each mode:
   cold (Mic off: the hold itself starts capture), hold (warm mic, not listening),
   wake (Waiting for Hey), hands-free.
   hold + swipe up    -> nothing sent, nothing transcribed into the field, cancel chime, mode kept
-  hold + swipe right -> sent once, "confirm only" (later: sideways used to cancel)
+  hold + swipe right -> sent once, "confirm only" (2026-11-11, later: sideways used to cancel)
   hold + swipe left  -> the same
   hold + swipe down  -> the words in the text field, unsent
   hold + release     -> sent once
@@ -67,7 +67,7 @@ async def main():
                 if len(reqs("/send")) >= n: break
                 await asyncio.sleep(0.1)
             await asyncio.sleep(0.5)  # and no second one
-        # After a hold: the mode it leaves. Since d7d130c a hold on the mic
+        # After a hold: the mode it leaves. Since d7d130c (Casey, 2026-11-12) a hold on the mic
         # turns hands-free off first, quietly: from hands-free a hold ends Waiting for Hey.
         def after_hold(m): return "wake" if m == "handsfree" else m
         ok = True
@@ -138,7 +138,7 @@ async def main():
             await c.ev("window.__sttText='Put this in the field'; document.getElementById('typeInput').value=''; true")
             s0 = len(reqs("/send"))
             mid = await hold(1200, dy=90, probe=LBL)
-            # The field has focus: typing lets go of the mic (typingmic.js), so the mode
+            # The field has focus: typing lets go of the mic (typingmic.js, 2026-11-11), so the mode
             # reads 'hold' (mic off) until the field loses focus, then comes back the way it was.
             await until("document.getElementById('typeInput').value && document.activeElement?.id === 'typeInput' && !__fv.state.micOn")
             f = await c.ev(f"[document.getElementById('typeInput').value, document.activeElement && document.activeElement.id, {MODE}]")
@@ -151,7 +151,7 @@ async def main():
             # restore the mic by its own rules (typingmic.js), which need not be this test's mode.
             await set_mode(m)
             await phantom()
-            await c.ev(f"window.__sttText='What is on the bake list, asked from {m}'; true")
+            await c.ev(f"window.__sttText='What is the board status, asked from {m}'; true")
             s0 = len(reqs("/send"))
             await hold(1200)
             await sends_reach(s0 + 1)
@@ -174,7 +174,7 @@ async def main():
 
         # pause-to-send: an open wake message is not sent by silence while the finger is down
         await set_mode("wake")
-        await c.ev("(async()=>{ await fetch('/mock/stt',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text:'Hey atlas bot, check the export'})}); window.__sttText=null; return true})()")
+        await c.ev("(async()=>{ await fetch('/mock/stt',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text:'Hey fit bot, check the export'})}); window.__sttText=null; return true})()")
         s0 = len(reqs("/send"))
         await c.ev("__fv.inject(1.5, {endedAt: Date.now() + 5000})")  # the pause counts from the open
         await c.ev("(async()=>{ for (let i=0;i<60 && !(__fv.state.dict && __fv.state.activeId===__fv.state.dict.sid);i++) await new Promise(r=>setTimeout(r,25)); await new Promise(r=>setTimeout(r,300)); return true})()")
@@ -183,12 +183,12 @@ async def main():
         await c.call("Input.dispatchTouchEvent", type="touchStart", touchPoints=[{"x": x, "y": y}])
         await asyncio.sleep(4.5)  # well past the 2.5 s pause, silent, finger down
         mid = len(reqs("/send")) - s0
-        await c.ev("window.__sttText='and the trail map too'; true")
+        await c.ev("window.__sttText='and the weight too'; true")
         await c.call("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
         await asyncio.sleep(5)
         sent = [json.loads(e["params"]["request"].get("postData") or "{}").get("text") for e in reqs("/send")[s0:]]
         check("wake message + silent hold past the pause: nothing sent while the finger is down; sent once, whole, after release",
-              dict_open == "pause" and mid == 0 and len(sent) == 1 and "trail map" in (sent[0] or ""), [dict_open, mid, sent])
+              dict_open == "pause" and mid == 0 and len(sent) == 1 and "weight" in (sent[0] or ""), [dict_open, mid, sent])
         # a cancelled hold inside the follow-up window: the window closes, nothing opens
         await asyncio.sleep(0.2)
         fu_before = await c.ev("!!__fv.state.followUp")

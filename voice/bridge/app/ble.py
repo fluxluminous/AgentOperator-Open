@@ -14,11 +14,11 @@ page on every device; a command must reach exactly one phone, and also when no s
 Safety (the native module enforces the same rules again, whatever the bridge says):
   - read-only by default: writes only to devices on the allow list, config/ble-devices.json
     (0600, entries {name, identifier | name_pattern, added, note}). It grows only when the owner
-    taps Allow in the on-phone dialog that ble_allow opens (or by the owner's own hand edit).
+    taps Allow in the on-phone dialog that ble_allow opens (or by his own hand edit).
   - medical, lock, car, payment and security-key devices: never connected or written
     (advertised service UUIDs and name patterns below, same lists as BLELabCore.swift)
   - rate limits, a timeout on every command, and an agent session ends after 10 minutes idle
-  - The owner's Stop on the phone: every command refused until the owner turns agents back on there
+  - the owner's Stop on the phone: every command refused until he turns agents back on there
 """
 
 from __future__ import annotations
@@ -37,6 +37,8 @@ from typing import Callable
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+
+from . import site
 
 log = logging.getLogger("fleetvoice.ble")
 
@@ -85,11 +87,15 @@ LOG_FILE = "ble-log.jsonl"   # the phone's log on disk, so a bridge restart mid-
 LOG_KEEP = 2000              # entries kept (memory, and what a restart loads back)
 LOG_MAX_BYTES = 2_000_000    # past this the file rotates to ble-log.jsonl.1 (one older file kept)
 LOG_LINE_MAX = 16_000        # a bigger entry is stored without its payload (marked truncated)
-NO_PHONE = ("No iPhone with the Bluetooth lab is connected. The owner needs Agent Operator open in "
-            "front on their iPhone, on a build that has the Bluetooth lab (Settings shows "
+def no_phone() -> str:
+    return (f"No iPhone with the Bluetooth lab is connected. {site.owner_name('The owner')} needs Agent Operator "
+            "open in front on his iPhone, on a build that has the Bluetooth lab (Settings shows "
             "'Bluetooth lab').")
-STOPPED = ("The owner stopped Bluetooth for agents on the phone. They can turn it back on in "
-           "Settings > Bluetooth lab; until then every command is refused.")
+
+
+def stopped() -> str:
+    return (f"{site.owner_name('The owner')} stopped Bluetooth for agents on the phone. He can turn it back on in "
+            "Settings > Bluetooth lab; until then every command is refused.")
 
 
 def norm_uuid(s: str) -> str:
@@ -345,7 +351,7 @@ class BleHub:
             a["hex"] = data.hex()
             if not self.allow.allowed(ident, self._known_name(ident)):
                 raise BleFail(403, "not_allowed", "Writes are off for this device (read-only by default). "
-                              "Ask the owner with ble_allow; they confirm on the phone.")
+                              f"Ask {site.owner_name()} with ble_allow; he confirms on the phone.")
         if op == "allow":
             name = str(a.get("name") or "").strip()[:40]
             pat = str(a.get("namePattern") or "")
@@ -376,9 +382,9 @@ class BleHub:
         a = self.check(op, args, agent)
         dev = self.target()
         if not dev:
-            raise BleFail(503, "no_phone", NO_PHONE)
+            raise BleFail(503, "no_phone", no_phone())
         if self.phones[dev]["status"].get("stopped"):
-            raise BleFail(423, "stopped", STOPPED)
+            raise BleFail(423, "stopped", stopped())
         self._rate(op)
         self._idle_check()
         self.session = {"agent": agent[:40], "last": self.now(), "phone": dev}
@@ -532,7 +538,7 @@ class BleHub:
                       if dev else None),
             "phones": [{"device": d, "name": p["name"], "present": self.present(d),
                         "last_seen_s": int(self.now() - p["seen"])} for d, p in self.phones.items()],
-            "message": None if dev else NO_PHONE,
+            "message": None if dev else no_phone(),
             "session": ({"agent": s["agent"], "idle_s": int(self.now() - s["last"]), "ends_after_idle_s": IDLE_LIMIT}
                         if s["agent"] else None),
             "allow": self.allow.entries(),

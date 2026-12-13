@@ -2,7 +2,7 @@
 //
 // WebKit manages the iPhone's audio session for the page: every getUserMedia start or
 // stop and every <audio> that starts, ends or is created makes it switch the category, and
-// every switch mutes the mic (a client.log: 121 route events in an hour). When the
+// every switch mutes the mic (client.log 2026-11-09: 121 route events in an hour). When the
 // shell has the native engine (window.fvNative.capture), the page uses it instead:
 //  - NativeMic: 16 kHz mono frames from AVAudioEngine (512 samples, 32 ms each); the
 //    detector, the hold recorder, the level meter and the noise floor all take them. No
@@ -11,19 +11,19 @@
 //    it plays natively (play, pause, rate, seek, volume, loop, ended); in the background it
 //    plays through a real <audio> element, because WebKit suspends a page that is not
 //    playing WebKit media and replies must keep coming with the screen locked.
-// Background capture (shells with fvNative.capture.background): when the page is
+// Background capture (2026-11-11, shells with fvNative.capture.background): when the page is
 // hidden while its mic is live (setNativeKeepCaptureWhen: hands-free listening, an utterance
 // or a message being said), nothing moves: native keeps capturing and playing through the
 // background (and the lock), keeps every frame (backlog, 5 min), and on return the page
 // drains the frames it missed (WebKit may freeze a hidden page) before live ones, in order,
 // into the detector without dropping. Before this the hand-off to WebKit cut a recording in
-// progress. Idle (nothing live) still hands off: no mic in the background.
+// progress (2026-11-10 21:40). Idle (nothing live) still hands off: no mic in the background.
 // Older shells: the mic stops in the background, as before.
 // Browsers and the Mac app have no fvNative.capture and keep getUserMedia and <audio>.
 // Kill switch: localStorage "fleetvoice.nativeAudio" = "off" (or ?nativeaudio=0) goes
 // back to the WebKit path on the phone.
 //
-// Return from another app (a logged freeze): the shell now waits for the app to be
+// Return from another app (2026-11-09 15:14 freeze): the shell now waits for the app to be
 // active before it starts the audio hardware, then says "audioResumed" (logged as
 // native-audio-resumed) or "audioResumeFailed"; a native call stuck for 4 s says "hung".
 // Here: a capture start that never answers is dropped after CAPTURE_START_MS (so the next
@@ -31,7 +31,7 @@
 // someone still holds it, playback falls back to WebKit while native audio is hung, and
 // kickNativeAudio() (play-stalled) asks the shell to resume and re-issues the stuck clip.
 //
-// Rebuilds: the page used to rebuild the native engine from a dozen places
+// Rebuilds (2026-11-10): the page used to rebuild the native engine from a dozen places
 // (frame watchdog, taps, resume, playback kicks), each on its own short timer; one
 // recovery became 2 to 4 engine starts and a 4.2 s Bluetooth start looked hung. Now every
 // page-side rebuild (nativeMic.restart, kickNativeAudio) goes through rebuildFunnel
@@ -41,6 +41,7 @@
 // moves playback to WebKit (a play the shell refuses still does).
 
 import { RebuildFunnel } from "./micstart.js";
+import { hungCounts } from "./micwait.js";
 
 let logFn = () => {};
 /** app.js passes its client-log function. */
@@ -136,7 +137,7 @@ export function setNativeBgTurnWhen(fn) {
   bgTurnWhen = typeof fn === "function" ? fn : () => false;
 }
 
-// ---------- VoiceCore switches (shells with fvNative.capture.core) ----------
+// ---------- VoiceCore switches (shells with fvNative.capture.core, 2026-11-11) ----------
 // The shell keeps one long-lived engine (VoiceCore). Three page switches, read once at start
 // and passed to the shell (which also remembers them), so a bad morning is fixed from the page
 // with no reinstall (Safari Web Inspector: localStorage.setItem(key, value); location.reload()):
@@ -145,21 +146,22 @@ export function setNativeBgTurnWhen(fn) {
 //    the mic off. pause and stop keep the engine (a press starts it again, no rebuild); release
 //    destroys it (the old cold start).
 //  - "fleetvoice.headsetMode" = "hfp" (default, today) | "echo" | "hq": the session options
-//    (see AudioSessionGuard.Profile in FleetVoiceShell.swift). Only a real headset can judge them.
+//    (see AudioSessionGuard.Profile in FleetVoiceShell.swift). Only his headset can judge them.
 //  - "fleetvoice.liveMinutes" = minutes (default 10) | "off": a conversation is live from a press,
 //    Hey or hands-free until Mic off is chosen or this long with no turn; while live the shell
 //    holds the voice-chat I/O like a call (foreground, background, locked; the mic indicator is
 //    on, as in a call), and a hidden page keeps native audio instead of handing off to WebKit,
-//    so another device cannot take the headset (treated like a phone call). "off": the mic goes off between turns as before.
+//    so another device cannot take the headset (2026-11-11, the owner: [the owner's words, omitted]
+//    ). "off": the mic goes off between turns as before.
 //  - "fleetvoice.headsetHold" = minutes (default off) | "off" | "always": keep the headset link
 //    busy between turns with silence from the output engine (no mic, no orange dot), always in
 //    the foreground and this long in the background, so a Mac's automatic switching cannot take
-//    the AirPods (once 17 minutes of replies went to the phone speaker). "always" also holds
+//    the AirPods (2026-11-11: 17 minutes of replies on the phone speaker). "always" also holds
 //    on the speaker (tests).
 //  - "fleetvoice.typingMic" = "on" (default) | "nohold" | "off": the message field lets go of the
 //    mic for the keyboard's dictation (typingmic.js); nohold: no silent headset hold meanwhile.
 //  - "fleetvoice.routeGuard" = "off" | "on" (default on): a headset that turns into the speaker
-//    without the user asking pauses playback and holds (tap to play on the speaker); nothing starts
+//    without his asking pauses playback and holds (tap to play on the speaker); nothing starts
 //    on the speaker within 10 minutes of losing the headset.
 // Older shells have no configure: nothing is sent, they behave as before.
 const coreKeys = { core: "fleetvoice.voiceCore", idle: "fleetvoice.micIdle", headset: "fleetvoice.headsetMode", hold: "fleetvoice.headsetHold", guard: "fleetvoice.routeGuard", live: "fleetvoice.liveMinutes", typing: "fleetvoice.typingMic" };
@@ -237,10 +239,10 @@ function adoptLive(live, why) {
   logFn("native-conversation-sync", { live, why });
 }
 
-// Background audio: the shell says "conversation" only when the state changes,
+// 2026-11-11 (background audio): the shell says "conversation" only when the state changes,
 // so a page that reloads (every web deploy) during a live conversation never heard it and,
 // hidden, handed the audio to WebKit: native stopped, iOS froze the page, the thinking sound
-// and the reply stopped until the user came back. The page now asks the shell at load and on each
+// and the reply stopped until he came back. The page now asks the shell at load and on each
 // return, and adopts what every conversation() call answers.
 function syncConversationLive(why) {
   const P = plugin();
@@ -301,7 +303,7 @@ export function nativeTyping(on, why) {
     .catch((err) => (logFn("native-typing-failed", { on: Boolean(on), err: String(err?.message || err) }), null));
 }
 
-// ---------- the always-on mic and mute (OwnMic.swift) ----------
+// ---------- the always-on mic and mute (OwnMic.swift, 2026-11-19) ----------
 // The shell keeps its mic on for a Bluetooth button outside the app (the always-on mic) and
 // closes it while muted. The page tells it the settings (outsideCapture, alwaysOnMic) and mute;
 // the shell answers its state and says every change ("standby" events).
@@ -314,7 +316,7 @@ export function nativeAlwaysOnCapable() {
 }
 
 /** The audio lock's options (OwnMicPure.swift AudioLock); the shell answers each one's label and detail.
- *  The shell still knows music and musicSolo (the iPhone's own mic); they are not offered. */
+ *  The shell still knows music and musicSolo (the iPhone's own mic); they are not offered (2026-11-21). */
 export const AUDIO_LOCKS = ["call", "callPlain", "callSolo"]; // picker order: Standard, No echo cancelling (driving mode's), then app audio only
 
 /** The shell's last always-on state ({mode, input, muted, want, phase, text, fallback, ...}) or null. */
@@ -421,6 +423,7 @@ class NativeMic {
     this.lastSoundAt = 0; // last raw frame that was not all zero (or something of ours playing)
     this.expectSince = 0; // frames are expected from here (a start, a return); dead counts from it
     this.hung = null; // a native op reported slow (over 4 s); cleared on unhung
+    this.hungAt = 0; // when it was marked hung (counts as a start only for HUNG_LIMIT_MS, micwait.js)
     this.seqSeen = 0; // newest native frame seq delivered (backlog drains skip older ones)
     this.draining = false; // a backlog drain is running: live frames wait in held
     this.heldFrames = [];
@@ -518,7 +521,7 @@ class NativeMic {
       });
       if (t === "audioResumed") this.foreground("audio-resumed");
     } else if (t === "hung" || t === "unhung") {
-      // Shells say slow at 4 s (slow: true) and hung only at 12 s.
+      // Shells since 2026-11-11 say slow at 4 s (slow: true) and hung only at 12 s.
       logFn(t === "hung" && e.slow ? "native-audio-slow" : "native-audio-" + t, { op: e.op, ms: e.ms });
       // Slow, not hung: a Bluetooth headset start takes about 4.2 s, the shell calls 4 s
       // "hung". Marking the mic failed and playing through WebKit here started a loop
@@ -526,8 +529,10 @@ class NativeMic {
       // slow start). Wait for it; a play the shell refuses (EHUNG) still goes to WebKit.
       if (t === "hung") {
         this.hung = e.op || "op";
+        this.hungAt = performance.now();
       } else {
         this.hung = null;
+        this.hungAt = 0;
         this.expectSince = performance.now();
         setFallback(false, `${t}: ${e.op}`);
         this.foreground("unhung");
@@ -719,32 +724,43 @@ class NativeMic {
   }
 
   /** What a rebuild request would get now (see RebuildFunnel.decide), without acting. */
-  rebuildVerdict() {
-    if (this.owners.size && !this.running && !this.starting && !this.hung) return "start";
-    return rebuildFunnel.decide(this._facts());
+  rebuildVerdict({ force = false } = {}) {
+    if (this.owners.size && !this.running && !this.starting && !this._hungNow()) return "start";
+    return rebuildFunnel.decide(this._facts(force));
   }
 
-  _facts() {
+  /** A hung op counts as a start in progress for HUNG_LIMIT_MS only: a shell that never says
+   * "unhung" held every rebuild back for good (2026-12-06). */
+  _hungNow() {
+    if (!this.hung) return false;
+    if (hungCounts(this.hungAt || performance.now(), performance.now())) return true;
+    logFn("native-hung-expired", { op: this.hung, ms: Math.round(performance.now() - this.hungAt) });
+    this.hung = null;
+    this.hungAt = 0;
+    return false;
+  }
+
+  _facts(force = false) {
     const now = performance.now();
     const from = (t) => now - Math.max(t || 0, this.expectSince || 0);
-    return { starting: Boolean(this.starting || this.hung), frameAgoMs: from(this.lastFrameAt), soundAgoMs: from(this.lastSoundAt) };
+    return { starting: Boolean(this.starting || this._hungNow()), frameAgoMs: from(this.lastFrameAt), soundAgoMs: from(this.lastSoundAt), ...(force ? { force: true } : {}) };
   }
 
   /** Rebuild the engine (a stalled mic), through the funnel: only when it is proven dead
    * and no rebuild ran lately; not capturing at all gets a start instead. Resolves the
    * verdict ("rebuild", "join", "start", "starting", "alive", "spaced", "idle"); rejects
    * only when the rebuild or start itself failed. */
-  async restart(why) {
+  async restart(why, { force = false } = {}) {
     this._wire();
     if (!this.owners.size) return "idle";
-    if (!this.running && !this.starting && !this.hung) {
+    if (!this.running && !this.starting && !this._hungNow()) {
       // Not capturing (a start failed, or the shell stopped capture): what it needs is a
       // start, which the shell turns into a restart or a build only if it has to.
       logRebuild("mic: " + why, "start", this._facts());
       await this._ensure();
       return "start";
     }
-    const facts = this._facts();
+    const facts = this._facts(force);
     const { verdict } = await rebuildFunnel.request(facts, async () => {
       await whenActive();
       await plugin().restart({ why });
@@ -783,8 +799,8 @@ const anyPlaying = () => [...players].some((p) => !p.paused);
 // Can the native engine sound right now? The shell keeps a slot "playing" through an
 // interruption and through a resume that failed to start the engine ("no microphone input
 // available": the engine is dropped before the playing slots are scheduled), and sends no
-// "ended" until an engine runs again. A client.log: resume failed with
-// playing 1, and the pill pulsed "speaking" in silence until the user tapped stop.
+// "ended" until an engine runs again. client.log 2026-11-10 23:31:50: resume failed with
+// playing 1, and the pill pulsed "speaking" in silence until the owner tapped stop.
 let nativeOutDown = false;
 function noteOutput(e) {
   const t = e?.type;
@@ -887,7 +903,7 @@ export function kickNativeAudio(why) {
 const players = new Set();
 const loaded = new Map(); // blob URL -> Promise<{duration}> (native buffer cache)
 
-// The clip watchdog. The shell (AgentAudio.swift play) gives a player's first
+// The clip watchdog (2026-11-12). The shell (AgentAudio.swift play) gives a player's first
 // clip no node when that play restarts the paused current engine: the slot counts as playing,
 // renders 0 frames and never ends. While it counted as playing, the silent-mic guard read the
 // mic's zeros as our own playback and mic recovery never started (simulator, 7th build: the
@@ -1038,6 +1054,12 @@ export class HybridAudio {
     this._pos = t;
     this._t0 = performance.now();
     if (this._backend === "native" && !this.paused) plugin().seek({ id: this._id, time: t }).catch(() => {});
+    else if (!this._backend && this._el) {
+      // Paused: a WebKit resume seeks only to a nonzero _pos, so its element is moved here too.
+      try {
+        this._el.currentTime = t;
+      } catch {}
+    }
   }
 
   get playbackRate() {
@@ -1074,7 +1096,7 @@ export class HybridAudio {
       // The silent unlock clip only matters to WebKit's autoplay rule; native playback needs no
       // unlock. Played natively it was a slot like any other: the speech queue's asked the
       // speech floor, and as a player's first clip it could stay "playing" with 0 frames,
-      // which kept mic recovery off (the watchdog below). Done at once, nothing sent.
+      // which kept mic recovery off (2026-11-12, the watchdog below). Done at once, nothing sent.
       this._halt();
       this._pos = 0;
       this.ended = true;
@@ -1244,7 +1266,7 @@ export class HybridAudio {
     this._backend = null;
     if (retry) {
       // Never sounded: once more from where it is. The shell's engine is up by now, so the new
-      // slot gets its node (the first play of a player that restarted the paused
+      // slot gets its node (2026-11-12: the first play of a player that restarted the paused
       // engine got none, and rendered 0 frames for good).
       this._watchRetried = true;
       this._playNative(tok).catch((err) => {
@@ -1474,7 +1496,7 @@ function wantBackgroundKeep() {
 }
 
 /** Hidden, would this page keep running with its clips sounding natively? Only where it is
- * proven on a real phone: the shell keeps native audio through the background for a live
+ * proven on his phone: the shell keeps native audio through the background for a live
  * conversation or a live mic (bgvoice.js keepOnHide). Asked at the hide, before applyMode. */
 export function nativeKeepsPageAwake() {
   if (!nativeBackgroundCapable() || mode !== "native" || fallback || bgKeepOff()) return false;

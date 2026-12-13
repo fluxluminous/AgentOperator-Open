@@ -1,15 +1,14 @@
-// Headless check: a quoted draft in a reply can be selected and copied on the phone (quoted
-// text such as a drafted message must be selectable and copyable). On a touch screen every reply is user-select none
-// (so a long-press reads from a word); a blockquote is the exception: it is selectable, a touch
+// Headless check: a quoted passage in a reply can be selected and copied on the phone. Casey,
+// 2026-11-24: quoted text in a reply "is not copyable, it's not selectable in the app." On a touch
+// screen every reply is user-select none (so a long-press reads from a word); a blockquote is the exception: it is selectable, a touch
 // long-press on it is left to the system (no read-from-here, selectstart not blocked), and it
 // has the code block's copy button, which copies its plain text (no ">", paragraphs one blank
 // line apart, links as their text). Swiping through the reply while it plays (marks crossing
 // the quote and a table) leaves its formatting and the button intact.
 //   node web/tests/quotecopy.check.mjs
 // Needs Chrome and node 22. Silent: headless, --mute-audio, no microphone.
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,7 +23,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const profile = mkdtempSync(join(tmpdir(), "quotecopy-"));
+const profile = checkTemp("quotecopy");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${profile}`,
   "--autoplay-policy=no-user-gesture-required", "--mute-audio", "--window-size=393,852", "--no-first-run", "about:blank"], { stdio: "ignore" });
@@ -68,23 +67,23 @@ const ev = async (expr) => {
 
 const VOICE = "11111111-aaaa-4bbb-8ccc-000000000001";
 const REPLY = [
-  "## Draft for Sam",
+  "## Notes for the shipment",
   "",
-  "Here is a message you can send to Sam. It covers the spring issue and the thanks.",
+  "Here is a note you can keep for the shipment. It covers the boards and the cables.",
   "",
-  "> Hi Sam, the spring issue is done today. The trail report is at [the club page](https://example.org/newsletter/spring) and should go up tonight.",
+  "> Good news, the boards shipped today. Tracking is at [the UPS page](https://www.ups.com/track?num=1Z999) and should update tonight.",
   ">",
-  "> Thanks again for the map scans. See you on the trail, Alex",
+  "> Cables are packed and go out tomorrow. Rings wait on the next run.",
   "",
   "| Item | Count | Status |",
   "|---|---|---|",
-  "| Trail notes | Twelve | Written |",
-  "| Map scans | Thirty | Scanned |",
-  "| Sign-ups | Four | Waiting |",
+  "| Boards | Twelve | Shipped |",
+  "| Cables | Thirty | Packed |",
+  "| Rings | Four | Waiting |",
   "",
-  "That is the whole draft. Tell me if you want it shorter. I can also send it for you.",
+  "That is the whole note. Tell me if you want it shorter. I can also file it for you.",
 ].join("\n");
-const QUOTE = "Hi Sam, the spring issue is done today. The trail report is at the club page and should go up tonight.\n\nThanks again for the map scans. See you on the trail, Alex";
+const QUOTE = "Good news, the boards shipped today. Tracking is at the UPS page and should update tonight.\n\nCables are packed and go out tomorrow. Rings wait on the next run.";
 const history = [];
 for (let i = 1; i <= 3; i++) {
   history.push({ role: "user", text: `question ${i}?`, ts: `2026-11-24T08:0${i}:00Z` });
@@ -221,6 +220,7 @@ const before = await ev(shape);
 let quoteLit = 0, cellsLit = 0;
 const drag = async (x0, y, dxs) => {
   await cdp("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x0, y }] });
+  await sleep(320); // held still a quarter of a second first: the scrub arms (V-164, b7cf7018: no hold, no scrub)
   for (const dx of dxs) {
     await cdp("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x0 + dx, y }] });
     await sleep(30);

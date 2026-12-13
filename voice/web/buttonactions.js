@@ -80,6 +80,14 @@ export const CATALOGUE = {
      "note": "Needs the app open: mute turns the mic and the voice off together (the same as holding the mute button)."},
     {"id": "stopTask", "label": "Stop the agent's task", "group": "Voice", "press": true, "hold": true, "slot": null, "locked": "no",
      "note": "Needs the app open. Stops the turn the talk target is working on (one Escape, as at its keyboard); a question it asks is left alone."},
+    {"id": "rapidFire", "label": "Lightning round: enter, or exit when in one", "group": "Who to talk to", "press": true, "hold": true, "slot": null, "locked": "no",
+     "note": "Needs the app open: Lightning round runs inside the app. With the phone locked nobody is moved. In a round a triple press always exits it."},
+    {"id": "nextUrgent", "label": "Next most urgent agent", "group": "Who to talk to", "press": true, "hold": true, "slot": null, "locked": "no",
+     "note": "Needs the app open: goes to the agent first in Lightning round's order (on or off), past the one on screen; again: the next one. Nobody waiting: nothing."},
+    {"id": "agentNext", "label": "Next agent", "group": "Who to talk to", "press": true, "hold": true, "slot": null, "locked": "no",
+     "note": "Needs the app open. Lightning round on: its next agent. Off: the next agent down the side list, in its order (none past the last). On Left or Right, a reply speaking skips a sentence instead."},
+    {"id": "agentPrev", "label": "Previous agent", "group": "Who to talk to", "press": true, "hold": true, "slot": null, "locked": "no",
+     "note": "Needs the app open. Lightning round on: the agent you were with before. Off: the agent above in the side list, in its order (none before the first). On Left or Right, a reply speaking skips a sentence instead."},
     {"id": "flashlight", "label": "Flashlight", "group": "Other", "press": false, "hold": false, "slot": "flashlight", "slotLabel": "Flashlight", "word": "Flashlight", "shortcutOnly": true, "locked": "no",
      "note": "Action button only, through the Agent Operator Shortcut: iOS lets no app switch the torch from the background. Not in a pocket (iOS ignores it when covered)."}
   ],
@@ -139,7 +147,7 @@ export function defaultSlots(buttons = []) {
   return out;
 }
 
-// ---- press counts on a talk button (multi-press) ----
+// ---- press counts on a talk button (multi-press; the owner, 2026-11-19) ----
 // A button whose hold talks counts quick presses (buttonmap.js PressGrammar, the app's
 // ButtonLinkPure.swift). Each count from a double press up can be set to any press action, or
 // to one agent by name ("agent:<session id>"). Unset counts keep the default: a double press
@@ -153,8 +161,8 @@ export const AGENT_PREFIX = "agent:";
 const AGENT_RE = /^agent:[A-Za-z0-9_.:-]{1,80}$/;
 
 /** The default action of n quick presses (null: nothing). role: "talk" (a button whose hold
- *  talks) or "side" (any other: Left and Right on a Pryme; every count from 2 up is Nothing
- *  until the user sets it). */
+ *  talks) or "side" (any other: Left and Right on his Pryme; every count from 2 up is Nothing
+ *  until he sets it, the owner 2026-11-19). */
 export function defaultPress(n, role = "talk") {
   if (role !== "talk") return null;
   const d = CATALOGUE.defaults.presses || {};

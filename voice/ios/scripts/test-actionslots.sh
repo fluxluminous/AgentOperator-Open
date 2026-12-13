@@ -16,7 +16,7 @@ func check(_ ok: Bool, _ what: String) { print((ok ? "ok   " : "FAIL ") + what);
 typealias E = SlotCycle.Effect
 
 // The default list, resolved: Current agent = A, Pinned agent 1 = B, Flashlight.
-let abf = [ActionSlot(.current, sid: "A", name: "Operator"), ActionSlot(.pin, n: 1, sid: "B", name: "AtlasBot"), ActionSlot(.flashlight)]
+let abf = [ActionSlot(.current, sid: "A", name: "Operator"), ActionSlot(.pin, n: 1, sid: "B", name: "FitBot"), ActionSlot(.flashlight)]
 
 // 1. One press, speak, press: sent to slot 1
 var c = SlotCycle(settleMs: 1500, guardMs: 1500)
@@ -143,7 +143,7 @@ check(s.result == .failed && s.effects == [E.none] && c.phase == .idle, "nothing
 
 // 8. Skips: agents without a session, the same session twice
 let gaps = [ActionSlot(.current, sid: "A", name: "Operator"), ActionSlot(.pin, n: 1, sid: "A", name: "Operator"),
-            ActionSlot(.pin, n: 2), ActionSlot(.agent, key: "p:writer", sid: "G", name: "WriterBot"), ActionSlot(.lastSpoke, sid: "")]
+            ActionSlot(.pin, n: 2), ActionSlot(.agent, key: "p:growth", sid: "G", name: "SproutBot"), ActionSlot(.lastSpoke, sid: "")]
 check(ActionSlots.usable(gaps, shortcut: true) == [0, 3], "same session twice and missing sessions are skipped")
 c = SlotCycle()
 _ = c.press(at: 0, slots: gaps, shortcut: true)
@@ -167,7 +167,7 @@ check(s.result == .recording && s.n == 1, "a press later: slot 1 again")
 c.reset()
 _ = c.press(at: 0, slots: abf, shortcut: true)
 _ = c.press(at: 1000, slots: abf, shortcut: true) // on slot 2 of 3
-s = c.press(at: 2000, slots: one, shortcut: true) // the owner removed slots meanwhile
+s = c.press(at: 2000, slots: one, shortcut: true) // he removed slots meanwhile
 check(s.effects == [E.drop, E.select(0)] && c.phase == .listening(0), "list shortened mid-cycle: the next press wraps safely")
 c.reset()
 _ = c.press(at: 0, slots: abf, shortcut: true)
@@ -178,7 +178,7 @@ check(s.result == .cancelled && s.effects == [E.cancel] && c.phase == .idle, "no
 check(ActionSlots.parse(nil) == ActionSlots.defaults && ActionSlots.parse([[String: Any]]()) == ActionSlots.defaults, "no list: the defaults")
 check(ActionSlots.defaults.map(\.identity) == ["current", "pin:1", "flashlight"], "defaults: Current agent, Pinned agent 1, Flashlight")
 let raw: [[String: Any]] = [
-    ["kind": "pin", "n": 2, "sid": "B", "name": "AtlasBot", "voice": "af_sky", "speed": 9],
+    ["kind": "pin", "n": 2, "sid": "B", "name": "FitBot", "voice": "af_sky", "speed": 9],
     ["kind": "nonsense"], ["kind": "pin", "n": 2], ["kind": "pin", "n": 0], ["kind": "agent"],
     ["kind": "agent", "key": "p:operator", "sid": "A", "name": "Operator"],
     ["kind": "flashlight", "sid": "zz"], ["kind": "flashlight"], ["kind": "stop"], ["kind": "repeat"], ["kind": "cancel"], ["kind": "current"],
@@ -187,14 +187,14 @@ let parsed = ActionSlots.parse(raw)
 check(parsed.map(\.identity) == ["pin:2", "agent:p:operator", "flashlight", "stop", "repeat", "cancel"], "parse: unknown and bad dropped, duplicates once, at most six (\(parsed.map(\.identity)))")
 check(parsed[0].sid == "B" && parsed[0].speed == 2 && parsed[0].voice == "af_sky" && parsed[2].sid == nil, "parse: agent fields kept and clamped; actions carry no session")
 check(ActionSlots.parse(parsed.map(\.plain)) == parsed, "plain round trip")
-check(parsed[0].spoken == "AtlasBot" && parsed[2].spoken == "Flashlight", "what is said: the agent's name, the action's word")
+check(parsed[0].spoken == "FitBot" && parsed[2].spoken == "Flashlight", "what is said: the agent's name, the action's word")
 check(SlotKind.allCases.allSatisfy { $0.isAgent == $0.word.isEmpty }, "every action has a word; agents say their own name")
 
 // 11. At the press the app's own facts win over the page's last sync
-let synced = [ActionSlot(.current, sid: "A", name: "Operator", voice: "v", speed: 1.2), ActionSlot(.pin, n: 1, sid: "B", name: "AtlasBot"),
-              ActionSlot(.pin, n: 3, sid: "Z", name: "Stale"), ActionSlot(.agent, key: "p:g", sid: "G", name: "WriterBot"), ActionSlot(.flashlight)]
-var res = ActionSlots.resolve(synced, current: ("C", "TrailBot"), pins: [("P1", "Pinned one", "pv", 1.1), ("P2", "Pinned two", nil, nil)])
-check(res[0].sid == "C" && res[0].name == "TrailBot" && res[0].voice == nil, "current agent: the app's talk target now (the old session's voice is not kept)")
+let synced = [ActionSlot(.current, sid: "A", name: "Operator", voice: "v", speed: 1.2), ActionSlot(.pin, n: 1, sid: "B", name: "FitBot"),
+              ActionSlot(.pin, n: 3, sid: "Z", name: "Stale"), ActionSlot(.agent, key: "p:g", sid: "G", name: "SproutBot"), ActionSlot(.flashlight)]
+var res = ActionSlots.resolve(synced, current: ("C", "DeskBot"), pins: [("P1", "Pinned one", "pv", 1.1), ("P2", "Pinned two", nil, nil)])
+check(res[0].sid == "C" && res[0].name == "DeskBot" && res[0].voice == nil, "current agent: the app's talk target now (the old session's voice is not kept)")
 check(res[1].sid == "P1" && res[1].name == "Pinned one" && res[1].voice == "pv", "pinned agent 1: the app's own pin list")
 check(res[2].sid == nil, "a pin the app does not have: no session (skipped)")
 check(res[3] == synced[3] && res[4] == synced[4], "a named agent and actions are as synced")

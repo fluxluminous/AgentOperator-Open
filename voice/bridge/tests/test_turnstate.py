@@ -1,17 +1,17 @@
 """Is a turn running (app/turnstate.py): the newest turn signal wins, so a "working" row that
 outlived its turn (an interrupt fires no Stop hook; the CLI says busy for background work)
-reads idle. Times are epoch seconds of one recorded Stop sequence."""
+reads idle. Times are those of the first real Stop, OperatorLab, 2026-11-12 (MST, epoch s)."""
 
 import json
 from datetime import datetime, timezone
 
 from app import turnstate as ts
 
-BUSY_SINCE = 1794508621.644   # the CLI's busy flag, set hours earlier (background work)
-STOP_HOOK = 1794520422.0      # the last Stop hook
-PROMPT = 1794520535.0         # UserPromptSubmit (a new message), about 2 minutes later
-ESCAPE = 1794520540.5         # Stop in the app, its Escape, 5.5 s after that
-NOW = 1794520600.0            # a minute after the Escape
+BUSY_SINCE = 1794508621.644   # 11:37:01 AM: the CLI's busy flag, all afternoon (background work)
+STOP_HOOK = 1794520422.0      # 2:53:42 PM: the last Stop hook
+PROMPT = 1794520535.0         # 2:55:35 PM: UserPromptSubmit (his message)
+ESCAPE = 1794520540.5         # 2:55:40 PM: Stop in the app, its Escape
+NOW = 1794520600.0            # 2:56:40 PM
 
 
 def hook(event, t, path=None):
@@ -117,3 +117,62 @@ def test_the_cli_flag_time_and_the_hook_details_reach_the_roster(tmp_path):
     hooks = fleet_states(log, tmp_path / "attn.json")
     assert hooks["a"]["event"] == "UserPromptSubmit" and hooks["a"]["transcript_path"] == "/x/a.jsonl"
     assert hooks["b"]["state"] == "idle"
+
+
+# --- the turn clock (A17): a running timer and a stalled / Anthropic trouble sign -------------
+
+def _transcript(tmp_path, recs, mtime):
+    import os
+    p = tmp_path / "t.jsonl"
+    p.write_text("\n".join(json.dumps(r) for r in recs) + "\n")
+    os.utime(p, (mtime, mtime))
+    return p
+
+
+def test_the_clock_runs_from_the_turns_first_prompt(tmp_path):
+    p = _transcript(tmp_path, [
+        {"type": "system", "subtype": "turn_duration", "timestamp": _iso(PROMPT - 100)},
+        {"type": "user", "timestamp": _iso(PROMPT), "message": {"content": "do it"}},
+        {"type": "assistant", "timestamp": _iso(PROMPT + 3), "message": {"content": [{"type": "tool_use"}]}},
+        {"type": "user", "timestamp": _iso(PROMPT + 9), "message": {"content": [{"type": "tool_result"}]}},
+        {"type": "user", "timestamp": _iso(PROMPT + 20), "message": {"content": "and this too"}},
+    ], PROMPT + 20)
+    ck = ts.clock({"state": "working"}, hook("UserPromptSubmit", PROMPT + 20, str(p)), now=PROMPT + 50)
+    assert round(ck["since"]) == round(PROMPT)  # a message typed mid-turn does not restart it
+    assert ck["quiet_s"] == 30 and "trouble" not in ck
+
+
+def test_two_minutes_with_no_transcript_write_is_stalled(tmp_path):
+    p = _transcript(tmp_path, [{"type": "user", "timestamp": _iso(PROMPT), "message": {"content": "go"}}],
+                    PROMPT + 1)
+    ck = ts.clock({"state": "working"}, hook("UserPromptSubmit", PROMPT, str(p)), now=PROMPT + 1 + ts.STALL_S)
+    assert ck["trouble"] == "stalled"
+
+
+def test_two_sessions_stalled_at_once_reads_as_anthropic_trouble():
+    rows = [{"state": "working", "clock": {"since": 1, "quiet_s": 200, "trouble": "stalled"}},
+            {"state": "working", "clock": {"since": 1, "quiet_s": 130, "trouble": "stalled"}},
+            {"state": "idle"}]
+    assert ts.mark_shared_stalls(rows) == 2
+    assert [r.get("clock", {}).get("trouble") for r in rows] == ["anthropic", "anthropic", None]
+    one = [{"state": "working", "clock": {"trouble": "stalled"}}]
+    assert ts.mark_shared_stalls(one) == 0 and one[0]["clock"]["trouble"] == "stalled"
+
+
+def test_a_turn_that_ended_on_an_overloaded_error_shows_anthropic_trouble(tmp_path):
+    p = _transcript(tmp_path, [
+        {"type": "user", "timestamp": _iso(PROMPT), "message": {"content": "go"}},
+        {"type": "assistant", "timestamp": _iso(PROMPT + 5), "isApiErrorMessage": True,
+         "error": "overloaded_error", "message": {"content": [{"type": "text", "text": "API Error: Overloaded"}]}},
+    ], PROMPT + 5)
+    ck = ts.clock({"state": "idle"}, hook("Stop", PROMPT + 5, str(p)), now=PROMPT + 60)
+    assert ck == {"trouble": "anthropic", "error": "overloaded_error", "at": ts._ts({"timestamp": _iso(PROMPT + 5)})}
+    assert ts.clock({"state": "idle"}, hook("Stop", PROMPT + 5, str(p)), now=PROMPT + 5 + ts.ERROR_SHOW_S + 1) is None
+
+
+def test_his_own_limit_or_login_is_not_anthropic_trouble(tmp_path):
+    p = _transcript(tmp_path, [
+        {"type": "assistant", "timestamp": _iso(PROMPT + 5), "isApiErrorMessage": True,
+         "error": "rate_limit", "message": {"content": [{"type": "text", "text": "You've hit your weekly limit"}]}},
+    ], PROMPT + 5)
+    assert ts.clock({"state": "idle"}, hook("Stop", PROMPT + 5, str(p)), now=PROMPT + 60) is None

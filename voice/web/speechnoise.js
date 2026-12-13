@@ -1,9 +1,9 @@
 // speechnoise.js: what is only noise when heard, said short. The page's half of one rule set;
 // the bridge's half is chunker.py (clean_for_speech) and the two say the same words.
 //
-// A reply's link was once read digit by digit; long numbers, links and terminal commands are
-// never spoken as such. Rules:
-//   a URL (http, https, www, a bare domain with a path)  "link to example.com" (links.js)
+// The owner (2026-11-18): a reply's Asana link was read digit by digit, [the owner's words, omitted]
+// . Rules:
+//   a URL (http, https, www, a bare domain with a path)  "link to asana.com" (links.js)
 //   inline code that is a terminal command               "a command"
 //   a git remote (git@github.com:me/repo.git)            "a git address"
 //   a path                                               its file name, or "a file path"
@@ -25,7 +25,7 @@ const COMMANDS = new Set([
 ]);
 
 export const STAND_INS = ["a link", "a long number", "an id", "a command", "a file path", "a git address", "an image"];
-/** A stand-in as spoken, for matching ("link to example.com" or one of STAND_INS). */
+/** A stand-in as spoken, for matching ("link to asana.com" or one of STAND_INS). */
 export const STAND_IN_SRC = String.raw`link to [\w.-]*\w|` + STAND_INS.join("|");
 
 const TLDS = "com|org|net|io|dev|ai|co|gov|edu|xyz|us|uk";
@@ -42,7 +42,7 @@ const INLINE_CODE = /`([^`\n]+)`/g;
 const REPEAT = /\b(link to [\w.-]+)(?:[\s,;]+\1\b)+/gi;
 const ONLY = new RegExp(String.raw`^(?:${STAND_IN_SRC})[.,;:!?]?$`, "i");
 
-/** The site a host belongs to: "app.example.com" is "example.com", "news.example.co.uk" "example.co.uk". */
+/** The site a host belongs to: "app.asana.com" is "asana.com", "news.bbc.co.uk" "bbc.co.uk". */
 export function siteName(host) {
   const parts = String(host || "").toLowerCase().replace(/\.$/, "").split(".").filter(Boolean);
   if (parts.length <= 2) return parts.join(".");
@@ -68,7 +68,7 @@ export function speakCode(text) {
 }
 
 /** A path says its file name, or "a file path". Two or three plain words or numbers with slashes
- *  are not a path ("workmac/studiomac/travelmac" was said "travelmac", 11/18/2026 "2026"): a word list
+ *  are not a path ("bluemac/redmac/greenmac" was said "greenmac", 11/18/2026 "2026"): a word list
  *  says each word, a date is left for spoken.js. chunker.py _spoken_path. */
 function spokenPath(p) {
   const bare = p.replace(/\.+$/, ""); // a sentence's full stop is not part of a word list
@@ -106,7 +106,7 @@ export function speakNoise(text) {
   return s.replace(/[ \t]+([.,;:!?])/g, "$1");
 }
 
-/** A spoken piece that is nothing but a stand-in ("link to example.com.", "a long number"). */
+/** A spoken piece that is nothing but a stand-in ("link to asana.com.", "a long number"). */
 export function standInOnly(text) {
   return ONLY.test(String(text ?? "").trim());
 }

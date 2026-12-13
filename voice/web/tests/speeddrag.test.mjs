@@ -9,7 +9,7 @@ assert.equal(dragSpeed(1, 50), 1.2);
 assert.equal(dragSpeed(1, -24), 0.9);
 assert.equal(dragSpeed(1, -23), 1);
 assert.equal(dragSpeed(1.25, 72), 1.55);
-// Clamped to the speed range, 0.5x to 4x.
+// Clamped to the speed range, 0.5x to 4x (2026-11-12).
 assert.equal(SPEED_MIN, 0.5);
 assert.equal(SPEED_MAX, 4);
 assert.equal(dragSpeed(1, 10000), SPEED_MAX);

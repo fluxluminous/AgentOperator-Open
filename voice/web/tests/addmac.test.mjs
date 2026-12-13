@@ -1,5 +1,5 @@
 // Run: node web/tests/addmac.test.mjs
-// Add a Mac sheet: the name the owner types, why Add waits, the one-line summary of where it stands.
+// Add a Mac sheet: the name he types, why Add waits, the one-line summary of where it stands.
 import assert from "node:assert/strict";
 import { tidyMacName, problem, summary, NAME_RE, DOT } from "../addmac.js";
 
@@ -12,10 +12,10 @@ function test(name, fn) {
 
 test("a typed name becomes a valid Mac name", () => {
   assert.equal(tidyMacName("Studio Mac"), "studio-mac");
-  assert.equal(tidyMacName("  kitchen!!"), "kitchen");
+  assert.equal(tidyMacName("  shop!!"), "shop");
   assert.equal(tidyMacName("-x"), "x");
   assert.equal(tidyMacName("a".repeat(50)).length, 31);
-  for (const n of ["studio", "kitchen-2", "a"]) assert.ok(NAME_RE.test(tidyMacName(n)));
+  for (const n of ["studio", "shop-2", "a"]) assert.ok(NAME_RE.test(tidyMacName(n)));
 });
 
 test("Add waits for a name and a way to reach it, and says why", () => {

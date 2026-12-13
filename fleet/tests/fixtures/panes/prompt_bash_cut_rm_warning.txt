@@ -1,0 +1,18 @@
+   m=re.match(r"\s*#define\s+([A-Z_0-9]+)", l)
+   if m:
+    key=m.group(1)
+    if (key.startswith("LED_") or key
+in("OLD_SENSOR","TEST_RIG_V1")):
+     rows[i]="//"+l
+ open(p,"w").write("\n".join(rows))
+ EOF
+ for d in a1 b2; do echo == $d; grep -nE "^\s*#define\s+(LED_[A-Z0-9_]+|DEMO_PANEL_2)\b" $d/demo_panel/settings.h |
+ head -20 | cut -c1-80; done
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Dangerous rm operation on possibly-empty variable
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
+
+ Esc to cancel

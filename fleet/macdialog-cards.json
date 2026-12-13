@@ -1,0 +1,153 @@
+{
+  "_about": "Plain words for macOS system dialogs shown on the phone (fleet/macdialogs.py). Every visible word of a Mac dialog card comes from this file. Approved by the owner on 2026-12-07 about 6:15 PM (the pattern, one full card and the spoken line); the cards show only when the app setting macDialogCards is on (off by default). Placeholders: {mac} this Mac's name, {app} the asking program's name as the dialog quotes it (cut to 40 characters), {target} what it asks for (a folder, a website, another app), {owner} the macOS process that drew the dialog. Patterns are checked against the dialog's words joined by spaces, case ignored; the first card that matches wins, and unknown is the fallback. The dialog strings were written from memory of macOS wording and must be checked against real dialogs. Added 2026-12-09 (stage 2, answering from the phone): the file_provider card (iCloud Drive and other file providers, seen on a new Mac Dec 9), frame.press_hint (shown instead of at_mac when the phone can press the dialog's buttons) and frame.seen_while (the stalled tool call the dialog was seen under; {agent}, {summary}), and frame.meaning_label and why_label (the labels over an agent's description, dialog_describe).",
+  "version": 1,
+  "approved": true,
+  "expected_programs": ["FleetBun", "fleet-helper", "claude", "node", "python", "python3", "Python", "tmux", "Terminal", "iTerm", "iTerm2", "ao-link", "git", "git-credential-osxkeychain", "gh", "bun", "ssh", "Agent Operator"],
+  "frame": {
+    "badge": "{mac} · {group}",
+    "words_label": "The Mac's own words",
+    "buttons_label": "Its buttons",
+    "expected_label": "Expected",
+    "say": "A dialog is waiting on {mac}.",
+    "press_hint": "Tap its answer below, or answer it at {mac}.",
+    "seen_while": "Seen while {agent} was waiting on {summary}.",
+    "meaning_label": "In plain words",
+    "why_label": "Why it came up"
+  },
+  "cards": [
+    {
+      "kind": "files_folders",
+      "group": "Privacy",
+      "owners": ["UserNotificationCenter"],
+      "pattern": "would like to access files (in|on) (your |a )?(?P<target>[\\w ]+?)( folder| volume)?\\.",
+      "title": "\"{app}\" wants your {target} folder",
+      "sections": [
+        {"label": "What this is", "text": "A program on {mac} asks to open files in your {target} folder."},
+        {"label": "If you allow", "text": "It can read, change and delete files there, now and later, until you turn it off in System Settings."},
+        {"label": "If you say no", "text": "It cannot see that folder. The task that asked may stop or fail."}
+      ],
+      "expected_known": "Probably. Your agents use {app}. A new version of it asks again, even if you allowed the last one.",
+      "expected_unknown": "Only if you or an agent just started {app}. If not, say no.",
+      "at_mac": "Answer it at {mac}. The phone cannot answer it yet."
+    },
+    {
+      "kind": "local_network",
+      "group": "Local Network",
+      "owners": ["UserNotificationCenter"],
+      "pattern": "find (and connect to )?devices on (your )?local network",
+      "title": "\"{app}\" wants to find devices on your network",
+      "sections": [
+        {"label": "What this is", "text": "A program asks to look for other devices on your home or office network, such as your other Macs or printers."},
+        {"label": "If you allow", "text": "It can see and talk to devices on this network."},
+        {"label": "If you say no", "text": "It still works over the internet, but connections between your Macs may be slower."}
+      ],
+      "expected_known": "Yes. {app} is one of the app's own programs.",
+      "expected_unknown": "Only if you or an agent just started {app}. If not, say no.",
+      "at_mac": "Answer it at {mac}. The phone cannot answer it yet."
+    },
+    {
+      "kind": "keychain",
+      "group": "Keychain",
+      "owners": ["SecurityAgent"],
+      "pattern": "(?P<app>[^\\s].{0,60}?) wants to (use|access) (your )?confidential information stored in [\"“]?(?P<target>[^\"”]+)[\"”]?",
+      "title": "\"{app}\" wants a saved password",
+      "sections": [
+        {"label": "What this is", "text": "A program asks to read a password saved on {mac}, here the one for {target}."},
+        {"label": "If you allow", "text": "It gets that one password. \"Always Allow\" means it will not ask again."},
+        {"label": "If you say no", "text": "It does not get the password. Whatever needed it, often a code upload, fails."}
+      ],
+      "expected_known": "Yes, if an agent was uploading code just now.",
+      "expected_unknown": "Only if you just used {app}. If not, say no.",
+      "at_mac": "This one needs your Mac password typed at {mac}. The phone cannot answer it."
+    },
+    {
+      "kind": "accessibility",
+      "group": "Accessibility",
+      "owners": ["universalAccessAuthWarn", "UserNotificationCenter"],
+      "pattern": "control this computer using accessibility",
+      "title": "\"{app}\" wants to control this computer",
+      "sections": [
+        {"label": "What this is", "text": "A program asks to click, type and read what is on {mac}'s screen."},
+        {"label": "If you allow", "text": "It can use the mouse and keyboard and read any window. Only allow programs you trust."},
+        {"label": "If you say no", "text": "It cannot control the screen. Agents that need to click or type on {mac} stop."}
+      ],
+      "expected_known": "Yes. {app} is the app's screen helper.",
+      "expected_unknown": "Only if you just installed {app} and trust it. If not, say no.",
+      "at_mac": "macOS takes this only in System Settings at {mac}: Privacy and Security, then Accessibility, turn on {app}, then confirm with your password or Touch ID."
+    },
+    {
+      "kind": "screen_recheck",
+      "group": "Screen recording",
+      "owners": ["UserNotificationCenter", "universalAccessAuthWarn", "replayd", "ScreenCaptureKit"],
+      "pattern": "bypass the system private window picker|directly access your screen",
+      "title": "{mac} asks again if \"{app}\" may see the screen",
+      "sections": [
+        {"label": "What this is", "text": "macOS checks every so often that you still want this program to see your screen. You allowed it before."},
+        {"label": "If you allow", "text": "Nothing changes. It keeps seeing the screen for about another month."},
+        {"label": "If you say no", "text": "Agents on {mac} can no longer see the screen until you turn it back on."}
+      ],
+      "expected_known": "Yes. This is a routine check, not a new program.",
+      "expected_unknown": "Only if you allowed {app} to see the screen before. If not, say no.",
+      "at_mac": "Answer it at {mac}. The phone cannot answer it yet."
+    },
+    {
+      "kind": "downloaded_app",
+      "group": "Downloaded app",
+      "owners": ["CoreServicesUIAgent"],
+      "pattern": "downloaded from the internet",
+      "title": "\"{app}\" was downloaded from the internet",
+      "sections": [
+        {"label": "What this is", "text": "macOS asks if you meant to open an app you downloaded, the first time it opens."},
+        {"label": "If you open it", "text": "The app starts. Apple checked it for known malware."},
+        {"label": "If you cancel", "text": "The app does not start. Nothing else changes."}
+      ],
+      "expected_known": "Only if you or an agent just opened this app. If not, cancel.",
+      "expected_unknown": "Only if you or an agent just opened this app. If not, cancel.",
+      "at_mac": "Answer it at {mac}. The phone cannot answer it yet."
+    },
+    {
+      "kind": "automation",
+      "group": "Automation",
+      "owners": ["UserNotificationCenter"],
+      "pattern": "wants access to control [\"“](?P<target>[^\"”]+)[\"”]",
+      "title": "\"{app}\" wants to control \"{target}\"",
+      "sections": [
+        {"label": "What this is", "text": "One program asks to give commands to another program, here {target}."},
+        {"label": "If you allow", "text": "{app}, and anything run inside it, can tell {target} what to do."},
+        {"label": "If you say no", "text": "That script stops working. Nothing else breaks."}
+      ],
+      "expected_known": "Maybe. Some agent scripts do this. If you did not expect it, say no.",
+      "expected_unknown": "Only if you just ran a script in {app}. If not, say no.",
+      "at_mac": "Answer it at {mac}. The phone cannot answer it yet."
+    },
+    {
+      "kind": "file_provider",
+      "group": "Privacy",
+      "owners": ["UserNotificationCenter"],
+      "pattern": "wants to access files managed by [\"“]?(?P<target>[^\"”]{1,40})[\"”]?",
+      "title": "\"{app}\" wants files kept in {target}",
+      "sections": [
+        {"label": "What this is", "text": "A program on {mac} asks to open files that {target} keeps, such as your iCloud Drive folders."},
+        {"label": "If you allow", "text": "It can read and change those files, now and later, until you turn it off in System Settings."},
+        {"label": "If you say no", "text": "It cannot open them. The task that asked may stop or fail."}
+      ],
+      "expected_known": "Probably. Your agents use {app}. It asks once per program.",
+      "expected_unknown": "Only if you or an agent just started {app}. If not, say no.",
+      "at_mac": "Answer it at {mac}. The phone cannot answer it yet."
+    },
+    {
+      "kind": "unknown",
+      "group": "Message",
+      "owners": [],
+      "pattern": "",
+      "title": "{mac} shows a message the app does not recognise",
+      "sections": [
+        {"label": "What this is", "text": "A window from \"{owner}\" is waiting for an answer. Read the Mac's own words below before you choose."},
+        {"label": "If you are not sure", "text": "Leave it. Nothing happens until someone answers it at the Mac."}
+      ],
+      "expected_known": "",
+      "expected_unknown": "",
+      "at_mac": "Answer it at {mac}, or leave it."
+    }
+  ]
+}

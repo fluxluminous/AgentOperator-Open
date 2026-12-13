@@ -1,8 +1,9 @@
-// Headless check: a dictated (or typed) message is never lost. The real app.js in mock mode, the iPhone shell faked
+// Headless check: a dictated (or typed) message is never lost (Casey, 2026-11-12: [the owner's words, omitted]
+// ). The real app.js in mock mode, the iPhone shell faked
 // (AgentAudio, AgentSTT as NativeTranscriber.swift), the network and IndexedDB faked per test:
-//  1. a real incident: the user's message accepted, the Mac stalls, the page reconnects in the
+//  1. the 13:25 incident: his message accepted, the Mac stalls, the page reconnects in the
 //     background and redraws the history (fetched before the terminal had the message), the
-//     message is delivered during that fetch: the user's bubble must still be there, once
+//     message is delivered during that fetch: his bubble must still be there, once
 //  2. words from the phone, the Mac not taking messages, the app sent to the background (iOS
 //     aborts IndexedDB writes then), then killed: the words come back and go once
 //  3. the Mac out of reach for transcription too (words only in the audio), app hidden, then
@@ -15,9 +16,7 @@
 //  8. a "Hey" message killed half way: the part heard so far goes, marked as cut, once
 // Muted, fake media devices only (no real microphone), closes what it starts.
 //   node web/tests/keptwords.check.mjs        (needs Chrome and node 22)
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -36,7 +35,7 @@ const only = (process.env.ONLY || "").split(",").filter(Boolean);
 const run = (n) => !only.length || only.includes(String(n));
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "kw-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("kw")}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
   "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
@@ -76,6 +75,9 @@ const waitFor = async (expr, ms = 20000) => {
 
 // The fake shell, visibility, network and IndexedDB, installed before app.js runs (and on a reload).
 const FAKE = `(() => {
+  // The page only: injected scripts run in every frame, and the usage sheet's sandboxed frame
+  // (index.html tokenPageFrame since Dec 9, no allow-same-origin) throws on sessionStorage.
+  if (window !== window.top) return;
   try { localStorage.setItem("fleetvoice.micGranted", "true"); } catch {}
   let vis = "visible";
   Object.defineProperty(Document.prototype, "visibilityState", { get: () => vis, configurable: true });
@@ -224,7 +226,7 @@ if (run(2)) {
   await ev(`(__stt.text = ${JSON.stringify(W)}, __stt.delayMs = 1500, __net.set("sendDown", true), true)`);
   await hold();
   await sleep(300);
-  await ev(`(__idbFail = true, __setVis("hidden"), true)`); // the user leaves the app while it is transcribed
+  await ev(`(__idbFail = true, __setVis("hidden"), true)`); // he leaves the app while it is transcribed
   await sleep(4500); // transcribed, handed to the outbox, the send failing
   check("2: the send was tried and failed meanwhile", (await ev(`[...__fv.deliveries.items.values()].some((x) => (x.text || "").includes(${JSON.stringify(W)}) && x.state === "posting")`)) === true);
   await reload(); // iOS ends the app; the Mac is still not taking messages
@@ -289,7 +291,7 @@ if (run(5)) {
   await sleep(2000);
 }
 
-// 6. A long outage: kept, said so, the user's choice to take it back or throw it away.
+// 6. A long outage: kept, said so, his choice to take it back or throw it away.
 if (run(6)) {
   const W = "kept while the mac is away";
   await ev(`(__net.set("sendDown", true), true)`);

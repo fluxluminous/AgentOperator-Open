@@ -45,11 +45,11 @@ async def main():
         await asyncio.sleep(3)
         p0 = await c.ev("(()=>{const e=[...document.querySelectorAll('#transcript .msg.assistant.unplayed')].pop(); return e && __fv.readDwell.progress(e.dataset.rk)})()")
         check("armed rule: nothing dwells before he scrolls himself", p0 == 0, p0)
-        # The owner's own scroll arms the dwell: the owner scrolls up, then back down to the newest reply themselves.
+        # His own scroll arms the dwell: he scrolls up, then back down to the newest reply himself.
         # The old nudge set scrollTop to scrollHeight-5, which at the very bottom moves nothing, so
         # no scroll event came and nothing armed (since 681bb95 only a scroll that moves the view
-        # is the owner's). A small scroll that stays near the action is not enough either: the view ends
-        # the owner's hold and puts itself back, which is not their scroll.
+        # is his). A small scroll that stays near the action is not enough either: the view ends
+        # his hold and puts itself back, which is not his scroll.
         scroll = "(top)=>{const t=document.getElementById('transcript'); t.dispatchEvent(new WheelEvent('wheel',{deltaY: top ? 40 : -40})); t.scrollTop = top ? t.scrollHeight : 0; return 1}"
         await c.ev(f"({scroll})(false)"); await asyncio.sleep(0.8)
         await c.ev(f"({scroll})(true)")

@@ -1,5 +1,5 @@
-// Headless check: "Quietly" as a second wake word. "Quietly AtlasBot, count the rye
-// loaves" is sent confirm only (the reply shown, never spoken), with a soft cue instead of the
+// Headless check: "Quietly" as a second wake word (2026-11-11). "Quietly FitBot, log two
+// eggs" is sent confirm only (the reply shown, never spoken), with a soft cue instead of the
 // wake tone and greeting, and once the bridge says "delivered" (not merely accepted) the
 // target agent says "Received." once, in its own voice. The real app.js in mock mode, the mock
 // bridge in delivery lifecycle mode, every spoken line recorded at the speech queue:
@@ -11,12 +11,15 @@
 //  5. "Quietly, check the logs" (no name): to the session on screen, confirm only
 //  6-8. "Silently" is the same wake word: named, nameless (session on screen), and mid-sentence
 //     ("he left silently") no wake
+//  2026-12-03: Quietly, Silently and Briefly never switch (he stays on the session he was on).
+//  9-11. "Briefly": its own cue, sent brief to the target, its first sentence spoken in the
+//     target's voice while he stays put; a follow-up in the window is brief to it too; a bare
+//     "Briefly <name>" opens a message for it
 // Muted, fake media devices only (no real microphone), closes what it starts.
 //   node web/tests/quietly.check.mjs        (needs Chrome and node 22)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
+import { rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -32,7 +35,7 @@ const check = (name, ok, extra = "") => {
   if (!ok) fails++;
 };
 
-const PROFILE = mkdtempSync(join(tmpdir(), "quietly-"));
+const PROFILE = checkTemp("quietly");
 const mock = await startMock(root, PORT);
 const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${PROFILE}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
@@ -74,7 +77,7 @@ const waitFor = async (expr, ms = 20000) => {
 
 // The fake shell, visibility and network, installed before app.js runs (and on a reload).
 const FAKE = `(() => {
-  // A phone that has used the mic before (a first launch starts in Mic off and asks
+  // A phone that has used the mic before (2026-11-11: a first launch starts in Mic off and asks
   // for no mic until a touch; these checks are about the warm mic of a phone in use).
   try { localStorage.setItem("fleetvoice.micGranted", "true"); } catch {}
   let vis = "visible";
@@ -169,9 +172,9 @@ await ev(`(() => {
   __fv.wakeCfg.sendPauseSec = 1.5;
   return true;
 })()`);
-const T = await ev("__fv.currentWakeTargets().filter((t) => t.label === 'AtlasBot').map((t) => ({ id: t.id, label: t.label }))[0]");
-const RB = T.id;
-const VOICE = "af_bella"; // AtlasBot's own voice in the mock roster (the system voice is af_heart)
+const T = await ev("__fv.currentWakeTargets().filter((t) => t.label === 'FitBot').map((t) => ({ id: t.id, label: t.label }))[0]");
+const HB = T.id;
+const VOICE = "af_bella"; // FitBot's own voice in the mock roster (the system voice is af_heart)
 const said = () => ev("__said.slice()");
 const received = async () => (await said()).filter((x) => x.text === "Received.");
 const clogs = (name) => ev(`(window.__clogData || []).filter((e) => e.ev === ${JSON.stringify(name)}).length`);
@@ -191,13 +194,13 @@ await standby();
 await dlv({ hold: "unsent_text" });
 const sends0 = await clogs("send");
 await ev("(__said.length = 0, __chimes.length = 0, true)");
-await wakeWith(`Quietly ${T.label}, count the rye loaves`);
-const open1 = await waitFor(`!!__fv.state.dict && __fv.state.dict.sid === ${JSON.stringify(RB)} && __fv.state.dict.quietWake`, 8000);
+await wakeWith(`Quietly ${T.label}, log two eggs`);
+const open1 = await waitFor(`!!__fv.state.dict && __fv.state.dict.sid === ${JSON.stringify(HB)} && __fv.state.dict.quietWake`, 8000);
 check("1: a quiet message is open to the target", open1, JSON.stringify(await ev("(window.__clogData || []).slice(-12).map((e) => e.ev + ' ' + JSON.stringify(e).slice(0, 140))")));
 check("1: sent after the pause", await waitFor(`(window.__clogData || []).filter((e) => e.ev === "send").length > ${sends0}`, 10000));
 check("1: logged as confirm only", await waitFor(`(window.__clogData || []).some((e) => e.ev === "send-quiet")`, 3000));
 const it1 = await ev("[...__fv.deliveries.items.values()].filter((x) => x.ack).map((x) => ({ id: x.id, state: x.state, confirmOnly: !!x.confirmOnly, text: x.text }))");
-check("1: the delivery record is confirm only, the words after the name", it1.length === 1 && it1[0].confirmOnly && /count the rye loaves/i.test(it1[0].text) && !/quietly/i.test(it1[0].text), JSON.stringify(it1));
+check("1: the delivery record is confirm only, the words after the name", it1.length === 1 && it1[0].confirmOnly && /log two eggs/i.test(it1[0].text) && !/quietly/i.test(it1[0].text), JSON.stringify(it1));
 await sleep(1800);
 check("1: no Received while the terminal has unsent text", (await received()).length === 0 && it1[0].state !== "delivered", JSON.stringify(await received()));
 await fetch(`${BASE}/mock/delivery/release`, { method: "POST", body: "{}" });
@@ -206,12 +209,16 @@ await waitFor(`__said.some((x) => x.text === "Received.")`, 5000);
 await sleep(4000); // the mock's reply streams in
 const r1 = await received();
 check("1: exactly one Received.", r1.length === 1, JSON.stringify(r1));
-check("1: in the target's own voice", r1[0]?.voice === VOICE && r1[0]?.sid === RB, JSON.stringify(r1[0]));
+check("1: in the target's own voice", r1[0]?.voice === VOICE && r1[0]?.sid === HB, JSON.stringify(r1[0]));
 check("1: said only once the state was delivered", r1[0]?.ack?.every((x) => x.state === "delivered" && !x.legacy), JSON.stringify(r1[0]?.ack));
 const s1 = await said();
 check("1: zero speech of the reply", s1.filter((x) => x.turn != null).length === 0, JSON.stringify(s1.map((x) => x.text)));
 check("1: the reply came and ended with the done cue (confirm only)", await waitFor("__chimes.includes('typed')", 8000), JSON.stringify(await ev("__chimes")));
-check("1: the reply is in the transcript", await ev("[...document.querySelectorAll('#transcript .msg.assistant')].some((b) => b.textContent.trim().length > 10)"));
+// 2026-12-03: Quietly never switches. He stays on the session he was on; the reply is shown in
+// the target's notice (or the transcript, when the target is the one on screen).
+check("1: no switch: still on the session he was on", (await ev("__fv.state.activeId")) === A, JSON.stringify({ active: await ev("__fv.state.activeId"), A, HB }));
+check("1: the reply is shown", await ev(A === HB ? "[...document.querySelectorAll('#transcript .msg.assistant')].some((b) => b.textContent.trim().length > 10)"
+  : `(__fv.state.sessionHeld[${JSON.stringify(HB)}] || []).length > 0`), JSON.stringify(await ev("Object.keys(__fv.state.sessionHeld || {})")));
 check("1: no greeting spoken, soft cue instead of the wake tone", !s1.some((x) => x.greeting) && (await ev("__chimes.includes('listen_start') && !__chimes.includes('wake')")), JSON.stringify(await ev("__chimes")));
 await waitFor("!__fv.state.followUp && !__fv.state.dict", 8000);
 
@@ -223,8 +230,8 @@ check("2: a quiet message is open", await waitFor(`!!__fv.state.dict && __fv.sta
 await sleep(1200);
 const s2 = await said();
 check("2: no greeting, no wake tone, the soft cue", !s2.some((x) => x.greeting) && s2.length === 0 && (await ev("__chimes.includes('listen_start') && !__chimes.includes('wake')")), JSON.stringify({ s2, ch: await ev("__chimes") }));
-await wakeWith("file the map scans");
-check("2: the words after the pause go confirm only", await waitFor(`[...__fv.deliveries.items.values()].some((x) => x.ack && x.confirmOnly && /file the map scans/.test(x.text))`, 10000));
+await wakeWith("log a banana");
+check("2: the words after the pause go confirm only", await waitFor(`[...__fv.deliveries.items.values()].some((x) => x.ack && x.confirmOnly && /log a banana/.test(x.text))`, 10000));
 check("2: Received once delivered", await waitFor(`__said.filter((x) => x.text === "Received.").length === 1`, 8000));
 await sleep(3000);
 await waitFor("!__fv.state.followUp && !__fv.state.dict", 8000);
@@ -234,7 +241,7 @@ await standby();
 await ev("(__said.length = 0, true)");
 await dlv({ hold: null, fail: "404", fail_count: 1 });
 const f0 = await clogs("delivery-failed");
-await wakeWith(`Quietly ${T.label}, file the trail report`);
+await wakeWith(`Quietly ${T.label}, log a coffee`);
 check("3: the send failed", await waitFor(`(window.__clogData || []).filter((e) => e.ev === "delivery-failed").length > ${f0}`, 15000));
 await sleep(2000);
 check("3: no Received on failure", (await received()).length === 0, JSON.stringify(await said()));
@@ -244,7 +251,7 @@ await waitFor("!__fv.state.followUp && !__fv.state.dict", 8000);
 // 4. An ordinary Hey message: no Received, its reply is spoken.
 await standby();
 await ev("(__said.length = 0, __chimes.length = 0, true)");
-await wakeWith(`Hey ${T.label}, what did you find`);
+await wakeWith(`Hey ${T.label}, how did I sleep`);
 check("4: a Hey message is open, not quiet", await waitFor(`!!__fv.state.dict && !__fv.state.dict.quietWake`, 8000));
 check("4: its reply is spoken", await waitFor(`__said.some((x) => x.turn != null)`, 15000));
 await sleep(1000);
@@ -265,13 +272,13 @@ check("5: Received once delivered", await waitFor(`__said.some((x) => x.text ===
 await sleep(3000);
 await waitFor("!__fv.state.followUp && !__fv.state.dict", 8000);
 
-// 6. "Silently" is the same word: "Silently AtlasBot, count the rye loaves".
+// 6. "Silently" is the same word: "Silently FitBot, log two eggs".
 await standby();
 await ev("(__said.length = 0, __chimes.length = 0, true)");
-await wakeWith(`Silently ${T.label}, count the rye loaves`);
-check("6: Silently opens a quiet message to the target", await waitFor(`!!__fv.state.dict && __fv.state.dict.sid === ${JSON.stringify(RB)} && __fv.state.dict.quietWake`, 8000));
-check("6: sent confirm only, without the wake word", await waitFor(`[...__fv.deliveries.items.values()].some((x) => x.ack && x.confirmOnly && x.sid === ${JSON.stringify(RB)} && /count the rye loaves/.test(x.text) && !/silent/i.test(x.text))`, 10000));
-check("6: Received in the target's own voice", await waitFor(`__said.some((x) => x.text === "Received." && x.sid === ${JSON.stringify(RB)} && x.voice === ${JSON.stringify(VOICE)})`, 8000));
+await wakeWith(`Silently ${T.label}, log two eggs`);
+check("6: Silently opens a quiet message to the target", await waitFor(`!!__fv.state.dict && __fv.state.dict.sid === ${JSON.stringify(HB)} && __fv.state.dict.quietWake`, 8000));
+check("6: sent confirm only, without the wake word", await waitFor(`[...__fv.deliveries.items.values()].some((x) => x.ack && x.confirmOnly && x.sid === ${JSON.stringify(HB)} && /log two eggs/.test(x.text) && !/silent/i.test(x.text))`, 10000));
+check("6: Received in the target's own voice", await waitFor(`__said.some((x) => x.text === "Received." && x.sid === ${JSON.stringify(HB)} && x.voice === ${JSON.stringify(VOICE)})`, 8000));
 await sleep(4000);
 const s6 = await said();
 check("6: zero speech of the reply, no greeting, soft cue", s6.filter((x) => x.turn != null).length === 0 && !s6.some((x) => x.greeting) && (await ev("__chimes.includes('listen_start') && !__chimes.includes('wake')")), JSON.stringify({ s6: s6.map((x) => x.text), ch: await ev("__chimes") }));
@@ -294,6 +301,56 @@ await wakeWith("he left silently");
 await sleep(3000);
 check("8: mid-sentence Silently does not wake or send", !(await ev("!!__fv.state.dict")) && (await clogs("wake")) === w8 && (await ev("__fv.deliveries.items.size")) === n8 && (await received()).length === 0,
   JSON.stringify({ dict: await ev("!!__fv.state.dict"), wakes: (await clogs("wake")) - w8, said: await said() }));
+
+// 9-11. "Briefly" (2026-12-03): a one-line answer, spoken, its own cue, no switch; from another
+// session on screen. 9: "Briefly FitBot, ..."; 10: a follow-up in the window is brief and to
+// FitBot too; 11: a bare "Briefly FitBot" opens a message for it, still no switch.
+const [B] = await ev(`__fv.state.sessions.filter((s) => s.attachable !== false && s.session_id !== ${JSON.stringify(HB)}).slice(0, 1).map((s) => s.session_id)`);
+await ev(`__fv.selectSession(${JSON.stringify(B)}).then(() => true)`);
+await waitFor(`__fv.state.activeId === ${JSON.stringify(B)}`, 5000);
+await standby();
+await ev("(__said.length = 0, __chimes.length = 0, true)");
+await wakeWith(`Briefly ${T.label}, I just had two eggs`);
+check("9: a brief message is open to the target, he stays where he was", await waitFor(`!!__fv.state.dict && __fv.state.dict.sid === ${JSON.stringify(HB)} && __fv.state.dict.briefWake && __fv.state.activeId === ${JSON.stringify(B)}`, 8000));
+check("9: its own cue, not the wake tone or the soft one", await ev("__chimes.includes('brief') && !__chimes.includes('wake') && !__chimes.includes('listen_start')"), JSON.stringify(await ev("__chimes")));
+check("9: sent brief to the target, without the wake word", await waitFor(`[...__fv.deliveries.items.values()].some((x) => x.brief && x.sid === ${JSON.stringify(HB)} && /two eggs/.test(x.text) && !/briefly/i.test(x.text) && !x.confirmOnly)`, 10000));
+check("9: a chip says where it went", await waitFor(`[...document.querySelectorAll('.relay-chip')].some((el) => /two eggs/.test(el.textContent) && /Sent to/.test(el.textContent))`, 5000));
+check("9: its one-line answer is spoken, in the target's voice", await waitFor(`__said.some((x) => x.turn != null && x.sid === ${JSON.stringify(HB)})`, 15000), JSON.stringify(await said()));
+await sleep(4000); // the rest of the mock's reply streams in
+const s9 = await said();
+const t9 = s9.filter((x) => x.turn != null && x.sid === HB);
+check("9: only its first sentence is spoken, in FitBot's voice", t9.length === 1 && t9[0].voice === VOICE, JSON.stringify(s9.map((x) => [x.text, x.sid, x.voice])));
+check("9: no Received., no greeting", !s9.some((x) => x.text === "Received." || x.greeting), JSON.stringify(s9.map((x) => x.text)));
+check("9: still on the session he was on", (await ev("__fv.state.activeId")) === B);
+
+// 10. A follow-up in the window: to FitBot, brief, no switch (its reply held back meanwhile,
+// so no reply is playing when he goes on: speech over a reply is taken for its echo).
+await waitFor("!__fv.state.followUp && !__fv.state.dict && !__fv.queue.isActive", 15000);
+await standby();
+await dlv({ hold: "unsent_text" });
+await wakeWith(`Briefly ${T.label}, I had a banana`);
+await waitFor(`[...__fv.deliveries.items.values()].some((x) => x.brief && /banana/.test(x.text))`, 10000);
+const fuOpen = await waitFor(`!!__fv.state.followUp && __fv.state.followUp.sid === ${JSON.stringify(HB)} && __fv.state.followUp.brief`, 3000);
+if (fuOpen) {
+  await wakeWith("and a coffee");
+  check("10: a follow-up to FitBot, brief", await waitFor(`[...__fv.deliveries.items.values()].some((x) => x.brief && x.sid === ${JSON.stringify(HB)} && /coffee/.test(x.text))`, 10000));
+  check("10: still on the session he was on", (await ev("__fv.state.activeId")) === B);
+} else check("10: the follow-up window opened for FitBot", false, JSON.stringify(await ev("__fv.state.followUp")));
+await dlv({ hold: null });
+await fetch(`${BASE}/mock/delivery/release`, { method: "POST", body: "{}" });
+await sleep(3000);
+await waitFor("!__fv.state.followUp && !__fv.state.dict", 10000);
+
+// 11. A bare "Briefly FitBot": a message for FitBot, no greeting, no switch.
+await standby();
+await ev("(__said.length = 0, __chimes.length = 0, true)");
+await wakeWith(`Briefly ${T.label}`);
+check("11: a brief message is open to FitBot", await waitFor(`!!__fv.state.dict && __fv.state.dict.sid === ${JSON.stringify(HB)} && __fv.state.dict.briefWake`, 8000));
+await sleep(1500);
+check("11: no greeting, still on his session", !(await said()).some((x) => x.greeting) && (await ev("__fv.state.activeId")) === B, JSON.stringify(await said()));
+await wakeWith("what's my step count");
+check("11: the words go brief to FitBot", await waitFor(`[...__fv.deliveries.items.values()].some((x) => x.brief && x.sid === ${JSON.stringify(HB)} && /step count/.test(x.text))`, 10000));
+check("11: still on his session after it went", (await ev("__fv.state.activeId")) === B);
 
 check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 ws.close();

@@ -10,7 +10,12 @@ approvals.jsonl with answered_via "app" and the device.
   POST /api/dirs                  {machine, path, name}: a new folder (fleet.py mkdir)
   GET  /api/personas/modes?machine=   the permission modes that Mac's Claude has (fleet.py
                                   permission-modes) and the one preselected: the last agent's
-  POST /api/personas              {name, machine, cwd, model, prompt, permission_mode}
+  POST /api/personas              {name, machine, cwd, model, prompt, permission_mode, outside_text}
+
+outside_text (default true, F-148): the sheet's switch "This agent reads email, messages or web
+pages from other people". Off is passed as `create --outside-text no --by app:<device>`: the
+paired device's tap is the owner's choice, as for the create itself. On sends nothing extra
+(fleet counts a missing field as yes).
 
 The permission modes are never listed here: they are whatever the Claude CLI on the target Mac
 lists, asked through fleet each time. A create is checked against that list on this side and
@@ -204,7 +209,8 @@ async def machine_modes(request: Request, mach: str, max_age: float = 0) -> dict
         return out
     modes = [x for x in (out.get("modes") or []) if isinstance(x, str) and MODE_RE.fullmatch(x)]
     info = {"modes": modes, "default": same_mode(str(out.get("default") or ""), modes),
-            "suggested": out.get("suggested") if isinstance(out.get("suggested"), dict) else {}}
+            "suggested": out.get("suggested") if isinstance(out.get("suggested"), dict) else {},
+            "guard_on": out.get("outside_text_guard") is True}
     _modes_cache[mach] = (time.time(), info)
     return info
 
@@ -241,7 +247,8 @@ async def personas_modes(request: Request, machine: str = ""):
     sug = suggest(info, last_created())
     body = {"machine": mach, "modes": info["modes"], "default": info["default"],
             "selected": sug["mode"], "source": sug["source"], "from": sug.get("name", ""),
-            "from_machine": sug.get("machine", ""), "at": sug.get("at", 0)}
+            "from_machine": sug.get("machine", ""), "at": sug.get("at", 0),
+            "guard_on": info.get("guard_on") is True}
     if info.get("note"):
         body["note"] = info["note"]
     return JSONResponse(body, headers={"Cache-Control": "no-store"})
@@ -290,6 +297,7 @@ class PersonaReq(BaseModel):
     prompt: str = Field(default="", max_length=4000)
     permission_mode: str = Field(default="", max_length=40)  # one of that Mac's modes; empty: the last agent's
     permissions: str = Field(default="", max_length=10)      # a page from before modes: ask | bypass
+    outside_text: bool = True                                 # the sheet's switch; off only by his tap
 
 
 def mode_words(mode: str) -> str:
@@ -330,7 +338,8 @@ def _log_create(req: PersonaReq, mach: str, here: str, device: dict) -> None:
     row = {"ts": time.time(), "kind": "create_persona",
            "question": (f"Create agent '{req.name}' on {mach} in {req.cwd}"
                         f"{' with model ' + req.model if req.model else ''}, "
-                        f"{mode_words(req.permission_mode)}")[:300],
+                        f"{mode_words(req.permission_mode)}"
+                        f"{'' if req.outside_text else ', marked as not reading outside text'}")[:300],
            "permission_mode": req.permission_mode,
            "machine": here, "target_machine": mach, "timeout": 0, "outcome": "allow", "secs": 0,
            "detail": f"created in the app on {device.get('name') or 'a paired device'}",
@@ -375,6 +384,8 @@ async def personas_create(req: PersonaReq, request: Request):
             args += ["--model", req.model]
         if req.permission_mode:
             args += ["--permission-mode", req.permission_mode]
+        if not req.outside_text:
+            args += ["--outside-text", "no", "--by", f"app:{(me.get('name') or me.get('id') or 'paired device')}"[:120]]
         _log_create(req, mach, m.machine, me)
         log.info("create agent %s on %s by device %s (%s)", req.name, mach, me["id"],
                  req.permission_mode or "no mode")
@@ -391,7 +402,8 @@ async def personas_create(req: PersonaReq, request: Request):
     _remember(req.name, req.permission_mode, mach)
     return {"created": req.name, "session_id": out["session_id"], "machine": mach,
             "cwd": out.get("cwd", req.cwd), "model": out.get("model", req.model),
-            "permission_mode": req.permission_mode, "first_prompt": out.get("first_prompt")}
+            "permission_mode": req.permission_mode, "first_prompt": out.get("first_prompt"),
+            "reads_outside_text": out.get("reads_outside_text", True) is not False}
 
 
 # --------------------------------------------------------------------------

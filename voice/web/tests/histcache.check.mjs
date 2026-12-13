@@ -6,9 +6,7 @@
 //  3. a refresh that fails keeps the kept history on screen, with a plain note; the retry fills in
 //  4. a new session id (a /clear, a rebound) never shows the old conversation
 //   node web/tests/histcache.check.mjs        (needs Chrome and node 22)
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -25,7 +23,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "histcache-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("histcache")}`,
   "--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
   "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
@@ -92,7 +90,7 @@ check("1: first open waits for the bridge", await waitFor(has("kept answer"), 10
 const firstMs = Date.now() - t0;
 await select(B);
 await waitFor(`__fv.state.activeId === ${JSON.stringify(B)}`, 5000);
-await waitFor(has("status of AtlasBot?"), 10000);
+await waitFor(has("status of FitBot?"), 10000);
 await mockPost("/mock/transcript-add", { sid: A, items: [{ role: "user", text: "new while away", ts: iso(now - 30000) }] });
 const logBefore = (await historyLog()).length;
 t0 = Date.now();
@@ -133,7 +131,7 @@ check("3: the retry clears the note", await waitFor(`![...document.querySelector
 
 // 4. A /clear: a new session id never shows the old conversation.
 const NEW = "66666666-aaaa-4bbb-8ccc-000000000006";
-await mockPost("/mock/session", { session_id: NEW, name: "Agent Operator", cwd: "/Users/alex/code/AgentOperator", live: true, owner: "terminal" });
+await mockPost("/mock/session", { session_id: NEW, name: "Agent Operator", cwd: "/Users/sam/code/AgentOperator", live: true, owner: "terminal" });
 await mockPost("/mock/transcript-add", { sid: NEW, items: [{ role: "user", text: "fresh start", ts: iso(Date.now()) }] });
 await ev(`(__fv.onRebound({ old_session_id: ${JSON.stringify(A)}, session_id: ${JSON.stringify(NEW)} }, { reload: true }), true)`);
 check("4: the new conversation shows", await waitFor(has("fresh start"), 6000));

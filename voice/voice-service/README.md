@@ -51,7 +51,7 @@ To expose over the tailnet only:
 /Applications/Tailscale.app/Contents/MacOS/Tailscale serve --bg --https=8445 http://127.0.0.1:8000
 ```
 
-Do not use Tailscale Funnel for this service; `serve` on a free port keeps it inside the tailnet.
+Never enable Funnel for this service. Ports 443 and 8443 are already exposed through Funnel and must not be touched.
 
 ## Fallback (not needed)
 

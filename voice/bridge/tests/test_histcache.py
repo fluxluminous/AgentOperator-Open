@@ -19,7 +19,7 @@ def rec(i, role="user"):
 
 
 def read(c, sid, path, run=local_run):
-    return asyncio.run(c.read(sid, "workmac", str(path), run))
+    return asyncio.run(c.read(sid, "bluemac", str(path), run))
 
 
 def test_full_then_only_the_new_bytes(tmp_path):
@@ -113,11 +113,11 @@ def test_a_first_read_is_small_and_the_older_part_comes_after(tmp_path):
     c = histcache.HistoryCache(tmp_path / "cache", max_bytes=20000, first_bytes=3000)
     e = read(c, "s1", f)
     assert len(e.buf) <= 3000 and f.read_bytes().endswith(e.buf) and e.buf.startswith(b"{") and e.start > 0
-    assert asyncio.run(c.extend("s1", "workmac", local_run))
+    assert asyncio.run(c.extend("s1", "bluemac", local_run))
     e = c.mem["s1"]
     whole = f.read_bytes()
     assert 17000 < len(e.buf) <= 20000 and whole.endswith(e.buf) and e.buf.startswith(b"{") and e.end == len(whole)
-    assert not asyncio.run(c.extend("s1", "workmac", local_run))  # full: nothing more to read
+    assert not asyncio.run(c.extend("s1", "bluemac", local_run))  # full: nothing more to read
     with open(f, "a") as fh:  # and new lines still come in as before
         fh.write(rec(300))
     e = read(c, "s1", f)

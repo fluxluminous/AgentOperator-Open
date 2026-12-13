@@ -12,7 +12,7 @@
 // Screenshots to $SHOTS (default: a temp folder). Closes what it starts.
 //   node web/tests/blelab.check.mjs        (needs Chrome and node 22)
 import { spawn } from "node:child_process";
-import { freePort, startMock, launchChrome } from "./harness.mjs";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -32,7 +32,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "blelab-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("blelab")}`,
   "--mute-audio", "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
 process.on("exit", cleanup);
@@ -101,7 +101,7 @@ const FAKE = `(() => {
       if (o.op === "read") { logEv("read", { id: "x", name: "Test Ring", char: "2A19", hex: "57", decoded: { known: "battery 87%" } }); return ok({ ok: true, data: { hex: "57" } }); }
       return ok({ ok: true, data: {} });
     },
-    setStopped: ({ on }) => { st.stopped = on; if (on) { st.agentActive = false; delete st.agent; } logEv(on ? "stopped" : "resumed", { by: "The owner" }); B.fire({ kind: "state", status: JSON.parse(JSON.stringify(st)) }); return ok(JSON.parse(JSON.stringify(st))); },
+    setStopped: ({ on }) => { st.stopped = on; if (on) { st.agentActive = false; delete st.agent; } logEv(on ? "stopped" : "resumed", { by: "Casey" }); B.fire({ kind: "state", status: JSON.parse(JSON.stringify(st)) }); return ok(JSON.parse(JSON.stringify(st))); },
     removeAllow: () => ok({ removed: true }),
   };
   window.Capacitor = { Plugins: { BLELab } };

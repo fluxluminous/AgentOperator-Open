@@ -1,13 +1,14 @@
-// statesound.js: which of the three soft repeating sounds plays (thinking, listening and
-// sending are three distinct sounds; while a press is held the listening sound plays and the
-// thinking sound goes away, even if a turn is still thinking).
+// statesound.js: which of the three soft repeating sounds plays (the owner, 2026-11-11: [the owner's words, omitted]
 //
-//   listening  the app is taking the owner's voice (the low steady pad, at the listening level):
+//
+// ).
+//
+//   listening  the app is taking his voice (the low steady pad, at the listening level):
 //              a hold (once its capture is live), a hands-free utterance (from speech start
 //              to its end), a "Hey X" message being taken
-//   sending    from the end of the owner's speech until the terminal has it: the soft "ting-ting"
+//   sending    from the end of his speech until the terminal has it: the soft "ting-ting"
 //              (sendcues.js schedules it: once for a normal send, slowly repeated, then stops)
-//   thinking   an agent is working on the owner's message (the chosen thinking sound, by default
+//   thinking   an agent is working on his message (the chosen thinking sound, by default
 //              the soft tone an octave above the pad, pulsing at 0.5 Hz; cues.js startAmbient)
 //
 // Only one ever plays. Priority listening > sending > thinking. A higher one starting stops the
@@ -15,7 +16,7 @@
 // lower state that is still true comes back after a short gap. None plays while a reply is
 // being spoken, with wait sounds off, or with talk-back muted. A press of the mic before its
 // capture is live (or before it is known to be a hold) silences the others and plays nothing,
-// so the listening sound is never heard before the owner is really being recorded.
+// so the listening sound is never heard before he is really being recorded.
 //
 // One-shot cues (wake, cancel, done, delivered, the needs-you bell, link pulses) are not
 // arbitrated here: they play on top of whatever loop runs (they are short and 10 dB or more
@@ -31,13 +32,18 @@ const rank = (name) => LOOPS.indexOf(name);
 
 /** Which loop should play for these inputs (null: none). Pure.
  *  pressed:   the mic is pressed and capture is not live yet (or not yet a hold)
- *  listening: capture is live and taking the owner's voice
+ *  listening: capture is live and taking his voice
  *  sending:   a send's chime is due (a send in flight, not past its 2 min cap)
- *  thinking:  an agent is working on the owner's message
+ *  thinking:  an agent is working on his message
  *  speaking:  a reply (or any speech) is playing
- *  muted:     talk-back muted;  cuesOn: wait sounds on;  listenSound: the listening loop is on */
-export function pickLoop({ pressed = false, listening = false, sending = false, thinking = false, speaking = false, muted = false, cuesOn = true, listenSound = true } = {}) {
-  if (!cuesOn || muted || speaking) return null;
+ *  paused:    the reply in hand is paused (not sounding: it waits for his talk's outcome)
+ *  muted:     talk-back muted;  cuesOn: wait sounds on;  listenSound: the listening loop is on
+ *  A talk over a reply he had paused (the owner, 2026-12-12: [the owner's words, omitted]
+ ): the paused reply is silent, so
+ *  the listening loop plays as for any talk. Only listening: nothing else plays under a paused reply. */
+export function pickLoop({ pressed = false, listening = false, sending = false, thinking = false, speaking = false, paused = false, muted = false, cuesOn = true, listenSound = true } = {}) {
+  if (!cuesOn || muted) return null;
+  if (speaking && !(paused && listening)) return null;
   if (listening) return listenSound ? "listening" : null; // off in Settings: silence, nothing under it
   if (pressed) return null;
   if (sending) return "sending";

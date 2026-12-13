@@ -24,7 +24,7 @@
 		</dict>
 		<dict>
 			<key>FooterText</key>
-			<string>Leave empty for https://studiomac.your-tailnet.ts.net:8444. Takes effect the next time Agent Operator starts.</string>
+			<string>Leave empty for https://redmac.tail-example.ts.net:8444. Takes effect the next time Agent Operator starts.</string>
 			<key>Title</key>
 			<string>Bridge</string>
 			<key>Type</key>
@@ -112,7 +112,7 @@
 		</dict>
 		<dict>
 			<key>FooterText</key>
-			<string>One steady audio setup while the app is on, never changed by a press or a reply. Standard: AirPods mic, call quality, other music keeps playing. No echo cancelling: lets Maps speak directions (driving mode uses it). App audio only: other music stops, AirPods presses talk. Music: iPhone mic, AirPods stay in full music quality.</string>
+			<string>One steady audio setup while the app is on, never changed by a press or a reply. Standard: AirPods mic, call quality, other music keeps playing. No echo cancelling: lets Maps speak directions (driving mode uses it). App audio only: other music stops. Music: iPhone mic, AirPods stay in full music quality.</string>
 			<key>Title</key>
 			<string>Audio mode</string>
 			<key>Type</key>

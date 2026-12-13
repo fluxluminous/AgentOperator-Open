@@ -1,17 +1,18 @@
-// histwarm.js: the phone's kept history of the sessions the user may switch to, kept up to date
-// while elsewhere, so a switch shows their new messages at once (new messages are already on the
-// device even for sessions not on screen). histcache.js keeps each session's history; before
-// this it was only brought up to date when that session was opened.
+// histwarm.js: the phone's kept history of the sessions he may switch to, kept up to date while
+// he is elsewhere, so a switch shows their new messages at once (the owner, 2026-11-26: [the owner's words, omitted]
+//
+// ). histcache.js keeps each session's history; before this it was only brought
+// up to date when he opened that session.
 //
 // Load on the Mac comes first. Nothing here polls: it rides the roster load the app already does
 // (every 20 s), and asks for one session's history only when the roster says that session wrote
 // something since it was last brought up to date (its last_active moved) and its turn is over
 // (not busy: a working session writes on every tool call). Then only what is new (?since=).
-//   - which: pinned agents first, then the ones the owner talked to most recently, at most WARM_MAX
+//   - which: pinned agents first, then the ones he talked to most recently, at most WARM_MAX
 //   - how often: at most WARM_PER_TICK asks per roster load, one at a time, WARM_GAP_MS apart,
 //     and a round at most every MIN_TICK_MS (a hard cap of 10 asks a minute, nearly always 0 to 2)
 //   - a session busy for long is brought up to date at most every BUSY_EVERY_MS
-//   - never while the page is hidden, the Mac is unreachable, or the owner is talking or listening
+//   - never while the page is hidden, the Mac is unreachable, or he is talking or listening
 //     (canRun), and never for the session on screen (its own stream and load have it)
 // What a refresh writes is the same kept history a switch writes (histcache.js, on the phone
 // only); heard, unheard and held replies are not touched here. Pure apart from what it is
@@ -135,7 +136,7 @@ export class HistoryWarmer {
         if (!m.ok) this.asks++;
         items = m.ok ? m.items : await this.fetch(sid, this.page);
       } else items = await this.fetch(sid, this.page);
-      if (!Array.isArray(items) || this.skip(sid)) return false; // the owner opened it meanwhile: its load writes it
+      if (!Array.isArray(items) || this.skip(sid)) return false; // he opened it meanwhile: its load writes it
       const changed = !cached || !sameHistory(cached, items);
       if (changed) await this.cache.put(sid, items, { touch: false });
       this.log("history-warmed", { sid, n: items.length, changed });

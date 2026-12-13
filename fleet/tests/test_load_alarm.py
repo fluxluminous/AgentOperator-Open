@@ -27,9 +27,9 @@ def fl(tmp_path, monkeypatch):
             monkeypatch.setattr(fleet, name, path)
     monkeypatch.delenv("FLEET_LOAD_ALARM", raising=False)
     monkeypatch.setattr(fleet, "_top_cpu", lambda n=3: [
-        {"name": "rustc", "cpu": 640.0, "project": "Design-Bot"},
+        {"name": "rustc", "cpu": 640.0, "project": "Sketch-to-CNC"},
         {"name": "Google Chrome Helper", "cpu": 120.0, "project": ""},
-        {"name": "blender", "cpu": 90.0, "project": ""}])
+        {"name": "camcad", "cpu": 90.0, "project": ""}])
     wakes = []
     monkeypatch.setattr(fleet, "_message_wake", lambda sid, sender, wake=None, driven="":
                         wakes.append((sid, sender, wake)) or {"status": "woken"})
@@ -62,7 +62,7 @@ def test_one_high_minute_is_not_enough_two_are(fl):
     m = rows[0]
     assert m["priority"] == 2 and m["sender"]["name"] == "load"
     assert "load 30.0 on 8 cores" in m["text"]
-    assert "rustc 640% (Design-Bot)" in m["text"] and "blender 90%" in m["text"]
+    assert "rustc 640% (Sketch-to-CNC)" in m["text"] and "camcad 90%" in m["text"]
     assert fl._wakes == [("op-sid", m["sender"], True)]
 
 
@@ -138,9 +138,9 @@ def test_top_cpu_reads_ps(monkeypatch):
     outs = {"pid=,pcpu=,comm=": " 11 640.0 /Users/x/.rustup/toolchains/bin/rustc\n"
                                 " 12  5.0 /bin/zsh\n"
                                 " 13 120.0 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n",
-            "pid=,args=": " 11 rustc --crate-name a /Users/x/code/Design-Bot/src/main.rs\n"
+            "pid=,args=": " 11 rustc --crate-name a /Users/x/code/Sketch-to-CNC/src/main.rs\n"
                           " 12 -zsh\n 13 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n"}
     monkeypatch.setattr(subprocess, "run", lambda cmd, **k: R(outs[cmd[2]]))
     rows = fleet._top_cpu(2)
-    assert rows == [{"name": "rustc", "cpu": 640.0, "project": "Design-Bot"},
+    assert rows == [{"name": "rustc", "cpu": 640.0, "project": "Sketch-to-CNC"},
                     {"name": "Google Chrome", "cpu": 120.0, "project": ""}]

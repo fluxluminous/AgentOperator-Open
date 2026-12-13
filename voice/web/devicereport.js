@@ -1,6 +1,6 @@
 // devicereport.js: the light "here I am" each device sends the bridge (POST api/device/hello)
 // every minute, on load and when it comes back to the front, so an agent on the Mac can ask
-// which native build and web version each of the user's devices runs (GET /api/devices/status,
+// which native build and web version each of the owner's devices runs (GET /api/devices/status,
 // fleet MCP app_devices). Only build numbers, versions and feature switches: no content.
 import { webVersionFrom } from "./clientinfo.js";
 

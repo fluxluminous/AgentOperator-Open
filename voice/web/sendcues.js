@@ -1,22 +1,23 @@
-// sendcues.js: what a send sounds like until the terminal has it (a soft tone repeated while
-// sending). Never a voice (a spoken "still sending" is too intrusive): the chime is
+// sendcues.js: what a send sounds like until the terminal has it (the owner, 2026-11-10: [the owner's words, omitted]
+// ). Never a
+// voice (the owner, 2026-11-11: [the owner's words, omitted]): the chime is
 // the whole message, and why it waits is plain text under the bubble. The chime is the soft
-// "ting-ting", covering sending and transcribing from the end of speech until the message
-// lands at the agent.
+// "ting-ting" (the owner, 2026-11-11: [the owner's words, omitted]
+// ).
 //
 // From release, or the end of a hands-free utterance (or Send), until delivered:
 //   under 400 ms        nothing (a typed send that lands at once feels instant)
-//   at 0.4 s            one ting-ting (a voice send takes 2 to 4 s: this is the one the owner hears)
+//   at 0.4 s            one ting-ting (a voice send takes 2 to 4 s: this is the one he hears)
 //   at 4.9 s            a second one (only a slower send gets it)
 //   5 s to 2 min        then one every 8 s (a long wait is audible, never busy)
 //   at 2 min            it stops (the state stays on screen)
 // The first chime is never lost: if it may not play when due (the 400 ms gap after the
 // listening sound, a speech segment just opening), it waits for its turn until the 5 s mark.
-// A wait that needs the owner (their terminal shows a menu, or has unsent text that is not this
+// A wait that needs him (his terminal shows a menu, or has unsent text that is not this
 // message) plays one "needs you" cue, once, from 5 s on (a reason that clears sooner was never
-// the owner's to fix). Their own words typed but not taken yet are still sending: the bridge presses
-// Enter again itself, so they never ring the bell (what was just sent is meant to be sent).
-// When the wait is the link, linkcues.js has the link's own
+// his to fix). His own words typed but not taken yet are still sending: the bridge presses
+// Enter again itself, so they never ring the bell (the owner, 2026-11-19: [the owner's words, omitted]
+// ). When the wait is the link, linkcues.js has the link's own
 // sound. Several sends in a row share one timeline (the oldest one's). Delivered, failed and
 // thinking sounds are the page's (app.js); this is only the "still sending" part. ("tick"
 // below is one ting-ting.) Whether a due tick may sound is statesound.js's (one loop at a time:
@@ -26,9 +27,9 @@
 
 export const SEND_SCHEDULE = { graceMs: 400, fastMs: 4500, settleMs: 5000, slowMs: 8000, capMs: 120000, retryMs: 100 };
 
-/** Bridge wait codes that only the owner can clear (the "needs you" cue). */
+/** Bridge wait codes that only he can clear (the "needs you" cue). */
 export const NEEDS_YOU = new Set(["menu", "unsent_text"]);
-/** Bridge wait codes that are the app still sending the owner's own words (the pill says Sending). */
+/** Bridge wait codes that are the app still sending his own words (the pill says Sending). */
 export const STILL_SENDING = new Set(["not_submitted", "stuck"]);
 
 export class SendSound {
@@ -126,8 +127,8 @@ export class SendSound {
     return best;
   }
 
-  /** The needs-you cue: once per episode, from 5 s on, while a send waits on the owner. Held (not
-   * dropped) while it can't play now (the owner is talking, speech is playing). */
+  /** The needs-you cue: once per episode, from 5 s on, while a send waits on him. Held (not
+   * dropped) while it can't play now (he is talking, speech is playing). */
   _maybeNeed() {
     if (this.needed || this.capped || !this.keys.size) return;
     if (this.now() - this.t0 < this.s.settleMs) return;

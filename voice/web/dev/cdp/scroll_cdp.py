@@ -18,7 +18,7 @@ class CDP:
         return r.get("result", {}).get("value")
 
 async def main():
-    SCR = __import__("os").environ.get("CDP_SHOTS", __import__("tempfile").gettempdir())
+    SCR = "/private/tmp/claude-501/-Users-redmac--agentoperator-operator/0c38e754-0000-ccc4-f29e-c60029dee120/scratchpad"
     tab = httpx.put("http://127.0.0.1:%s/json/new?about:blank" % __import__("os").environ.get("CDP_PORT", "9333")).json()
     async with websockets.connect(tab["webSocketDebuggerUrl"], max_size=None) as ws:
         c = CDP(ws); asyncio.create_task(c.reader())

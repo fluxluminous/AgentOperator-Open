@@ -1,5 +1,5 @@
-// voicemode.js: how an addressed message ("Hey X, ...") ends, the pure parts
-// (node-testable). After "Hey <agent>" everything said is one message
+// voicemode.js: how an addressed message ("Hey FitBot, ...") ends, the pure parts
+// (node-testable). The owner, 2026-11-10: after [the owner's words, omitted] everything he says is one message
 // to that agent until a real pause; no closing phrase needed. A closing phrase ("send it",
 // "that's all") still sends early and is never part of the text (wake.js stripEndPhrase).
 //
@@ -8,7 +8,7 @@
 //   pauseToSend  a wake or relay message: SEND_PAUSE_MS of silence sends it
 //   manualSend   a tap to talk: only an end phrase, a tap or the "send or cancel?" answer
 //   buttonSend   a button pairing (the watch): a "start" message opens, a "stop" sends
-// A later "listen until I say send it" mode is manualSend for wakes too; a headphone
+// A later [the owner's words, omitted] mode is manualSend for wakes too; a headphone
 // button or ring is buttonSend with its own start and stop source.
 
 export const SEND_PAUSE_MS = 2500; // silence that ends and sends an addressed message
@@ -51,7 +51,7 @@ export function manualSend() {
   return { name: "manual", pauseMs: 0, followUpMs: 0, decide: () => "wait" };
 }
 
-// A button pairing (the Apple Watch; later a ring or a headphone button): a
+// A button pairing (the Apple Watch, 2026-11-10; later a ring or a headphone button): a
 // "start" message opens the message to the session on screen, a "stop" message sends it.
 // Pauses never send. maxMs is the safety net for a stop that never comes (the watch went
 // out of range): the message is sent once nothing is being said or transcribed.
@@ -92,11 +92,14 @@ export function buttonAction(op, { dict = null, hasSession = true, kind = "watch
 
 /**
  * The open follow-up window's target, or null. fu = {sid, until} (set when an addressed
- * message is sent). The owner moved to another session on screen: the window no longer applies.
+ * message is sent). He moved to another session on screen: the window no longer applies.
+ * fu.aside: the message went to an agent he is not on ("Quietly / Briefly X": no switch), aside
+ * is the session on screen then; the window holds while that one stays on screen.
  */
 export function followUpTarget(fu, { now, activeId = null } = {}) {
   if (!fu || !fu.sid || now > fu.until) return null;
-  if (activeId && activeId !== fu.sid) return null;
+  const onScreen = fu.aside || fu.sid;
+  if (activeId && activeId !== onScreen) return null;
   return fu.sid;
 }
 
@@ -112,8 +115,9 @@ export function speechRoute({ followUp = null, now, activeId = null, standby = f
   return standby ? { kind: "wake", sid: null } : { kind: "active", sid: activeId };
 }
 
-/** The window after a send: {sid, name, prior, until}. */
-export function armFollowUp({ sid, name = "", prior = "standby" }, now, ms = FOLLOW_UP_MS) {
+/** The window after a send: {sid, name, prior, until, aside}. aside: the session on screen when
+ * the message went to another agent without a switch (followUpTarget), else null. */
+export function armFollowUp({ sid, name = "", prior = "standby", aside = null }, now, ms = FOLLOW_UP_MS) {
   if (!sid || !(ms > 0)) return null;
-  return { sid, name, prior, until: now + ms };
+  return { sid, name, prior, until: now + ms, ...(aside && aside !== sid ? { aside } : {}) };
 }

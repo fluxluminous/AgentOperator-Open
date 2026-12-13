@@ -1,13 +1,13 @@
 // buttonlab.js: "Talk buttons" inside Settings > Bluetooth lab (iPhone app only).
 //
-// The user's own steps for a Bluetooth talk button, on the native ButtonLink module
+// The owner's own steps for a Bluetooth talk button, on the native ButtonLink module
 // (voice/ios/native/App/App/ButtonLink*.swift, Capacitor.Plugins.ButtonLink):
 //  - Find my button (a short scan) and suggestions: devices that look like buttons, known ones
 //    (KNOWN_BUTTONS) on top by product name, usable without learning. Never
-//    connected until the user taps "Use as my button" and then Allow in the phone's own dialog.
-//  - "Use as my button" also on every row of the lab's scan list (blelab.js scanRowExtra).
-//  - The user's buttons: connected or not, recognised or not, Learn a button, Forget.
-//  - Learn a button: press and release it 3 times; the app finds the signal, saves a
+//    connected until he taps [the owner's words, omitted] and then Allow in the phone's own dialog.
+//  - [the owner's words, omitted] also on every row of the lab's scan list (blelab.js scanRowExtra).
+//  - His buttons: connected or not, recognised or not, Learn a button, Forget.
+//  - Learn a button: he presses and releases it 3 times; the app finds the signal, saves a
 //    profile for that device and button, and the button mapping (Settings > Bluetooth buttons)
 //    opens.
 // Agents have no way in here: nothing on this screen is reachable from the bridge.
@@ -69,7 +69,7 @@ export function knownFirst(list = []) {
   return [...list.filter((d) => knownLabel(d)), ...list.filter((d) => !knownLabel(d))];
 }
 
-/** One line for one of the owner's buttons. */
+/** One line for one of his buttons. */
 export function buttonLine(d) {
   if (!d) return "";
   const how = { confirmed: "recognised", guessed: "recognised (untested profile)", learned: "learned" }[d.confidence] || "not recognised: learn its buttons";
@@ -135,7 +135,7 @@ export function learnChoices(d) {
 /**
  * ctx: settingsCard(), flash(text), clog(ev, d), openMapping(). Returns null without the plugin.
  * The block has its own Settings section (#buttonConnectSection, "Connect a button"), right after
- * the Buttons grid: adding the owner's button is a user action, so it stays out of the Developer box
+ * the Buttons grid: adding his button is a user action, so it stays out of the Developer box
  * that holds the rest of the Bluetooth lab (devbox.js).
  */
 export function mountButtonLab(ctx, P = globalThis.window?.Capacitor?.Plugins?.ButtonLink) {
@@ -317,7 +317,7 @@ export function mountButtonLab(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
     /** For blelab.js: the scan list with known buttons on top, and a row's product name. */
     sortRows: knownFirst,
     rowLabel: (d) => (d?.blocked ? "" : knownLabel(d)),
-    /** For blelab.js: a "Use as my button" button on a scan row (none for blocked ones or the owner's own). */
+    /** For blelab.js: a [the owner's words, omitted] button on a scan row (none for blocked ones or his own). */
     rowButton(d) {
       if (!d?.id || d.blocked || (status?.devices || []).some((x) => x.id === d.id)) return null;
       return btn("Use as my button", () => use(d), "btn ghost small");

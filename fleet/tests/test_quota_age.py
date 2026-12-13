@@ -1,5 +1,5 @@
 """Plan usage stays current without the keychain and always says how old it is
-(numbers that froze a day earlier were once shown as current).
+(2026-11-19: the numbers froze at 6:32 PM the day before and were shown as current).
 
 All models comes from the rate_limits Claude Code hands a statusline script; Fable
 only from the usage endpoint, so it carries its age."""
@@ -13,7 +13,7 @@ import pytest
 import fleet
 import keychain
 
-# The real endpoint shape: Fable is the weekly_scoped entry.
+# The real endpoint shape (cache of 2026-11-18, 6:32 PM): Fable is the weekly_scoped entry.
 RAW = {"five_hour": None,
        "seven_day": {"utilization": 43.0, "resets_at": "2099-11-21T07:59:59+00:00"},
        "seven_day_opus": None, "seven_day_sonnet": None,
@@ -109,8 +109,8 @@ def test_fable_is_the_weekly_scoped_entry_named_fable(cache):
 
 
 def test_a_window_whose_reset_has_passed_is_expired_not_current(cache, capsys):
-    """A Fable 37% from earlier in the week was once shown as current after its window
-    reset. An endpoint window past its resets_at has no pct; the row says it expired."""
+    """2026-11-22: Fable 37% from Wednesday was shown as current after its window reset
+    on Saturday. An endpoint window past its resets_at has no pct; the row says it expired."""
     now = time.time()
     raw = json.loads(json.dumps(RAW))
     raw["limits"][1]["resets_at"] = "2026-11-21T07:59:59.829350+00:00"
@@ -130,7 +130,7 @@ def test_a_window_whose_reset_has_passed_is_expired_not_current(cache, capsys):
     assert fleet._quota_warning() == ""
     fleet.cmd_quota([])
     line = [x for x in capsys.readouterr().out.splitlines() if x.startswith("Fable")][0]
-    assert "expired" in line and "37" not in line.split("as of")[0]  # the clock time may hold 37
+    assert "expired" in line and "37" not in line
 
 
 # ------------------------------------------------------------ the statusline source
@@ -232,8 +232,8 @@ def test_mcp_tool_text_carries_the_age(cache):
     assert data["stale_note"] and all(r["as_of_text"].startswith("as of ") for r in data["rows"])
 
 
-# ------------------------------------------------------------ fresh versus stale
-# After a weekly usage reset, the session's own status line said 4% All models while the fleet
+# ------------------------------------------------------------ fresh versus stale (2026-11-25)
+# He reset his weekly usage: his own status line said 4% All models while the fleet
 # kept 99% "as of 12:20 AM", because a lower reading in the same window was taken
 # for an older one. Freshness now comes from the session's activity, never the value.
 
@@ -248,7 +248,7 @@ def shown(cache):
 
 
 def test_the_reset_he_hit_99_kept_then_fresh_3_and_4_are_shown(cache):
-    """The real case: 99% kept from 12:20 AM; after the reset the sessions reported 3 to 4%."""
+    """The real case: 99% kept from 12:20 AM; after his reset his sessions reported 3 to 4%."""
     t = local(0, 0, 20)
     assert fleet._quota_ingest_statusline(statusline(99, sid="a", api_ms=500, tx_at=t), now=t)
     t2 = t + 36 * 60  # 12:56 AM
@@ -415,6 +415,57 @@ def test_refresh_without_a_terminal_explains_what_it_can_and_cannot_do(cache, mo
     note = out["refresh_note"]
     assert "follows live Claude Code sessions automatically and is current (confirmed 2 min ago)" in note
     assert "Fable comes only from the usage endpoint and is as of " in note
-    assert "runs in this Mac's own login" in note and "never ask the person" in note
+    assert "`fleet.py quota` runs in an interactive terminal" in note and "Never ask a person" in note
     assert chr(0x2014) not in note  # no em dash
     assert "refresh_note" not in fleet._quota(refresh=False)
+
+
+# ------------------------------------------------------------ Fable from the statusline (A31)
+# Read from the installed 2.1.337 CLI's code (2026-12-06): its statusline JSON carries only
+# five_hour, seven_day and spend_limit. The per-model rows live in its /usage answer, as
+# model_scoped[] ({display_name, utilization, resets_at}) and as the endpoint's limits[].
+# The ingest takes either shape when a statusline carries it, so Fable follows live sessions.
+
+def test_fable_from_a_statusline_model_scoped_window_wins_over_an_old_endpoint_read(cache):
+    now = time.time()
+    cache.write_text(json.dumps({"raw": RAW, "fetched_at": now - 18 * 86400, "attempted_at": now}))
+    d = statusline(51, five=12)
+    d["rate_limits"]["model_scoped"] = [
+        {"display_name": "Fable", "utilization": 62.0, "resets_at": "2099-11-21T07:59:59+00:00"}]
+    assert fleet._quota_ingest_statusline(d, now=now - 60)
+    fable = {r["scope"]: r for r in fleet._quota()["rows"]}["Fable"]
+    assert fable["source"] == "Claude Code statusline"
+    assert fable["seven_day"]["pct"] == 62.0 and fable["five_hour"] is None
+    assert not fable["stale"] and fable["as_of_text"] == "" and "predates_reset" not in fable
+    assert "statusline carries Fable 7 day: 62%" in cache.with_name("quota.log").read_text()
+
+
+def test_fable_from_a_statusline_limits_row_in_the_endpoint_shape(cache):
+    now = time.time()
+    d = statusline(40)
+    d["rate_limits"]["limits"] = RAW["limits"]
+    fleet._quota_ingest_statusline(d, now=now)
+    fable = {r["scope"]: r for r in fleet._quota()["rows"]}["Fable"]
+    assert fable["source"] == "Claude Code statusline" and fable["seven_day"]["pct"] == 37.0
+
+
+def test_without_a_scoped_window_fable_stays_the_endpoints(cache):
+    """Today's statusline (2.1.337): nothing scoped, Fable stays the endpoint's, with its age."""
+    now = time.time()
+    cache.write_text(json.dumps({"raw": RAW, "fetched_at": now - 18 * 86400, "attempted_at": now}))
+    fleet._quota_ingest_statusline(statusline(51), now=now - 60)
+    fable = {r["scope"]: r for r in fleet._quota()["rows"]}["Fable"]
+    assert fable["source"] == "usage endpoint" and fable["stale"]
+
+
+def test_an_endpoint_fable_read_newer_than_the_statusline_wins(cache):
+    now = time.time()
+    d = statusline(40)
+    d["rate_limits"]["model_scoped"] = [{"display_name": "Fable", "utilization": 10,
+                                         "resets_at": RESET}]
+    fleet._quota_ingest_statusline(d, now=now - 600)
+    c = json.loads(cache.read_text())
+    c.update(raw=RAW, fetched_at=now - 60, attempted_at=now)
+    cache.write_text(json.dumps(c))
+    fable = {r["scope"]: r for r in fleet._quota()["rows"]}["Fable"]
+    assert fable["source"] == "usage endpoint" and fable["seven_day"]["pct"] == 37.0

@@ -33,16 +33,18 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .priority import norm_priority
-from .chunker import SentenceChunker
+from .chunker import SentenceChunker, shown_field
 from . import phonemes
+from . import fastack as fastack_mod
 from . import procs
 from . import quietmode
+from . import shownnames
 from . import panesend as ps
 from . import images as images_mod
 from .panesend import box_text, prompt_state, session_busy  # noqa: F401 (re-exported)
 from .delivery import DELIVERED, FAILED, MAX_PENDING_S, REASONS, TYPING
 from .models import unavailable_sentence
-from .transcript import (ANSWERABLE, answer_hop, compact_boundary, compaction_item, find_session_file,
+from .transcript import (ANSWERABLE, HAND_TOOLS, ROUND_TOOLS, TaskChain, answer_hop, compact_boundary, compaction_item, find_session_file,
                          is_compact_summary, is_harness_notification, prompt_origin)
 
 log = logging.getLogger("fleetvoice.relay")
@@ -55,8 +57,22 @@ TMUX = (shutil.which("tmux")
 READ_CAP = 4 << 20       # bytes read from the JSONL per poll
 POLL = 0.25              # seconds between JSONL polls
 # The follower reads the reply as it is written: a text block shows and its first sentence is
-# asked for this soon after Claude Code writes it (0.25 s was 125 ms of wait on average).
+# asked for this soon after Claude Code writes it (0.25 s was 125 ms of wait on average, 2026-11-28).
 FOLLOW_POLL = 0.1
+HEADLINE_WORDS = 12     # a first block this short, after the quick line was heard, is a headline (no double line)
+# ONE SPOKEN STATEMENT PER ROUND ANSWER (the owner, Dec 12, 2026, about 7:40 PM, after hearing [the owner's words, omitted] three
+# times at one agent at 7:14 PM: [the owner's words, omitted]
+#
+# ). The cause: in a Lightning round answer he has already moved on, so the Speak-first
+# headline is never heard live, and the agent's reply after round_ready (which tells it to write only
+# "[quiet] Opening ready.") restated its earlier words. On a turn his round answer started (the page's
+# app note, liveround.js liveNote): the headline is held and spoken only when it is the turn's only
+# text; text written after round_ready lined up a next opening is shown, not spoken, when the turn
+# already spoke before it; when the only text is after round_ready, it is the answer and is spoken.
+# Never silenced: [needs you] or [attention], a question or "needs you" (quietmode.needs_him), a block
+# or an error (ROUND_KEEP). Nothing leaves the chat: only speech changes.
+ROUND_ANSWER_NOTE = " is answering the opening you gave for Lightning round"
+ROUND_KEEP = re.compile(r"\b(?:blocked|failed|fails|error|errors|could ?n[o'’]t|did ?n[o'’]t go|not sent|is stuck)\b", re.I)
 END_QUIET = 4.0          # end_turn seen and file quiet this long, with the agent idle: turn over
 LATE_WINDOW = 900.0      # after "no reply yet", keep watching this long for a late reply
 SLOW_AFTER = 20.0        # a message still on its way this long with no reason given: "slow"
@@ -124,16 +140,19 @@ class Tmux:
 
     async def windows(self) -> dict[str, str]:
         """{pane_id: window name} for windows whose name was set on purpose
-        (automatic-rename off), eg "WriterBot"; auto names like "zsh" or "2.1.319" are skipped."""
+        (automatic-rename off), eg "SproutBot"; auto names like "zsh" or "2.1.319" are skipped.
+        Else the launch name of a fleet tmux session "so-<Name>" (launch_name)."""
         rc, out = await self._run("list-panes", "-a", "-F",
-                                  "#{pane_id}\t#{automatic-rename}\t#{window_name}")
+                                  "#{pane_id}\t#{automatic-rename}\t#{window_name}\t#{session_name}")
         names: dict[str, str] = {}
         if rc != 0:
             return names
         for line in out.splitlines():
-            parts = line.split("\t", 2)
-            if len(parts) == 3 and parts[1] == "0" and meaningful_name(parts[2]):
-                names[parts[0]] = parts[2].strip()
+            parts = line.split("\t", 3)
+            if len(parts) >= 3:
+                n = launch_name(parts[1], parts[2], parts[3] if len(parts) > 3 else "")
+                if n:
+                    names[parts[0]] = n
         return names
 
     async def alive(self, pane: str) -> bool:
@@ -142,7 +161,7 @@ class Tmux:
     async def pane_state(self, pane: str) -> str:
         """ALIVE, GONE, or UNKNOWN when tmux could not be asked (a slow or unreachable Mac,
         an ssh timeout, tmux not answering). alive() reads a failed check as False; this
-        never does (seen once: one ssh timeout to workmac read as "pane %0 is gone")."""
+        never does (TideOS, 2026-11-18: one ssh timeout to bluemac read as "pane %0 is gone")."""
         rc, out = await self._run("list-panes", "-a", "-F", "#{pane_id}")
         ids = {x.strip() for x in out.splitlines() if x.strip()} if rc == 0 else set()
         if not ids:
@@ -202,7 +221,7 @@ def pane_for_pid(pid: int, panes: dict[int, str], parents: dict[int, int],
 _GENERIC = {"zsh", "bash", "sh", "fish", "claude", "node", "tmux", "python", "python3", "login"}
 
 
-_HAND_TOOLS = {"hand_to", "hand_back", "hand_ready"}
+_HAND_TOOLS = HAND_TOOLS  # transcript.py: the fleet's live handoff tools
 
 
 def hands_over(tool_name: str | None) -> bool:
@@ -211,19 +230,66 @@ def hands_over(tool_name: str | None) -> bool:
     return n.rsplit("__", 1)[-1] in _HAND_TOOLS
 
 
+def round_answer_note(text: str | None) -> bool:
+    """His message answers a Lightning round opening (the page's app note, liveround.js liveNote)."""
+    return ROUND_ANSWER_NOTE in str(text or "")
+
+
+def lines_up(tool_input: Any) -> bool:
+    """A round_ready call that lined up a next opening (not nothing=true)."""
+    i = tool_input if isinstance(tool_input, dict) else {}
+    return bool(str(i.get("opening") or "").strip()) and not i.get("nothing")
+
+
+def round_keep(mark: str | None, text: str, name: str | None = None) -> bool:
+    """Never silenced on a round answer: [needs you] / [attention], a question or a wait on him, a
+    block or an error."""
+    return mark in ("needs", "attention") or bool(quietmode.needs_him(text, name)) or bool(ROUND_KEEP.search(str(text or "")))
+
+
+def round_tool(tool_name: str | None) -> bool:
+    """The live Lightning round's round_ready (transcript.ROUND_TOOLS): text after it in a turn he did
+    not start is never lifted by its words (its prepare acknowledgement)."""
+    return str(tool_name or "").rsplit("__", 1)[-1] in ROUND_TOOLS
+
+
+def launch_name(auto: str, window: str, session: str = "") -> str | None:
+    """A pane's name from tmux: its window name when set on purpose (automatic-rename "0"), else
+    the name a fleet launch gave its tmux session ("so-OperatorLab" -> "OperatorLab"), else None.
+    The launch name stands in when Claude's own title is missing or not his (2026-12-09)."""
+    if str(auto).strip() == "0" and meaningful_name(window):
+        return str(window).strip()
+    s = str(session or "").strip()
+    if s.startswith("so-") and meaningful_name(s[3:]):
+        return s[3:]
+    return None
+
+
 def meaningful_name(name: str | None) -> bool:
     n = (name or "").strip()
-    return bool(n) and n.lower() not in _GENERIC and not re.fullmatch(r"[\d.]+", n)
+    # Never the fleet's own nudge ("[fleet] You have 1 unread ...", a copied session's title).
+    return bool(n) and n.lower() not in _GENERIC and not re.fullmatch(r"[\d.]+", n) and not ps.fleet_typed(n)
 
 
 def personas(path: Path = PERSONAS) -> list[dict]:
-    """Fleet persona registry entries: [{session_id, name, pane, cwd}]."""
+    """Fleet persona registry entries: [{session_id, name, pane, cwd, title, title_map, replaces}].
+    title: the agent's expected name (fleet/agentnames.py, written by the fleet's revive pass);
+    title_map: that name came from the Mac's name map (a person chose it, so it wins over the
+    agent's other own names, its persona name included);
+    replaces: the session id it followed (lineage carry-over)."""
     try:
         reg = json.loads(path.read_text())
     except (OSError, json.JSONDecodeError):
         return []
-    return [{"session_id": sid, "name": e.get("name"), "pane": e.get("pane"), "cwd": e.get("cwd")}
-            for sid, e in reg.items() if isinstance(e, dict)]
+    return [persona_view(sid, e) for sid, e in reg.items() if isinstance(e, dict)]
+
+
+def persona_view(sid: str, e: dict) -> dict:
+    """One registry entry as the roster uses it (this Mac's registry and the probe's alike)."""
+    return {"session_id": sid, "name": e.get("name"), "pane": e.get("pane"), "cwd": e.get("cwd"),
+            "title": e.get("title") if isinstance(e.get("title"), str) else None,
+            "title_map": e.get("title_map") is True,
+            "replaces": e.get("replaces") if isinstance(e.get("replaces"), str) else None}
 
 
 def _personas_panes(path: Path = PERSONAS) -> dict[str, str]:
@@ -301,7 +367,7 @@ _PICK_ROW = re.compile(r"^\s*(❯)?\s*(?:[↑↓]\s*)?(\d{1,2})\.\s+(.+?)(?:\s{2
 _MORE_ROW = re.compile(r"^\s*(❯)?\s*(?:[↑↓]\s*)?(?:([▸▾])|\d{1,2}\.)\s+More models\b(.*)$")
 # A list longer than the pane: "… +3 models" stands for the rows that did not fit (2.1.322).
 _HIDDEN_ROWS = re.compile(r"…\s*\+(\d+)\s+models?\b")
-# How long the picker gets on a loaded Mac (load average in the hundreds: keys
+# How long the picker gets on a loaded Mac (2026-11-12, load average in the hundreds: keys
 # took seconds to show, and a fixed 5 s wait gave up on a switch that was still going).
 PICK_OPEN_S = 20.0     # /model typed: the picker opens
 PICK_STEP_S = 8.0      # one key: the picker shows it
@@ -556,6 +622,11 @@ class RelayTurn:
     done: asyncio.Event = field(default_factory=asyncio.Event)
     mode: Any = None  # quietmode.TurnMode: quiet or not, from its first text block (Follower)
     handed: bool = False  # the turn called hand_to / hand_back / hand_ready: what it writes after is not spoken
+    tool_seen: bool = False  # a tool call came in this turn (a headline is text before any)
+    held: list | None = None  # a headline's sentences, held while the quick line was heard (fastack.py)
+    round_answer: bool = False  # his message was a Lightning round answer (ROUND_ANSWER_NOTE)
+    lined_up: bool = False  # round_ready lined up a next opening in this turn
+    spoke_before: bool = False  # words other than the headline were spoken before that
 
 
 class RelaySession:
@@ -605,11 +676,12 @@ class RelaySession:
         # Delivery: a turn waiting on the terminal (unsent text, a menu) blocks the queue
         # behind it but is never given up on; `blocked` keeps it out of the drain's wait.
         self.blocked = False
+        self._wait_code: str | None = None  # what holds the front message ("menu", "unsent_text")
         self._front: list[tuple[str, str]] = []  # turns to try again before the queue (in order)
         self._typing: set[str] = set()  # turns whose text has started going into the pane
         self.prompt_seen: set[str] = set()  # turns whose prompt the transcript shows (follower)
         self._typed_due: dict[str, bool] = {}  # turn -> busy, until its "typed" event is sent
-        # Replies still being followed after the owner's next message was typed (see _type_and_follow).
+        # Replies still being followed after his next message was typed (see _type_and_follow).
         self._trails: dict[str, tuple[asyncio.Task, RelayTurn]] = {}
 
     def _typed(self, turn_id: str) -> None:
@@ -663,7 +735,7 @@ class RelaySession:
         t = self.turn
         for s in sents:
             self._emit({"type": "sentence", "turn_id": t.turn_id, "index": t.index, "text": s,
-                        **phonemes.fields(s)})
+                        **phonemes.fields(s), **shown_field(s)})
             t.index += 1
 
     def _begin(self, turn_id: str) -> RelayTurn:
@@ -702,7 +774,7 @@ class RelaySession:
         if mine is not None and mine.turn_id == self.page_ended:
             mine = None  # the follower sent its turn_end; the relay is only tidying up
         if f is not None and f.turn_id in self._trails and (mine is None or mine.turn_id != f.turn_id):
-            mine = self._trails[f.turn_id][1]  # the reply streaming now; the owner's next message waits behind it
+            mine = self._trails[f.turn_id][1]  # the reply streaming now; his next message waits behind it
         if mine is None and f is None:
             return None
         if mine is not None:
@@ -753,8 +825,8 @@ class RelaySession:
             await asyncio.sleep(0.5)
 
     async def _rebind_remote(self, wait: float) -> bool:
-        """_rebind for a session on another Mac (seen on workmac: after /clear
-        the relay kept the dead id and the owner's next message was not sent). One fresh look (an ssh
+        """_rebind for a session on another Mac (TideOS on bluemac, 2026-11-18: after /clear
+        the relay kept the dead id and his next message was not sent). One fresh look (an ssh
         probe takes seconds): the new id is listed there as soon as /clear has run."""
         find = getattr(self.mgr, "remote_successor", None)
         if find is None:
@@ -795,6 +867,8 @@ class RelaySession:
             pane = await locate(self)
         except Exception as e:  # noqa: BLE001
             raise _Unreachable(f"{UNREACHABLE} ({e})") from e
+        if not pane and await self._moved_away():
+            return  # the fleet moved it to another Mac: this relay now types there
         if not pane:
             raise _Gone(self._sentence(PANE_CLOSED))
         if pane != self.pane:
@@ -804,6 +878,21 @@ class RelaySession:
         else:
             log.info("relay %s: pane %s missed one check but the roster still has it there",
                      self.session_id, self.pane)
+
+    async def _moved_away(self) -> bool:
+        """This Mac has the session in no pane: is it live on another Mac now? Dec 12, 1:58 PM
+        (an agent the fleet moved between Macs): the fleet moved it to another Mac under the
+        same session id, this relay kept the old pane, and his message failed as
+        "its terminal window closed" while it ran fine there. A move keeps the session id, so
+        the relay follows it to that Mac (SessionManager.follow_move) and the message goes."""
+        follow = getattr(self.mgr, "follow_move", None)
+        if follow is None:
+            return False
+        try:
+            return bool(await follow(self))
+        except Exception as e:  # noqa: BLE001 - the other Macs could not be asked: as before
+            log.info("relay %s: could not look for it on the other Macs: %r", self.session_id, e)
+            return False
 
     async def _still_listed(self) -> bool:
         """The status read said the session is not running: ask its Mac's roster once more
@@ -860,7 +949,14 @@ class RelaySession:
                     self._fail(str(e), turn_id=turn_id, plain=True)
                     break
                 except _Expired as e:
-                    self._fail(str(e), stop=False, turn_id=turn_id)
+                    # The 24-hour cap: the session is alive, only its screen never let the words
+                    # in. "expired", never "gone" (Dec 12 report: three held sends told him the
+                    # agent had stopped running when it was only waiting on a question).
+                    # What held it (the first thing it waited on, else what the screen showed
+                    # when it was next in line): the page says "behind a question" for "menu".
+                    held = (self._ledger(turn_id) or {}).get("waited") or self._wait_code
+                    self._fail(str(e), stop=False, turn_id=turn_id, code="expired",
+                               **({"waited": held} if held else {}))
                 except Exception as e:  # noqa: BLE001
                     if isinstance(e, _Unreachable):
                         log.warning("relay %s turn %s: %s; trying again", self.session_id, turn_id, e)
@@ -873,7 +969,7 @@ class RelaySession:
                             self._fail(f"{type(e).__name__}: {e}", stop=False)
                             continue
                         # Typing started and was never confirmed: never left "typing" for good
-                        # (seen once: 14 minutes of "Sending" after one ssh timeout),
+                        # (TideOS, 2026-11-18: 14 minutes of "Sending" after one ssh timeout),
                         # never typed blindly again. Looked at again after the pause
                         # (_resume_typed: submit it, type it again, or count it as taken).
                         self._typing.discard(turn_id)
@@ -917,11 +1013,14 @@ class RelaySession:
         led = getattr(self.mgr, "delivery", None)
         return led.by_turn(turn_id) if led is not None else None
 
-    def _fail(self, msg: str, stop: bool = True, turn_id: str | None = None, plain: bool = False) -> None:
+    def _fail(self, msg: str, stop: bool = True, turn_id: str | None = None, plain: bool = False,
+              code: str = "gone", **extra) -> None:
         # plain: msg is a whole sentence for the owner; the page shows it as is (no "Session error:").
+        # code: the failed turn's delivery code ("gone" for a session that ended, "expired" for
+        # the 24-hour cap); messages behind it that a stop fails are always "gone".
         self._emit({"type": "error", "message": msg, **({"plain": True} if plain else {})})
         if turn_id and turn_id not in self._typing:
-            self._deliv(turn_id, FAILED, "gone", reason=msg)
+            self._deliv(turn_id, FAILED, code, reason=msg, **extra)
         if self.turn:
             self._finish()
         if stop:
@@ -963,7 +1062,8 @@ class RelaySession:
                 checked = time.monotonic()
                 if await self._agent_status() is None:
                     # /clear and /compact-restart give the pane a new session id: follow it.
-                    if not await self._rebind() and not await self._still_listed():
+                    if (not await self._rebind() and not await self._still_listed()
+                            and not await self._moved_away()):
                         raise _Gone(self._sentence(ENDED))
             first = False
             e = self._ledger(turn_id) if turn_id else None
@@ -976,11 +1076,13 @@ class RelaySession:
             state = prompt_state(screen)
             if state == "empty" or (state == "typed" and line and ps.is_exactly(box_text(screen), line)):
                 self.blocked = False
+                self._wait_code = None
                 self._ready_screen = screen
                 return session_busy(screen)
             if announced != state:
                 announced = state
                 code = "unsent_text" if state == "typed" else "menu"
+                self._wait_code = code
                 why = ("someone has unsent text in the terminal" if state == "typed"
                        else "the terminal is showing a menu or prompt")
                 self.blocked = True
@@ -1093,9 +1195,9 @@ class RelaySession:
         transcript has the prompt (the follower), our words show above the box, or the box
         held them and let go. Enter is pressed again, with backoff, while the box holds
         exactly our words (never someone else's, never ours with more added, never retyped);
-        the page says it is still sending ("not_submitted"), never asks the owner. Still there at
-        the patient limit: failed "not_taken" (the page keeps the owner's words, with Put back).
-        Other text with ours, or a menu, after the retries: "unsent_text" / "menu" (the owner's call,
+        the page says it is still sending ("not_submitted"), never asks him. Still there at
+        the patient limit: failed "not_taken" (the page keeps his words, with Put back).
+        Other text with ours, or a menu, after the retries: "unsent_text" / "menu" (his call,
         the page's inline note), watched until the box clears; later messages wait behind it
         ("behind"), never typed on top. Words then cleared by hand, or never shown, fail with
         the reason. Local and remote panes alike. Returns True when delivered."""
@@ -1184,7 +1286,7 @@ class RelaySession:
             if self.tail_factory:
                 break
         echo_before = ps.echo_count(screen, line)
-        # The owner's words are already in the box (an earlier try that Enter did not send): Enter
+        # His words are already in the box (an earlier try that Enter did not send): Enter
         # only, never a second copy of them.
         adopt = prompt_state(screen) == "typed"
         # Recorded (on disk) before the first key: after a restart it is never typed twice.
@@ -1232,11 +1334,11 @@ class RelaySession:
         turn = self.turn
         follow = asyncio.create_task(self._follow_reply(tail, turn, turn_id, line, stat, busy),
                                      name=f"reply-{turn_id}")
-        # The owner's next message does not wait for this reply to end: the terminal has this one, and
+        # His next message does not wait for this reply to end: the terminal has this one, and
         # Claude Code queues a prompt typed mid-turn (or folds it into the running turn), as it
         # does for a turn started anywhere else. The reply is followed on in the background.
         # Waiting here held a phone message in "Sending" for the rest of a long turn
-        # (HomeBot: 144 s and 79 s, typed seconds after each turn ended).
+        # (HouseKit, 2026-11-11: 144 s and 79 s, typed seconds after each turn ended).
         try:
             while not follow.done():
                 if (self._front or not self.queue.empty()) and turn is not None:
@@ -1308,7 +1410,7 @@ class RelaySession:
                 break
             if not timed_out and turn_id not in self.turn_text_seen and now - clock_from > self.reply_timeout:
                 timed_out = True
-                # Nothing spoken (a wait is a sound, never a voice): the
+                # Nothing spoken (the owner, 2026-11-11: a wait is a sound, never a voice): the
                 # page's thinking sound covers it, and a late reply is still read out (LATE_WINDOW).
                 log.info("relay %s: no reply after %.0fs, still watching", self.session_id, self.reply_timeout)
             if timed_out and (now - clock_from > self.reply_timeout + LATE_WINDOW
@@ -1417,7 +1519,7 @@ class RelaySession:
     async def _press(self, key: str, pick: dict) -> dict:
         """One key into the open picker, then wait until the picker shows it (a loaded Mac
         can take seconds). Never a second key before the first one is seen: keys sent blind
-        ran past the row."""
+        ran past the row on 2026-11-12."""
         before = _picker_sig(pick)
         await self.tmux.send_key(self.pane, key)
         deadline = time.monotonic() + PICK_STEP_S
@@ -1428,7 +1530,7 @@ class RelaySession:
                 raise RuntimeError("the model picker closed before the change was made")
             sig = _picker_sig(after)
             # Changed, and the same on two reads in a row: a capture taken mid-redraw can
-            # show new rows with the old highlight (seen live).
+            # show new rows with the old highlight (seen live, 2026-11-12).
             if sig != before and sig == last:
                 return after
             last = sig
@@ -1520,10 +1622,10 @@ class RelaySession:
         was set. The switch counts only when that line names the model asked for.
 
         A conversation with a warm cache gets one more question first (2.1.322): "Switch
-        model? ... ❯ 1. Yes, switch to Opus 5.5 / 2. No, go back". The user asked for the switch,
+        model? ... ❯ 1. Yes, switch to Opus 5.5 / 2. No, go back". He asked for the switch,
         so it is answered Yes, once, and only when it names the model asked for. Before this,
         nothing answered it: the wait ran out, one Escape went "back" to the picker, and the
-        picker stayed open (DevBot, 2:02 PM)."""
+        picker stayed open (OperatorLab, 2:02 PM, 2026-11-12)."""
         deadline = time.monotonic() + PICK_CONFIRM_S
         settled, said_yes = 0, False
         while True:
@@ -1564,7 +1666,7 @@ class RelaySession:
 
     async def _close_picker(self) -> None:
         """Escape the picker (and its "Switch model?" question) while either is up, and see
-        them go. If they stay, say so: a picker left open eats the next message (once
+        them go. If they stay, say so: a picker left open eats the next message (2026-11-12,
         it stayed up until the app's card answered it). One Escape at a time, only while
         something is still up, so none lands on the empty input box."""
         deadline = time.monotonic() + PICK_CLOSE_S
@@ -1631,8 +1733,8 @@ class RelaySession:
         """A Stop was confirmed (stoptask.py): the turns that ran when its Escape went are over,
         whether or not the transcript ever says so. An interrupt before the first reply block
         writes nothing, so without this the page kept "Thinking" and the next message waited
-        for the reply timeout. A turn that began after the Escape (the owner's queued message) is
-        left alone, and so is a message of the owner's the relay typed behind the running turn (Claude
+        for the reply timeout. A turn that began after the Escape (his queued message) is
+        left alone, and so is a message of his the relay typed behind the running turn (Claude
         Code's own queue runs it next)."""
         if mine is not None and (follow_id is None or follow_id == mine.turn_id):
             mine.stopped = True
@@ -1706,14 +1808,16 @@ class Follower:
         self.turn: RelayTurn | None = None
         self.source: str | None = None
         # Who started the turn being followed (transcript.prompt_origin): "him", "agent",
-        # "routine" or "answer" (an agent turn the fleet marked the owner's exchange, transcript.answer_hop);
-        # None until a prompt is seen. A turn is the owner's once any prompt in it is theirs.
+        # "routine" or "answer" (an agent turn the fleet marked his exchange, transcript.answer_hop);
+        # None until a prompt is seen. A turn is his once any prompt in it is his.
         self.origin: str | None = None
         self.task_note = False  # the prompt was a background task's report (a voice follow-up may speak it)
         self.handed = False  # a hand_* call came before any text of the turn: its later text is not spoken
+        self.round_called = False  # round_ready came before any text of the turn (round_tool): no lift
         self.task: asyncio.Task | None = None
         self.boundary: dict | None = None  # the last compact_boundary, for the summary after it
         self.images = images_mod.TurnImages()  # what the turn made or showed (images.py)
+        self.chain = TaskChain()  # background tasks started in his turns (transcript.TaskChain)
 
     def start(self) -> None:
         self.task = asyncio.create_task(self._run(), name=f"follow-{self.s.session_id[:8]}")
@@ -1736,7 +1840,12 @@ class Follower:
                                 self.s.session_id, e, delay)
                     await asyncio.sleep(delay)
                     delay = min(30.0, delay * 2)
+            if isinstance(tail, JsonlTail) and tail.path is not None and tail.offset:
+                # Tasks started before the bridge came up (a deploy mid-job): read back a stretch.
+                await asyncio.to_thread(self.chain.seed, tail.path, tail.offset)
             while True:
+                if self._orphaned():
+                    break
                 looking = isinstance(tail, JsonlTail) and tail.path is None
                 if looking:
                     # a brand-new session writes its transcript on its first prompt
@@ -1762,6 +1871,29 @@ class Follower:
             ev["priority"] = norm_priority(ev.get("priority"))
         self.s.mgr.broadcast(self.s.session_id, ev)
 
+    def _orphaned(self) -> bool:
+        """One follower per session (Dec 9, PromoBot): this follower stops when its relay is
+        no longer the one the bridge runs for its session id, or it is no longer its relay's
+        follower. Two followers on one transcript made every record two turns: each reply spoken
+        twice and his own message shown again as a "terminal" message. The relay stops too when
+        it has nothing in hand."""
+        s = self.s
+        sessions = getattr(getattr(s, "mgr", None), "sessions", None)
+        holder = sessions.get(s.session_id) if isinstance(sessions, dict) else None
+        mine = getattr(s, "follower", None)
+        if mine is not None and mine is not self:
+            why = "its relay follows with a newer follower"
+        elif holder is not None and holder is not s:
+            why = "another relay holds this session"
+        else:
+            return False
+        log.warning("follower %s stops: %s (one follower per session)", s.session_id, why)
+        if holder is not None and holder is not s and getattr(s, "turn", None) is None \
+                and not getattr(s, "_front", None) and getattr(getattr(s, "queue", None), "empty", lambda: True)() \
+                and getattr(s, "stop", None) is not None:
+            s.stop.set()
+        return True
+
     def _ext(self) -> dict:
         return {} if self.ours else {"external": True}
 
@@ -1770,6 +1902,7 @@ class Follower:
         refs = self.images.pop()
         if t is None:
             return
+        self._release_headline(t, "whole answer")  # the turn ended with it: it is the answer, spoken
         for s in t.chunker.flush():
             self._sentence(t, s)
         if True:  # every turn ends on the page, ours too (even one with no prose)
@@ -1792,19 +1925,123 @@ class Follower:
     def _sentence(self, t: RelayTurn, text: str) -> None:
         """One sentence of the reply. A quiet turn's go out as "quiet_sentence" (quietmode.py): no
         speech path speaks those (the page, the shell's BgVoice, the locked phone's reply)."""
+        if text is None:  # nothing left to say once its opener went (drop_opener): its place is kept
+            t.index += 1
+            return
         quiet = (t.mode is not None and t.mode.quiet) or t.handed
         self._emit({"type": "quiet_sentence" if quiet else "sentence", "turn_id": t.turn_id, "index": t.index,
                     "text": text, **phonemes.fields(text), **self._ext(), **self._quiet(t)})
         t.index += 1
 
+    def _fast_heard(self, turn_id: str) -> bool:
+        """The page spoke the quick acknowledgement for this turn (fastack.py)."""
+        for tap in getattr(self.s.mgr, "taps", None) or []:
+            if getattr(tap, "fast_ack_tap", False):
+                try:
+                    return bool(tap.was_spoken(turn_id))
+                except Exception:  # noqa: BLE001
+                    return False
+        return False
+
+    def _fast_line(self, turn_id: str) -> tuple[str, str | None] | None:
+        """(the quick line, his words) when the page spoke it for this turn, else None."""
+        for tap in getattr(self.s.mgr, "taps", None) or []:
+            if getattr(tap, "fast_ack_tap", False):
+                try:
+                    if not tap.was_spoken(turn_id):
+                        return None
+                    got = getattr(tap, "spoken_line", None)
+                    return (got(turn_id) if got else None) or ("", None)
+                except Exception:  # noqa: BLE001
+                    return None
+        return None
+
+    def _drop_openers(self, t: RelayTurn, sents: list) -> list:
+        """No echo (the owner, Dec 6 about 3:25 AM): after a quick line he heard, the first spoken
+        sentence of this text block does not open with "Got it" or with the quick line's own
+        opening words (fastack.drop_opener). A sentence that is only an opener becomes None
+        (skipped, its index kept) and the next one is checked. Only speech changes."""
+        if not sents or not self.ours or t.handed or (t.mode is not None and t.mode.quiet):
+            return sents
+        got = self._fast_line(t.turn_id)
+        if got is None:
+            return sents
+        line, his = got
+        out = list(sents)
+        for i, snt in enumerate(out):
+            new, info = fastack_mod.drop_opener(snt, line, his)
+            if info is not None:
+                log.info("opener-%s %s", "kept" if info.get("kept") else "dropped",
+                         json.dumps({"sid": self.s.session_id[:8], "turn": t.turn_id, "index": t.index + i,
+                                     "opener": info.get("opener"), "why": info.get("why"),
+                                     "skipped": bool(info.get("skipped"))}))
+            out[i] = new
+            if new is not None:
+                break
+        return out
+
+    def _round_silent(self, t: RelayTurn, mark: str | None, text: str, sents: list) -> bool:
+        """A round answer's words after round_ready lined up the next opening, when the turn already
+        spoke before it: shown, not spoken (their sentence indexes are used). True when silenced."""
+        if not (t.round_answer and t.lined_up and t.spoke_before) or t.handed:
+            return False
+        if round_keep(mark, text, t.mode.name if t.mode is not None else None):
+            return False
+        t.index += len(sents)
+        log.info("round-answer-silenced %s", json.dumps({"sid": self.s.session_id[:8], "turn": t.turn_id,
+                                                         "mark": mark, "words": len(str(text).split()),
+                                                         "first": quietmode.first_sentence(text)}))
+        return True
+
+    def _hold_headline(self, t: RelayTurn, sents: list) -> bool:
+        """No double line (2026-12-06): when the quick line was heard for his turn, the agent's
+        headline (its first text block, before any tool call, one sentence of at most
+        HEADLINE_WORDS words) is held: shown now, spoken only if the turn ends with it (then it is
+        the answer). True when held."""
+        n = 2 if t.round_answer else 1  # a round answer's headline may be two short sentences
+        if not self.ours or t.texts or t.tool_seen or t.held is not None or t.handed or not 1 <= len(sents) <= n:
+            return False
+        if any(x is None for x in sents):
+            return False
+        if (t.mode is not None and t.mode.quiet) or sum(len(str(x).split()) for x in sents) > HEADLINE_WORDS:
+            return False
+        if t.round_answer:
+            # He moved on as he sent it: never heard live, so held whether or not the quick line was.
+            m = t.mode
+            if round_keep(m.mark if m is not None else None, " ".join(sents), m.name if m is not None else None):
+                return False  # a question, a wait on him, a block or an error is never held
+        elif not self._fast_heard(t.turn_id):
+            return False
+        t.held = list(sents)
+        return True
+
+    def _release_headline(self, t: RelayTurn, why: str) -> None:
+        """The held headline: spoken when the turn ended with it, else shown only (its sentence
+        index is used, so the reply's later sentences keep their places)."""
+        if t.held is None:
+            return
+        held, t.held = t.held, None
+        spoken = why == "whole answer"
+        if spoken:
+            for snt in held:
+                self._sentence(t, snt)
+        else:
+            t.index += len(held)
+        log.info("headline-suppressed %s", json.dumps({"sid": self.s.session_id[:8], "turn": t.turn_id,
+                                                       "suppressed": not spoken, "reason": why,
+                                                       "words": sum(len(str(x).split()) for x in held)}))
+
     def _mode(self, followup: bool = False) -> quietmode.TurnMode:
-        """Who started this turn, the session's setting and the owner's name, for the turn's first block."""
+        """Who started this turn, the session's setting and his name, for the turn's first block."""
         cfg = getattr(self.s.mgr, "config_dir", None)
         origin = "him" if self.ours else self.origin
         cwd, name = getattr(self.s, "cwd", None), getattr(self.s, "name", None)
         return quietmode.TurnMode(origin, quietmode.policy_quiet(cfg, self.s.session_id, cwd, name),
-                                  quietmode.user_name(cfg) if cfg is not None else "The owner", followup,
-                                  operator=quietmode.is_operator(cwd, name))
+                                  quietmode.user_name(cfg) if cfg is not None else None, followup,
+                                  operator=quietmode.is_operator(cwd, name),
+                                  handed=bool(self.turn is not None and self.turn.handed)
+                                  or bool(self.round_called and origin in quietmode.NOT_HIS),
+                                  long_ack=quietmode.long_ack_on(cfg))
 
     def interrupted(self) -> None:
         """The turn being followed was interrupted: end it on the page (turn_end, then
@@ -1824,33 +2061,80 @@ class Follower:
         a = rec.get("attachment") or {}
         self.task_note = to == "task_notification" or kind == "task-notification" \
             or a.get("commandMode") == "task-notification"
+        if self.task_note and origin == "routine" and self.chain.his(rec):
+            self.origin = "result"  # a task he started reporting back: a reply to him (quietmode.py)
 
-    def _start_ours(self, claimed) -> None:
+    def _start_ours(self, claimed, text: str | None = None) -> None:
         self._end()
         self.ours = True
         self.origin, self.task_note, self.handed = "him", False, False
         tid = claimed if isinstance(claimed, str) else f"auto-{uuid.uuid4().hex[:10]}"
         if isinstance(claimed, str):
-            # The owner's prompt is in the transcript: delivered, before any of the reply is shown.
+            # His prompt is in the transcript: delivered, before any of the reply is shown.
             self.s.prompt_seen.add(tid)
             self.s._deliv(tid, DELIVERED)
             self.s._typed(tid)
-        self.turn = RelayTurn(tid)  # the relay already sent turn_start for it
+        self.turn = RelayTurn(tid, round_answer=round_answer_note(text))  # the relay already sent turn_start for it
+
+    def _followup(self) -> bool:
+        """A background-triggered reply in a voice conversation he is having (see feed)."""
+        return (self.source or "background") == "background" and self.s.last_voice_at > 0 \
+            and time.monotonic() - self.s.last_voice_at < FOLLOWUP_WINDOW \
+            and (self.origin is None or self.task_note) and not self.s.followup_spent
+
+    def _sent(self, call: dict) -> None:
+        """Files the agent sent on purpose (SendUserFile, publish_file: images.sent_call): shown
+        now, where they were sent in the reply ("sent_files"), and the caption, the agent's own
+        words for them, is spoken like its reply. Never the paths. A turn that sends before it
+        writes anything starts here."""
+        try:
+            group = images_mod.sent_group(images_mod.ctx_of_session(self.s), call)
+        except Exception as e:  # noqa: BLE001 - a strange call never breaks the follower
+            log.warning("sent files for %s: %r", self.s.session_id, e)
+            return
+        if group is None:
+            return
+        t = self.turn
+        if t is None:
+            self.ours = False
+            t = self.turn = RelayTurn(f"ext-{uuid.uuid4().hex[:10]}", handed=self.handed)
+            self.handed = False
+            followup = self._followup()
+            if followup:
+                self.s.followup_spent = True
+            t.mode = self._mode(followup)
+            self._emit({"type": "turn_start", "turn_id": t.turn_id, "external": True,
+                        "source": self.source or "background", "followup": followup, **self._origin(),
+                        **self._quiet(t)})
+        if t.mode is None:
+            t.mode = self._mode()
+        if self.ours:
+            self.s.turn_text_seen.add(t.turn_id)
+        self._emit({"type": "sent_files", "turn_id": t.turn_id, "session_id": self.s.session_id, **group,
+                    **self._quiet(t)})
+        log.info("sent-files %s", json.dumps({"sid": self.s.session_id[:8], "turn": t.turn_id,
+                                               "images": len(group["images"]), "files": len(group["files"]),
+                                               "via": group["via"], "caption": bool(group.get("caption"))}))
+        if group.get("caption"):
+            for snt in t.chunker.feed(group["caption"] + "\n") + t.chunker.flush():
+                self._sentence(t, snt)
 
     def feed(self, rec: dict) -> None:
         typ = rec.get("type")
         self.images.feed(rec)
+        sent = self.images.take_sent()  # placed after this record's own text and tool handling
+        self.chain.feed(rec)
         if typ == "attachment":
             if answer_hop(rec) and not self.ours and self.turn is None and self.origin in ANSWERABLE:
-                self.origin = "answer"  # the fleet marked this turn the owner's exchange (transcript.answer_hop)
+                self.origin = "answer"  # the fleet marked this turn his exchange (transcript.answer_hop)
                 return
             a = rec.get("attachment") or {}
             if a.get("type") == "queued_command" and isinstance(a.get("prompt"), str):
                 claimed = self.s.claims(a["prompt"])
                 if claimed:
-                    self._start_ours(claimed)  # our prompt was absorbed into the running turn
+                    self._start_ours(claimed, a["prompt"])  # our prompt was absorbed into the running turn
                 elif prompt_origin(rec) == "him" and not self.ours and self.origin != "him":
-                    # The owner typed into a routine turn: the reply from here on is theirs (case d).
+                    # He typed into a routine turn: the reply from here on is his (case d).
                     self._end()
                     self._prompt(rec, "him")
                     self.source = "terminal"
@@ -1877,7 +2161,7 @@ class Follower:
             return
         if typ == "user" and (_user_text(rec) or "").lstrip().startswith("[Request interrupted"):
             # Escape (at the Mac, or Stop in the app): the turn ends here. Claude Code writes no
-            # turn_duration for it, so this is its end; not a message of the owner's (no user bubble).
+            # turn_duration for it, so this is its end; not a message of his (no user bubble).
             self.interrupted()
             return
         if typ == "user":
@@ -1886,7 +2170,7 @@ class Follower:
             if text is None:
                 if origin in ("routine", "agent"):
                     # A notification that is not shown (a task report, a system note) still
-                    # starts a turn: its reply is not the owner's.
+                    # starts a turn: its reply is not his.
                     self._end()
                     self.ours = False
                     self.source = "background"
@@ -1894,7 +2178,7 @@ class Follower:
                 return
             claimed = self.s.claims(text)
             if claimed:
-                self._start_ours(claimed)
+                self._start_ours(claimed, text)
                 return
             self._end()
             self.ours = False
@@ -1907,11 +2191,30 @@ class Follower:
                             "ts": rec.get("timestamp")})
         elif typ == "assistant" and not rec.get("isSidechain"):
             for b in (rec.get("message") or {}).get("content") or []:
+                if isinstance(b, dict) and b.get("type") == "tool_use" and self.turn is not None:
+                    # A tool call: no headline after it, and a held one was a headline (the quick
+                    # line said it).
+                    self.turn.tool_seen = True
+                    if not self.turn.round_answer:  # a round answer's headline waits for the next words
+                        self._release_headline(self.turn, "turn continues")
+                if isinstance(b, dict) and b.get("type") == "tool_use" and round_tool(b.get("name")):
+                    # The live Lightning round's round_ready: in a turn he did not start, what the agent
+                    # writes after it is its prepare acknowledgement, never lifted by its words.
+                    if self.turn is not None and self.turn.round_answer and lines_up(b.get("input")):
+                        self.turn.lined_up = True  # his round answer: the next opening is lined up
+                    if self.turn is not None and self.turn.mode is not None:
+                        if self.turn.mode.origin in quietmode.NOT_HIS:
+                            self.turn.mode.handed = True
+                    else:
+                        self.round_called = True
+                    continue
                 if isinstance(b, dict) and b.get("type") == "tool_use" and hands_over(b.get("name")):
                     # The live handoff's line was said before the call; a word the harness asks
                     # for after it ("Handed over.") is never spoken (livehandoff.py).
                     if self.turn is not None:
                         self.turn.handed = True
+                        if self.turn.mode is not None:
+                            self.turn.mode.handed = True  # its words never lift it either
                     else:
                         self.handed = True
                     continue
@@ -1928,20 +2231,32 @@ class Follower:
                     # A background-triggered reply (eg a delegated job reporting back) in a
                     # conversation the owner is having by voice is a follow-up: speak it.
                     # Only a background task's report counts: a scheduled fire, a heartbeat or
-                    # another agent's message is never a follow-up.
-                    # Once per user message (dozens of "still waiting on the deploy" reports
-                    # were once spoken): the first is the answer, the rest are
+                    # another agent's message is never a follow-up (the owner, 2026-11-11).
+                    # Once per message of his (2026-11-26: dozens of "still waiting on the
+                    # deploy" reports were spoken): the first is his answer, the rest are
                     # background unless they lead with [attention] (quietmode.py).
-                    followup = (self.source or "background") == "background" and self.s.last_voice_at > 0 \
-                        and time.monotonic() - self.s.last_voice_at < FOLLOWUP_WINDOW \
-                        and (self.origin is None or self.task_note) and not self.s.followup_spent
+                    followup = self._followup()
                     if followup:
                         self.s.followup_spent = True
                     self.turn.mode = self._mode(followup)
                 t = self.turn
+                if not t.round_answer:  # a round answer's: only by words (below), never by a marker line
+                    self._release_headline(t, "turn continues")  # more text after a held headline
                 if t.mode is None:
-                    t.mode = self._mode()  # a turn the relay typed: the owner's
+                    t.mode = self._mode()  # a turn the relay typed: his
+                was_up = t.mode.upgrade is not None
+                mark = quietmode.parse_marker(b["text"], t.mode.name)[0]
                 text = t.mode.block(b["text"])  # its marker line, if any, is never shown or spoken
+                # an agent's former name (PlanBot for The Planner) is never shown or spoken (Dec 12)
+                text = shownnames.shown(text, "reply", self.s.session_id)
+                if t.mode.upgrade is not None and not was_up:
+                    # A marked [ack] made news by the trial (quietmode.long_ack, longAckIsNews): the
+                    # false-trigger record (voice/bridge/app/longacks.py lists a day's).
+                    log.info("reply-kind-upgraded %s", json.dumps({
+                        "sid": self.s.session_id[:8], "agent": getattr(self.s, "name", None), "turn": t.turn_id,
+                        "why": t.mode.upgrade["why"], "sentences": t.mode.upgrade["sentences"],
+                        "words": t.mode.upgrade["words"], "origin": "him" if self.ours else self.origin,
+                        "first": quietmode.first_sentence(text)}))
                 if new:
                     self._emit({"type": "turn_start", "turn_id": t.turn_id, "external": True,
                                 "source": self.source or "background", "followup": followup, **self._origin(),
@@ -1950,16 +2265,28 @@ class Follower:
                     self.s.turn_text_seen.add(t.turn_id)
                 if not text.strip():
                     continue  # only a marker
+                if t.round_answer:
+                    self._release_headline(t, "round answer goes on")  # other words: the headline is shown only
                 if t.texts:
                     self._emit({"type": "delta", "turn_id": t.turn_id, "text": "\n\n", **self._ext(), **self._quiet(t)})
+                sents = t.chunker.feed(text + "\n") + t.chunker.flush()
+                sents = self._drop_openers(t, sents)  # spoken only: the delta below shows it in full
+                held = self._hold_headline(t, sents)  # before texts.append: it must be the first block
+                said = not held and self._round_silent(t, mark, text, sents)
                 t.texts.append(text)
                 self._emit({"type": "delta", "turn_id": t.turn_id, "text": text, **self._ext(), **self._quiet(t)})
-                for snt in t.chunker.feed(text + "\n") + t.chunker.flush():
-                    self._sentence(t, snt)
+                if not held and not said:
+                    for snt in sents:
+                        self._sentence(t, snt)
+                    if t.round_answer and not t.lined_up and not (t.mode is not None and t.mode.quiet):
+                        t.spoke_before = True
+            for call in sent:
+                self._sent(call)
         elif typ == "system" and rec.get("subtype") == "turn_duration":
             self._end()
             self.ours = False
             self.origin, self.task_note, self.handed = None, False, False
+            self.round_called = False
         elif typ == "user" and not self.ours:
             pass
 

@@ -1,5 +1,5 @@
 // Run: node web/tests/speechowner.test.mjs
-// The one speech owner, page side (web/speechowner.js): the rules (the same as
+// The one speech owner, page side (web/speechowner.js, 2026-11-12): the rules (the same as
 // SpeechOwnerPure.swift), the page's client against a fake shell (it waits, is refused a reply
 // another speaker started, stops when the floor is taken, falls back on an older shell), the
 // speech queue's gate (nothing sounds without the floor), and claimFor.

@@ -1,11 +1,11 @@
-// driving.js: driving mode, the page side. Pure, node tested (tests/driving.test.mjs).
+// driving.js: driving mode, the page side (2026-11-12). Pure, node tested (tests/driving.test.mjs).
 //
 // The setting drivingMode is global and lives on the bridge (settings.py; agents set it with
 // set_app_setting, an iOS Shortcut with GET /api/driving/on|off). While it is on the bridge
 // adds DRIVING_NOTE after every message the app sends (bridge driving.py), and the page:
 //   - shows a "Driving" pill in the header,
-//   - takes navigation prompts off the very start or end of a dictation (the owner's maps app speaking
-//     while the owner talks: "In 500 feet, turn right onto Mill Street."), and notes in their bubble
+//   - takes navigation prompts off the very start or end of a dictation (his maps app speaking
+//     while he talks: "In 500 feet, turn right onto Main Street."), and notes in his bubble
 //     what it took off, so nothing is silently lost.
 //
 // The phrase list follows what Apple Maps and Google Maps say (distance, then a maneuver,
@@ -14,7 +14,7 @@
 // sets it apart, and nothing in the middle of a dictation is ever touched.
 
 /** The bridge's line (voice/bridge/app/driving.py DRIVING_NOTE; a bridge test checks they match). */
-export const DRIVING_NOTE = "[Driving mode: the user is driving and hears your reply aloud. Answer in at most two short sentences, no lists, tables, code or links unless they ask. Navigation phrases in their words, like \"in 500 feet turn right\", are background audio from their maps app, not theirs.]";
+export const DRIVING_NOTE = "[Driving mode: he is driving and hears your reply aloud. Answer in at most two short sentences, no lists, tables, code or links unless he asks. Navigation phrases in his words, like \"in 500 feet turn right\", are background audio from his maps app, not his.]";
 
 const NUM = "(?:\\d[\\d,]*(?:\\.\\d+)?|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|half|quarter|a\\s+half|a\\s+quarter|one\\s+quarter|three\\s+quarters?|half\\s+a)";
 const UNIT = "(?:feet|foot|ft|miles?|mi|yards?|meters?|metres?|kilometers?|kilometres?|km)";
@@ -24,10 +24,10 @@ const DIST = `in\\s+${AMOUNT}`;
 const SIDE = "(?:left|right)";
 const SUFFIX = "(?:street|st|avenue|ave|road|rd|boulevard|blvd|drive|dr|lane|ln|way|highway|hwy|freeway|fwy|expressway|expy|parkway|pkwy|court|ct|place|pl|circle|cir|terrace|ter|trail|trl|turnpike|pike|bridge|tunnel|square|sq|alley|row|crescent|loop)";
 const BOUND = "(?:north|south|east|west|northbound|southbound|eastbound|westbound|n|s|e|w)";
-// A road whose end is clear: words then a suffix ("Mill Street", "Old Quarry Hill Road"),
-// or a numbered road ("I-7", "US 7 North", "Route 9", "Highway 12"). At most four words before the suffix.
+// A road whose end is clear: words then a suffix ("Main Street", "Martin Luther King Jr Boulevard"),
+// or a numbered road ("I-5", "US 101 North", "Route 9", "Highway 1"). At most four words before the suffix.
 const ROAD = `(?:the\\s+)?(?:(?:[\\w'.-]+\\s+){0,4}${SUFFIX}\\.?|(?:i|interstate|us|u\\.s\\.|sr|state\\s+route|route|highway|hwy|ca|county\\s+road|cr|m|a)[\\s-]?\\d{1,4}[a-z]?)(?:\\s+${BOUND}\\.?)?`;
-// A road named without a suffix ("onto Fernhill."): only when punctuation or the end follows it.
+// A road named without a suffix ("onto Broadway."): only when punctuation or the end follows it.
 const ROAD_LOOSE = "(?:[\\w'.-]+\\s+){0,2}[\\w'.-]+(?=\\s*[.,;:!?]|\\s*$)";
 const MOVE = [
   `(?:turn|bear|keep|stay|veer|make\\s+a)\\s+(?:slight(?:ly)?\\s+|sharp\\s+)?${SIDE}`,
@@ -65,8 +65,8 @@ const WHOLE = new RegExp(`^(?:${PHRASES.join("|")})[\\s.,;:!?]*$`, "i");
 const HARD = /^\s*(?:[.,;:!?]|$)/;
 const DIST_ONLY = new RegExp(`^${DIST}$`, "i");
 // At the end of a dictation with no punctuation before it, only a phrase that starts with a
-// sure sign is taken ("...the build in 500 feet turn right"); "should I turn right onto Alder"
-// is the owner's.
+// sure sign is taken ("...the build in 500 feet turn right"); [the owner's words, omitted]
+// is his.
 const SURE_START = new RegExp(`^(?:${DIST}|${CONTINUE}|${ARRIVE})`, "i");
 
 function strong(s) {
@@ -137,13 +137,14 @@ export function removedNote(removed) {
   return list ? `Left out as navigation audio: ${list}` : "";
 }
 
-/** The audio mode driving mode uses (the one that lets a maps app speak): callPlain, no voice processing, so Maps can speak. */
+/** The audio mode driving mode uses (the owner, 2026-11-21: [the owner's words, omitted]
+ ): callPlain, no voice processing, so Maps can speak. */
 export const DRIVING_LOCK = "callPlain";
 
 /** Driving mode and this device's audio mode (audioLock), as a step on plain values.
  *  before: the audio mode saved when driving mode came on (null: none saved).
  *  On with nothing saved: save the current mode and switch to DRIVING_LOCK. Off with one saved:
- *  put it back and clear it. Anything else changes nothing, so a mode the owner picks by hand while
+ *  put it back and clear it. Anything else changes nothing, so a mode he picks by hand while
  *  driving stays until driving mode turns off, and a reload never switches twice. */
 export function drivingLockStep({ driving, lock, before }) {
   const saved = typeof before === "string" && before ? before : null;

@@ -1,8 +1,8 @@
 // Run: node web/tests/nativehold.test.mjs
 // A Bluetooth button's talk begun locked or in another app is the app's own recording; opened
 // with the button still down, the page shows it as a button hold and a finger's slides decide it
-// (nativehold.js: a slide can cancel the message, and the same gestures work the same
-// regardless of where the talk started).
+// (nativehold.js, 2026-11-28, Casey: [the owner's words, omitted], [the owner's words, omitted]
+// ).
 import assert from "node:assert/strict";
 import { openButtonTalk, gestureAct, clipPlan, mustClaim, NATIVE_HOLD_MAX_MS, NativeTalks, NATIVE_TALK_OPEN_MAX_MS, NATIVE_TALK_SEND_MAX_MS } from "../nativehold.js";
 
@@ -54,8 +54,8 @@ test("the page takes a cancelled, to-text or still held clip away from the app",
   assert.equal(mustClaim(undefined), false);
 });
 
-// A talk the app records is open: no new speech starts until it is over and the user's message
-// went (new session messages are never played while the button is held).
+// A talk the app records is open: no new speech starts until it is over and his message went
+// (Casey, 2026-11-28: [the owner's words, omitted]).
 test("NativeTalks: open from the begin until the app sent it", () => {
   const n = new NativeTalks();
   assert.equal(n.open(now), false);

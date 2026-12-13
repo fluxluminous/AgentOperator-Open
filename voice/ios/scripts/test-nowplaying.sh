@@ -43,7 +43,7 @@ m.pageBackend = "webkit"
 check(m.shown == .none, "WebKit plays it: WebKit's own card, not ours")
 m.pageBackend = "native"
 
-// Next and Previous only when there is one (Next with nothing next used to do nothing)
+// Next and Previous only when there is one (Casey, 11:58 PM: Next with nothing next did nothing)
 m.pageSkips = SpeechSkips(next: false, previous: true)
 check(m.skips == SpeechSkips(next: false, previous: true), "page with nothing next: Next greyed out")
 check(m.decide(.next, appActive: false).handler == .ignore, "Next with nothing next: ignored")
@@ -77,6 +77,36 @@ m.interrupted = true
 check(m.shown == .paused && m.rate == 0, "interrupted (call, Siri): shown paused")
 check(m.decide(.play, appActive: false).act == "resume", "interrupted: play resumes")
 m.interrupted = false
+
+// Casey, 2026-12-03: [the owner's words, omitted]
+// A reply shown when a message is sent from the app is old: it may
+// pause, never go on (lock screen, CarPlay, headset, a button's tap, the nav pause's own resume).
+var o = NowPlayingModel()
+o.owner = "bgvoice"; o.native["bgvoice"] = .paused; o.settle()
+check(!o.oldReply && o.decide(.play, appActive: false).act == "resume", "paused, nothing sent: Play resumes")
+o.sent(); o.settle()
+check(o.oldReply && o.pausedOld && o.pressState == .none && o.shown == .paused, "a message sent while it was paused: old, a press sees nothing paused")
+check(o.decide(.play, appActive: false) == NPDecision(handler: .native, act: "stop", nativePause: false, who: "bgvoice"), "Play on an old reply: it ends, never resumes")
+check(o.decide(.toggle, appActive: false).act == "stop", "toggle (one AirPods press, CarPlay): it ends too")
+check(o.decide(.pause, appActive: false).handler == .ignore && o.decide(.stop, appActive: false).act == "stop", "pause on it: nothing to do; Stop ends it")
+o.native["bgvoice"] = NPState.none; o.settle()
+check(!o.oldReply, "it ended: the mark goes with it")
+o.native["bgvoice"] = .playing; o.settle(); o.native["bgvoice"] = .paused; o.settle()
+check(!o.pausedOld && o.decide(.play, appActive: false).act == "resume", "the reply to his message, paused: Play resumes it")
+var p2 = NowPlayingModel()
+p2.owner = "page"; p2.page = .playing; p2.settle()
+p2.sent(); p2.settle()
+check(p2.oldReply && !p2.pausedOld && p2.pressState == .playing, "a reply still speaking when a queued message went: it may be paused")
+p2.page = .paused; p2.settle()
+check(p2.pausedOld && p2.decide(.play, appActive: false) == NPDecision(handler: .page, act: "stop", nativePause: true), "paused after that: Play ends it (the page's clip too, natively)")
+p2.owner = "action"; p2.native["action"] = .paused; p2.settle()
+check(!p2.oldReply && p2.decide(.play, appActive: false).act == "resume", "another speaker's reply: not marked")
+var n2 = NowPlayingModel()
+n2.sent(); n2.settle()
+check(!n2.oldReply, "nothing shown when he sent: nothing is old")
+n2.owner = "bgvoice"; n2.native["bgvoice"] = .playing; n2.interrupted = true; n2.settle()
+n2.sent(); n2.settle()
+check(n2.pausedOld && n2.decide(.play, appActive: false).act == "stop", "held by an interruption when he sent: Play ends it")
 
 m.enabled = false
 check(m.shown == .none, "switch off: nothing shown")

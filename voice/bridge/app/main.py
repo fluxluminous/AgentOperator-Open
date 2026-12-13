@@ -22,22 +22,54 @@ from pydantic import BaseModel
 
 from . import proxy
 from . import images, samples, sttdebug, uploads
+from . import fbscreen  # feedback screenshots kept 30 days (Dec 12)
+from . import farfiles  # attachments for a session on another Mac (Dec 10)
 from . import approvals, devices, newagent
 from . import paneprompts, phonemes, procs, restarts, stoptask
+from . import menuwatch
+from . import shownnames
+from . import heldnotice
+from . import remote as remote_mod_mw
 from . import addmac
 from . import ble
 from . import devstatus
 from . import histcache
 from . import quietmode
 from . import pttpush
+from . import presented  # the item the app last put in front of him, for the phone's own presses (Dec 9)
 from . import remotebutton
 from . import appswitch
+from . import playsounds
 from . import livehandoff
+from . import reliabilitylog
+from . import spokenlog  # every line said, with its words, kept apart from client.log (Dec 10)
+from . import pilesum
+from . import fastack
 from . import driving
 from . import places
+from . import dictnames
+from . import dictionary
+from . import herenow
+from . import errands  # errands runs (L-254): errands loops fit only while one is on
+from . import macplaces
 from . import phonealerts
+from . import macdialogs
+from . import attention
+from . import loopfeed
+from . import liveround
+from . import looptimes
+from . import estimates as estimates_mod  # time estimates in agents' replies, estimates.jsonl (Dec 10)
+from . import extensions
+from . import listround
 from . import linkpair
+from . import scoped
+from . import staticgz
+from . import feedback
+from . import sendorigin
+from . import cardask
+from . import tokenpage
 from . import settings as settings_mod
+from . import logcap
 from . import rename as rename_mod
 from .clients import ClientRegistry, latest_ota
 from .health import HealthTracker
@@ -50,8 +82,14 @@ from .voices import VoiceStore
 logging.basicConfig(level=os.environ.get("FLEETVOICE_LOG", "INFO"),
                     format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("fleetvoice")
+# launchd gives the bridge a soft limit of 256 open files; a page loading ~190 modules at once
+# right after a restart passed it (Dec 9, 7:26 PM). Raised here, before anything opens (procs.py).
+procs.raise_open_file_limit()
+# Startup times (daily report): from this module's import (all of the bridge's imports done but
+# its own) to serving, logged on bridge-start as boot_ms.
+_IMPORTED_AT = time.time()
 
-BRIDGE_DIR = Path(__file__).resolve().parent.parent
+BRIDGE_DIR =Path(__file__).resolve().parent.parent
 # The page is served from a release folder that only voice/scripts/deploy.sh fills (after its
 # tests, at a quiet moment), so a plain `git pull` of the checkout (the fleet auto-updater)
 # never ships a page change on its own. No release folder yet: the checkout, as before.
@@ -80,38 +118,88 @@ def build_manager() -> SessionManager:
 async def lifespan(app: FastAPI):
     if not hasattr(app.state, "mgr"):
         app.state.mgr = build_manager()
+    shownnames.bind(app.state.mgr)  # current names for every agent, at the output boundary (Dec 12)
     _wire_approvals(app)
     _wire_ble(app)
     _wire_ptt(app)
+    if not any(getattr(t, "handoff_tap", False) for t in app.state.mgr.taps):
+        app.state.mgr.taps.append(livehandoff.tap(app))  # replies ended: did a handoff's agent offer to send him back
+    if not any(getattr(t, "round_gates_tap", False) for t in app.state.mgr.taps):
+        app.state.mgr.taps.append(liveround.tap(app))  # replies ended: the round's own-reply gate (roundgates.py)
+    if not any(getattr(t, "presented_tap", False) for t in app.state.mgr.taps):
+        app.state.mgr.taps.append(presented.tap(app))  # a reply ends the item in front of him (presented.py)
+    if not any(getattr(t, "pile_tap", False) for t in app.state.mgr.taps):
+        app.state.mgr.taps.append(_pile_summarizer(app.state.mgr))  # a pile of unseen replies: its catch-up summary
+    if not any(getattr(t, "estimates_tap", False) for t in app.state.mgr.taps):
+        # every finished reply: its time estimates and finishes go to estimates.jsonl (estimates.py)
+        app.state.mgr.taps.append(estimates_mod.tap(app.state.mgr, lambda: quietmode.user_name(app.state.mgr.config_dir)))
+    cardask.book_for(app)  # its tap: the operator's tagged answers to a card's questions (cardask.py)
+    fast = _fast_ack(app.state.mgr)  # the quick acknowledgement of his messages (fastack.py)
     # Silent pop-ups on the phone for the fleet's priority 2 and 3 alerts (phonealerts.py).
-    app.state.phone_alerts = phonealerts.AlertFeed(broadcast=lambda ev: app.state.mgr.broadcast_all(ev))
+    # A prompt alert: the bridge finds that session's row and pane at once (sessions.py prompt_seen).
+    app.state.phone_alerts = phonealerts.AlertFeed(broadcast=lambda ev: app.state.mgr.broadcast_all(ev),
+                                                   on_prompt=lambda sid: app.state.mgr.prompt_alert(sid))
+    # macOS system dialogs waiting on a Mac, as cards the owner can answer (macdialogs.py; settings macDialogCards, macDialogPress).
+    macdialogs.wire(app)
     warm = None
     if os.environ.get("FLEETVOICE_NO_WARMUP") != "1":
         warm = asyncio.create_task(proxy.warm_up())
-    pruner = fdwatch = None
+    pruner = fbprune = fdwatch = logwatch = menus = held = None
     if os.environ.get("FLEETVOICE_NO_WARMUP") != "1":  # tests set it: leave real samples alone
         pruner = asyncio.create_task(samples.prune_loop())  # utterance samples: 7 days, 2 GB
+        fbprune = asyncio.create_task(fbscreen.prune_loop(lambda: getattr(getattr(app.state, "mgr", None), "config_dir", None)))  # feedback screenshots: 30 days
         fdwatch = asyncio.create_task(procs.watch_open_files())  # warns past 70% of the open-file limit
+        logwatch = asyncio.create_task(logcap.watch(BRIDGE_DIR / "logs"))  # launchd logs: 20 MB pieces, past 2 days gzipped to logs/archive (logcap.py)
         paneprompts.agent_key()  # agents on this Mac answer terminal menus with it (fleet MCP)
+        liveround.quiet_prepared(app)  # Lightning round prepare replies stored as replies to him: quiet (liveround.py)
+        # Sessions stopped at a menu that fires no hook (menuwatch.py): read only, every 20 s.
+        menus = asyncio.create_task(menuwatch.loop(app.state.mgr, paneprompts.pp.read, remote_mod_mw.ssh), name="menu-watch")
+        # A message of his held by a question for 10 minutes: one prompt pop-up (heldnotice.py).
+        held = asyncio.create_task(heldnotice.loop(app.state.mgr, _held_alert), name="held-notice")
         phonemes.start()  # the Mac's word-to-sound step for the phone (phonemes.py), warm in ~4 s
         app.state.phone_alerts.start()  # tests leave the live alerts log alone
+        fast.boot()  # warm the quick acknowledgement's model only if this Mac used it in the last day
+        loopfeed.boot(app)  # the open loops' first read at once, the last copy served until it is done
     # Messages accepted before a restart and not yet in their terminal: resume, in order.
     # Then the sessions this bridge was hosting when it stopped: started again (hosted.py).
     async def _resume(m):
         await m.resume_pending()
         await m.resume_hosted()
     resume = asyncio.create_task(_resume(app.state.mgr))
+    app.state.startup = (time.monotonic(), resume)  # /api/health "starting" (bridge_starting)
+    # Receipts for every session (followall.py, A9): the bridge follows every session it could
+    # relay, so replies of sessions no page opened reach the notices and Lightning round.
+    follow_all = None
+    if os.environ.get("FLEETVOICE_NO_WARMUP") != "1" and os.environ.get("FLEETVOICE_FOLLOW_ALL", "1") != "0":
+        follow_all = asyncio.create_task(app.state.mgr.follow_all_loop(), name="follow-all")
+    live = os.environ.get("FLEETVOICE_NO_WARMUP") != "1"  # tests leave the live reliability log alone
+    if live:
+        reliabilitylog.note("bridge-start", pid=os.getpid(), boot_ms=int((time.time() - _IMPORTED_AT) * 1000))
     try:
         yield
     finally:
+        if live:  # a drain in the last 3 min: a deploy; otherwise launchd, a crash guard or by hand
+            reliabilitylog.note("bridge-stop", pid=os.getpid(), drained=app.state.mgr.draining
+                                or time.time() - _LAST_DRAIN[0] < 180)
         resume.cancel()
         if pruner:
             pruner.cancel()
+        if fbprune:
+            fbprune.cancel()
+        if follow_all:
+            follow_all.cancel()
         if fdwatch:
             fdwatch.cancel()
+        if logwatch:
+            logwatch.cancel()
+        if menus:
+            menus.cancel()
+        if held:
+            held.cancel()
         if warm:
             warm.cancel()
         await app.state.mgr.shutdown()
+        await fast.stop()  # the warm model goes with the bridge
         await app.state.ptt.close()
         await proxy.close_client()
         phonemes.stop()
@@ -128,6 +216,7 @@ app.include_router(proxy.router)
 app.include_router(samples.router)
 app.include_router(sttdebug.router)  # the last 20 phone-transcribed clips, to compare with the Mac
 app.include_router(approvals.router)
+app.include_router(macdialogs.router)  # Mac system dialogs a fleet look found; pressed only by the owner's tap
 app.include_router(devices.router)
 app.include_router(newagent.router)
 app.include_router(paneprompts.router)  # see and answer what a terminal asks
@@ -138,13 +227,33 @@ app.include_router(ble.router)
 app.include_router(devstatus.router)
 app.include_router(settings_mod.router)  # app settings agents can read and set (GET/PUT /api/settings)
 app.include_router(pttpush.router)  # Push to Talk replies on a locked phone (Apple push)
+app.include_router(presented.router)  # the page reports the item it put in front of him (presented.py)
 app.include_router(remotebutton.router)  # Flic and other HTTP buttons run a button action on the page
 app.include_router(appswitch.router)  # an agent switches the session the app views (switch_app_session)
-app.include_router(livehandoff.router)  # trial: an agent passes the owner to another session and gets them back (hand_to)
+app.include_router(playsounds.router)  # an agent plays him named app sounds (play_sounds, L-192)
+app.include_router(livehandoff.router)  # trial: an agent passes the owner to another session and gets him back (hand_to)
 app.include_router(driving.router)  # driving mode on or off from a Shortcuts automation (a button key)
 app.include_router(places.router)  # named places the iPhone watches; arrive / leave events go to agents
+app.include_router(dictnames.router)  # the fleet's names list for the phone's transcriber (dictnames.py)
+app.include_router(dictionary.router)  # the dictionary screen and its Yes from an edit (dictionary.py)
+app.include_router(herenow.router)  # where he is now: his contexts (voice, screen, desk, shop) for the round's filter
+app.include_router(errands.router)  # his errands run: GET/POST /api/errands (errands.py, L-254)
+app.include_router(macplaces.router)  # where each Mac is (learned from his phone, or unknown) and whether he is with it
 app.include_router(phonealerts.router)  # the fleet's priority 2 and 3 alerts as silent phone pop-ups
+app.include_router(attention.router)  # an agent that needs him is announced by voice (attention.py)
+app.include_router(loopfeed.router)  # Lightning round loops: open loops that wait on him (loopfeed.py, setting rapidLoops)
+app.include_router(liveround.router)  # the live Lightning round: agents prepare their own openings (liveround.py, L-240)
+app.include_router(looptimes.router)  # loop timers: his measured time per loop, loop-times.jsonl (looptimes.py)
+app.include_router(estimates_mod.router)  # time estimates: the one line and spoken summary (estimates.py)
+app.include_router(listround.router)  # the list round: his own lists, one item at a time (listround.py, setting listRound)
 app.include_router(linkpair.router)  # connect an iPhone by QR code from this Mac's own pages (owner at the Mac only)
+app.include_router(scoped.router)  # scoped clients (CompanionApp): one agent, four routes, minted only by the owner
+app.include_router(feedback.router)  # feedback notes: a hold on the agent's name, his note to the setting's session (feedback.py)
+app.include_router(cardask.router)  # Ask about this: a text chat with the operator inside a prompt card (cardask.py, L-211)
+app.include_router(tokenpage.router)  # the token audit page, read only: "Where the usage went" (tokenpage.py, V-157)
+app.include_router(extensions.router)  # GET /api/extensions and each extension's page files at /x/<name>/
+for _r in extensions.routers():  # the routes extensions add (their bridge_ext.py, extensions/README.md)
+    app.include_router(_r)
 
 # --------------------------------------------------------------------------
 # In-app approvals (approvals.py, devices.py). Pairing a device is itself a fleet approval:
@@ -175,7 +284,7 @@ async def _fleet(args: list[str], timeout: float) -> str:
 
 
 async def fleet_ask(kind: str, title: str, question: str, requested_by: str, timeout: int) -> dict:
-    # Pairing a device is asked on every Mac's screen, so the owner can confirm where the owner sits.
+    # Pairing a device is asked on every Mac's screen, so he can confirm where he sits.
     extra = ["--all-macs"] if kind == "pair_device" else []
     out = await _fleet(["ask-approval", *extra, "--kind", kind, "--title", title, "--requested-by",
                         requested_by, "--timeout", str(timeout), question], timeout + 60)
@@ -183,6 +292,11 @@ async def fleet_ask(kind: str, title: str, question: str, requested_by: str, tim
         return json.loads(out.strip().splitlines()[-1])
     except (ValueError, IndexError):
         return {"outcome": "error", "detail": "fleet ask-approval gave no answer"}
+
+
+async def _held_alert(text: str, sid: str) -> None:
+    """heldnotice.py: the fleet's prompt pop-up for a session holding a message of his."""
+    await _fleet(["alert", text, "--priority", "2", "--source", sid, "--kind", "prompt"], 30)
 
 
 def _alert_tamper(msg: str) -> None:
@@ -201,9 +315,12 @@ def _wire_approvals(app) -> None:
             and f"code {rec['code']}" in r["title"]))
 
 
+app.state.client_ask = fleet_ask  # a scoped client's pairing is a fleet approval too (scoped.py)
+
+
 def _wire_ptt(app) -> None:
     """Push to Talk replies on a locked phone (pttpush.py, apns.py): an Apple push when the
-    reply to the owner's Lock Screen message is ready and the phone is away. No key: nothing sent."""
+    reply to his Lock Screen message is ready and the phone is away. No key: nothing sent."""
     app.state.ptt = pttpush.wire(app.state.mgr, app.state.devices, presence=pttpush.presence_from(CLIENTS))
 
 
@@ -226,6 +343,8 @@ def _wire_ble(app) -> None:
     remotebutton.wire(app, m.config_dir, broadcast=lambda ev: app.state.mgr.broadcast_all(ev), active_device=active)
     # Agent switches (appswitch.py): put the owner on the line with another session, on the active page.
     appswitch.wire(app, broadcast=lambda ev: app.state.mgr.broadcast_all(ev), active_device=active)
+    # Named sounds (playsounds.py): an agent plays him app sounds with spoken labels, on the active page.
+    playsounds.wire(app, broadcast=lambda ev: app.state.mgr.broadcast_all(ev), active_device=active)
 
 
 # --------------------------------------------------------------------------
@@ -254,6 +373,15 @@ def web_version() -> str:
                 continue
             h.update(f"{os.path.relpath(os.path.join(root, f), WEB_DIR)}:{st.st_mtime_ns}:{st.st_size};".encode())
             newest = max(newest, st.st_mtime)
+    # Extension page files (/x/<name>/..., extensions.py) are part of the page: a change in one is a
+    # new version too, so the phone reloads. With no extension the hash is the same as before.
+    for rel, path in extensions.web_files():
+        try:
+            st = os.stat(path)
+        except OSError:
+            continue
+        h.update(f"{rel}:{st.st_mtime_ns}:{st.st_size};".encode())
+        newest = max(newest, st.st_mtime)
     _built_at = newest
     _ver_cache = (time.monotonic(), h.hexdigest()[:10])
     return _ver_cache[1]
@@ -318,12 +446,34 @@ async def _rename_error(_: Request, e: rename_mod.RenameError):
                                                        "can_wait": e.wait, **e.extra})
 
 
+# Right after a start the bridge is still bringing itself up (the phonemes worker, the warm-up,
+# resumed messages and hosted sessions, relays for the pages that reconnect). A page that sees a new
+# build waits until this is over before it reloads and asks for ~190 files at once (Dec 9, 7:26 PM:
+# a reload 7 s after a start got 24 modules answered 500). Settled after STARTUP_SETTLE_S once the
+# resume is done, and never later than STARTUP_MAX_S.
+STARTUP_SETTLE_S = 8.0
+STARTUP_MAX_S = 30.0
+
+
+def bridge_starting(app_, now: float | None = None) -> bool:
+    st = getattr(app_.state, "startup", None)
+    if not st:
+        return False
+    at, resume = st
+    age = (time.monotonic() if now is None else now) - at
+    if age < STARTUP_SETTLE_S:
+        return True
+    if age >= STARTUP_MAX_S:
+        return False
+    return resume is not None and not resume.done()
+
+
 @app.get("/api/health")
 async def health(request: Request):
     m = request.app.state.mgr
     return {"bridge": "ok", "voice_service": await proxy.voice_service_ok(),
             "web_version": web_version(), "web_built": int(_built_at * 1000) or None, "draining": m.draining,
-            "web_release": WEB_DIR == RELEASE_WEB}
+            "web_release": WEB_DIR == RELEASE_WEB, "starting": bridge_starting(request.app)}
 
 
 def _local_only(request: Request) -> None:
@@ -334,15 +484,65 @@ def _local_only(request: Request) -> None:
 
 @app.post("/api/admin/drain")
 async def drain(request: Request, timeout: float = 30.0, quiet: float = 0.0, quiet_timeout: float = 900.0,
-                at_cap: str = "defer"):
+                at_cap: str = "defer", commit: str = "", reason: str = ""):
     """Called by scripts/deploy.sh before a restart: optionally wait for `quiet` seconds
     without voice activity (up to quiet_timeout, max 15 min), then finish in-flight
     turns and warn clients. Never while the owner is recording or a reply is playing: past
-    the cap it defers ({"deferred": true}) or, with at_cap=gap, waits for the owner's next gap."""
+    the cap it defers ({"deferred": true}) or, with at_cap=gap, waits for his next gap.
+    While it waits for quiet every page shows "Update now" (commit: the build's short id, reason:
+    what waits); his press (POST /api/deploy/release) ends the wait at once."""
     _local_only(request)
-    return await mgr(request).drain(timeout=min(max(timeout, 0.0), 60.0), quiet=min(max(quiet, 0.0), 600.0),
-                                    quiet_timeout=min(max(quiet_timeout, 0.0), 900.0),
-                                    at_cap="gap" if at_cap == "gap" else "defer")
+    m = mgr(request)
+    t0 = time.time()
+    refused0 = m.drain_refused
+    reliabilitylog.note("drain-start", quiet=quiet, at_cap=at_cap, commit=commit[:12] or None)  # a deploy wants a restart
+    out = await m.drain(timeout=min(max(timeout, 0.0), 60.0), quiet=min(max(quiet, 0.0), 600.0),
+                        quiet_timeout=min(max(quiet_timeout, 0.0), 900.0),
+                        at_cap="gap" if at_cap == "gap" else "defer", commit=commit[:12], reason=reason[:120])
+    _LAST_DRAIN[0] = time.time()
+    # His sends refused while it drained ("Not sent yet: the Mac is updating"), and how it ended.
+    reliabilitylog.note("drain-end", ms=int((time.time() - t0) * 1000), deferred=bool(out.get("deferred")),
+                        refused=m.drain_refused - refused0, waited_s=out.get("waited_s"),
+                        quiet_wait_s=out.get("quiet_wait_s"), recording=len(out.get("still_recording") or []),
+                        busy=len(out.get("still_busy") or []), round_gap=bool(out.get("round_gap")),
+                        released_by=(out.get("released") or {}).get("by"),
+                        release_waited_ms=(out.get("released") or {}).get("after_recording_ms"))
+    return out
+
+
+class DeployReleaseReq(BaseModel):
+    by: str | None = None  # an agent: "agent:<session or persona>" (with the bridge agent key)
+    why: str | None = None  # an agent: his words it acts on
+    client: str | None = None  # the page's client id (its activity reports)
+
+
+@app.post("/api/deploy/release")
+async def deploy_release(req: DeployReleaseReq, request: Request):
+    """His "Update now" while a deploy waits for its quiet gap (the owner, Dec 9, 2026: [the owner's words, omitted]
+    ): the drain stops waiting for quiet and goes on to
+    its normal finish; under an open recording it goes the moment that recording ends. Only a
+    paired device (Authorization: Device <token>) or an agent on this Mac (the bridge agent key, the
+    fleet's update_now tool, which takes his words). Nothing waiting: {"released": false}."""
+    dev = devices.require_device(request) if getattr(request.app.state, "devices", None) else None
+    who = f"device:{dev.get('name') or dev.get('id')}" if dev else None
+    if not who:
+        try:
+            ag = paneprompts._agent(request, req.by)
+        except paneprompts.Refused as e:
+            return JSONResponse(status_code=e.status, content={"detail": e.detail, **e.extra})
+        who = ag["id"] if ag else None
+    if not who:
+        log.info("Update now refused: not a paired device or an agent on this Mac")
+        reliabilitylog.note("deploy-release-refused")
+        return devices._unpaired()
+    m = mgr(request)
+    out = m.release_deploy_wait(who, (req.why or "")[:200])
+    reliabilitylog.note("deploy-release", by=who, released=bool(out.get("released")), commit=out.get("commit"),
+                        waited_s=out.get("waited_s"), recording=out.get("recording"), client=(req.client or "")[:64] or None)
+    return out
+
+
+_LAST_DRAIN = [0.0]  # when the last drain ended (a bridge-stop soon after it is a deploy's restart)
 
 
 @app.post("/api/admin/reload-now")
@@ -448,16 +648,29 @@ async def admin_wake_misses(request: Request, limit: int = 50, since: str = "7d"
 async def undrain(request: Request):
     _local_only(request)
     mgr(request).undrain()
+    reliabilitylog.note("undrain")
     return {"draining": False}
 
 
 @app.get("/api/sessions")
 async def list_sessions(request: Request, archived: bool = False, hidden: bool = False):
-    """The roster. ?archived=1 also lists archived scratch sessions (`archived: true`).
+    """The roster. ?archived=1 also lists archived scratch sessions (`archived: true`). Each row
+    carries `unheard`: the session's unheard set and its pile (pilesum.py brief), so an arrival on
+    the page decides from memory, never a request (the summary overhaul, Dec 6).
     The fleet's hidden agents (the operator's support agent) are left out unless ?hidden=1:
     only the fleet's own agent tools ask for them (answering its terminal prompt)."""
     rows = await mgr(request).roster(archived)
-    return rows if hidden else sessions_mod.public_rows(rows)
+    if not hidden and isinstance(rows, list):
+        rows = sessions_mod.public_rows(rows)
+    try:
+        piles = _piles(request)
+        for r in rows if isinstance(rows, list) else []:
+            sid = r.get("session_id") if isinstance(r, dict) else None
+            if sid:
+                r["unheard"] = piles.brief(sid)
+    except Exception as e:  # noqa: BLE001 - the roster never fails for it
+        log.warning("unheard brief failed: %r", e)
+    return rows
 
 
 class CreateReq(BaseModel):
@@ -565,6 +778,22 @@ class SendReq(BaseModel):
     utterance_id: str | None = None  # one per recording; a repeat is dropped
     message_id: str | None = None  # one per message (typed or spoken): never typed twice
     attachments: list[str] = []
+    brief: bool = False  # a "Briefly" message: the one-line note after his words (brief.py)
+    said_at: float | None = None  # when he said it (ms): a late arrival is dated (latenote.py)
+    talk_at: float | None = None  # when his talk or typing for it began (ms): the send cut (pilesum.py)
+
+
+def _note_talk(m, sid: str, turn_id: str, talk_at_ms: float | None) -> None:
+    """When his talk for this message began (the phone's talk_at, ms), for the send cut (receipts.py
+    note_talk). Ignored unless plausible: at most 15 minutes before now and not in the future."""
+    try:
+        at = float(talk_at_ms or 0) / 1000.0
+        now = time.time()
+        if not turn_id or not (now - 900 <= at <= now + 5):
+            return
+        m.receipts.note_talk(m.resolve(sid), turn_id, at)
+    except Exception as e:  # noqa: BLE001 - a send never fails for it
+        log.warning("talk_at note failed: %r", e)
 
 
 def _send_answer(m: SessionManager, turn_id: str, ref: str | None, **extra) -> dict:
@@ -580,21 +809,41 @@ def _send_answer(m: SessionManager, turn_id: str, ref: str | None, **extra) -> d
     return out
 
 
+# Client message ids whose first post is being handled right now (before the delivery ledger has
+# them): a retry of one is answered from it, never handled a second time (send below).
+_SENDS_IN_HAND: set[str] = set()
+
+
 @app.post("/api/sessions/{sid}/send", status_code=202)
 async def send(sid: str, req: SendReq, request: Request):
     m = mgr(request)
+    t_his = time.time()  # his message, for the round's freshness gate (liveround.heard): before it reaches the agent
     if proxy.ptt_command(req.utterance_id, req.text):
         # "Hey Command, ..." recorded by the phone's own Push to Talk (locked, or the page gone):
         # a command, never typed to an agent. Refused for good: the phone keeps it as not sent
         # (its failure note) and the page shows it with Send when it is back.
         log.info("send: Push to Talk command, not sent to %s", sid[:8])
         raise BridgeError("Not sent: \"Hey Command\" commands run in the app.", status_override=422, code="command")
+    # The phone's own Push to Talk whose whole recording was "Hey <agent>" or "Go to <agent>"
+    # (locked or in the background): a switch, never a message (proxy.ptt_bare_wake, 2026-12-09).
+    bare = proxy.ptt_bare_wake(request.app, sid, req.utterance_id or req.message_id, req.text)
+    if bare:
+        log.info("send: Push to Talk bare wake from %s, nothing sent (%s)", sid[:8], bare["wake_switch"]["result"])
+        return bare
     # The phone's own Push to Talk that began "Hey <agent>, ...": the words after the name go
     # to that agent (proxy.ptt_wake_route; the page does this itself for its own talks).
+    # "Briefly <agent>, ..." (or "Briefly, ..." for the agent it talks to) also gets the one-line note.
     routed = proxy.ptt_wake_route(sid, req.utterance_id, req.text)
     if routed:
-        log.info("send: Push to Talk wake, %s -> %s", sid[:8], routed[0][:8])
-        sid, req = routed[0], req.model_copy(update={"text": routed[1]})
+        log.info("send: Push to Talk wake, %s -> %s%s", sid[:8], routed[0][:8], " (brief)" if routed[2] else "")
+        sid, req = routed[0], req.model_copy(update={"text": routed[1], "brief": req.brief or routed[2]})
+    if not (routed and routed[3]):
+        # No agent named: a press the phone sent goes to the agent of a bare wake he said while
+        # away, until the page has applied it (proxy.ptt_redirect).
+        to = proxy.ptt_redirect(request.app, sid, req.utterance_id)
+        if to != sid:
+            log.info("send: Push to Talk press for %s goes to %s (his wake switch, page not back yet)", sid[:8], to[:8])
+            sid = to
     ref = req.message_id or req.utterance_id
     known = m.delivery.find(ref) if ref else None
     if known:
@@ -602,13 +851,41 @@ async def send(sid: str, req: SendReq, request: Request):
     dup = m.duplicate_of(sid, req.utterance_id, req.text)
     if dup:
         return _send_answer(m, dup, None, duplicate=True)
+    if ref and ref in _SENDS_IN_HAND:
+        # A retry of this message while its first post is still being handled here (the phone gave up
+        # on that one after its own limit, web delivery.js SEND_TIMEOUT_MS, e.g. during a copy of its
+        # attachments to another Mac): it is in hand, never handled twice (no second copy, no second
+        # quick spoken ack). The phone asks /api/delivery about it and posts again if it never arrives.
+        log.info("send: message %s to %s is already being handled, repeat answered from it", ref, sid[:8])
+        return {"turn_id": None, "state": "queued", "duplicate": True, "in_hand": True, "session_id": m.resolve(sid)}
+    if ref:
+        _SENDS_IN_HAND.add(ref)
     try:
-        paths = [uploads.resolve_attachment(p) for p in req.attachments]
-    except uploads.UploadError as e:
-        raise BridgeError(str(e))
-    # Attachments ride in the text as absolute paths: Claude Code Reads them.
-    text = "\n".join(x for x in (req.text.strip(), uploads.attachment_line(paths)) if x)
-    tid = await m.send(sid, text, req.utterance_id, **({"message_id": req.message_id} if req.message_id else {}))
+        try:
+            paths = [uploads.resolve_attachment(p) for p in req.attachments]
+        except uploads.UploadError as e:
+            raise BridgeError(str(e))
+        # The item the app last put in front of him there (presented.py, Dec 9, 1:53 PM): a press the phone
+        # sent itself carries it as the page would; any message ends it.
+        native_ptt = bool(req.utterance_id and proxy._ptt_uids.get(req.utterance_id))
+        if native_ptt:  # named in its record (never makes it paired): the phone's own Push to Talk
+            sendorigin.hint(request.scope, "phone Push to Talk (native)")
+        words = presented.attach(request.app, sid, req.text.strip(), native_ptt)
+        # Attachments ride in the text as absolute paths: Claude Code Reads them. A session on another
+        # Mac gets them copied there first and its paths in the text (farfiles.py, Dec 10); a copy that
+        # fails never holds the message: it goes with a line saying so, and the copy is tried again.
+        far = await farfiles.deliver(m, sid, paths)
+        text = far.apply("\n".join(x for x in (words, uploads.attachment_line(paths)) if x))
+        uploads.record_sent(m.resolve(sid), paths)  # whose files these are, for the consult tool
+        tid = await m.send(sid, text, req.utterance_id, **({"message_id": req.message_id} if req.message_id else {}),
+                           **({"brief": True} if req.brief else {}), **({"said_at": req.said_at} if req.said_at else {}))
+    finally:
+        if ref:
+            _SENDS_IN_HAND.discard(ref)  # from here the delivery ledger knows it (m.delivery.find)
+    _note_talk(m, sid, tid, req.talk_at)  # a reply that came while he was recording is after his message
+    livehandoff.heard_talk(request.app, m.resolve(sid), req.text)  # his words: the handoff return rules, his ask
+    liveround.heard(request.app, m.resolve(sid), t_his, req.text)  # a ready round opening older than this is never said (gate 1)
+    _fast_ack(m).on_send(m.resolve(sid), req.text, tid, brief=req.brief)  # one short spoken line now (fastack.py)
     return _send_answer(m, tid, ref)
 
 
@@ -624,9 +901,11 @@ async def delivery(request: Request, ids: str = ""):
 @app.post("/api/upload")
 async def upload(request: Request, session_id: str = "unsorted", file: UploadFile = File(...)):
     """Store an attachment under uploads/<session>/<date>/; images are capped at 2048 px
-    and HEIC becomes JPEG. Returns {path, url, name, size, image, width, height}."""
-    if int(request.headers.get("content-length") or 0) > uploads.MAX_BYTES + 1_000_000:
-        raise BridgeError("file is larger than 25 MB", status_override=413)
+    and HEIC becomes JPEG; a video gets still frames beside it (videos.py). Returns
+    {path, url, name, size, image, width, height} (a video adds video, frames)."""
+    limit = uploads.max_bytes(file.filename, file.content_type)  # a video may be larger (videos.py)
+    if int(request.headers.get("content-length") or 0) > limit + 1_000_000:
+        raise BridgeError(uploads.too_large(limit), status_override=413)
 
     async def chunks():
         while True:
@@ -642,6 +921,13 @@ async def upload(request: Request, session_id: str = "unsorted", file: UploadFil
     return {**info, "url": f"api/uploads/{rel}"}
 
 
+@app.post("/api/uploads/redeliver")
+async def redeliver_uploads(request: Request):
+    """Try every attachment copy to another Mac that failed again now (farfiles.py):
+    {"landed", "failed", "left"}."""
+    return await farfiles.redeliver(mgr(request))
+
+
 @app.get("/api/uploads/{rel:path}")
 async def get_upload(rel: str):
     try:
@@ -654,11 +940,15 @@ async def get_upload(rel: str):
 class ControlReq(BaseModel):
     action: str  # compact | clear | model | effort
     value: str | None = None
+    by: str | None = None
+    device: str | None = None
 
 
 @app.post("/api/sessions/{sid}/control")
 async def control(sid: str, req: ControlReq, request: Request):
-    return await mgr(request).control(sid, req.action, req.value)
+    # by: who pressed it, for the clear start log (fleet/clearstart.py)
+    return await mgr(request).control(sid, req.action, req.value,
+                                      by=f"the app's Clear context ({_who(request, req.by, req.device)})")
 
 
 _models_lock = asyncio.Lock()
@@ -697,8 +987,8 @@ async def _extend_history(sid: str, target: str) -> None:
 
 
 def _with_openings(request: Request, sid: str, items: list[dict], limit: int, skew: float = 0.0) -> list[dict]:
-    """The session's history with the live handoff openings said to the owner in its voice (they are
-    not in its transcript as a reply): what the owner heard is what the owner sees (livehandoff.py)."""
+    """The session's history with the live handoff openings said to him in its voice (they are
+    not in its transcript as a reply): what he heard is what he sees (livehandoff.py)."""
     try:
         said = livehandoff._book(request).said_for(sid)
     except Exception as e:  # noqa: BLE001  the history never fails for this
@@ -737,7 +1027,8 @@ async def transcript(sid: str, request: Request, limit: int = 50, since: str | N
             items = _with_openings(request, sid, items, limit, skew)  # what a live handoff said in its voice
             items = remote_mod.on_local_clock(items_since(items, since), skew)  # "at": its time on this Mac's clock
             items = quietmode.apply_history(items, quietmode.policy_quiet(m.config_dir, sid, info.get("cwd"), info.get("name")),
-                                            quietmode.is_operator(info.get("cwd"), info.get("name")))
+                                            quietmode.is_operator(info.get("cwd"), info.get("name")), who,
+                                            long_ack=quietmode.long_ack_on(m.config_dir))
             return await images.annotate_history(items, Path(f.name), images.ctx_remote(sid, info))
         finally:
             os.unlink(f.name)
@@ -752,15 +1043,17 @@ async def transcript(sid: str, request: Request, limit: int = 50, since: str | N
     items = items_since(_with_openings(request, sid, items, limit), since)  # what a live handoff said in its voice
     name = s.name if s else (m.meta.get(sid) or {}).get("name")
     items = quietmode.apply_history(items, quietmode.policy_quiet(m.config_dir, sid, cwd, name),  # "quiet" replies
-                                    quietmode.is_operator(cwd, name))
+                                    quietmode.is_operator(cwd, name), who, long_ack=quietmode.long_ack_on(m.config_dir))
     return await images.annotate_history(items, path, images.ctx_local(sid, cwd))  # "images" on replies
 
 
 @app.get("/api/sessions/{sid}/images/{token}")
-async def session_image(sid: str, token: str, v: str = "thumb"):
-    """An image this session's transcript made or showed (images.py): only by the opaque token
-    the bridge minted for it, re-checked, re-encoded and stripped of metadata on every read."""
-    return await images.serve(sid, token, v)
+async def session_image(sid: str, token: str, request: Request, v: str = "thumb"):
+    """An image this session's transcript made or showed, or a file its agent sent (images.py):
+    only by the opaque token the bridge minted for it, re-checked on every read (an image
+    re-encoded and stripped of metadata). Each serve is logged with who asked."""
+    who = request.client.host if request.client else ""
+    return await images.serve(sid, token, v, who=who)
 
 
 LOG_DIR = BRIDGE_DIR / "logs"
@@ -777,6 +1070,10 @@ async def client_log(request: Request):
         raise BridgeError("bad JSON")
     rec = {"ts": time.time(), "ip": request.client.host if request.client else None,
            "ua": (request.headers.get("user-agent") or "")[:80], **(body if isinstance(body, dict) else {})}
+    try:  # the shell's own speech ("spoken" events, with words): to the spoken log, never client.log
+        rec["events"] = spokenlog.divert(rec.get("events"), rec["ip"], rec["ua"], rec["ts"])
+    except Exception as e:  # noqa: BLE001
+        log.warning("spoken divert failed: %r", e)
     path = LOG_DIR / "client.log"
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     try:
@@ -792,6 +1089,10 @@ async def client_log(request: Request):
         wakelog.record(LOG_DIR / "wake-trace.jsonl", rec.get("events"), rec["ip"])
     except Exception as e:  # noqa: BLE001  (the wake trace is a bonus: never fail the log for it)
         log.warning("wake trace write failed: %r", e)
+    try:  # the unusable moments, kept 8 days for the daily reliability report (reliabilitylog.py)
+        reliabilitylog.record(rec.get("events"), rec["ip"], now=rec["ts"], ua=rec["ua"])
+    except Exception as e:  # noqa: BLE001
+        log.warning("reliability log write failed: %r", e)
     try:
         HEALTH.feed(rec["ip"], rec["ua"], rec.get("events"), rec["ts"])
         lb = _latest_build()
@@ -801,9 +1102,24 @@ async def client_log(request: Request):
     return {"ok": True}
 
 
+@app.post("/api/spoken")
+async def spoken_log(request: Request):
+    """A batch of the spoken log from a page (web/spokenlog.js): every line it queued, said, cut,
+    dropped, refused or held, with the words. Kept apart from client.log, local to this Mac
+    (spokenlog.py). Fire and forget for the page: a bad batch is dropped, never an error it waits on."""
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        return {"ok": False}
+    n = spokenlog.record_page(body, request.client.host if request.client else None,
+                              request.headers.get("user-agent"))
+    return {"ok": True, "n": n}
+
+
 class DeviceReq(BaseModel):
     device_id: str
     name: str = ""
+    kind: str = ""  # phone, mac, desktop or tablet (web/mirror.js deviceKind): a Mac adds desk (herenow.py)
 
 
 def _device_file(request: Request):
@@ -815,6 +1131,9 @@ async def device_active(req: DeviceReq, request: Request):
     """The device the owner is using right now (last tap, key or send). Only that device
     speaks replies; the others show text. Kept on disk so a restart does not forget."""
     rec = {"id": req.device_id[:64], "name": req.name[:40], "t": time.time()}
+    kind = "".join(ch for ch in req.kind.lower() if ch.isalpha())[:12]
+    if kind:
+        rec["kind"] = kind
     request.app.state.active_device = rec
     try:
         _device_file(request).write_text(json.dumps(rec))
@@ -832,18 +1151,25 @@ async def device_active_get(request: Request):
         except (OSError, ValueError):
             rec = {}
         request.app.state.active_device = rec
-    return rec
+    # The phone's session rides this 4 s read for a computer mirroring the iPhone (web/mirror.js, V-132).
+    try:
+        pv = livehandoff.phone_view_for(request.app)
+    except Exception:  # noqa: BLE001 - the floor answer never fails on the mirror's part
+        pv = None
+    return {**(rec if isinstance(rec, dict) else {}), "phone_view": pv}
 
 
 class ActivityReq(BaseModel):
     client: str
     recording: bool
+    voice: bool | None = None  # the same without "waiting for a reply" (a Lightning round's deploy gap)
+    talk: bool | None = None  # his open recording only, no reply playing (what his Update now waits for)
 
 
 @app.post("/api/activity")
 async def activity(req: ActivityReq, request: Request):
-    """The page says whether the owner is talking right now (deploys wait for them)."""
-    mgr(request).note_activity(req.client[:64], req.recording)
+    """The page says whether the owner is talking right now (deploys wait for him)."""
+    mgr(request).note_activity(req.client[:64], req.recording, req.voice, req.talk)
     return {"ok": True}
 
 
@@ -851,7 +1177,7 @@ async def activity(req: ActivityReq, request: Request):
 async def admin_activity(request: Request):
     """Read only: is the owner talking right now (a page busy: recording, sending, a reply
     playing; a stuck client aside)? fleet.py holds automatic wakes of the operator while
-    the owner is."""
+    he is."""
     _local_only(request)
     m = mgr(request)
     rec = m.recording_clients()
@@ -922,8 +1248,22 @@ async def fleet_updates(request: Request):
 
 @app.get("/api/machines")
 async def get_machines(request: Request):
-    """Fleet machines with their display names and emojis (Settings screen)."""
-    return _machines_view(mgr(request))
+    """Fleet machines with their display names and emojis (Settings screen), and where each is now
+    (macplaces.py, Dec 10: place shop, home, place or unknown, learned from his phone; last_seen; with_him;
+    never an address)."""
+    view = _machines_view(mgr(request))
+    try:
+        mp = macplaces.now_view(request)
+        by = {x["machine"]: x for x in mp.get("machines") or []}
+        for x in view["machines"]:
+            p = by.get(x["machine"])
+            if p:
+                x.update(place=p["place"], place_name=p.get("name") or "", last_seen=p.get("last_seen"), with_him=p.get("with_him"),
+                         checked_s_ago=p.get("checked_s_ago"))
+        view["owner"] = mp.get("him") or {}
+    except Exception as e:  # noqa: BLE001  the names still show
+        log.warning("machines: places unreadable: %s", type(e).__name__)
+    return view
 
 
 @app.put("/api/machines")
@@ -981,6 +1321,104 @@ async def get_receipts(sid: str, request: Request):
     return mgr(request).receipts.receipts(sid)
 
 
+@app.get("/api/receipts/latest")
+async def get_receipts_latest(request: Request, window: float | None = None):
+    """Every session's receipts in one answer (receipts.py latest), for the page's Lightning
+    round backlog. window: seconds (default 48 h, 60 s to 7 days). ETag: the store's change
+    token; If-None-Match with the current token gets a 304 and no body."""
+    from .receipts import LATEST_WINDOW_S
+    w = max(60.0, min(float(window or LATEST_WINDOW_S), 7 * 86400.0))
+    store = mgr(request).receipts
+    piles = _piles(request)
+    # The unheard sets ride along (pilesum.py brief): the token moves with a summary made, too.
+    token = f"{store.token(w)}-p{piles.version}"
+    etag = f'W/"{token}"'
+    if etag in [x.strip() for x in (request.headers.get("if-none-match") or "").split(",")]:
+        return Response(status_code=304, headers={"ETag": etag, "Cache-Control": "no-cache"})
+    body = store.latest(w)
+    body["version"] = token
+    try:
+        body["unheard"] = {sid: piles.brief(sid) for sid in body.get("sessions", {})}
+    except Exception as e:  # noqa: BLE001 - the backlog never fails for it
+        log.warning("unheard brief failed: %r", e)
+    return JSONResponse(body, headers={"ETag": etag, "Cache-Control": "no-cache"})
+
+
+def _pile_summarizer(m) -> pilesum.PileSummarizer:
+    """The catch-up summary of a pile (pilesum.py), fed by every session's events."""
+    def agent_name(sid: str) -> str:
+        row = next((r for r in getattr(m, "_last_rows", []) or [] if r.get("session_id") == sid), None)
+        return (row or {}).get("name") or ((m.meta.get(sid) or {}).get("name")) or "the agent"
+
+    def last_message(sid: str) -> str:
+        """His newest message to a session on this Mac, from its transcript ("" elsewhere)."""
+        if sid in m.remote_index:
+            return ""
+        s = m.sessions.get(sid)
+        cwd = s.cwd if s else (m.meta.get(sid) or {}).get("cwd") or m._cwd_by_sid.get(sid)
+        path = find_session_file(sid, cwd)
+        if not path:
+            return ""
+        for it in reversed(read_transcript(path, 40, quietmode.user_name(m.config_dir))):
+            t = str(it.get("text") or "").strip()
+            if it.get("role") == "user" and t and not t.startswith(("[fleet", "[operator", "<")):
+                return t
+        return ""
+
+    return pilesum.PileSummarizer(m.receipts, m.config_dir, name=lambda: quietmode.user_name(m.config_dir),
+                                  agent_name=agent_name, last_message=last_message,
+                                  on=lambda: pilesum.enabled(m.config_dir))
+
+
+def _fast_ack(m) -> fastack.FastAck:
+    """The quick acknowledgement (fastack.py): one per manager, also its tap (the agent's own text,
+    for the race)."""
+    for t in m.taps:
+        if getattr(t, "fast_ack_tap", False):
+            return t
+    t = fastack.FastAck(m, m.config_dir)
+    m.taps.append(t)
+    return t
+
+
+def _piles(request: Request) -> pilesum.PileSummarizer:
+    for t in mgr(request).taps:
+        if getattr(t, "pile_tap", False):
+            return t
+    t = _pile_summarizer(mgr(request))
+    mgr(request).taps.append(t)
+    return t
+
+
+class FastAckHeardReq(BaseModel):
+    turn: str
+
+
+@app.post("/api/sessions/{sid}/fast-ack/heard")
+async def post_fast_ack_heard(sid: str, req: FastAckHeardReq, request: Request):
+    """The page spoke the quick acknowledgement of this turn (fastack.py): the agent's headline
+    for it is shown, not spoken (relay.Follower, no double line)."""
+    m = mgr(request)
+    return {"ok": _fast_ack(m).page_spoke(m.resolve(sid), req.turn)}
+
+
+@app.get("/api/sessions/{sid}/pile")
+async def get_pile(sid: str, request: Request):
+    """The session's pile of unseen replies and its catch-up summary (pilesum.py state)."""
+    return _piles(request).state(sid)
+
+
+class PileHeardReq(BaseModel):
+    hash: str
+    turns: list[str] | None = None  # a bubble made on the phone (replies newer than the bridge's list)
+
+
+@app.post("/api/sessions/{sid}/pile/heard")
+async def post_pile_heard(sid: str, req: PileHeardReq, request: Request):
+    """He heard the pile's summary to the end: its replies count as heard."""
+    return _piles(request).heard(sid, req.hash, req.turns)
+
+
 @app.post("/api/sessions/{sid}/receipts")
 async def post_receipt(sid: str, req: ReceiptReq, request: Request):
     return mgr(request).receipts.report(sid, req.turn_id, req.heard, req.unheard, req.seen, req.muted)
@@ -989,7 +1427,7 @@ async def post_receipt(sid: str, req: ReceiptReq, request: Request):
 class VoiceReq(BaseModel):
     voice: str | None = None
     speed: float | None = None
-    greeting: str | None = None  # "" clears it; {name} is replaced by the owner's name
+    greeting: str | None = None  # "" clears it; {name} is replaced by his name
 
 
 @app.get("/api/sessions/{sid}/voice")
@@ -1003,7 +1441,7 @@ async def put_voice(sid: str, req: VoiceReq, request: Request):
     m = mgr(request)
     out = m.voices.set(sid, req.voice, req.speed, m.cwd_for(sid), req.greeting)
     # Every open page holds the voice it read when it opened the session (web/voicesync.js);
-    # tell them now, or an agent's set_session_voice is not heard until a reopen.
+    # tell them now, or an agent's set_session_voice is not heard until a reopen (2026-11-28).
     m.broadcast_all({"type": "voice_changed", "session_id": sid, "voice": out.get("voice"), "speed": out.get("speed")})
     return out
 
@@ -1016,6 +1454,8 @@ async def stream(ws: WebSocket, sid: str):
     snap = m.open_turn(sid)  # same tick as subscribe: no event falls between the two
     if snap:
         q.put_nowait(snap)
+    if getattr(m, "deploy_wait", None):  # a deploy waiting for his quiet gap: this page shows "Update now" too
+        q.put_nowait(m.deploy_wait_event())
     c_ip = ws.client.host if ws.client else None
     c_ua = ws.headers.get("user-agent")
     c_sid = getattr(m, "resolve", lambda x: x)(sid)  # pttpush: which session this phone's stream would speak
@@ -1052,6 +1492,9 @@ async def stream(ws: WebSocket, sid: str):
         CLIENTS.disconnect(c_ip, c_ua, c_sid)
 
 
+app.add_middleware(sendorigin.Bind)  # the request a send came from, for its record (sendorigin.py, L-203 step 2)
+app.add_middleware(scoped.ScopedClientGate)  # a Client credential reaches only its own routes (scoped.py)
+app.add_middleware(staticgz.StaticGzip)  # the page's own js, css and html gzipped, once per version (staticgz.py)
 app.add_middleware(VersionPrefix)  # outermost: runs before routing and the static mount
 
 # The Action button Shortcut (signed by voice/ios/shortcuts/make_shortcut.py), opened in Safari on
@@ -1067,6 +1510,18 @@ def shortcut_file(name: str):
     return FileResponse(path, media_type="application/octet-stream", filename=name)
 
 
+def native_dir_ready(path: Path) -> Path:
+    """Make sure the OTA folder exists, so a Mac with no published phone build answers 404
+    ("no build", which native-update.js ignores) instead of 500 (Dec 12: goldmac had none)."""
+    if not path.is_dir():
+        try:
+            path.mkdir(parents=True, exist_ok=True)
+            log.info("native: no phone build published yet, created empty %s", path)
+        except OSError as e:
+            log.warning("native: cannot create %s (%s)", path, e)
+    return path
+
+
 # Static web client last, so /api routes win.
-app.mount("/native", StaticFiles(directory=str(NATIVE_DIR), check_dir=False), name="native")
+app.mount("/native", StaticFiles(directory=str(native_dir_ready(NATIVE_DIR)), check_dir=False), name="native")
 app.mount("/", StaticFiles(directory=str(WEB_DIR), html=True, check_dir=False), name="web")

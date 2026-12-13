@@ -15,7 +15,7 @@ TOKEN_REASON = ("Not in the Claude app: this persona is set to the long-lived to
                 "which cannot open Remote Control.")
 
 
-def row(sid="s-1", pid=101, persona="writer", machine="here", **kw):
+def row(sid="s-1", pid=101, persona="growth", machine="here", **kw):
     return {"session_id": sid, "pid": pid, "persona": persona, "machine": machine, "live": True,
             "owner": "terminal", "pane": kw.pop("pane", "%1"), **kw}
 
@@ -28,11 +28,11 @@ def test_default_note_is_the_fleets_own_sentence():
 
 
 def test_annotate_notes_only_personas_without_remote_control():
-    reg = {"s-1": {"name": "writer", "pane": "%1", "launch": {"auth": "token", "reason": TOKEN_REASON}},
-           "s-2": {"name": "trailbot", "pane": "%2", "launch": {"auth": "login", "reason": ""}},
-           "s-3": {"name": "catalogue", "pane": "%3"},
+    reg = {"s-1": {"name": "growth", "pane": "%1", "launch": {"auth": "token", "reason": TOKEN_REASON}},
+           "s-2": {"name": "deskbot", "pane": "%2", "launch": {"auth": "login", "reason": ""}},
+           "s-3": {"name": "health", "pane": "%3"},
            "s-4": {"name": "coder", "pane": "%4", "harness": "codex"}}
-    rows = [row("s-1", 101), row("s-2", 102, "trailbot", pane="%2"), row("s-3", 103, "catalogue", pane="%3"),
+    rows = [row("s-1", 101), row("s-2", 102, "deskbot", pane="%2"), row("s-3", 103, "health", pane="%3"),
             row("s-4", 104, "coder", pane="%4"), row("s-5", 105, "ghost", pane="%5")]
     rc = {101: {"sid": "s-1", "rc": False}, 102: {"sid": "s-2", "rc": True},
           103: {"sid": "s-3", "rc": False}, 104: {"sid": "s-4", "rc": False}, 105: {"sid": "s-5", "rc": False}}
@@ -46,13 +46,13 @@ def test_annotate_notes_only_personas_without_remote_control():
 
 
 def test_annotate_leaves_rows_it_cannot_tell_about():
-    reg = {"s-1": {"name": "writer", "pane": "%1"}}
+    reg = {"s-1": {"name": "growth", "pane": "%1"}}
     a, b = row("s-1", 101), row("s-1", 101)
     claudeapp.annotate([a], reg, {})  # no process record
     claudeapp.annotate([b], reg, {101: {"sid": "other", "rc": False}})  # a reused pid
     assert "in_claude_app" not in a and "in_claude_app" not in b
     # matched by persona name after /clear gave the session a new id (pane moved too)
-    c = row("s-new", 107, "Writer", pane="%9")
+    c = row("s-new", 107, "Growth", pane="%9")
     claudeapp.annotate([c], reg, {107: {"sid": "s-new", "rc": False}})
     assert c["remote_control_note"] == claudeapp.DEFAULT_NOTE
 
@@ -75,12 +75,12 @@ def test_remote_control_by_pid_reads_claudes_records(tmp_path):
 def test_manager_annotates_local_rows(tmp_path):
     m = make_mgr(tmp_path, FakeTmux(tmp_path / "x.jsonl", lambda p: []))
     m.personas_path = tmp_path / "personas.json"
-    m.personas_path.write_text(json.dumps({"s-1": {"name": "writer", "pane": "%1",
+    m.personas_path.write_text(json.dumps({"s-1": {"name": "growth", "pane": "%1",
                                                    "launch": {"reason": TOKEN_REASON}}}))
     m.claude_sessions_dir = tmp_path / "sessions"
     m.claude_sessions_dir.mkdir()
     (m.claude_sessions_dir / "101.json").write_text(json.dumps({"sessionId": "s-1"}))
-    rows = [row("s-1", 101, machine=m.machine), row("s-2", 102, "trailbot", machine=m.machine, live=False)]
+    rows = [row("s-1", 101, machine=m.machine), row("s-2", 102, "deskbot", machine=m.machine, live=False)]
     m._annotate_claude_app(rows)
     assert rows[0]["remote_control_note"] == TOKEN_REASON and "in_claude_app" not in rows[1]
 
@@ -88,23 +88,23 @@ def test_manager_annotates_local_rows(tmp_path):
 def test_probe_rc_section():
     out = PROBE_OUT + "\n" + "\n".join([
         "@@RC",
-        "/Users/jo/.claude/sessions/1830.json:0",
-        "/Users/jo/.claude/sessions/2429.json:1",
+        "/Users/kim/.claude/sessions/1830.json:0",
+        "/Users/kim/.claude/sessions/2429.json:1",
         "/dev/null:0",
         "garbage"])
-    d = remote_mod.parse_probe("kitchenmac", out)
+    d = remote_mod.parse_probe("graymac", out)
     assert d["rc"] == {1830: False, 2429: True}
-    assert d["registry"]["r-home"]["name"] == "homebot"
-    assert remote_mod.parse_probe("kitchenmac", PROBE_OUT)["rc"] == {}  # an older probe: nothing known
+    assert d["registry"]["r-home"]["name"] == "housekit"
+    assert remote_mod.parse_probe("graymac", PROBE_OUT)["rc"] == {}  # an older probe: nothing known
     assert "@@RC" in remote_mod.PROBE
 
 
 async def test_remote_persona_row_gets_the_note(tmp_path):
     m = make_mgr(tmp_path, FakeTmux(tmp_path / "x.jsonl", lambda p: []))
-    m.hosts_loader = lambda: {"kitchenmac": "kitchenmac"}
-    probe = PROBE_OUT.replace('"cwd": "/Users/jo/code/HomeBot"}}',
-                              '"cwd": "/Users/jo/code/HomeBot", "launch": {"reason": "%s"}}}' % TOKEN_REASON)
-    probe += "\n@@RC\n/Users/jo/.claude/sessions/1830.json:0\n"
+    m.hosts_loader = lambda: {"graymac": "graymac"}
+    probe = PROBE_OUT.replace('"cwd": "/Users/kim/code/HouseKit"}}',
+                              '"cwd": "/Users/kim/code/HouseKit", "launch": {"reason": "%s"}}}' % TOKEN_REASON)
+    probe += "\n@@RC\n/Users/kim/.claude/sessions/1830.json:0\n"
 
     async def prober(machine, target):
         return remote_mod.parse_probe(machine, probe)

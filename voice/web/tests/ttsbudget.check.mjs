@@ -1,5 +1,6 @@
-// Headless check: "Getting audio" never sticks (it once stayed stuck with nothing
-// playing while the Mac was overloaded and each clip took 7 to 60 s). The mock bridge holds /api/tts:
+// Headless check: "Getting audio" never sticks (2026-11-12, Casey: [the owner's words, omitted]
+// ; the
+// Mac was overloaded and each clip took 7 to 60 s). The mock bridge holds /api/tts:
 //   1. 10 s for every clip (a slow Mac): every sentence is still spoken, in order.
 //   2. forever for one sentence: it is given up at the budget, stays unheard (its reply keeps the
 //      outline), "Speech is slow on the Mac right now" shows, the next sentence plays.
@@ -10,9 +11,7 @@
 // clip ("Getting audio" or "Speech is slow") longer than CLIP_BUDGET.skipMs, plus slack.
 //   node voice/web/tests/ttsbudget.check.mjs
 // Needs Chrome and node 22. Silent: headless, --mute-audio, no microphone.
-import { freePort, startMock, launchChrome } from "./harness.mjs";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CLIP_BUDGET } from "../audio.js";
@@ -31,7 +30,7 @@ const check = (name, ok, extra = "") => {
 };
 
 const mock = await startMock(root, PORT);
-const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "tb-"))}`,
+const chrome = await launchChrome(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${checkTemp("tb")}`,
   "--autoplay-policy=no-user-gesture-required", "--mute-audio", "--window-size=390,844", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const cleanup = () => { mock.kill(); chrome.kill(); };
 process.on("exit", cleanup);

@@ -1,5 +1,5 @@
 """Compaction summaries: Claude Code's "This session is being continued..." record is not
-the owner's message. History returns it as one "compaction" item with the boundary's token
+Casey's message. History returns it as one "compaction" item with the boundary's token
 counts; the live follower emits a "compaction" event (never user_message, never spoken)."""
 
 import asyncio
@@ -10,7 +10,7 @@ from app.transcript import COMPACT_PREFIX, compact_boundary, is_compact_summary,
 from test_relay import _a, _u, collect, make_mgr, tool_turn, FakeTmux
 
 SUMMARY = COMPACT_PREFIX + ". The summary below covers the earlier portion of the conversation.\n\nSummary: ..."
-# Field names as recorded by Claude Code 2.1.319 (a made-up transcript in its shape).
+# Field names as recorded by Claude Code 2.1.319 (operator transcript, 2026-11-10).
 BOUNDARY = {"type": "system", "subtype": "compact_boundary", "content": "Conversation compacted",
             "compactMetadata": {"trigger": "auto", "preTokens": 168671, "postTokens": 20248},
             "timestamp": "2026-11-10T19:28:30.706Z"}

@@ -35,7 +35,7 @@ import { newHoldPointers, holdDown, holdMove, holdUp } from "../holdpointers.js"
   assert.deepEqual(holdMove(s, 1, 100, 500), { x: 100, y: 500 });
 }
 
-// 4. The user's drift while another finger is down is left out (no sudden swipe after).
+// 4. The owner's drift while another finger is down is left out (no sudden swipe after).
 {
   const s = newHoldPointers();
   holdDown(s, 1, 100, 500);
