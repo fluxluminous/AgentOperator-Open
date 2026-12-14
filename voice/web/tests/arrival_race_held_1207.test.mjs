@@ -1,14 +1,6 @@
 // arrival_race_held_1207.test.mjs: every reply since his latest message is fair game on arrival, a reply
 // that came while he was recording comes back "From earlier", and nothing before his latest message
 // autoplays (Casey, Dec 7, 2026, about 5:35 PM, correcting the first reading of his round report):
-// [the owner's words, omitted]
-//
-//
-//
-//
-//
-//
-// 
 //
 // The two logged cases (client.log, receipts.json, Dec 7):
 //  - TideOS 52039768: ext-76ee8c105d ([needs you]) ended 4:18:27 PM; the round arrived 4:18:29 PM with a

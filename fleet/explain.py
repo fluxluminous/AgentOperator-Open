@@ -1,6 +1,4 @@
 """explain: a permission prompt in plain words, by a fresh short-lived helper (the owner, 2026-12-04:
-[the owner's words, omitted]
-).
 
 Pure (stdlib only, no I/O): the voice bridge loads it by path (as paneprompt.py) to pick the
 transcript context, and `fleet.py explain` uses it to build the helper's prompt and argv and
@@ -21,8 +19,7 @@ import json
 import re
 
 # The whole explanation. 120 since Dec 9, 2026 (was 60): it is now the card's default text, in view,
-# and the command itself is under Details (the owner, about 11:00 AM: [the owner's words, omitted]
-# ).
+# and the command itself is under Details (the owner, about 11:00 AM)
 MAX_WORDS = 120
 FIELD_CHARS = 640       # one field, before the word cap (was 320)
 ASKED_CHARS = 500       # his last request, as given to the helper
@@ -36,8 +33,7 @@ SCHEMA = {"type": "object",
 # Prompts the helper explains: a permission dialog whose kind paneprompt.describe knows.
 KINDS = ("command", "edit", "create", "write", "read", "fetch", "search", "tool")
 # The kind of a pending tool call, for a permission dialog whose header a long command pushed off
-# the top of the pane (paneprompt describe kind ""; the owner, 2026-12-10, AntiChat's heredoc: [the owner's words, omitted]
-# ).
+# the top of the pane (paneprompt describe kind ""; the owner, 2026-12-10, AntiChat's heredoc)
 TOOL_KINDS = {"Bash": "command", "Edit": "edit", "MultiEdit": "edit", "NotebookEdit": "edit",
               "Write": "write", "Read": "read", "WebFetch": "fetch", "WebSearch": "search"}
 COMMAND_CHARS = 3000    # of a command or the pane's lines, as given to the helper
@@ -246,7 +242,7 @@ def sentences(t: str) -> list:
 
 def whole_sentences(t: str, max_words: int = 0, max_chars: int = 0) -> str:
     """The longest run of whole sentences from the start of t within the limits (0 = none),
-    never a cut inside a sentence (the owner's explainer, 2026-12-06). [the owner's words, omitted] when even the first
+    never a cut inside a sentence (the owner's explainer, 2026-12-06). when even the first
     sentence does not fit."""
     kept, words = [], 0
     for sent in sentences(t):

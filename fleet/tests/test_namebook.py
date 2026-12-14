@@ -1,6 +1,5 @@
 """The names list (Dec 8, 2026): unique names spelled right, for dictation. The owner on Dec 8:
-[the owner's words, omitted]
-. Fictional names and agents only; every clock
+Fictional names and agents only; every clock
 pinned."""
 import json
 from datetime import datetime

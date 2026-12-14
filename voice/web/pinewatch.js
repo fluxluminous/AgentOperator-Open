@@ -1,5 +1,4 @@
-// pinewatch.js: what a PineTime watch shows (2026-11-16). The owner: [the owner's words, omitted]
-// 
+// pinewatch.js: what a PineTime watch shows (2026-11-16).
 //
 // The watch runs our InfiniTime fork (protocol v1, ButtonLinkPure.swift WatchStatus): its side
 // button and a touch hold on its Agent face are a talk button like the Pryme ring, and it shows

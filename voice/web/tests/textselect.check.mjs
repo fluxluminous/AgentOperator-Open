@@ -144,7 +144,7 @@ check("drag inside a link opens nothing", (await pages()) === n0 && (await ev(`l
 await click(5, 5);
 
 // 5. A plain click still marks the reply read, and never plays it: V-038 (Casey 2026-12-06,
-// [the owner's words, omitted], reversing the Nov 11 tap
+// reversing the Nov 11 tap
 // toggle). Playing and pausing is the bubble's own play button (V-096, bubblepause.check).
 b = await box("#tsidle");
 await click(b.l + 60, b.y);

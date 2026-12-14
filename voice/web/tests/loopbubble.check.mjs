@@ -1,6 +1,5 @@
 // Headless check: a loop's question is shown as it is said (loopbubble.js; Casey, Dec 6 about 3:49
-// PM, CoinBot L-69: [the owner's words, omitted]
-// ). At 393 px:
+// At 393 px:
 //  1. Lightning round moves him to DeskBot for loop L-3: its question is said, and at once DeskBot's
 //     transcript shows it as its own bubble at the bottom, on the agent's side, in the quiet look,
 //     the header "L-3 · <title> · due ... · <age>", a play button, selectable, lit while said,

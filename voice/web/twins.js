@@ -1,7 +1,7 @@
 // twins.js: one reply is spoken and shown once, even when the bridge sends it twice (Dec 9, 2026).
 //
 // The owner, Dec 9, 6:26 AM, in PromoBot during a Lightning round (feedback fb-20261209-062648-b703):
-// [the owner's words, omitted]. A minute later (fb-20261209-062754-0093) a
+// A minute later (fb-20261209-062754-0093) a
 // screenshot: his own message twice (his bubble and a "You · terminal" copy) and the reply twice
 // ("PromoBot" and "reply · terminal"). The cause was the bridge's: after a clear, two relays
 // followed one transcript, so each record became two turns 0.02 to 0.11 s apart (relay.py

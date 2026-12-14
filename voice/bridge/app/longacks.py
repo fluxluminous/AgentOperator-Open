@@ -1,7 +1,7 @@
 """longacks: a day's [ack] replies the trial sent on as news (read only; Dec 10, 2026).
 
-The trial (quietmode.long_ack, setting longAckIsNews; the owner: [the owner's words, omitted]
-): each
+The trial (quietmode.long_ack, setting longAckIsNews; the owner)
+each
 upgrade is logged by the relay as `reply-kind-upgraded {json}` in the bridge's log. This lists one
 day's, oldest first, with the first sentence, so he and the builder can judge which were worth
 hearing.

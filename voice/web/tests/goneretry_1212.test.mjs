@@ -1,5 +1,4 @@
 // Run: node web/tests/goneretry_1212.test.mjs
-// Casey, Dec 12, about 5:24 PM: [the owner's words, omitted]
 // A send whose session was not there is tried again by the bridge
 // (sessions.py _retry_gone), same id: the phone shows "Trying again" (code retrying, again), then
 // delivered when it lands; failed only once the bridge gives up. It never holds the round as "sending".

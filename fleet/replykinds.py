@@ -1,16 +1,14 @@
 """replykinds: the fleet standard for marking what each reply is to the owner (2026-12-05).
 
 Why this exists: the voice app's Lightning round takes the owner from one agent that needs him to
-the next. On Dec 5 it also brought him to plain replies, and he said: [the owner's words, omitted]
-
-and [the owner's words, omitted]
+the next.
+and
 He approved ("Sounds great.")
 the agent declaring the kind of each reply with a marker alone on its first line, the same scheme
 as [quiet] (voice/web/background.js MARKS, voice/web/replykind.js, voice/bridge/app/quietmode.py).
 
 Copy blocks (2026-12-09): text he should hear and copy goes in a fenced block tagged `copy`, which
 the voice app shows with one Copy button and reads aloud; plain code blocks stay silent. His words:
-[the owner's words, omitted]
 (voice/web/copyblock.js,
 voice/bridge/app/copyblock.py).
 

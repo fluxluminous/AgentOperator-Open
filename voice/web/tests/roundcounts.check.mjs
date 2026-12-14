@@ -1,8 +1,6 @@
 // Headless check: Lightning round's numbers (H-041, roundcounts.js; Casey, Dec 7, 2026, about 5:15 PM:
-// [the owner's words, omitted]
-//
-// ; the yellow badge "it has
-// today"; about 6:00 PM: [the owner's words, omitted]), at 390 px:
+// the yellow badge "it has
+// today";), at 390 px:
 //  1. the bolt's yellow badge shows every stop (7 loops), on and off; the line under the name is the
 //     Mac in and out of the round (no "here", no "agents"); the name and the buttons never move; then a
 //     [needs you] reply (FitBot) and a permission prompt (DesignBot, no loops) make it 9
@@ -201,7 +199,7 @@ check("3: a loop arrives: Sketch2CNC's row shows 1, the bolt 9, the rows add up"
 await ev(`(__fv.loops().hide(${JSON.stringify(items[6].ref)}, ${JSON.stringify(items[6].sig)}), true)`);
 check("3: dismissed: FitBot's row shows 1 (its reply), the bolt 8, the rows add up", await waitFor(`${rowsWant({ "05": "1" })} && document.getElementById("rapidCount").textContent === "8" && ${sumsUp}`, 4000), JSON.stringify([await rows(), await bolt()]));
 
-// 3b. Sorted by open loops (V-147; Casey, Dec 7: [the owner's words, omitted]):
+// 3b. Sorted by open loops (V-147; Casey, Dec 7):
 // the rows' own numbers, most first after the pins; none and ties keep the Needs attention order; a
 // changed number re-sorts the list.
 const setSort = (v) => ev(`(() => { const s = document.getElementById("rosterSort"); s.value = ${JSON.stringify(v)}; s.dispatchEvent(new Event("change")); return s.value; })()`);

@@ -1,6 +1,5 @@
 """Quick to-dos in Lightning round, the to-do purge, the return rule (L-252, Dec 12, 2026).
 
-The owner's words, relayed by his to-do agent: [the owner's words, omitted]
 Agreed design: a loop
 with Kind: to-do AND Shape: quick counts in the normal round like any loop on him, at most about five of
 one agent per pass; the round for one agent brings ALL its to-dos (the purge); after he answered a

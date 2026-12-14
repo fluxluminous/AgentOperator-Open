@@ -1,5 +1,5 @@
-// Dec 8, 2026, 1:59 AM (AntiChat L-21; Casey: [the owner's words, omitted]
-// ): he settled L-21 in plain chat at
+// Dec 8, 2026, 1:59 AM (AntiChat L-21; Casey)
+// he settled L-21 in plain chat at
 // 1:58:36, the agent rewrote it at 1:59:18, and the round's follow-on read him the old question at
 // 1:59:48 from a read made before. Now a loop of an agent he has just talked to outside a loop stop
 // is held (talk_held: the bridge's talk_sids, or this page's own mark after the send) until a read

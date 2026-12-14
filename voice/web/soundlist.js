@@ -41,7 +41,6 @@ export function mountSoundList(el, { play, doc = document } = {}) {
 }
 
 // ---------- Lightning round on or off (the owner, Dec 10, 2026, about 1:00 PM) ----------
-// [the owner's words, omitted]
 // Each option with a
 // Play button (one tap to hear it here, at the volume above) and a Use button (sets the synced
 // roundToggleSound, as an agent's set_app_setting does). A last row plays the round-cleared sound

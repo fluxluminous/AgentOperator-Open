@@ -1,8 +1,5 @@
 """The errands context and the errands run, bridge side (L-254, Dec 12, 2026).
 
-Casey, Dec 10: [the owner's words, omitted]
-[the owner's words, omitted]
-[the owner's words, omitted]
 
 - errands fits ONLY while a run is on: never by default, never when the location is unknown.
 - A run: POST /api/errands {on} (his voice command, an agent's errands_start/errands_end), ended by his

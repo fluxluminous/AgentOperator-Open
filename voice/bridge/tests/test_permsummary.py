@@ -131,7 +131,7 @@ def test_a_whole_dialog_keeps_its_own_words(rig):  # noqa: F811
     assert s["said"] == v["about"]["target"] and s["source"] == "pane" and s["hint"] == "" and s["warning"] == ""
 
 
-# ---- 2026-12-07, 9:28 PM: an agent's card said only [the owner's words, omitted] The command was
+# ---- 2026-12-07, 9:28 PM: an agent's card said only The command was
 # a background sub-agent's; its tool call is only in <session>/subagents/agent-<id>.jsonl.
 
 from pathlib import Path  # noqa: E402

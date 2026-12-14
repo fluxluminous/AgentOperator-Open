@@ -1,9 +1,6 @@
 """Errands runs, the fleet side (L-254, Dec 12, 2026): the tools an agent calls when he tells it he is
 heading out, and the note the to-do agent gets when a run starts or ends.
 
-The owner, Dec 10, 2026: [the owner's words, omitted]
-And: [the owner's words, omitted]
-[the owner's words, omitted]
 
 The run lives on the voice bridge (voice/bridge/app/errands.py, GET/POST /api/errands). While it is on,
 loops tagged `Context: errands` fit where he is (bridge herenow.py) and reach his round. The bridge itself

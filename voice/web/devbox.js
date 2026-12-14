@@ -1,5 +1,5 @@
-// devbox.js: Settings' one "Developer" box (the owner, 2026-11-19: [the owner's words, omitted]
-// ). Tuning, internal and test settings and tools live in one closed section at the
+// devbox.js: Settings' one "Developer" box (the owner, 2026-11-19)
+// Tuning, internal and test settings and tools live in one closed section at the
 // bottom of Settings. Nothing is deleted: every control keeps its id, its key and its behavior;
 // only where it sits changes. Sections other modules add to the card later (the Bluetooth lab,
 // Flic keys, Lock screen talk, ...) are moved into the box as they appear, and the box stays the

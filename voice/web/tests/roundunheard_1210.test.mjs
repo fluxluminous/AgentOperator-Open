@@ -1,8 +1,5 @@
 // A live Lightning round stop plays every unheard reply of the agent since his latest message there,
-// oldest first, then the agent's opening (V-164). Casey, Dec 10, 2026, about 12:05 PM: [the owner's words, omitted]
-//
-//
-// 
+// oldest first, then the agent's opening (V-164).
 // Logged (client.log arrival-live-opening "left", receipts): 10:46:51 AM the agent left "Done. The
 // calendar is signed in again ..." (10:41 AM); 11:07:40 AM it left "The weekly report is filed at ten
 // fifty five ..."; 12:03:00 PM it left "Your garden watering plan is saved in the calendar at twelve oh one

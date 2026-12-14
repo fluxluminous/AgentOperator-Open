@@ -508,7 +508,7 @@ def _deliver_inbox(session_id: str, answer: bool = False, expected: int = 0):
                 pass
             msgs.append((last_ts, len(msgs), m))
     msgs.sort(key=lambda x: (x[0], x[1]))  # time order; file order breaks ties
-    lines, relayed, quoted = [], [], []
+    lines, relayed, quoted, chatted = [], [], [], []
     relay = _operator_relay()
     notes = [m for _, _, m in msgs if _is_note(m)]
     if notes:  # held notes, folded into this real turn in one batch
@@ -535,6 +535,9 @@ def _deliver_inbox(session_id: str, answer: bool = False, expected: int = 0):
         except Exception:  # a broken registry must never cost a session its messages
             from_operator = False
         entry = f"- {'note (for your information, no reply needed) ' if _is_note(m) else ''}from {_sender_text(who)}: {body}"
+        if who.get("trust") == CHAT_TRUST:  # his chat: its own block and footer, never a quote check
+            chatted.append(entry)
+            continue
         if m.get("alias"):  # it waited under a name no turn read (_inbox_aliases)
             try:
                 sent = time.strftime("%b %d, %I:%M %p", time.localtime(float(m.get("ts") or 0)))
@@ -559,6 +562,9 @@ def _deliver_inbox(session_id: str, answer: bool = False, expected: int = 0):
     if relayed:  # only with operator_relay on (policy.json); its own block, its own footer
         blocks.append("[fleet inbox] Message(s) from the operator session, delivered with this turn:\n"
                       + "\n".join(relayed) + "\n(" + _operator_relay_footer() + ")")
+    if chatted:  # from his claude.ai chat through the chat mailbox (fleet/chatmail.py)
+        blocks.append(f"[fleet inbox] Message(s) from {_owner_or_default()}'s Claude chat, delivered "
+                      "with this turn:\n" + "\n".join(chatted) + "\n(" + _chat_footer() + ")")
     if quoted:  # messages that quoted the owner; the fleet's check sits under each one
         blocks.append("[fleet inbox] Message(s) quoting the owner, delivered with this turn:\n"
                       + "\n".join(quoted) + "\n(" + OWNER_QUOTE_FOOTER + ")")
@@ -1155,8 +1161,8 @@ def _ask_phrases():
         rx = _ASK_PHRASES_BY_OWNER[o] = re.compile(
             _ASK_PHRASES_SRC.replace("{owner}", re.escape(o) + "|" if o else ""), re.I)
     return rx
-# A phrase said in the negative asks nothing: "nothing is waiting on you", [the owner's words, omitted]
-# , "no longer blocked on you". PromoBot, Dec 12, 2026: "The handoff stays in place
+# A phrase said in the negative asks nothing: "nothing is waiting on you",
+# "no longer blocked on you". PromoBot, Dec 12, 2026: "The handoff stays in place
 # for when a clear is next needed, and nothing is waiting on you." was listed as waiting on him
 # for 33 minutes. The negation sits in the same clause, up to three words before the phrase.
 _ASK_NEGATED = re.compile(
@@ -1310,7 +1316,7 @@ def _stop_wait(event: dict) -> dict:
 
 
 # The turn-end gate (A22, 2026-12-06; plan .agent/handoff/enforced-loops-plan-2026-12-02.md,
-# "This week" 3b). The owner, Dec 5, 5:35 PM: [the owner's words, omitted]. A reply that
+# "This week" 3b). A reply that
 # asks the owner something, in a turn he did NOT start (a fleet message, a background task),
 # reaches nobody unless it is registered: so the Stop hook refuses to end that turn once, unless
 # the turn called ask_owner, blocked_on_owner or request_clear, or wrote its OPEN_LOOPS.md.
@@ -1449,8 +1455,8 @@ def _marker_gate(event: dict, record: dict) -> dict:
 
 
 # A BLOCKED verdict is judged once per turn end and was never judged again while the session
-# sat idle, so it stood for hours after its subject moved on (the owner, Dec 6, 1:12 AM: [the owner's words, omitted]
-# ; OPERATOR's verdict was about TideOS's
+# sat idle, so it stood for hours after its subject moved on (the owner, Dec 6, 1:12 AM)
+# OPERATOR's verdict was about TideOS's
 # terminal and stood 63 minutes). Two fixes at the source:
 # - a BLOCKED verdict on a session idle longer than VERDICT_MAX_AGE_S expires ("expired" in
 #   attn-cache.json, which the bridge and the dump read as plain idle). A real question to
@@ -1905,7 +1911,7 @@ def _message_wake(sid: str, sender, wake=None, driven: str = "") -> dict:
     wake None means the default: a message from a session (verified here, or carried from
     another Mac's fleet) wakes; a bare label (cron, a terminal) does not. A session never
     wakes itself. driven: who started the sender's turn (see _auto_wake)."""
-    is_session = isinstance(sender, dict) and sender.get("trust") in ("verified", "remote")
+    is_session = isinstance(sender, dict) and sender.get("trust") in ("verified", "remote", CHAT_TRUST)
     if wake is False:
         return {"status": "not_requested", "why": "the sender asked for no wake"}
     if wake is None and not is_session:
@@ -1977,6 +1983,8 @@ def cmd_msg(argv: list) -> None:
     driven = (_turn_origin(sender.get("session_id")) if sender.get("trust") == "verified"
               else claimed_drive if sender.get("trust") == "remote"
               and claimed_drive in ("human", "reply", "fleet") else "unknown")
+    if sender.get("trust") == CHAT_TRUST:  # his chat: never graded as his words (_chat_deliver)
+        driven, note, quote, carried_check = CHAT_DRIVEN, "", "", ""
     if claimed_drive == ROUND_DRIVEN and not carried and len(argv) > 2 and argv[2] == LOOPS_SENDER:
         # The Lightning round's prepare message, sent by the voice bridge's round-prepare over the
         # fleet's own ssh (_loops_tell): not an agent's send, so the loop guard's chain does not hold it.
@@ -2263,8 +2271,8 @@ def _save_policy(grants: list) -> None:
     tmp.replace(POLICY)
 
 
-# Messaging between sessions on the owner's Macs (2026-11-11, his rule: [the owner's words, omitted]
-# ). "open" (default): ANY
+# Messaging between sessions on the owner's Macs (2026-11-11, his rule)
+# "open" (default): ANY
 # sender may message or wake any session on this Mac or on a host in hosts.json: personas,
 # scratch sessions, sessions fleet did not launch. No grant, no dialog, ever. A target that
 # is not a session here gets "no such session" with the closest names. The per-pair cap
@@ -2438,7 +2446,7 @@ def _inbox_has_human(sid: str, now: float = None) -> bool:
     return any(m.get("driven") == "human" and _fresh(m, now) for m in _inbox_rows(sid))
 
 
-# THE ANSWER HOP (2026-11-26). The owner: [the owner's words, omitted]
+# THE ANSWER HOP (2026-11-26).
 # A reply is spoken only in a turn he started, unless it carries [attention];
 # the one exception is the answer he is waiting for: he asks A, A messages B in his turn, B
 # answers A, and A's next (fleet) turn relays it. That turn takes the hop when:
@@ -2922,12 +2930,15 @@ def _arriving_sender(label: str, carried: str = "") -> dict:
                 out["title"] = _label(c["title"])
             if c.get("claimed"):
                 out["claimed"] = _label(c["claimed"])
+        elif c.get("trust") == CHAT_TRUST and _chat_from_operator(machine):
+            out = {"trust": CHAT_TRUST, "account": _chat_account(c), "machine": machine,
+                   "from_host": machine}
     return out
 
 
 def _carry(s: dict) -> str:
     """What this Mac's fleet tells another Mac about a sender (the --from-json value)."""
-    keep = {k: s[k] for k in ("trust", "session_id", "name", "title", "machine", "claimed")
+    keep = {k: s[k] for k in ("trust", "session_id", "name", "title", "machine", "claimed", "account")
             if s.get(k)}
     if _sender_is_operator(s, "local"):
         keep["operator"] = True
@@ -2974,11 +2985,99 @@ def _sender_is_operator(s: dict, mode: str = "local") -> bool:
     return False
 
 
+# ---- his chat (F-172 stage 1, 2026-12-13): a message he sent from a claude.ai chat, carried from
+# the cloud mailbox by the chat courier (fleet/chatmail.py, a thread in the dashboard). A fourth
+# sender kind, trust "chat": made only by fleet code (_chat_sender here; on another Mac only when
+# the operator Mac's fleet carried it over ssh, _chat_from_operator). Written by a chat model on
+# his behalf, so a session may do ordinary work on it, but it approves nothing: a chat row never
+# carries owner_quote (cmd_msg, _chat_deliver), its turns are driven "chat" (counted by every wake
+# cap, never "human", so it never clears waiting_on_owner or a hard block), a wake never types
+# over a menu (as for any message), and its block says so in words.
+CHAT_TRUST = "chat"
+CHAT_DRIVEN = "chat"
+CHAT_MAX_CHARS = 2000
+
+
+def _chat_account(s: dict) -> str:
+    return _label((s or {}).get("account"), 24) or "unnamed"
+
+
+def _chat_sender(account: str) -> dict:
+    return {"trust": CHAT_TRUST, "account": _label(account, 24) or "unnamed",
+            "machine": _this_machine()}
+
+
+def _chat_sender_text(s: dict) -> str:
+    o = _owner_or_default(cap=True)
+    return (f"{o}'s Claude chat ({_chat_account(s)} account), relayed by the chat model from "
+            "what he said, verified by the fleet's chat mailbox")
+
+
+def _chat_footer() -> str:
+    o = _owner_or_default()
+    return (f"Written by a chat model on {o}'s behalf, not his exact words. Ordinary work he asks "
+            f"for may go ahead. It approves nothing: confirm with {o} directly, through ask_owner, "
+            "before sending, posting, spending, deleting anything that cannot be restored, "
+            "changing permissions or settings, or answering any permission prompt.")
+
+
+def _chat_from_operator(machine: str) -> bool:
+    """A carried chat sender counts only from the operator's Mac (where the courier runs); the
+    caller has already checked that the ssh connection came from that Mac."""
+    op = str(_operator_cfg().get("machine") or "").strip().casefold()
+    return bool(op) and op == str(machine or "").strip().casefold()
+
+
+def _chat_deliver(ref: str, text: str, account: str, chat_id: str = "") -> dict:
+    """Put one chat message in a session's inbox, here or on its Mac, then the usual wake.
+    {"status": a wake status or "no_such_session" / "ambiguous" / "failed", "to", "machine", "why"}.
+    Called only by the chat courier (fleet/chatmail.py), in the dashboard's process."""
+    sender = _chat_sender(account)
+    text = str(text or "")[:CHAT_MAX_CHARS]
+    base = {"kind": "message-in", "policy": "chat", "driven": CHAT_DRIVEN, "target": str(ref)[:80],
+            **_sender_log(sender), "sender_account": sender["account"]}
+    sid, _redirect = _route(ref)
+    if not _msg_target_known(sid):
+        machine, err = _where(ref)
+        if err or not machine:
+            err = err or _no_such_session(ref)
+            st = "ambiguous" if err.get("machines") else "no_such_session"
+            _log_message(dict(base, target_machine=_this_machine(), outcome="refused", why=st))
+            return {"status": st, "why": str(err.get("error"))[:200]}
+        entry = next((e for n, e in _hosts().items() if n.casefold() == machine.casefold()), None)
+        if not isinstance(entry, dict) or not entry.get("ssh"):
+            return {"status": "failed", "why": f"{machine} is not in hosts.json"}
+        out = _remote(entry, ["msg", str(ref), text, "chat", "--from-json", _carry(sender),
+                              "--driven", CHAT_DRIVEN], timeout=90)
+        out = out if isinstance(out, dict) else {"error": str(out)[:200]}
+        ok = not out.get("error")
+        _log_message(dict(base, target_machine=machine, outcome="sent" if ok else "failed",
+                          **({"wake": (out.get("wake") or {}).get("status")} if ok else {})))
+        if not ok:
+            st = "no_such_session" if "no such session" in str(out.get("error")) else (
+                "mac_offline" if out.get("offline") else "failed")
+            return {"status": st, "machine": machine, "why": str(out.get("error"))[:200]}
+        return {"status": (out.get("wake") or {}).get("status") or "queued_busy",
+                "to": str(out.get("to") or ref), "machine": machine}
+    row = dict(_inbox_row(sender, text), driven=CHAT_DRIVEN)
+    if chat_id:
+        row["chat_id"] = str(chat_id)[:64]
+    INBOX_DIR.mkdir(parents=True, exist_ok=True)
+    with (INBOX_DIR / f"{sid}.jsonl").open("a") as f:
+        f.write(json.dumps(row) + "\n")
+    w = _message_wake(sid, sender, None, CHAT_DRIVEN)
+    _log_message(dict(base, target_sid=sid, target_machine=_this_machine(), outcome="delivered",
+                      wake=w.get("status")))
+    return {"status": w.get("status") or "queued_busy", "to": sid, "machine": _this_machine(),
+            "why": str(w.get("why") or "")[:200]}
+
+
 def _sender_of(m: dict) -> dict:
     """The sender record of an inbox line. A line with only "from" (older code, or a
     hand-written one) is an unverified label."""
     s = m.get("sender")
-    if isinstance(s, dict) and s.get("trust") in ("verified", "remote", "service", "unverified"):
+    if isinstance(s, dict) and s.get("trust") in ("verified", "remote", "service", "unverified",
+                                                  CHAT_TRUST):
         return s
     return {"trust": "unverified", "claimed": _label(m.get("from"))}
 
@@ -3000,6 +3099,8 @@ def _sender_text(s) -> str:
                 f"carried over ssh; not checked on this Mac{also})")
     if trust == "service":
         return f'fleet service "{_label(s.get("name"))}" (not an agent session)'
+    if trust == CHAT_TRUST:
+        return _chat_sender_text(s)
     where = ""
     if s.get("over_ssh"):
         where = ", arrived over ssh" + (f" from {_label(s['from_host'], 40)}" if s.get("from_host") else "")
@@ -3016,6 +3117,8 @@ def _sender_short(s) -> str:
         return _label(s.get("name")) or f"session {str(s.get('session_id') or '')[:8]}"
     if s.get("trust") == "service":
         return _label(s.get("name"))
+    if s.get("trust") == CHAT_TRUST:
+        return f"{_owner_or_default(cap=True)}'s chat ({_chat_account(s)})"
     return f"{_label(s.get('claimed')) or 'unknown'} (unverified)"
 
 
@@ -3037,14 +3140,15 @@ def _wake_tag(s) -> str:
         return str(s)
     if s.get("trust") in ("verified", "remote"):
         return _sender_text(s)
+    if s.get("trust") == CHAT_TRUST:  # "[fleet · from ...]" is a fleet turn, never his own (_prompt_origin)
+        return f"{_owner_or_default(cap=True)}'s Claude chat ({_chat_account(s)} account, relayed by a model)"
     label = _label(s.get("claimed")) or "unknown"
     return f'unverified "{label}"' if label.casefold() in _reserved_names() else label
 
 
 # ------------------------------------------------------------ owner quotes
-# A clear yes from the owner to ANY agent counts (the owner, 2026-12-02: [the owner's words, omitted]
-#
-# ). The agent passing it on quotes his exact words (message_session
+# A clear yes from the owner to ANY agent counts (the owner, 2026-12-02)
+# The agent passing it on quotes his exact words (message_session
 # owner_quote); the FLEET, not the sending agent, looks for them in a genuine owner turn of
 # the sending session's own transcript on this Mac, and frames the result for the receiver.
 # A genuine owner turn (_owner_turn_text) is a main-thread user entry that Claude Code marks
@@ -3788,8 +3892,8 @@ def _inbox_row(sender, text: str, priority: int = PRIORITY_DEFAULT) -> dict:
             "priority": priority}
 
 
-# ---- request or note (the owner, Dec 12, 2026: [the owner's words, omitted]
-# , and "when in doubt, wake"). Every wake rereads the recipient's whole context, so a
+# ---- request or note (the owner, Dec 12, 2026)
+# and "when in doubt, wake"). Every wake rereads the recipient's whole context, so a
 # message that carries no work for it now is a note: it goes in the inbox marked quiet
 # (QUIET_KEY: no wake, nudge or stale-inbox raise sees it) and is folded into the recipient's
 # next real turn (the owner, a request, the Lightning round's prepare, its own helper finishing),
@@ -4052,7 +4156,7 @@ def _persona_aliases(reg: dict = None) -> dict:
     """{_name_key(other name): persona name} for this Mac's personas: the expected name on its
     registry entry ("title", agentnames.py, set by the Mac's name map) and its nicknames in the
     voice app (session_names.json, keyed persona:<this Mac>:<persona>). The owner, Dec 9, 2026:
-    [the owner's words, omitted] The persona name stays the
+    The persona name stays the
     agent's identity (messages, asks, loops, OPEN_LOOPS.md); these only lead to it. A name two
     personas share, or one that is already some persona's own name, is left out."""
     reg = _personas() if reg is None else reg
@@ -5048,8 +5152,8 @@ def cmd_handoff_rule(argv: list) -> None:
 
 # ---------------------------------------------------------- clear start (fleet F-082)
 #
-# (2026-12-06, the owner: after a clear by any of our tools, [the owner's words, omitted]
-# ) Each tool marks its clear
+# (2026-12-06, the owner: after a clear by any of our tools,
+# Each tool marks its clear
 # just before typing /clear (_clear_mark: the self clear here, the voice app's Clear through
 # `fleet.py clear-start mark`), and takes the mark back when the clear did not happen
 # (_clear_unmark). The new session's SessionStart (source "clear") is the proof the clear
@@ -5384,8 +5488,8 @@ def cmd_clear_start(argv: list) -> None:
 
 # ---------------------------------------------------------- self clear
 #
-# (2026-11-28, the owner: [the owner's words, omitted]
-# ) A session calls request_clear as the last act of its
+# (2026-11-28, the owner)
+# A session calls request_clear as the last act of its
 # turn; the fleet on its own Mac types the native /clear into its own verified pane once it is
 # permitted (a standing allowance he granted, or one approval card in the app) and idle. The
 # decisions live in selfclear.py; the SessionStart handoff kick then starts the fresh session.
@@ -5507,8 +5611,8 @@ def _names_the_owner(text: str) -> bool:
 
 
 def _self_clear_tell_owner(req: dict, line: str) -> dict:
-    """One plain line for the owner about a clear (2026-12-09: [the owner's words, omitted]
-    ). Through the operator, who says it once as [news]; for the
+    """One plain line for the owner about a clear (2026-12-09)
+    Through the operator, who says it once as [news]; for the
     operator's own clear a phone pop-up instead (a note would wake the very session waiting to
     be cleared). Logged as owner_told."""
     if not line:
@@ -5756,8 +5860,8 @@ def _self_clear_once_take(name: str, once: dict, rid: str) -> None:
     _self_clear_log({"event": "preapproval_used", "id": rid, "name": name, "by": once.get("by")})
 
 
-# His own words ordering a clear need no card (the owner, 2026-12-08: [the owner's words, omitted]
-# ). request_clear(owner_quote)
+# His own words ordering a clear need no card (the owner, 2026-12-08)
+# request_clear(owner_quote)
 # is checked by the fleet, never believed: (a) in a genuine owner turn of the caller's own
 # session (_owner_quote_check), or (b) in a relay record the fleet itself wrote when another
 # session passed his words on with message_session(owner_quote) (OWNER_RELAYS), re-checked
@@ -6172,8 +6276,7 @@ def _self_clear_try(name: str, now: float = None) -> dict:
             cap = sc.wait_cap(jobs_seen, _bgwork_mod().settings(_fleet_config())[0])
             approved_at = float(req.get("approved") or now)
             waited = now - approved_at
-            # What it waits for, in plain words, each ticked off as it ends (the owner, Dec 9: [the owner's words, omitted]
-            # ).
+            # What it waits for, in plain words, each ticked off as it ends (the owner, Dec 9)
             items = sc.hold_items((req.get("hold") or {}).get("items") or [], f, name)
             if waited > cap:
                 if jobs_seen:
@@ -6522,7 +6625,7 @@ def _loops_mod():
     return loops
 
 
-# His kinds of work (the owner, Dec 8, about 10 AM: [the owner's words, omitted] to a list he edits in Settings,
+# His kinds of work (the owner, Dec 8, about 10 AM to a list he edits in Settings,
 # agents tagging from his current list): the voice bridge keeps it (GET /api/workkinds); this Mac
 # keeps the last copy so its loop reader knows a Context line that names one.
 WORK_KINDS_FILE = "work_kinds.json"
@@ -6996,8 +7099,8 @@ def cmd_publish(argv: list) -> None:
 
 # ---------------------------------------------------------- the spoken log
 #
-# (the owner, 2026-12-10: [the owner's words, omitted]
-# ) Every line the voice app said, with its words, on the bridge Mac (spokenlog.py). Local
+# (the owner, 2026-12-10)
+# Every line the voice app said, with its words, on the bridge Mac (spokenlog.py). Local
 # only: never read over ssh, never sent anywhere.
 
 def _spoken(n: int = 20, session: str = "", kind: str = "", stage: str = "", since: str = "",
@@ -8075,7 +8178,7 @@ def cmd_closed_by_agents(argv: list) -> None:
 
 # ---- GTD pass 3 (Dec 8, 2026): the agents' weekly review, Chase after, importance corrections.
 # Spec items 1, 4, 6 and 8 (~/code/TempBot/.agent/handoff/gtd-spec-for-operatorlab.md, every
-# decision the owner's; approved Dec 8, about 12:10 AM: [the owner's words, omitted]).
+# decision the owner's;).
 # The schedule lives in the dashboard's 60 s heartbeat on every Mac (launchd keeps it running); it
 # never starts `claude`, never reads the Keychain and wakes only sessions that already run, through
 # the fleet's inbox and safe automatic wake (a busy session is woken when its turn ends). The pure
@@ -8375,7 +8478,7 @@ def _weekly_pending_line(now: float) -> str:
 
 # ---- Weekly review parts (Dec 8, 2026): any agent asks for a part of the owner's weekly review; he
 # accepts or denies it through the ask ledger; in the review each accepted part takes its turn with
-# the existing live handoff. The owner, Dec 8, about 1 PM: [the owner's words, omitted]
+# the existing live handoff.
 # The pure rules and
 # every text are in reviewparts.py. One ledger on the operator's Mac, reached from other Macs the way
 # the gates are (_gate_call: ssh there, the caller carried). No timer of its own.
@@ -9273,8 +9376,7 @@ def cmd_importance(argv: list) -> None:
     sys.exit(cmd_importance.__doc__)
 
 
-# ---- loop freshness enforced in code (F-051, the owner, Dec 6, 10:30 PM: [the owner's words, omitted]
-# )
+# ---- loop freshness enforced in code (F-051, the owner, Dec 6, 10:30 PM)
 # loopfeed.classify holds a loop that waits on him out of his round when it is parked without a
 # date, covered by a newer loop of the same agent, or stale (nothing dated within fresh_days). The
 # pass below, run by the voice bridge's own loop-feed read (at most once a minute, only while a page
@@ -9664,8 +9766,8 @@ def cmd_loop_feed(argv: list) -> None:
     print(_loopfeed_mod().report_text(res, res.get("owner") or "the owner"))
 
 
-# ---- The loops audit (Dec 10, 2026; loopfeed.audit has the why). The owner: [the owner's words, omitted]
-# . Read only: `fleet.py loops audit
+# ---- The loops audit (Dec 10, 2026; loopfeed.audit has the why).
+# Read only: `fleet.py loops audit
 # [--json]`; the gate pass logs its counts once a day (loop-audit in loop-gate.jsonl).
 LOOP_LATER = FLEET_DIR / "loop-later.json"  # the voice bridge's Later store (loopfeed.py LaterStore)
 
@@ -9738,8 +9840,7 @@ def cmd_loops_audit(argv: list) -> None:
     print(text)
 
 
-# ---- The round's refresh (H-039, the owner, Dec 7, 2026, about 4:10 PM: [the owner's words, omitted]
-#
+# ---- The round's refresh (H-039, the owner, Dec 7, 2026, about 4:10 PM)
 # About 4:30 PM: "When you enter Lightning Round, it asks all agents to
 # refresh their questions. That way they are very fresh."). The voice bridge runs
 # `loop-refresh --targets JSON` when he turns Lightning round on (the page names its loop stops,
@@ -9905,8 +10006,8 @@ def cmd_loop_refresh(argv: list) -> None:
                                    contexts=contexts)))
 
 
-# ---- The live Lightning round (L-240, the owner, Dec 9, 2026: [the owner's words, omitted]
-# ; "Yes, please." to retiring the canned lines). The
+# ---- The live Lightning round (L-240, the owner, Dec 9, 2026)
+# "Yes, please." to retiring the canned lines). The
 # voice bridge (voice/bridge/app/liveround.py) runs `round-prepare --targets JSON --round ID` when
 # he turns the round on: every agent with loops the round would offer gets the prepare message
 # (fleet/liveround.py PREPARE) through the same path the round's refresh used (_loops_tell: its
@@ -9990,8 +10091,8 @@ def round_wake_refused(r) -> dict:
 
 def _round_still(sender) -> list | None:
     """The calling agent's own loops that still count on the owner's Lightning round number, read
-    from its OPEN_LOOPS.md now (the owner, Dec 10, 2026: [the owner's words, omitted]
-    ): open, waiting on the owner, not deferred to a later
+    from its OPEN_LOOPS.md now (the owner, Dec 10, 2026)
+    open, waiting on the owner, not deferred to a later
     time, not held by a closed fleet gate, not someday, not blocked by someone else, not one of his
     to-dos or messages. [{id, context?, context_raw?}] (the voice bridge decides the context fit and
     refuses round_ready(nothing=true) while one the round named is left: liveround.py ready); None
@@ -10122,9 +10223,8 @@ def cmd_loop_times(argv: list) -> None:
     print(_looptimes_mod().report_text(res))
 
 
-# ---- time estimates (the owner, Dec 10, 2026: [the owner's words, omitted]
-#
-# ). The voice bridge reads every finished reply
+# ---- time estimates (the owner, Dec 10, 2026)
+# The voice bridge reads every finished reply
 # with fleet/estimates.py (plain code, no model) and writes estimates.jsonl in the fleet folder of
 # its own Mac (the operator's Mac). Here: the check on the fleet clock (estimates-check, every 5
 # minutes on that Mac: asks agents about estimates past their time, at most one message per agent
@@ -10596,8 +10696,8 @@ def _loop_answer_note(agent: str, loop_id: str, said: str, machine: str = "", at
                       carried: str = "") -> dict:
     """His answer to a loop in Lightning round, written into that loop as a dated note on the
     Mac that holds its file, so it survives the agent's clear and the agent sees it with its
-    loops (Dec 7, the owner: [the owner's words, omitted]
-    ). Only the voice bridge's own command line writes it: refused from an agent's
+    loops (Dec 7, the owner)
+    Only the voice bridge's own command line writes it: refused from an agent's
     session, and over ssh from anything but a registered Mac."""
     me = _this_machine()
     if machine and machine.casefold() != me.casefold():
@@ -10636,7 +10736,7 @@ def cmd_loop_answer(argv: list) -> None:
 
 
 # ---- His answer reaches the agents that track the loop (Dec 12, 2026). Working with other agents
-# (the owner, Dec 10: [the owner's words, omitted]): when he answers a loop that carries
+# (the owner, Dec 10): when he answers a loop that carries
 # `List item:` or that another agent's loop `Tracks:`, the fleet itself sends each tracking agent one short
 # fleet message with his exact words. Called by the voice bridge (round answer, loop stop answer) and by
 # owner_answered, in the background (`fleet.py loop-tracked`). Delivery: the agent's inbox plus the safe
@@ -10788,8 +10888,6 @@ def cmd_loop_defer(argv: list) -> None:
 
 
 # ---- The fleet clock's deferrals, scheduled conversations and gates (Dec 8, 2026). The owner, Dec 8:
-# [the owner's words, omitted]
-#
 # One reader of "when" (whenparse.py), the deferral wakes and scheduled conversations
 # (clockwork.py), gates (gates.py), all fired by the fleet clock (clock.py, GTD pass 3) from the
 # dashboard heartbeat. Nothing here starts claude, reads the Keychain or can raise a dialog. Tests
@@ -11739,7 +11837,7 @@ def _gate_call(who: dict, sub: str, args: list, local):
 
 
 # ---- Owner events (Dec 12, 2026; the rules in ownerevents.py, the store and actions in ownereventsrun.py).
-# The owner, Dec 12, about 6:15 PM: [the owner's words, omitted] An agent reports what
+# An agent reports what
 # happened (report_owner_event); code finds the loops it touches on every Mac, holds them for a recheck,
 # notes them and tells their agents once. Never a close, never a reopen. The store lives on the
 # operator's Mac (owner-events.db and owner-events.jsonl); elsewhere the command is carried there.
@@ -12320,7 +12418,7 @@ def _clock_talk_cancel(who: dict, eid: str, now: float = None, words: str = "",
 
 # ---- Appointments (Dec 8, 2026): the record of every session the owner scheduled with an agent
 # (each schedule_talk, each weekly review, each accepted weekly review part) and its outcome:
-# kept, moved, cancelled or missed. The owner, Dec 8: [the owner's words, omitted]
+# kept, moved, cancelled or missed.
 # Kept is decided only from the app's
 # own records (the voice bridge's delivery ledger of what he sent from the app, and its live
 # handoff record), never from an agent; no tool sets an outcome. Decided on the clock's own
@@ -12880,9 +12978,9 @@ def cmd_review_parts(argv: list) -> None:
 
 
 # ---- The shared knowledge index (Dec 8, 2026): a catalog of every knowledge store, pointers only
-# (knowledge.py). The owner, Dec 8: a fleet JSON ledger now ([the owner's words, omitted]), a
+# (knowledge.py). The owner, Dec 8: a fleet JSON ledger now, a
 # keeper agent keeps it clean ("Yes, please."), open by default with walls around secrets and raw
-# private messages and reads logged ([the owner's words, omitted]). One ledger on the operator's Mac,
+# private messages and reads logged. One ledger on the operator's Mac,
 # reached from other Macs the way the gates are (_gate_call: ssh there, the caller carried).
 
 def _knowledge_mod():
@@ -13148,8 +13246,7 @@ def cmd_knowledge(argv: list) -> None:
 
 
 # ---- The names list (Dec 8, 2026): unique names spelled right, for dictation (namebook.py). The
-# owner, Dec 8: [the owner's words, omitted]
-# . One list on the operator's Mac, reached
+# One list on the operator's Mac, reached
 # from other Macs like the knowledge index (_gate_call); the voice bridge reads it for the phone.
 
 def _namebook_mod():
@@ -14510,8 +14607,7 @@ def _entry_mode(entry: dict) -> str:
     return str(e.get("permission_mode") or "") or (BYPASS_MODE if e.get("skip_permissions") else "")
 
 
-# ---- this Mac's default permission mode (the owner, 2026-12-10, 10:20 AM: [the owner's words, omitted]
-# )
+# ---- this Mac's default permission mode (the owner, 2026-12-10, 10:20 AM)
 # Asked once per Mac at setup and kept in fleet/config.json "permission_mode". Every session
 # the fleet starts or restarts on this Mac follows it, unless that agent has its own mode (one
 # chosen in the New agent sheet, or an adopted session's own). Never answered (every install
@@ -14584,8 +14680,8 @@ def _bypass_disabled() -> bool:
         return False
 
 
-# ---- agents that read outside text lose bypass (the owner, 2026-12-12, 2:27 AM: [the owner's words, omitted]
-# ; 2:42 AM: "Safe by default is right."). Design:
+# ---- agents that read outside text lose bypass (the owner, 2026-12-12, 2:27 AM)
+# 2:42 AM: "Safe by default is right."). Design:
 # .agent/handoff/outside-text-permissions-design-2026-12-12.md, steps 1 and 2.
 # A persona's "outside_text" says whether it reads other people's text (email, messages, chat
 # channels, web pages); missing counts as yes (safe by default). When this Mac's fleet setting
@@ -16053,8 +16149,7 @@ def _find_bin(name: str) -> str:
     return ""
 
 
-# Consult an outside agent (F-081, 2026-12-06), Codex and Gemini first. The owner, Dec 6: [the owner's words, omitted]
-#
+# Consult an outside agent (F-081, 2026-12-06), Codex and Gemini first.
 # The provider table, the safety rules and the log live
 # in fleet/consult.py; here only who is calling and from which project folder. Codex for a
 # second opinion (A30, F-010) is now the alias `codex_opinion` = consult("codex", mode "read").
@@ -16797,8 +16892,7 @@ def _dev_wait_row(sid: str, name: str, pane: str, dev: list, extra: dict = None)
 
 
 # A launch that stops at a question before Claude reports in (the owner, 2026-12-06, after moving
-# 2DBot to bluemac: [the owner's words, omitted]
-# ). Claude's folder trust question ("Is this a
+# Claude's folder trust question ("Is this a
 # project you trust?") comes before it writes ~/.claude/sessions/<pid>.json, so no app row and no
 # card could exist for it. Now the persona is marked "start_wait" {pane, since, what} with its pane:
 # the bridge lists it in relay mode with that pane, so the ordinary Needs you card reads the
@@ -17666,6 +17760,89 @@ def _revive_tell_operator(text: str, priority: int, sender_name: str = REVIVE_SE
     r = _remote(entry, ["msg", str(cfg.get("persona") or "operator"), text, sender_name,
                         "--priority", str(priority), "--wake"], timeout=60)
     return {"remote": op, **({"error": r["error"]} if isinstance(r, dict) and r.get("error") else {})}
+
+
+# ------------------------------------------------- the chat courier (fleet/chatmail.py, F-172)
+
+def _chatmail():
+    if str(Path(__file__).resolve().parent) not in sys.path:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import chatmail
+    return chatmail
+
+
+def _chat_names() -> list:
+    """The names snapshot for the chat mailbox: spoken name, the ref a delivery uses, state.
+    Hidden agents and closed sessions left out; no summaries leave the Mac."""
+    out = []
+    for m in _all_machines(24):
+        if not isinstance(m, dict) or m.get("error"):
+            continue
+        ps = {p.get("session_id"): p for p in m.get("personas") or [] if isinstance(p, dict)}
+        for s in m.get("sessions") or []:
+            p = ps.get(s.get("session_id")) or {}
+            if s.get("hidden") or p.get("hidden") or s.get("state") == "closed":
+                continue
+            ref = p.get("name") or s.get("session_id")
+            if ref:
+                out.append({"name": p.get("title") or p.get("name") or _session_label(s, {}),
+                            "ref": ref, "state": s.get("state", "")})
+    return out
+
+
+def _local_tz() -> str:
+    try:
+        return os.path.realpath("/etc/localtime").split("/zoneinfo/", 1)[1]
+    except (OSError, IndexError):
+        return ""
+
+
+class _ChatOps:
+    """The fleet as the courier sees it."""
+    names = staticmethod(_chat_names)
+    deliver = staticmethod(_chat_deliver)
+    tz = staticmethod(_local_tz)
+
+    @staticmethod
+    def ask(question: str, title: str, timeout: int) -> str:
+        # The app card alone (no Mac dialog); only a paired device answers; no answer is a no.
+        return _ask_approval(question, timeout, kind="chat_signin", title=title,
+                             requested_by="chat mailbox", screen_dialog=False).get("outcome") or "error"
+
+
+def _start_chat_courier() -> str:
+    """The courier thread in the dashboard, on the operator's Mac only. It idles while chat
+    messages are off, so `fleet.py chat on` needs no restart."""
+    import threading
+    op = str(_operator_cfg().get("machine") or "").casefold()
+    if not op or op != _this_machine().casefold():
+        return "not the operator's Mac"
+    cm = _chatmail()
+    st = cm.Settings()
+    courier = cm.Courier(cm.LiveRelay(st), _ChatOps, st)
+    threading.Thread(target=courier.run, daemon=True, name="chat-courier").start()
+    return st.ready() or "on"
+
+
+def cmd_chat(argv: list) -> None:
+    """fleet.py chat status | setup | on | off | accounts | revoke <label>: messages from his
+    claude.ai chats (F-172). setup makes this Mac's key once and prints only its sha256."""
+    cm = _chatmail()
+    st = cm.Settings()
+    sub = argv[0] if argv else "status"
+    if sub == "setup":
+        print(json.dumps({"mac_key_sha256": st.setup(), "key_file": str(st.key_file)}))
+    elif sub in ("on", "off"):
+        st.set_switch(sub == "on")
+        print(json.dumps({"chat_messaging": sub, "ready": st.ready() or "yes"}))
+    elif sub == "accounts":
+        print(json.dumps({"accounts": cm.Courier(None, None, st).accounts()}))
+    elif sub == "revoke" and len(argv) > 1:
+        print(json.dumps(cm.revoke(st, " ".join(argv[1:]))))
+    else:
+        print(json.dumps({"on": st.on(), "mailbox": st.url() or None, "key": bool(st.key()),
+                          "ready": st.ready() or "yes",
+                          "operator_mac": str(_operator_cfg().get("machine") or "") == _this_machine()}))
 
 
 # ------------------------------------------------- boot services (fleet/bootservices.py)
@@ -20133,8 +20310,7 @@ def _owner_wait_send(op_sid: str, text: str, priority: int = 1, extra: dict = No
         return {"status": "queued_cannot_wake", "why": f"wake failed ({type(e).__name__})"}
 
 
-# A permission prompt goes to the owner's phone at once (2026-12-01, the owner: [the owner's words, omitted]
-# ).
+# A permission prompt goes to the owner's phone at once (2026-12-01, the owner)
 # 2DBot sat 13 minutes on one: the operator was told at priority 1 and did not relay it, the
 # app's card cannot show while the app is in the background, and the escalation waits
 # alert_min. Now, once per prompt (the Notification's time), after grace_s, a direct alert
@@ -20253,8 +20429,7 @@ def _owner_wait_escalate(items: dict, cfg: dict, now: float) -> list:
     # it, as a permission prompt's alert does (Dec 7, 9:34 PM: "Waiting on you: TempBot"
     # named the operator, so his tap landed on the operator). Several stay with the operator.
     # One agent: the alert also carries its question, whole (kind "ask"), so a tap lands on the
-    # reply that holds it, not on the agent's newest reply (Dec 10, 2:45 PM: [the owner's words, omitted]
-    # ).
+    # reply that holds it, not on the agent's newest reply (Dec 10, 2:45 PM)
     one = over[0][1] if len(over) == 1 else None
     _alert_owner(msg, False, _operator_sid(), cfg["alert_priority"],
                  source=over[0][0] if one else "", kind="ask" if one else "",
@@ -21901,7 +22076,7 @@ def _ask_bounce_local(who: dict, ask_id: str, reason: str, kind: str = "other",
 # task-writing-spec.md, the owner's decisions Dec 8). An agent hands the clarifier (one agent, named in
 # fleet/config.json "tasks": {"clarifier": "<fleet name>"}, empty by default: nothing is set until
 # the owner names it) a vague item; the clarifier sends it back to that agent saying what is missing
-# ([the owner's words, omitted]), the agent works it out (with the owner when only
+# the agent works it out (with the owner when only
 # he knows) and resubmits. Same pattern as the operator's ask_bounce. One item is sent back at most
 # TASK_BOUNCE_MAX times; the next time the fleet tells its agent to put it to the owner as one plain
 # question through ask_owner. The ledger lives on the operator's Mac (as the ask ledger), so a
@@ -22968,7 +23143,7 @@ def _nudge_retry(view: dict) -> None:
 # menu, never types mid-turn. The UserPromptSubmit hook then folds every unread message in,
 # so a burst of messages is one wake. A recipient busy mid-turn gets the nudge when its
 # turn ends (the Stop hook starts `fleet.py autowake`), and a detached watcher retries on a
-# backoff in case no Stop ever comes (2026-11-24: Claude's record said [the owner's words, omitted]/[the owner's words, omitted] for
+# backoff in case no Stop ever comes (2026-11-24: Claude's record said / for
 # sessions idle at their prompt, and their messages waited an hour for a Stop).
 AUTOWAKE_STATE = FLEET_DIR / "autowake.json"  # {sid: {wakes, chain, pending_stop, last}}
 AUTOWAKE_PER_HOUR = 10   # automatic wakes of one recipient per rolling hour
@@ -23247,8 +23422,8 @@ def _nudge_text(n: int) -> str:
 
 
 # ----------------------------------------------------------- operator wake hold
-# (2026-11-25, the owner: be proactive, [the owner's words, omitted]
-# .) Automatic wakes of the OPERATOR
+# (2026-11-25, the owner: be proactive,
+# Automatic wakes of the OPERATOR
 # session only are held while he is mid-conversation with it, and the held messages go in
 # ONE wake when he pauses. They stay in the inbox meanwhile, and the retry watcher re-checks
 # every WAKE_HOLD_RECHECK_S. Holds (any one is enough):
@@ -25383,6 +25558,10 @@ def cmd_dashboard(argv: list) -> None:
               f"model {rc['model']}, watch {'on' if rc['watch'] else 'paused'}, routes "
               + " ".join(f"{b}={m}" for b, m in rc["route"].items()), flush=True)
 
+    try:  # the chat courier (F-172): off unless chat_messaging is on; operator's Mac only
+        print(f"chat courier: {_start_chat_courier()}", flush=True)
+    except Exception as e:  # noqa: BLE001  never stops the dashboard
+        print(f"chat courier: not started ({type(e).__name__})", file=sys.stderr)
     try:  # Claude Code keeps this Mac's conversations (cleanupPeriodDays; F-163), checked each start
         print(f"fleet dashboard: transcripts keep {json.dumps(_transcript_retention(ensure=True))}")
     except Exception as e:  # noqa: BLE001  never stops the dashboard
@@ -26974,8 +27153,8 @@ SHOWN_NAMES_SEEN = FLEET_DIR / "shown-names-seen.json"  # other Macs' agents as 
 _NAME_TABLE: dict = {}
 
 
-# THE ONE NAME RESOLVER FOR THE OWNER (Dec 12, 2026, his words: [the owner's words, omitted]
-# ). Every name the fleet puts in front of him goes through
+# THE ONE NAME RESOLVER FOR THE OWNER (Dec 12, 2026, his words)
+# Every name the fleet puts in front of him goes through
 # _display_name (composed lines) or _shown_text (whole lines, at _alert_owner and _ask_approval, so a
 # new composer cannot forget). The persona name stays the agent's identity for routing; the table and
 # the rules live in fleet/displaynames.py (the voice bridge loads the same module).
@@ -27925,8 +28104,8 @@ def build_mcp():
         only he can do (a physical step, a sign-in, a payment, a decision nothing else can
         make). Not for a question you can work around: ask that with ask_owner.
         ask: ONE standalone sentence he can act on by voice or at a screen, at most 300
-        characters (for example [the owner's words, omitted]
-        ). what_unblocks: optional, what he does that frees you. The owner is alerted at
+        characters (for example
+        what_unblocks: optional, what he does that frees you. The owner is alerted at
         once at priority 3 (phone push with sound, Mac notification, chime and one spoken
         sentence) and the operator is told so it can chase. The alert repeats while the
         block is open (after 20 minutes, then hourly; fleet/config.json hard_block). One
@@ -28158,7 +28337,7 @@ def build_mcp():
         blocked=no: what the owner can be asked about now. someday: 'yes' lists the loops
         with `Status: someday` instead (never in his round or the open counts; each agent's
         count of them is under summary as someday). sort: '' (the longest waiting first) or
-        'importance' (what matters most first, for [the owner's words, omitted]: steps due
+        'importance' (what matters most first, for : steps due
         before a deadline first, then Important high, normal, none, low). Loops with a `Gate:`
         line whose fleet gate is still closed come apart under gated (with deferred 'no'), each
         with its gate_state and gate_check_back, held out of his round like deferred ones."""
@@ -28711,8 +28890,8 @@ def build_mcp():
     @mcp.tool()
     def schedule_talk(topic: str, when: str, owner_words: str, context: str = "", moves: str = "",
                       minutes: int = 0) -> str:
-        """Schedule a conversation the owner asked for ([the owner's words, omitted]
-        ): at that time the fleet wakes you with the real time to raise it with him through
+        """Schedule a conversation the owner asked for
+        at that time the fleet wakes you with the real time to raise it with him through
         ask_owner (shape conversation), so he is not left waiting for you to call. topic: one
         line. when: read by the fleet clock ("Friday 3 PM", "tomorrow 10 AM", "in 2 hours");
         unclear words are refused with examples: ask him. owner_words: his own words asking for
@@ -29092,6 +29271,8 @@ if __name__ == "__main__":
         cmd_guard_log(sys.argv[2:])
     elif mode == "web-use":
         cmd_web_use(sys.argv[2:])
+    elif mode == "chat":
+        cmd_chat(sys.argv[2:])
     elif mode == "web-researcher":
         cmd_web_researcher(sys.argv[2:])
     elif mode == "auth":

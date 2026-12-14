@@ -1,8 +1,5 @@
 """moves: one row, never a dead one, for a session the fleet moves to another Mac (fleet.py move).
 
-The owner, 2026-12-06, after 2DBot moved from redmac to bluemac: [the owner's words, omitted]
-
-
 
 Why there was a dead row: this Mac's roster lists every recent transcript on this Mac (the
 SDK's list_sessions), and a move never deletes the transcript it leaves behind. Another Mac's

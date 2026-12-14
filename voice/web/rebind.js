@@ -1,4 +1,4 @@
-// rebind.js: pure helpers for [the owner's words, omitted] (the operator pane ran
+// rebind.js: pure helpers for (the operator pane ran
 // /clear and the bridge rebound the relay to the successor). Tested in tests/rebind.test.mjs.
 
 export const REBOUND_MESSAGE = "This agent restarted; reconnecting";

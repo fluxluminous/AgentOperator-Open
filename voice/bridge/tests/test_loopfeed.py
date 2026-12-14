@@ -103,7 +103,7 @@ def test_due_mode_keeps_only_loops_with_a_due_date(F):
 
 
 def test_mode_reads_the_setting_default_all_and_old_booleans(tmp_path):
-    # Default all since Dec 6, 9:47 AM ([the owner's words, omitted]).
+    # Default all since Dec 6, 9:47 AM.
     from app import settings as S
     assert S.SCHEMA["rapidLoops"]["default"] == "all"
     assert S.check_value("rapidLoops", True) == "all" and S.check_value("rapidLoops", False) == "off"
@@ -157,7 +157,6 @@ def test_answered_is_stored_and_applied_at_once(F):
     assert j["excluded"]["answered-pending"] == 1
 
 
-# Casey, Dec 6, about 10:20 AM: [the owner's words, omitted]
 # The bridge orders again as of now with the setting dueSoonDays.
 def test_shape_far_due_date_waits_with_the_undated_and_the_window_is_the_setting():
     import time as _t
@@ -204,7 +203,7 @@ def test_real_runner_parses_the_last_json_line(monkeypatch):
     assert asyncio.run(L.run_fleet()) == {"items": [], "excluded": {}}
 
 
-# Dec 7 (Casey: [the owner's words, omitted]): his
+# Dec 7 (Casey): his
 # answer holds the loop whatever the agent rewrites, until it stamps a new Confirmed line, and his
 # words go into the loop as a dated note on the loop's own Mac.
 def test_shape_holds_an_answered_loop_whatever_its_text_until_a_new_confirmation():
@@ -282,8 +281,8 @@ def test_real_note_runner_calls_fleet_loop_answer(monkeypatch):
     assert seen[0][5:] == ("loop-answer", "FlexFX", "L-58", "hi", "--machine", "bluemac", "--at", "5.0")
 
 
-# Casey, Dec 9, 2026, about 1:15 PM (CoinBot L-14: [the owner's words, omitted] answered with
-# [the owner's words, omitted]): a question back is never his answer. Not held, not noted.
+# Casey, Dec 9, 2026, about 1:15 PM (CoinBot L-14 answered with
+# a question back is never his answer. Not held, not noted.
 def test_a_question_back_is_not_recorded_as_his_answer(F):
     F.c.get("/api/loops/owner")
     r = F.c.post("/api/loops/answered", json={"ref": "DeskBot@redmac/L-3", "sig": "s3",

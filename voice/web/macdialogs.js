@@ -1,7 +1,7 @@
 // macdialogs.js: a macOS system dialog waiting on a Mac, as a card in the approvals strip
 // ("1 needs you"). Bridge side: bridge/app/macdialogs.py; the looks: fleet/macdialogs.py.
 // Stage 1 (the owner, 2026-12-07): shown and explained here, answered at the Mac. Stage 2 (Dec 9,
-// [the owner's words, omitted]): the dialog's own buttons on the card; his tap
+// the dialog's own buttons on the card; his tap
 // makes Fleet Helper press exactly that button on that Mac (approvals.js pressMac). Password
 // dialogs stay show only. An agent's plain description and the stalled call the dialog was
 // seen under fill in when they arrive; the card never waits for them.

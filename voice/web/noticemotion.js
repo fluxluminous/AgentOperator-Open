@@ -1,9 +1,5 @@
 // noticemotion.js: the notices at the top ("X has something", app.js renderHeldChips) move
-// organically (the owner, Dec 6, 3:05 PM: [the owner's words, omitted]
-//
-//
-//
-// ).
+// organically (the owner, Dec 6, 3:05 PM)
 //
 // Fresh on top: a session's notice is fresh for noticeFreshSec (default 20, 0 off) after a NEW
 // reason of it came (a key of openItems not seen before), dated by the event's own time, so a

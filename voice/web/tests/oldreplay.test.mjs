@@ -1,9 +1,5 @@
 // oldreplay.test.mjs: an old reply never starts on its own after his send, and a pile of three or
 // more is one summary, never the replies one by one (Casey, Dec 6, 2026, about 12:50 PM, to
-// OperatorLab: [the owner's words, omitted]
-//
-//
-// ).
 //
 // Today's two sequences from his phone's client.log (OperatorLab 56e90419; ids and times only):
 //  B, 12:45:53 PM: the page reloads and reopens on the session ("restore": no pile asked for). At

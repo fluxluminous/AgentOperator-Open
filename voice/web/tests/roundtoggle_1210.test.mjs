@@ -1,8 +1,4 @@
 // Lightning round's sound when it turns on or off, and the triple press that leaves it (Dec 10).
-// Casey, Dec 10, 2026, about 9:30 AM, by voice while driving: [the owner's words, omitted]
-//
-//
-// 
 //   node --test web/tests/roundtoggle_1210.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";

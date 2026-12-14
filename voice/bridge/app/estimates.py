@@ -1,8 +1,5 @@
 """Time estimates, caught as agents' replies end (the owner, Dec 10, 2026).
 
-The owner: [the owner's words, omitted]
-
-
 
 Every finished reply the bridge sees (SessionManager.taps, the turn_end event: the text that reaches
 him, quiet or not) is read by fleet/estimates.py (plain code: patterns and parsing, no model): its

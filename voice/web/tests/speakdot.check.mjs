@@ -5,8 +5,7 @@
 // not spoken here (another session's, dropped at play time), a barge-in and its resume, a
 // session switch mid-speech, the page hidden mid-speech (the element paused under the queue)
 // and back, and playback failures (TTS errors with retries, a play() that never settles, as
-// the iPhone shell's interruption hold does). Casey 2026-11-10: [the owner's words, omitted]
-// 
+// the iPhone shell's interruption hold does).
 // Also: only sound pulses (standby, listening, thinking are steady; I1), a switch while
 // thinking does not carry "thinking" over (W1), a dropped link while waiting says
 // "reconnecting" (I5).

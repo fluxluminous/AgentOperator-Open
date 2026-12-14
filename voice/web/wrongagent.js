@@ -1,9 +1,7 @@
 // wrongagent.js: his last message went to the wrong agent; move it to the one it was meant for (pure;
 // app.js draws the control and sends, node tested).
 //
-// The owner, Dec 10, 2026, about 3:30 PM: [the owner's words, omitted]
-//
-// ([the owner's words, omitted] went to CoinBot as his
+// went to CoinBot as his
 // answer to its L-87, meant for The Surveyor.)
 //
 // Two ways, in and out of a round:

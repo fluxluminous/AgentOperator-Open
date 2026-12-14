@@ -1,11 +1,9 @@
 """loopfeed: which open loops that wait on the owner become Lightning round items (pure, no I/O).
 
-Why this exists (the owner, 2026-12-06): [the owner's words, omitted]
-
 He asked why loops did not show in Lightning round, and agreed that every
 loop waiting on him, from any agent, becomes an item stated as one question he can answer cold,
-his answer closes or advances it. Limits he set: his life to-dos must not flood it ([the owner's words, omitted]
-; "Lightning
+his answer closes or advances it. Limits he set: his life to-dos must not flood it
+"Lightning
 Round is meant for things that can be actioned immediately"). Those, and the items of any list
 kind an extension adds, belong to a separate round, the list round (L-154).
 
@@ -18,7 +16,7 @@ Tracking loops come first and out of everything (Dec 10, 2026, Working with othe
 otheragents.py): a loop with a `Tracks: <agent> L-<n>` line and no Question line only follows that
 agent's loop, which is the one that asks him. It never counts on him (no item, no count, not in the
 open loops list), like Status: someday; its ref comes back under "tracking". With a Question line it
-is read as any other loop. The owner: [the owner's words, omitted].
+is read as any other loop.
 
 Rules (classify), in this order, each loop counted under its first reason:
   closed         its status is not open (the roll-up sends only open ones; kept for safety)
@@ -42,7 +40,7 @@ Rules (classify), in this order, each loop counted under its first reason:
                  back, to the loop's current question (ask_answer_hold, Dec 10, 2026)
   answered-pending  he answered this item in the round less than 24 hours ago, whatever the
                  agent rewrote since, unless it stamped a new `Confirmed:` line after his answer
-                 (loop_confirm: the agent hands the loop back). Dec 7, the owner: [the owner's words, omitted]
+                 (loop_confirm: the agent hands the loop back).
                  (A row stored before
                  Dec 7 has no confirmation mark: its text (sig) still decides.)
   The freshness gate (F-051, Dec 6; facts from loops.freshness_facts on the loop's own Mac; a row
@@ -55,9 +53,7 @@ Rules (classify), in this order, each loop counted under its first reason:
                  news, so confirming one of a pair never holds the other (Dec 7; Dec 9, OKRbot)
   A hold is bounded (Dec 8): once its agent was first asked HOLD_MAX_HOURS ago and has not fixed
   or closed the loop (fleet.py's gate state, released_keys), it is offered with its stored line.
-  Age never hides a loop (the owner, Dec 10, 2026, about 12:30 PM: [the owner's words, omitted]
-
-  ):
+  Age never hides a loop (the owner, Dec 10, 2026, about 12:30 PM)
   stale (no dated note, Confirmed line, Since or linked ask within fresh_days, or the 7-day review
   gate) is no longer a hold. The loop stays an item, in his count, his round and his list, with
   recheck {reason "stale", ...}; its agent is still asked once a day to recheck it (it is listed
@@ -82,10 +78,9 @@ import sys
 from datetime import date
 from pathlib import Path
 
-# The setting rapidLoops. all (the default since Dec 6, 9:47 AM, the owner: [the owner's words, omitted]
-#
-# ): every loop on
-# him; due (the default from his [the owner's words, omitted] at 2:08 AM until then): only loops with a
+# The setting rapidLoops. all (the default since Dec 6, 9:47 AM, the owner)
+# every loop on
+# him; due (the default from his at 2:08 AM until then): only loops with a
 # real Due date; off.
 MODES = ("off", "due", "all")
 DEFAULT_MODE = "all"
@@ -94,9 +89,8 @@ ANSWER_KEEP_S = 7 * 24 * 3600  # answered-store rows are kept this long
 REASONS = ("closed", "dismissed", "deferred", "covered-by", "to-do", "to-do-answered", "to-do-cap",
            "blocked-by", "ask", "ask-answered", "answered-pending", "parked", "covered",
            "stale", "no-due", "settled-by-owner", "task-unclear")
-# Quick to-dos in Lightning round (L-252; the owner, Dec 10, 2026, relayed by his to-do agent: [the owner's words, omitted]
-#
-# ). A `Kind: to-do` loop that also has `Shape: quick` is read like any loop on him:
+# Quick to-dos in Lightning round (L-252; the owner, Dec 10, 2026, relayed by his to-do agent)
+# A `Kind: to-do` loop that also has `Shape: quick` is read like any loop on him:
 # it is an item, counted and asked in the normal round. At most TODO_CAP of one agent's quick to-dos are
 # items in one read (the rest wait, why "to-do-cap", and come on later reads); once he has answered one
 # in a round (the bridge's todo-seen.json) it comes back only when its Deferred until or Due date arrives
@@ -120,8 +114,8 @@ HELD = ("parked", "covered", "settled-by-owner", "task-unclear")
 SELF_TOLD = ("settled-by-owner", "task-unclear")
 RECHECK = ("stale",)
 FRESH_DAYS = 3                 # the setting fleet/config.json "loops": {"fresh_days": 3}
-# Old things get wrapped up (the owner, Dec 10, 2026, about 12:30 PM: [the owner's words, omitted]
-# ): within one due tier a loop open longer than BOOST_DAYS ranks
+# Old things get wrapped up (the owner, Dec 10, 2026, about 12:30 PM)
+# within one due tier a loop open longer than BOOST_DAYS ranks
 # one importance step higher (importance_step), and one open OLD_DAYS or more is marked old in the
 # open loops list and in the round's prepare message, so its agent leads with it.
 BOOST_DAYS = 14
@@ -143,8 +137,7 @@ def _one(v) -> str:
 
 
 # The owner, Dec 9, 2026, about 1:15 PM (CoinBot L-14, read at a list stop; CoinBot answered his
-# "Which iPhone? The test iPhone?" with [the owner's words, omitted]): [the owner's words, omitted]
-#
+# "Which iPhone?
 # His words at a loop stop now carry the loop's title and latest note (the page's app note,
 # voice/web/loopround.js loopNote), and a question back is never taken as his answer.
 NOTE_MAX = 240
@@ -180,7 +173,7 @@ _CONTEXT_ASK = re.compile(
 
 
 def context_ask(text) -> bool:
-    """His words are a request for context ([the owner's words, omitted], "what are you referring to"),
+    """His words are a request for context, "what are you referring to"),
     question mark or not: a question back, never his answer."""
     t = _one(text)
     return bool(t) and len(t.split()) <= CONTEXT_ASK_WORDS and bool(_CONTEXT_ASK.search(t))
@@ -234,7 +227,7 @@ def ask_answer_hold(row: dict, linked: list, now: float) -> dict:
     """The ask whose answer holds this loop out of his round (ask-answered), else {}: answered less
     than ANSWER_HOLD_S ago, with words that are not a question back (holds_as_answer), to the loop's
     current question (same_question). Dec 10, 2026 (ZestStuff L-9 was held by an answer with no
-    words to a different question; ProChat L-24 by his [the owner's words, omitted]): an
+    words to a different question; ProChat L-24 by his ): an
     empty answer, a question back or an answer to another question never holds a loop.
     {"ask_id", "at", "until"}."""
     best = {}
@@ -334,8 +327,8 @@ def _open_follower(row: dict) -> bool:
 def covering_loops(rows: list) -> dict:
     """{slug: [{"agent", "machine", "id", "ref"}]}: the open loops that name one of his to-do list items
     with a `List item:` line and are not to-do loops themselves, so their agent owns the subject (Dec 12,
-    2026; his to-do agent's ask after the owner, Dec 10: [the owner's words, omitted]
-    )."""
+    2026;
+    """
     out: dict = {}
     for row in rows or []:
         if not isinstance(row, dict) or round_kind(row) == "to-do" or _open_follower(row):
@@ -525,8 +518,8 @@ def confirmed_mark(row: dict) -> str:
 
 def answered_pending(store: dict, r: str, s: str, now: float, conf=None, q=None) -> bool:
     """He answered loop r in the round less than ANSWER_HOLD_S ago and the agent has not handed
-    it back with a new question. Dec 8 (AntiChat L-21; the owner: [the owner's words, omitted]
-    ; canned questions make him "nervous", Dec 7):
+    it back with a new question. Dec 8 (AntiChat L-21; the owner)
+    canned questions make him "nervous", Dec 7):
     a row stored with the question's mark (q, qsig) is held while the loop's Question line is the
     one he answered, a new Confirmed line (loop_confirm) or not. Otherwise (a new question, or a
     row stored before Dec 8, or no q given) as Dec 7: held while its confirmation mark (conf,
@@ -557,7 +550,7 @@ def record_answer(store: dict, r: str, s: str, now: float, conf=None, q=None) ->
     return store
 
 
-# ---- "No longer relevant" (the owner, Dec 6, 10:30 PM, at a loop stop: [the owner's words, omitted]). The
+# ---- "No longer relevant" (the owner, Dec 6, 10:30 PM, at a loop stop). The
 # store is the bridge's loop-dismissed.json: {key: {"ref", "sig", "id", "agent", "machine", "at",
 # "how", "line", "sid", "delivered"}}, key "<ref>#<sig>". The same text never returns; a rewritten
 # question (another sig) does.
@@ -754,9 +747,8 @@ def priority_rank(p) -> int:
     return next((v for k, v in _PRIO_WORDS.items() if t.startswith(k)), 99)
 
 
-# A due date means urgency only as it approaches (the owner, Dec 6, about 10:20 AM: [the owner's words, omitted]
-#
-# ). The synced setting
+# A due date means urgency only as it approaches (the owner, Dec 6, about 10:20 AM)
+# The synced setting
 # dueSoonDays (bridge settings.py); the page has the same rule in voice/web/loopslist.js dueTier.
 DUE_SOON_DAYS = 7
 # The tiers, most urgent first. later: no due date, one that cannot be read, or one farther out than
@@ -864,7 +856,7 @@ def importance_step(it: dict, today: date) -> int:
     normal 2, low 3), else its Priority line (urgent 0, high or 1 is 1, medium or 2 is 2, low or 3 and
     beyond is 3), else normal (2). A loop open longer than BOOST_DAYS ranks one step higher, never
     above high (1): urgent (0) stays for an explicit urgent line and what needs him now, such as an
-    unheard reply to his message (the owner: [the owner's words, omitted]).
+    unheard reply to his message (the owner).
     Until Dec 10 only the Priority line counted and a loop without one came after every loop with one
     (low included)."""
     imp = str(it.get("important") or "").strip().lower()
@@ -899,8 +891,8 @@ def sort_items(items: list, now: float = 0.0, soon_days: int = DUE_SOON_DAYS) ->
     return sorted(out, key=lambda i: order_key(i, today, soon_days))
 
 
-# ---- The round's refresh (H-039, the owner, Dec 7, 2026, about 4:30 PM: [the owner's words, omitted]
-# ). When he
+# ---- The round's refresh (H-039, the owner, Dec 7, 2026, about 4:30 PM)
+# When he
 # turns Lightning round on, the page names its loop stops, the bridge groups them by agent, and
 # fleet.py loop-refresh asks each agent (at most once per refresh_window_min) to recheck those
 # loops: close or re-point a stale one, else rewrite its Question line as what it would ask him
@@ -1457,12 +1449,12 @@ def report_text(res: dict, owner: str = "the owner") -> str:
     return "\n".join(out)
 
 
-# ---- The audit (Dec 10, 2026). The owner: [the owner's words, omitted]
-# , and "the issue of not actually seeing all of the truly open rounds is
+# ---- The audit (Dec 10, 2026).
+# and "the issue of not actually seeing all of the truly open rounds is
 # definitely important". Every open loop that waits on him, grouped by why it is not in his number
 # right now, so a hidden loop always has a named, dated reason; one with no valid reason is an error.
-# The operator stays out of the round ([the owner's words, omitted]
-# ), so its own loops on him are listed as needing a home with the agent that owns the subject.
+# The operator stays out of the round
+# so its own loops on him are listed as needing a home with the agent that owns the subject.
 # fleet.py loops audit runs it read only; the fleet's gate pass logs its counts once a day.
 AUDIT_GROUPS = (
     ("counted", "in his number"),

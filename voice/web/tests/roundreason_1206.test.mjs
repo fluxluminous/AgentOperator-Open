@@ -1,7 +1,5 @@
 // roundreason_1206.test.mjs: the Lightning round never brings him to an agent for a reply that a
-// guard will refuse (Casey, Dec 6, 2026, 6:04 PM: [the owner's words, omitted]
-//
-// ).
+// guard will refuse (Casey, Dec 6, 2026, 6:04 PM)
 //
 // Fixtures from the audit (.agent/handoff/summary-overhaul-design-2026-12-06.md, groups G1 and G2),
 // ids and times from the phone's client.log, no message text:

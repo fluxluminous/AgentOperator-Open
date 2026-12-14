@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Hard step cap for sub-agents of any type (F-152, 2026-12-12).
 
-The owner wants helpers kept from running away on steps by code, not by instruction ([the owner's words, omitted]
-). Our own helper types already stop at `maxTurns`
+The owner wants helpers kept from running away on steps by code, not by instruction
+Our own helper types already stop at `maxTurns`
 (lean-builder and lean-helper 60, big-builder 100); the built-in general type had no cap and
 ran 110 to 130 steps. This PreToolUse hook, wired in the repo's `.claude/settings.json`, counts
 the tool calls of every sub-agent and, past the limit, denies each further call except a Write

@@ -1,8 +1,4 @@
 // Run: node --test web/tests/arrivalgap_1206.test.mjs
-// Dec 6, 2026, about 4:00 PM (Casey, arriving at OperatorLab 56e90419 by the Lightning round): [the owner's words, omitted]
-//
-//
-// 
 //
 // client.log, 3:58:25.989 PM rapid-moved to 56e90419: the name sounded 26.47 to 28.30; the reply he
 // came for (ext-e7326ca6ec) first sounded at 40.765: 12.46 s of silence. The pile look took 899 ms

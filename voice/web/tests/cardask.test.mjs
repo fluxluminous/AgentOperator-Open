@@ -1,7 +1,6 @@
 // Run: node web/tests/cardask.test.mjs
-// "Ask about this" on every prompt card (cardask.js, L-211, Casey, Dec 9, 2026, 4:48 AM: [the owner's words, omitted]
-//
-// ). A tiny fake page (no Chrome): the control is on every card kind (terminal
+// "Ask about this" on every prompt card (cardask.js, L-211, Casey, Dec 9, 2026, 4:48 AM)
+// A tiny fake page (no Chrome): the control is on every card kind (terminal
 // prompts, approvals, Mac dialogs), a question carries the card's context, the answer lands on the card,
 // the card's own buttons stay usable while it waits, one press on an answer still closes the card and
 // ends the chat, Minimize keeps the thread, failure says why and Try again asks again.

@@ -1,8 +1,5 @@
 // Run: node web/tests/btmutehold_1207.test.mjs
-// Muted, a Bluetooth talk button's hold is the mute button's hold (Casey, 2026-12-07: [the owner's words, omitted]
-//
-//
-// ).
+// Muted, a Bluetooth talk button's hold is the mute button's hold (Casey, 2026-12-07)
 // Part 1: mutehold.js down/up on a fake button (short times). Part 2: buttonmap.js onButton with
 // a fake ButtonLink: a muted talk button drives ctx.muteHold and nothing else.
 import assert from "node:assert/strict";

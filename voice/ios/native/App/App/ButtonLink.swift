@@ -206,7 +206,6 @@ final class ButtonLink: ButtonHost {
 
     private var switchWatch = SwitchWatch()
 
-    /// The owner, 2026-12-01: [the owner's words, omitted]
     /// When the current session (the talk target, by any route) differs from the one
     /// seen last, a paused reply stops for good and replies parked by older builds are forgotten,
     /// so a later single press says the latest reply of the session he switched to.
@@ -1351,7 +1350,7 @@ public class ButtonLinkPlugin: CAPPlugin, CAPBridgedPlugin {
         DispatchQueue.main.async { call.resolve(["acted": NativeDictation.act(kind, why: "page")]) }
     }
 
-    /// {id, name}: [the owner's words, omitted]. iOS asks Allow / Deny on the phone first.
+    /// iOS asks Allow / Deny on the phone first.
     @objc func use(_ call: CAPPluginCall) {
         let id = call.getString("id") ?? ""
         let name = call.getString("name")

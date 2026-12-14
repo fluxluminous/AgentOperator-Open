@@ -1,7 +1,4 @@
 // Run: node voice/web/tests/oldreplies.test.mjs
-// Casey, 2026-12-03: [the owner's words, omitted]
-//
-// 
 // One rule (readstate.js mayPlayGeneral) behind every general control: the transport's Play
 // (transport.js playAction with hasLatest), a single press or mic tap (taptoggle.js
 // idlePressPlan, also the app's copy away), a resume of a paused reply (app.js pausedIsOld), a

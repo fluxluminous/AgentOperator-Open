@@ -2,7 +2,7 @@
 // (clone, thumbnail drawn, the x, the post) is in the headless feedback.check.mjs section 8.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { snapshot, thumbCss, thumbSrc, payloadOf, MAX_HTML } from "../fbsnap.js";
+import { snapshot, thumbCss, thumbSrc, payloadOf, MAX_HTML, xmlSafe, scrolledShift } from "../fbsnap.js";
 import { payload, TEXT } from "../feedback.js";
 
 test("thumbnail styles: :root and html rules move to the copy's own root, nothing else changes", () => {
@@ -43,4 +43,23 @@ test("the note's body: a screenshot only when one is kept, makers only when he c
 test("the makers' switch says plainly what goes", () => {
   assert.match(TEXT.makersNote, /never the screenshot or the conversation/);
   assert.equal(TEXT.shotRemove, "Remove the screenshot");
+});
+
+test("a scrolled list's copy shows the part he saw (Dec 13: a tall card scrolled to its buttons)", () => {
+  // One card taller than the strip, scrolled 300 down: first row and kept row are the same, top at 100 - 300.
+  assert.equal(scrolledShift(-200, -200, 300), -300);
+  // Rows above the view are dropped: the first kept row (now first in the copy) moves to where he saw it.
+  assert.equal(scrolledShift(-900, 40, 1000), -60);
+  assert.equal(scrolledShift(0, 0, 0), 0);
+  assert.equal(scrolledShift(NaN, 0, 1), 0);
+});
+
+test("characters XML forbids never reach the picture (iPhone, Dec 13: the mic card's data-words)", () => {
+  assert.equal(xmlSafe('<div data-words="|\x01\x01">a\x00b\u{1F600}\uD800c</div>'), '<div data-words="|">ab\u{1F600}c</div>');
+  const body = '<body xmlns="http://www.w3.org/1999/xhtml"><div class="mic-card-text" data-words="|\x01\x01"><span>Listening...</span></div></body>';
+  const src = thumbSrc({ body: {}, css: "a{content:'\x02'}", w: 440, h: 956 }, { serializer: class { serializeToString() { return body; } }, rootStyle: "x:\x03" });
+  assert.ok(src.startsWith("data:image/svg+xml"));
+  const svg = decodeURIComponent(src.slice(src.indexOf(",") + 1));
+  assert.doesNotMatch(svg, /[\x00-\x08\x0B\x0C\x0E-\x1F]/);
+  assert.ok(svg.includes('data-words="|"') && svg.includes("Listening..."));
 });

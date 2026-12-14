@@ -1,5 +1,3 @@
-// Full messages (Casey, Dec 10, 2026, 11:08 AM, his words confirmed): [the owner's words, omitted]
-//
 // He saw an agent's Lightning round opening (a long text with a copy block) end in "..." at 320
 // characters, and heard it cut too; the app notes quoting an opening back came cut mid-word ("...when
 // units ship with a f..."). Fakes only.

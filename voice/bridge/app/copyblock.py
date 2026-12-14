@@ -1,5 +1,5 @@
 """A fenced block tagged `copy` is text for him to hear AND copy (a note, an address,
-a name, a prompt). The owner, 2026-12-09: [the owner's words, omitted]
+a name, a prompt).
 The page shows it as a card with one Copy button; speech reads
 its words in place like any sentence (chunker.py for live replies, spell_for_speech for a raw
 line such as an agent's opening). A plain fenced code block stays shown and not spoken.

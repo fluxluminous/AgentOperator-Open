@@ -199,7 +199,7 @@ export function mountLockTalk(ctx, P = globalThis.window?.Capacitor?.Plugins?.Pu
     if (!status?.supported) return sec?.remove();
     if (status.auto) {
       // No switch. Shown only while Retry is offered (it could not start, or he left it): the
-      // owner, 2026-12-12, removed the [the owner's words, omitted] section, which on his phone was only a status
+      // owner, 2026-12-12, removed the section, which on his phone was only a status
       // line ("that was a yes to all of that"); Retry is the one control it held, so it stays.
       const retry = canRetry(status);
       if (!retry) return sec?.remove();

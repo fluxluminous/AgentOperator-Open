@@ -203,7 +203,7 @@ if (ONLY.includes("a6")) {
   // Its own agent (DeltaBot): what the parts before left on the others does not count here.
   await mockPost("/mock/session", { session_id: D6, name: "DeltaBot", machine: "redmac", attachable: true, owner: null, mode: "relay", state: "idle", status: "idle", last_active: Date.now() - 30000, voice: "am_adam" });
   await ev(`__fv.loadSessions().then(() => true)`);
-  // A6 (Dec 5, 11:49 PM: [the owner's words, omitted]; Dec 6, 12:46 AM
+  // A6 (Dec 5, 11:49 PM; Dec 6, 12:46 AM
   // the bolt said 2 just after a reload, then 1): a reply kept on this page before the reload that
   // the bridge already knows was heard. The receipts come late after the reload (a slow link).
   await tap();

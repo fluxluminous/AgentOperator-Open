@@ -108,8 +108,6 @@ test("nobody waiting: he stays where he is (no move to the operator)", () => {
   assert.deepEqual(decide({ ...free, queue: [] }), { act: "stay", why: "empty" });
 });
 
-// Casey, Dec 5, 11:40 PM: [the owner's words, omitted]
-// 
 test("roundComplete: back to zero after the last one is dealt with, once per emptying, never on enabling with zero", () => {
   const last = { ...free, queue: [], visit: { by: "rapid", sid: "C", answeredAt: 0 } };
   assert.equal(roundComplete(last, true), false, "the last one not answered yet");
@@ -177,8 +175,7 @@ test("offered keys are remembered, newest last, capped", () => {
   assert.equal(remember(many, ["z"]).at(-1), "z");
 });
 
-// ---- The backlog (Casey, Dec 5: [the owner's words, omitted]
-// ).
+// ---- The backlog (Casey, Dec 5)
 const NOW = 1_800_000_000_000;
 const rcpt = (turn, texts, minsAgo, extra = {}) => ({ turn_id: turn, texts, sentences: texts.filter(Boolean).length, heard: 0, seen: null, ended: true, t0: (NOW - minsAgo * 60000) / 1000, ...extra });
 
@@ -295,8 +292,7 @@ test("the evening of Dec 5, 8:47:55 PM: the queue that was empty lists the agent
   for (const c of q) assert.notEqual(arrivalSpeech(c).how, "none", names[q.indexOf(c)]);
 });
 
-// ---- What he hears after the name: never nothing (Casey, Dec 5: [the owner's words, omitted]
-// ).
+// ---- What he hears after the name: never nothing (Casey, Dec 5)
 test("arrival: the fleet's verdict with an unheard reply in the receipts plays that reply", () => {
   const q = questions({
     now: NOW,
@@ -315,8 +311,7 @@ test("arrival: an ask or a verdict with no reply reads its own words; a prompt s
   assert.equal(arrivalSpeech({ kind: "verdict" }).how, "none"); // nothing known at all: shown only
 });
 
-// ---- Skip and back (Casey, Dec 5: [the owner's words, omitted]
-// ).
+// ---- Skip and back (Casey, Dec 5)
 const Q = (...sids) => sids.map((sid, i) => ({ sid, key: `k:${sid}`, keys: [`k:${sid}`], rank: 2, at: i }));
 test("skip with three waiting: the skipped one goes behind the other two, then comes round again", () => {
   // He is on A (so A is not in the queue); B and C wait. He skips A at move 4: the move to B makes 5.
@@ -380,8 +375,8 @@ test("the fleet's verdict counts only as a need of his: with words, not another 
   const h = { ...g, status_at: NOW - 60000, last_active: NOW };
   assert.equal(verdictForHim(h, NOW - 76000), true);
   assert.equal(verdictForHim(h, NOW - 30000), false, "his message after the verdict's turn ended: answered, not again (no ping-pong)");
-  // A7 (Dec 5, 8:42 PM: [the owner's words, omitted]
-  // ): busy beside "blocked" is background work (sub-agents), not his answer worked on.
+  // A7 (Dec 5, 8:42 PM)
+  // busy beside "blocked" is background work (sub-agents), not his answer worked on.
   assert.equal(verdictForHim({ ...h, status: "busy" }, 0), true, "busy with background work: still his need");
   assert.equal(verdictForHim({ ...h, status: "busy", status_at: NOW, verdict_at: (NOW - 60000) / 1000 }, NOW - 30000), false, "his message after the verdict's turn: answered, whatever the busy flag's time");
   assert.equal(verdictForHim({ ...h, status: "busy", status_at: NOW, verdict_at: (NOW - 60000) / 1000 }, NOW - 90000), true, "the verdict after his message: offered while its sub-agents run");
@@ -412,7 +407,6 @@ test("brought there for news: once heard and a short pause passes, he may go on;
 });
 
 test("a reply he is listening to is never cut; no grace after his answer", () => {
-  // Casey, Dec 5, 9:00 PM: [the owner's words, omitted]
   const answered = { ...free, visit: { by: "rapid", answeredAt: 100000 - 1000 } };
   assert.deepEqual(decide({ ...answered, playing: { kind: "reply" } }), { act: "stay", why: "playing" }, "a reply he stayed for plays to its end");
   assert.deepEqual(decide({ ...answered, playing: { kind: "line" } }), { act: "stay", why: "playing" });

@@ -1,7 +1,7 @@
 // H-041 (Dec 7, 2026): Lightning round's numbers. One definition for both: everything waiting on him
 // (each open loop, each reply, prompt, verdict, ask or owed answer that needs him). The bolt's yellow
 // badge is the sum of the rows of the Sessions list, so they always add up (his words about 6:00 PM:
-// [the owner's words, omitted]); nothing at zero; the line under the name is
+// nothing at zero; the line under the name is
 // the Mac (the "<n> here · <m> agents" line was dropped about 5:15 PM).
 //   node web/tests/roundcounts_1207.test.mjs
 import test from "node:test";

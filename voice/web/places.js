@@ -11,15 +11,15 @@
 //   - draws Settings > Places: the switch (off by default; turning it on is the only thing that
 //     asks iOS for location), what iOS allows, the places, and "Save this spot as ...",
 //   - and, on every paired device (with or without the native module), which agents may know
-//     where he is: one switch per agent, all off by default (2026-11-23, the owner: [the owner's words, omitted]
-//     ). The bridge keeps the list and enforces it; only a request
+//     where he is: one switch per agent, all off by default (2026-11-23, the owner)
+//     The bridge keeps the list and enforces it; only a request
 //     with this device's pairing token can change it (POST api/places/access). First on the
 //     list, "All agents" (2026-12-07, off by default): every agent counts as allowed, and the
 //     per-agent switches are kept as they are, so turning it off again changes nothing else.
 // Each listed place also has "What agents should know here" (2026-12-08): the owner's note for every
 // allowed agent, saved on change through POST api/places/{name}/note (paired device only, at
 // most 500 characters). Plain text: set as a value, never as markup.
-// Each listed place also has "What you can do here" (the owner, 2026-12-08, about 10 AM: [the owner's words, omitted]
+// Each listed place also has "What you can do here" (the owner, 2026-12-08, about 10 AM
 // to a list of kinds of work he edits in Settings, seeded "Computer work" and "Hands-on work", each
 // place ticking the ones possible there): one checkbox per kind in his list, saved on change
 // through POST api/places/{name}/contexts (paired device only). The list itself is edited below the

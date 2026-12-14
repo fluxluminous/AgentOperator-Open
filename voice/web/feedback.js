@@ -1,9 +1,4 @@
-// feedback.js: a feedback note from where he is (Dec 7, 2026). The owner, about 5:40 PM: [the owner's words, omitted]
-//
-//
-// About 5:50 PM: [the owner's words, omitted]
-//
-// 
+// feedback.js: a feedback note from where he is (Dec 7, 2026).
 //
 // A hold on the agent's name in the header (HOLD_MS, as the bolt's hold; a right-click with the
 // mouse) opens a small box under the header: a text field, Cancel and Send. While it is open,
@@ -52,8 +47,13 @@ export function recipient(v) {
 
 /** What a finished utterance becomes while the box may be open.
  * -> "box" (its words go into the box) | "drop" (waiting-for-Hey listening: room noise, never the box) | null (as before).
- * to: a row's hold (that session, on purpose) stays as it is. */
-export function routeSpeech({ open = false, stats = null, standby = false, to = null } = {}) {
+ * to: a row's hold (that session, on purpose) stays as it is. began: a hold (the talk button, a
+ * headset or Bluetooth button) that started with the box open (the owner, Dec 13)
+ * its words
+ * are the box's even if the box closed before they were transcribed, so a closed box never sends
+ * them to the agent (the closed box takes nothing: they are dropped). */
+export function routeSpeech({ open = false, began = false, stats = null, standby = false, to = null } = {}) {
+  if (began && !to) return "box";
   if (!open || to) return null;
   if (stats && standby) return "drop";
   return "box";
@@ -199,13 +199,15 @@ export function bindNameHold(el, { onHold, holdMs = HOLD_MS, movePx = MOVE_PX, h
 
 /** The box, built in doc: {el, input, send, tray, land(text), busy(on), words(), close(why), shotKept(), makers()}.
  * shot: {src} the automatic screenshot's thumbnail, shown first with an x; the x removes it
- * (onShotRemove) and the note goes without it. makersOffer: a customer's install offers a copy to
+ * (onShotRemove) and the note goes without it. A thumbnail that cannot be drawn (no src, or the
+ * picture fails to load) is never shown as a broken tile: it goes, and so does the screenshot
+ * (onShotUndrawn), so the note carries only what he saw (Dec 13, 9:36 AM: "looks broken"). makersOffer: a customer's install offers a copy to
  * the makers, a switch that starts off every time; makers() says whether he chose it for this note.
  * onSend(words), onClose(why) ("cancel", "escape", "sent", "replaced"); onPick("camera" | "library"
- * | "files"): the app's own pickers (the owner, 6:15 PM: [the owner's words, omitted]
- ); the tray shows the pictures as the text field's tray does.
+ * | "files"): the app's own pickers (the owner, 6:15 PM)
+ * the tray shows the pictures as the text field's tray does.
  * files(): how many are attached (Send needs words or a picture). One press of Cancel closes it. */
-export function mountBox(doc, { to = "", words = "", onSend = () => {}, onClose = () => {}, onPick = null, files = () => 0, shot = null, onShotRemove = () => {}, makersOffer = false } = {}) {
+export function mountBox(doc, { to = "", words = "", onSend = () => {}, onClose = () => {}, onPick = null, files = () => 0, shot = null, onShotRemove = () => {}, onShotUndrawn = () => {}, makersOffer = false } = {}) {
   const mk = (tag, props = {}) => Object.assign(doc.createElement(tag), props);
   const el = mk("div", { id: "feedbackBox", className: "ctl-sheet fb-sheet" });
   el.setAttribute("role", "dialog");
@@ -220,17 +222,18 @@ export function mountBox(doc, { to = "", words = "", onSend = () => {}, onClose 
   const tray = mk("div", { id: "feedbackTray", className: "attach-tray fb-tray", hidden: true });
   const row = mk("div", { className: "ctl-row fb-row" });
   let shotEl = null;
-  if (shot) {
+  if (shot && !shot.src) onShotUndrawn("no-picture");
+  if (shot?.src) {
     shotEl = mk("div", { id: "feedbackShot", className: "attach-tray fb-tray fb-shot-tray" });
     const item = mk("div", { className: "att-item fb-shot" });
-    if (shot.src) {
-      const img = mk("img", { src: shot.src, alt: TEXT.shot });
-      img.addEventListener("error", () => (img.remove(), item.classList.add("fb-shot-plain"), (item.textContent = TEXT.shot), item.append(x)));
-      item.append(img);
-    } else {
-      item.classList.add("fb-shot-plain");
-      item.textContent = TEXT.shot;
-    }
+    const img = mk("img", { src: shot.src, alt: "" });
+    img.addEventListener("error", () => {
+      if (!shotEl) return;
+      shotEl.remove();
+      shotEl = null;
+      onShotUndrawn("load-error");
+    });
+    item.append(img);
     const x = mk("button", { type: "button", className: "att-remove", id: "feedbackShotRemove", textContent: "\u00d7" });
     x.setAttribute("aria-label", TEXT.shotRemove);
     x.addEventListener("click", () => {

@@ -1,7 +1,5 @@
 // spokenlog.js: the spoken log. One record for every line the app turns into speech, on every
-// device and whatever its source, with the exact words (the owner, Dec 10 about 12:30 PM: [the owner's words, omitted]
-//
-// ).
+// device and whatever its source, with the exact words (the owner, Dec 10 about 12:30 PM)
 //
 // client.log says that speech happened (a turn id and a character count); this says what was said,
 // by which code path, why, and how it ended. It holds his conversation text, so it never goes into

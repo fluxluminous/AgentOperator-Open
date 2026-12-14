@@ -12,6 +12,9 @@
 //  8. The automatic screenshot (fbsnap.js, Dec 12): a thumbnail with an x as the box opens, drawn;
 //     sent as a copy of the page (no box, no typed text, a policy that loads nothing); the x
 //     removes it and that note goes without it; no makers' switch on an install without one
+//  9. A press and hold of the talk button with the box open (Dec 13): its words in the box, nothing
+//     to the agent; the keyboard up keeps the button below the box; Cancel during the hold sends
+//     nothing; with the box closed a hold sends as before
 // Muted, one headless browser, its profile folder deleted at the end.
 //   node web/tests/feedback.check.mjs     (needs Chrome and node 22)
 import { freePort, startMock, launchChrome } from "./harness.mjs";
@@ -219,6 +222,42 @@ check("7: the mouse focuses the field", await ev(`document.activeElement?.id ===
 await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
 await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
 check("7: Escape closes it", await waitFor(`!document.getElementById('feedbackBox')`, 2000));
+
+// 9. Press and hold the talk button with the box open (the owner, Dec 13): the words go into the
+// box, nothing goes to the agent; the keyboard up leaves the button showing; the box closed
+// during the hold sends nothing; with the box closed a hold sends as before.
+await cdp("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+const micAt = () => ev(`(() => { const r = document.getElementById('micBtn').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+const micHold = async (ms, during = null) => {
+  const m = await micAt();
+  await cdp("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: m.x, y: m.y }] });
+  await sleep(ms);
+  if (during) await during();
+  await cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+};
+const sendsNow = async () => (await getJson("/mock/sends")).length;
+// The keyboard up (viewport.js sets these on a phone): the talk button stays, the box ends above it.
+await ev(`(document.documentElement.classList.add('kb-open'), document.documentElement.style.setProperty('--app-h', '470px'), true)`);
+await touchHold(900);
+check("9: opens with the keyboard up", await waitFor(`Boolean(document.getElementById('feedbackBox'))`, 2000));
+const kb = await ev(`(() => { const row = document.querySelector('.mic-row'), b = document.getElementById('feedbackBox').getBoundingClientRect(), m = document.getElementById('micBtn').getBoundingClientRect();
+  return { shown: getComputedStyle(row).display !== 'none' && m.height > 0, boxBottom: Math.round(b.bottom), micTop: Math.round(m.top) }; })()`);
+check("9: the talk button shows with the keyboard up, below the box", kb.shown && kb.boxBottom <= kb.micTop, JSON.stringify(kb));
+await ev(`(document.documentElement.classList.remove('kb-open'), document.documentElement.style.removeProperty('--app-h'), true)`);
+let s0 = await sendsNow();
+await fetch(`${BASE}/mock/stt`, { method: "POST", body: JSON.stringify({ text: "The hold went into the box." }) });
+await micHold(1500);
+check("9: a hold with the box open puts the words in the box", await waitFor(`document.getElementById('feedbackInput')?.value === "The hold went into the box."`, 8000), await ev(`document.getElementById('feedbackInput')?.value`));
+await sleep(800);
+check("9: the hold sends nothing to the agent", (await sendsNow()) === s0 && (await boxOpen()), JSON.stringify({ sends: await sendsNow(), s0 }));
+await fetch(`${BASE}/mock/stt`, { method: "POST", body: JSON.stringify({ text: "Closed before it was done." }) });
+await micHold(1200, () => ev(`(document.getElementById('feedbackCancel').click(), true)`));
+await sleep(2500);
+check("9: the box closed during the hold: nothing sent to the agent", (await sendsNow()) === s0 && !(await boxOpen()), JSON.stringify({ sends: await sendsNow(), s0 }));
+check("9: nor put in the text field", !(await ev(`document.getElementById('typeInput').value`)).includes("Closed before"), await ev(`document.getElementById('typeInput').value`));
+await fetch(`${BASE}/mock/stt`, { method: "POST", body: JSON.stringify({ text: "Box closed, this one goes." }) });
+await micHold(1500);
+check("9: with the box closed a hold sends as before", await waitFor(`fetch('/mock/sends').then((r) => r.json()).then((l) => l.length === ${s0 + 1})`, 8000), JSON.stringify({ sends: await sendsNow(), s0 }));
 check("no page errors", !errors.length, errors.join(" | ").slice(0, 400));
 await setSetting(null);
 

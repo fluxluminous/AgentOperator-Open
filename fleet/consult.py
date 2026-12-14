@@ -1,10 +1,6 @@
 """Consult an outside agent (Codex, Gemini, Antigravity) like a sub-agent: one headless run,
 one answer.
 
-The owner, Dec 6, 2026, about noon: [the owner's words, omitted]
-
-Then: [the owner's words, omitted]
-
 
 One on-demand run per call, never on a timer. The outside CLI runs in the caller's own project
 folder (or a folder inside it), gets the task on stdin with the listed files' paths (as an

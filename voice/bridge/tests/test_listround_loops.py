@@ -1,6 +1,6 @@
 """Every other agent's `Kind: to-do` loop in the list round's todos section (Dec 7, 2026). Casey:
-[the owner's words, omitted] and [the owner's words, omitted]
-. Before, the fleet feed left these loops out of
+and
+Before, the fleet feed left these loops out of
 Lightning round and the list's agent rows, and the list round read only the lists' own files:
 sketch2cnc L-17 and L-31 and coinbot L-14 were shown nowhere.
 
@@ -216,8 +216,6 @@ def test_each_section_names_whose_own_items_it_holds(S):
     assert R.with_owner({"ok": True}, {"agent": "a", "machine": "m"}, "here") == {"ok": True, "agent": "a", "machine": "m"}
 
 
-# Casey, Dec 9, 2026, about 1:15 PM, at CoinBot L-14's list stop: [the owner's words, omitted]
-#
 # The item carries the loop's latest note (for the app note), and a question back goes to
 # the agent but is never recorded as his answer.
 def test_a_list_item_carries_the_loops_latest_note():

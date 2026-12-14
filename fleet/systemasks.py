@@ -2,8 +2,6 @@
 (2026-12-10).
 
 Why this exists: on 2026-12-10 an agent on Greta's Mac asked her to run a tmux command. The
-owner's words: [the owner's words, omitted]
-
 Scope, his clarification the same day:
 it is about Agent Operator itself; an agent's own technical project with a technical user is
 not covered (.claude/memory/feedback_users_never_see_terminal.md).

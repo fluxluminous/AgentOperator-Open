@@ -1,6 +1,6 @@
 """A fenced block tagged `copy` is read aloud in place, once, in order; a plain code block is
-still said as a marker (Casey, 2026-12-09: [the owner's words, omitted]
-)."""
+still said as a marker (Casey, 2026-12-09)
+"""
 
 from app.chunker import SentenceChunker
 from app.copyblock import is_copy_fence, unfence_copy

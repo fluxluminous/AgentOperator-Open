@@ -3,8 +3,7 @@
 Why: the fleet standard (replykinds.py) asks every agent to start each reply to the owner with a
 marker alone on its first line ([needs you], [news], [ack], [quiet]). On the night of Dec 6 to 7
 DeskBot, TeamClip and ProChat sent unmarked replies all night; the app guessed their kind and 5
-plain confirmations became Lightning round stops. The owner, Dec 7: [the owner's words, omitted]
-.
+plain confirmations became Lightning round stops.
 
 So the Stop hook (fleet.py _marker_gate) refuses ONCE the end of a turn he started whose final
 reply has no first-line marker, and tells the agent how to add it. Never twice: Claude Code sets

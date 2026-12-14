@@ -4,9 +4,8 @@
 // double presses and showed "Holding" for over a minute). One guard, per button (device and
 // key), so a faulty unit never affects another button:
 //
-// A held talk never ends on silence (2026-12-10, the owner, 9:20 AM: [the owner's words, omitted]
-//
-// ). Until then a
+// A held talk never ends on silence (2026-12-10, the owner, 9:20 AM)
+// Until then a
 // talk with under 1 s of voiced audio 20 s after its down was cut as a stuck button (client.log:
 // Dec 9 7:21:11 PM, 0.9 s said then 15 s of thinking; Dec 10 9:15:46 AM, thinking before the
 // first word). Now the only limit is the stuck hold cap below; his release ends a hold.

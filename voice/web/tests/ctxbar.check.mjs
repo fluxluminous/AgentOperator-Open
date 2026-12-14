@@ -1,8 +1,7 @@
 // Headless check: the usage sheet ends with the open session's context, drawn as the same bar
 // as the plan usage rows (.q-row > .q-win + .q-bar > i), through the real fetch path (the
 // page's GET api/sessions/<id>/context is answered here), at phone and desktop size.
-// Casey (2026-11-11): [the owner's words, omitted]
-// . Root cause: a session on another Mac got no context from the bridge and the
+// Root cause: a session on another Mac got no context from the bridge and the
 // sheet then drew nothing at all. Now: numbers when known, "Checking context" while loading,
 // "Context not available for this session" when not, nothing with no session open.
 // Needs Chrome and node 22 (global WebSocket); starts the mock server itself.

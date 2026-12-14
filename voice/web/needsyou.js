@@ -90,7 +90,7 @@ export function rawSummaryLines(s) {
 export const SUMMARY_WORDS = { said: "It says", warning: "Warning", none: "No description available." };
 /** The fleet's plain-words line for a command whose header the pane cut off ("Heads up: ...",
  * "Looks read-only.") in the summary: the existing hint texts unchanged. Off at the F-092 merge,
- * on since the owner's yes, Dec 7, 2026: [the owner's words, omitted] */
+ * */
 export const SUMMARY_HINT = true;
 
 /** The summary at the top of a permission card (bridge permsummary.py, setting permissionSummary,
@@ -165,8 +165,8 @@ export function nextOf(list = [], last = null) {
   return list[(list.indexOf(last) + 1) % list.length];
 }
 
-/** An agent's proper name for the card, or "" (the owner, 2026-12-09: a card titled [the owner's words, omitted]
- ): never a session title that is its
+/** An agent's proper name for the card, or "" (the owner, 2026-12-09: a card titled
+ * never a session title that is its
  * first prompt (a bracketed tag, or a sentence). */
 export function properName(name) {
   const s = String(name || "").trim();
@@ -189,8 +189,8 @@ export function heldMenuWords(who) {
 }
 
 /** The failed bubble's line when the 24-hour cap ended a send held by a question on the agent's
- * screen (delivery code "expired", waited "menu"; Dec 12: three such sends said the agent [the owner's words, omitted]
- , which was not true). Sibling of failText's "gone" line, same ending. */
+ * screen (delivery code "expired", waited "menu"; Dec 12: three such sends said the agent
+ * which was not true). Sibling of failText's "gone" line, same ending. */
 export function expiredMenuWords(who) {
   const w = properName(who) || "the agent";
   return `Not sent: it waited a day behind a question on ${w}'s screen.`;
@@ -241,7 +241,7 @@ export function cardModel(view, { codes = [], asked = false, plainMenus = false 
       full: view.typed || "" };
   }
   if (view.state !== "none") return null;
-  // A menu the app could not read for sure (2026-12-09; it said [the owner's words, omitted] before): the
+  // A menu the app could not read for sure (2026-12-09; it said before): the
   // screen's own lines and his keys, so he can always act on it from here.
   if (view.phone === "keys" && view.kind === "choice") {
     // Where Esc quits the agent ("Esc to exit" on the account menu), Esc is not on the pad: the
@@ -251,7 +251,7 @@ export function cardModel(view, { codes = [], asked = false, plainMenus = false 
       escExits, keys: escExits ? PAD.filter(([k]) => k !== "escape") : PAD };
   }
   // ask: the terminal's own line that asks for a secret ("Password:"), so the card says what is
-  // asked, not only that something is (the owner, Dec 9: [the owner's words, omitted]).
+  // asked, not only that something is (the owner, Dec 9).
   // A password or code (2026-12-09, step two): a masked field, sent straight to the terminal
   // (bridge /secret); a sign-in link the terminal shows, to open here.
   if (view.phone === "secret") {
@@ -436,8 +436,8 @@ export function mountNeedsYou(opts = {}) {
   note.hidden = true;
   note.setAttribute("role", "group");
   note.setAttribute("aria-label", "Unsent text in the agent's terminal");
-  // The card made small (the owner, 2026-12-09: [the owner's words, omitted]
-  // ): one line in the page's flow, above the status line, like
+  // The card made small (the owner, 2026-12-09)
+  // one line in the page's flow, above the status line, like
   // the note. It covers nothing (not the header, the Sessions list, the field or Send); one press on
   // it opens the card again, Close puts that prompt away for good.
   const chip = el("section", "ny-chip");
@@ -692,7 +692,7 @@ export function mountNeedsYou(opts = {}) {
     x.addEventListener("click", () => dismiss(m));
     head.append(mn, x);
     card.append(head, el("h3", "ny-title", m.title));
-    // Compact by default (the owner, 2026-12-09: [the owner's words, omitted]): who and what it
+    // Compact by default (the owner, 2026-12-09): who and what it
     // needs, then the answers. A permission's command and its warning line stay in view too (review
     // fix, same night). Everything else (the screen's paragraphs, the summary, the explanation, the
     // screen's lines) is under Details, open only when he opens it.
@@ -717,9 +717,8 @@ export function mountNeedsYou(opts = {}) {
         for (const para of m.body) info.append(el("p", "ny-q ny-body", para));
         if (m.unclear) info.append(el("p", "ny-note ny-unclear", unclearWords(m)));
       } else if (m.plain && described(m)) {
-        // The description first, the actual text under Details (the owner, Dec 9, about 11:00 AM: [the owner's words, omitted]
-        //
-        // ). In view: the helper's plain words
+        // The description first, the actual text under Details (the owner, Dec 9, about 11:00 AM)
+        // In view: the helper's plain words
         // (or "Explaining..." while they are written) and the fleet's risk line. Under Details,
         // closed: the whole command and the agent's and Claude Code's own words, nothing
         // machine-written. This reverses the review fix of earlier the same day that kept the
@@ -735,8 +734,8 @@ export function mountNeedsYou(opts = {}) {
       } else if (m.plain) {
         // No description (the helper failed, was skipped or is off): the actual text in view, so he
         // never answers blind. The summary (the agent's own words and Claude Code's warning) leads,
-        // above the command (the owner, Dec 10, 8:31 AM: [the owner's words, omitted]
-        // ; it was under Details, closed, since Dec 9). The
+        // above the command (the owner, Dec 10, 8:31 AM)
+        // it was under Details, closed, since Dec 9). The
         // command and the hint stay on the compact card (review fix, 2026-12-09).
         const sn = summaryNode(m);
         if (sn) card.append(sn);
@@ -805,7 +804,7 @@ export function mountNeedsYou(opts = {}) {
         b.dataset.choice = String(op.choice);
         if (op.detail && op.detail !== op.label) b.append(el("span", "ny-detail", op.detail));
         else if (op.help) b.append(el("span", "ny-detail", op.help));
-        // The owner, 2026-12-09: [the owner's words, omitted] The usual one says so.
+        // The usual one says so.
         if (op.usual) (b.classList.add("ny-usual-btn"), b.append(el("span", "ny-usual", USUAL_WORDS)));
         actions.append(b);
       }
@@ -1124,7 +1123,16 @@ export function mountNeedsYou(opts = {}) {
   function explainNode(m) {
     const text = explainText(m.explain);
     if (!text) return null;
-    return el("p", `ny-explain${m.explain.state === "pending" ? " ny-explain-wait" : ""}`, text);
+    const p = el("p", `ny-explain${m.explain.state === "pending" ? " ny-explain-wait" : ""}`, text);
+    // Not spoken by itself (the owner, Dec 13, 9:36 PM)
+    // a tap on it reads it aloud, the card stays as it is.
+    if (m.explain.state === "ready") {
+      p.title = "Tap to hear it";
+      p.addEventListener("click", () => {
+        if (cur && !cur.sending) o.onReadDetails?.(cur.sid, text);
+      });
+    }
+    return p;
   }
 
   /** The summary's block for a card model, or null when there is nothing to show. On a described
@@ -1298,9 +1306,8 @@ export function mountNeedsYou(opts = {}) {
   }
 
   /** Another agent's prompt (a terminal question: folder trust, a permission) answered where he is
-   *  (the owner, Dec 8: [the owner's words, omitted]
-
-   ): its card over the open conversation, the open session, the talk target and what plays
+   *  (the owner, Dec 8)
+   *  its card over the open conversation, the open session, the talk target and what plays
    *  untouched. Kept in place while its prompt stands (pinned), also before its row is in the roster.
    *  Returns true when the card is up for it; false (nothing asked there, unreadable) lets the
    *  caller do what it did before. */

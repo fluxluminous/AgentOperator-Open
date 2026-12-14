@@ -6,8 +6,8 @@ left alone: the bridge itself, once a minute, renames a file past CAP to a rotat
 the rotation time (bridge.out.log.20261208-101500) and points its own fd 1 or 2 at a fresh file at
 the same path (os.dup2), so nothing written is lost and no restart is needed.
 
-Nothing is ever discarded (the owner, Dec 8: [the owner's words, omitted]
-). Rotated pieces stay plain while they
+Nothing is ever discarded (the owner, Dec 8)
+Rotated pieces stay plain while they
 are younger than KEEP (by the time in their name); an older piece is gzip-compressed into
 logs/archive/ under the same name plus .gz and only then removed. Archives are never deleted.
 A piece past BIG (a file that grew before the cap existed) is split once: lines older than KEEP go

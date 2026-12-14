@@ -1,7 +1,5 @@
-// A stop he left is settled (Casey, Dec 6, 2026, 10:36 PM: [the owner's words, omitted]
-//
-// ; 10:40 PM: [the owner's words, omitted]
-// ). His phone (be0b4b8822, OperatorLab 56e90419): the answer 4007cb16a2c6 skipped at 8
+// A stop he left is settled (Casey, Dec 6, 2026, 10:36 PM)
+// His phone (be0b4b8822, OperatorLab 56e90419): the answer 4007cb16a2c6 skipped at 8
 // of 15 (10:34:47 PM) came back at 10:35:12 and 10:36:08 PM from its first sentence; 417b2d61ddc8
 // skipped at 6 of 8 (10:39:04 PM) came back at 10:40:16 and 10:40:42 PM; every stop listed
 // "answer+answer+answer": three owed answers older than his latest message there (c5ddea4c34d6, four

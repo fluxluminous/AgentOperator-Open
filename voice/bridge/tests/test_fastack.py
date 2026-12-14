@@ -316,7 +316,7 @@ async def test_late_rejected_failed_busy_and_moved_away_are_silent(tmp_path):
     assert not [ev for _, ev in mgr.events if ev["type"] == "fast_ack"]
 
 
-# -- the floor (Casey, Dec 6 2:35 AM: [the owner's words, omitted]) --
+# -- the floor (Casey, Dec 6 2:35 AM) --
 
 def test_the_floor_formula():
     assert fastack.floor_ms(1500, MSG) == 1500  # most messages

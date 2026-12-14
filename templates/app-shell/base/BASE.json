@@ -1,0 +1,6 @@
+{
+  "what": "The stock Capacitor iOS project (CocoaPods) every app copy starts from; tools/fleetapp_make.py copies it, points its Podfile at a local Capacitor iOS source and runs the patcher.",
+  "source": "@capacitor/cli 8.6.0, assets/ios-pods-template.tar.gz, unchanged",
+  "capacitor": "8.6.0",
+  "license": "MIT (Capacitor)"
+}

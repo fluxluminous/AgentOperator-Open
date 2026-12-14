@@ -1,9 +1,5 @@
 // replykind.js: what kind of reply an agent gave him (2026-12-05, reply kinds).
 //
-// The owner, Dec 5, about 9:40 PM, on Lightning round: [the owner's words, omitted]
-// And: [the owner's words, omitted]
-//
-//
 // The proposal he approved ("Sounds great."): the
 // agent declares the kind of each reply with a marker alone on its first line (the same scheme as
 // [quiet], background.js MARKS; the bridge strips it and sends it on as `declared`):
@@ -64,7 +60,7 @@ export function isShort(texts = []) {
 }
 
 // Sentences counted as the bridge counts a long [ack] (quietmode.spoken_sentences, Dec 10 trial
-// [the owner's words, omitted]): code blocks left out, each list item one sentence.
+// code blocks left out, each list item one sentence.
 // Until Dec 10 a code block counted as a sentence and a list item as many as it held.
 const BULLET = /^\s*(?:[-*+•]|\d+[.)])\s+\S/;
 /** How many sentences a reply (its sentences, or one text) holds, as the two-sentence rule counts. */
@@ -88,11 +84,8 @@ export function fallbackKind(texts = [], name = "") {
   return isShort(texts) ? "ack" : "news";
 }
 
-// ---- Acknowledgements are never circled back to (the owner, Dec 6, 2026, about 10:45 PM: [the owner's words, omitted]
-//
-//
-//
-// ). roundAck says whether a reply is one: then it is never a
+// ---- Acknowledgements are never circled back to (the owner, Dec 6, 2026, about 10:45 PM)
+// roundAck says whether a reply is one: then it is never a
 // stop, never owed, never counted, never unheard or unread; it is shown only (at the stop he is on,
 // the answer to his send may still be spoken once, as before).
 //   declared [ack]: always (the agent said so, whatever its length; since the Dec 10 trial the bridge
@@ -123,8 +116,8 @@ export function confirmsOnly(texts = [], maxWords = CONFIRM_WORDS) {
   const body = plain.replace(/^[^A-Za-z]+/, "");
   const m = CONFIRM_OPEN.exec(body);
   if (!m) return "opening";
-  // Little after the confirming phrase ("Got it, will do."): more is likely a new fact ([the owner's words, omitted]
-  // ), and when unsure it is not an ack.
+  // Little after the confirming phrase ("Got it, will do."): more is likely a new fact
+  // and when unsure it is not an ack.
   if (body.slice(m[0].length).split(/\s+/).filter((w) => /\w/.test(w)).length > CONFIRM_TAIL_WORDS) return "tail";
   return "";
 }

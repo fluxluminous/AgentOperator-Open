@@ -1,6 +1,6 @@
 // Dec 10, 2026, a TRIAL: in Lightning round a stop that only updates Casey moves on by itself a short
-// beat after its last sentence has played ([the owner's words, omitted]
-// ). roundautonext.js.
+// beat after its last sentence has played
+// roundautonext.js.
 import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

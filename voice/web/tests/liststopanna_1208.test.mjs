@@ -1,8 +1,7 @@
 // The Clara stop (Dec 8, 1:55 PM, driving, in Lightning round). OKRbot's to-do "Reply to Clara, about
 // 5 minutes. Do it now?" was woven in as a list stop. His 17-character answer (the log keeps only its
 // length) was "unclear": nothing was posted, the same line was read again, and he left by a chip.
-// Casey: [the owner's words, omitted]
-// . Now words the to-do list
+// Now words the to-do list
 // cannot place end the stop and go on, tagged with the item, to the conversation he is in (since Dec 8
 // the list's own agent, OKRbot); in the list round on its own they go to OKRbot as "said".
 //   node --test web/tests/liststopanna_1208.test.mjs

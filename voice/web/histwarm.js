@@ -1,7 +1,6 @@
 // histwarm.js: the phone's kept history of the sessions he may switch to, kept up to date while
-// he is elsewhere, so a switch shows their new messages at once (the owner, 2026-11-26: [the owner's words, omitted]
-//
-// ). histcache.js keeps each session's history; before this it was only brought
+// he is elsewhere, so a switch shows their new messages at once (the owner, 2026-11-26)
+// histcache.js keeps each session's history; before this it was only brought
 // up to date when he opened that session.
 //
 // Load on the Mac comes first. Nothing here polls: it rides the roster load the app already does

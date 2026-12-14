@@ -62,7 +62,7 @@ def test_briefly_mid_sentence_or_brief_is_ordinary_text(said):
     assert not m or not m.get("brief")
 
 
-# "Quickly" (2026-12-08, Casey: [the owner's words, omitted]): the same
+# "Quickly" (2026-12-08, Casey): the same
 # wake as "Briefly", first word only.
 @pytest.mark.parametrize("said,want,rest", [
     ("Quickly FitBot what is next", "hb", "what is next"),

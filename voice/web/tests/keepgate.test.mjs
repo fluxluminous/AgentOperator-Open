@@ -1,6 +1,6 @@
 // Run: node web/tests/keepgate.test.mjs
-// Kept clips never go up ahead of speech (keepgate.js, 2026-12-09). Casey, 7:04 AM: [the owner's words, omitted]
-// : a 1.17 MB kept-clip upload held the first spoken clip's
+// Kept clips never go up ahead of speech (keepgate.js, 2026-12-09).
+// a 1.17 MB kept-clip upload held the first spoken clip's
 // request for about 10 s on a slow link.
 import assert from "node:assert/strict";
 import { KeepGate, keepBusy, KEEP_DELAY_MS, KEEP_CAP_MS, KEEP_HARD_CAP_MS } from "../keepgate.js";

@@ -1,19 +1,14 @@
 // loopcontext_1209.test.mjs: his words at a loop's question always tell the agent which loop, and a
-// question back is never taken as his answer (Casey, Dec 9, 2026, about 1:15 PM: [the owner's words, omitted]
-//
-//
-// ).
+// question back is never taken as his answer (Casey, Dec 9, 2026, about 1:15 PM)
 //
 // Fixture from the phone's client.log, Dec 9 (ids and times only; his words from the screenshot):
 //   13:11:30.871 rapid-list-stop todos loop:coinbot@goldmac/L-14, OperatorLab -> CoinBot b7db408e
 //   13:11:31.049 listround-item (one item), 13:11:31.052 round-line-shown (loop null): CoinBot L-14's
-//                stored Question line [the owner's words, omitted]
-//                
+//                stored Question line
 //   13:11:37.619 his hold began; 13:11:39.282 bolt tap (select), 13:11:40.984 bolt tap (off):
 //                listround-close why off, rapid-list-done why off. The line stayed on screen.
 //   13:11:45.181 send 30 chars to b7db408e, "Which iPhone? The test iPhone?": no [loop L-14] tag, no
 //                app note (the list line was not a loop question to loopShownNote).
-//   CoinBot: [the owner's words, omitted].
 //   node web/tests/loopcontext_1209.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -57,7 +52,7 @@ test("the note carries the question, the loop's title and its latest note, on on
   assert.equal(loopNote({ id: "L-4", line: "A L-4 line.", how: "at", name: "Casey" }), `${NOTE_PREFIX}Casey said this at your loop L-4 stop, right after the app asked him its question: "A L-4 line.")`);
   // A title the question already starts with is not repeated; long ones are trimmed.
   assert.ok(!loopNote({ id: "L-1", line: "Ship it today?", title: "Ship it" }).includes("Its title"));
-  // Since Dec 10 (Casey: [the owner's words, omitted]):
+  // Since Dec 10 (Casey):
   // cut at a whole word and marked, never mid-word with bare dots.
   const long = loopNote({ id: "L-1", line: "Q?", title: "t".repeat(400), last: "no ".repeat(400) });
   assert.ok(long.includes(`"${"t".repeat(TITLE_MAX)}${QUOTE_CUT}"`));

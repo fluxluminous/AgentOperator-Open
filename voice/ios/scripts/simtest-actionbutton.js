@@ -40,7 +40,7 @@
     if (fv.state.activeId !== s1.session_id) await fv.selectSession(s1.session_id);
     await A.setSettings({ sid: s1.session_id, name: s1.name || "one", windowMs: 1500,
       agents: fv.state.sessions.map((s) => ({ sid: s.session_id, name: s.name || s.session_id, aliases: s.aliases || [] })) });
-    // The slots and [the owner's words, omitted] are the page's settings: it sends them to the app
+    // The slots and are the page's settings: it sends them to the app
     // again whenever its roster, pins or last speaker change (and when it is hidden), so they are
     // set in the page (fv.actionButton.set, as Settings does). Set only in the app, the page's
     // next sync put its own three default slots back in the middle of the run (first run, 2026-11-11).
@@ -332,7 +332,7 @@
       const toM = (await sidsSent()).slice(nM);
       check(toM.length === 1 && toM[0] === s2.session_id && fv.state.activeId === s1.session_id, "M: it went to slot 2's session, once; the screen did not move (" + toM.join() + ")");
       await until(async () => (await pending()).length === 0, 10000);
-      // 1b. With [the owner's words, omitted] on (the default on his phone): two presses, he speaks
+      // 1b. With on (the default on his phone): two presses, he speaks
       // for 2 s, then quiet: slot 2's recording ends by itself after the 2.5 s of quiet and goes to
       // slot 2's session. The cycle is idle again without a third press.
       await sleep(2000);

@@ -1,6 +1,5 @@
-// A "Waiting on you" alert lands on the question it is about (Dec 10, 2026, about 2:45 PM: [the owner's words, omitted]
-//
-// ). The agent's
+// A "Waiting on you" alert lands on the question it is about (Dec 10, 2026, about 2:45 PM)
+// The agent's
 // question reply sat above two newer replies without a question; the tap went to the newest. Now the
 // tap lands on the reply holding the question; a question he answered since never shows. Neutral names.
 //   node --test voice/web/tests/askbanner_1210.test.mjs

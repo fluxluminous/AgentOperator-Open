@@ -254,7 +254,7 @@ def test_quiet_reply_is_never_pushed_and_attention_is(client):  # noqa: F811
 
 
 def test_declared_ack_is_never_pushed(client):  # noqa: F811
-    """web/acksilent.js (Dec 6, 2026; Casey: [the owner's words, omitted]): a declared [ack] is shown, never
+    """web/acksilent.js (Dec 6, 2026; Casey): a declared [ack] is shown, never
     spoken, also on the locked phone; behind a headline the turn_end carries it. A guessed
     (unlabeled) short reply to his own Lock Screen message is his answer and still pushed."""
     c, m = client

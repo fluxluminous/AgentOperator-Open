@@ -518,8 +518,8 @@ class DeployReleaseReq(BaseModel):
 
 @app.post("/api/deploy/release")
 async def deploy_release(req: DeployReleaseReq, request: Request):
-    """His "Update now" while a deploy waits for its quiet gap (the owner, Dec 9, 2026: [the owner's words, omitted]
-    ): the drain stops waiting for quiet and goes on to
+    """His "Update now" while a deploy waits for its quiet gap (the owner, Dec 9, 2026)
+    the drain stops waiting for quiet and goes on to
     its normal finish; under an open recording it goes the moment that recording ends. Only a
     paired device (Authorization: Device <token>) or an agent on this Mac (the bridge agent key, the
     fleet's update_now tool, which takes his words). Nothing waiting: {"released": false}."""

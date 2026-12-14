@@ -27,7 +27,6 @@ test("the bolt: off -> regular (everyone); regular -> the selected agents; selec
 });
 
 test("the pill under the bolt says the count and a robot emoji, no word (Casey, Dec 9 12:50 PM)", () => {
-  // [the owner's words, omitted].
   // The digits, a thin space, U+1F916; the same for one and many ("2 agents" until then).
   const R = "\u2009\u{1F916}";
   assert.equal(BOT, "\u{1F916}");

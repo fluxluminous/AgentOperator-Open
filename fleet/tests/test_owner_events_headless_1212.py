@@ -1,8 +1,8 @@
-"""Owner events from headless reporters (Dec 12, 2026). DeskBot: [the owner's words, omitted]
+"""Owner events from headless reporters (Dec 12, 2026).
 A program with no
 session reports through `fleet.py owner-event report --reporter <name>` only as a reporter that
 agent's own session (or the operator session) registered on that Mac: same user, inside the
-registered folder, one of the registered event types. Casey: [the owner's words, omitted]
+registered folder, one of the registered event types.
 Every clock is pinned; nothing reaches a session, a phone or another Mac."""
 import json
 import os

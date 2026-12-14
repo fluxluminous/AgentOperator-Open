@@ -248,8 +248,8 @@ def test_block_says_check_your_records_before_asking():
 
 
 def test_block_says_an_unanswered_question_is_asked_again(tmp_path):
-    """Casey, Dec 6: [the owner's words, omitted]
-    . The rule is in the block, and the block before it
+    """
+    The rule is in the block, and the block before it
     updates in place (its old bullets are all still the standard's)."""
     b = loops.block("Casey")
     assert "his reply did not answer it" in b and "say it is a re-ask" in b
@@ -969,7 +969,7 @@ BLOCK_2026_12_08 = ANNOUNCED.replace(ASKER_SENTENCE, "")
 
 
 def test_standard_rules_add_the_asker_sentence_to_the_2026_12_08_block(tmp_path, monkeypatch):
-    # Casey, Dec 9, about 1:15 PM (CoinBot L-14 answered [the owner's words, omitted]): the
+    # Casey, Dec 9, about 1:15 PM (CoinBot L-14 answered ): the
     # agent treats the stored Question as its own words, rereads the loop and answers as the asker.
     b = loops.block("Casey")
     assert ASKER_SENTENCE in b and ASKER_SENTENCE not in BLOCK_2026_12_08
@@ -1011,7 +1011,6 @@ BLOCK_2026_12_11 = ANNOUNCED.replace(QUICK_TODO_NEW, ".")  # before quick to-dos
 
 
 def test_standard_rules_add_the_quick_todo_clause_to_the_2026_12_11_block(tmp_path, monkeypatch):
-    # L-252, Dec 12, 2026: [the owner's words, omitted]
     assert QUICK_TODO_NEW in loops.block("Casey") and QUICK_TODO_NEW not in BLOCK_2026_12_11
     (tmp_path / "CLAUDE.md").write_text("# Mine\n\n" + BLOCK_2026_12_11 + "\n## After\nkept\n")
     monkeypatch.setattr(fleet, "_owner_name", lambda: "Casey")

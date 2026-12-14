@@ -1,7 +1,6 @@
 // Headless check: the system voice says a session is blocked on a permission prompt, only in a
-// gap (blockedvoice.js; Casey, 2026-11-28: [the owner's words, omitted]
-//
-// ). The real app.js in mock mode; the roster's blocked rows and the
+// gap (blockedvoice.js; Casey, 2026-11-28)
+// The real app.js in mock mode; the roster's blocked rows and the
 // app's own recordings (Push to Talk events) faked:
 //  1. blocked while nothing plays: the line is said, in the system voice, once
 //  2. a reply playing: the line waits for its end, then follows it (the reply is not cut)

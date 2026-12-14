@@ -1,6 +1,6 @@
 // Headless check: the newest agent reply always has its play button once it has words
-// (Casey, 2026-11-27: [the owner's words, omitted]
-// ). The button used to come only at turn_end, so a
+// (Casey, 2026-11-27)
+// The button used to come only at turn_end, so a
 // reply whose turn was still running (the agent writes, then works on: tools, "Working"), a
 // reply restored mid-turn after a switch or reconnect (turn_open), and a background or terminal
 // turn still being followed all showed their newest words with no button, and a turn_end that
@@ -137,7 +137,7 @@ check("tapping it reads that reply", played === "1:true", played);
 await on({ type: "turn_end", turn_id: "p1", text: "Working on it. Two files left." });
 await sleep(200);
 
-// 5. Markdown in a reply still being written (Casey, 2026-11-27, ZESTFX: [the owner's words, omitted]
+// 5. Markdown in a reply still being written (Casey, 2026-11-27, ZESTFX)
 // while its first sentence was spoken): bold, lists and tables drawn as the finished card
 // draws them, while it streams, while a sentence of it is lit, and after it ends.
 const md = (turn) => ev(`(() => {

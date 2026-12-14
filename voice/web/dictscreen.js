@@ -1,7 +1,5 @@
 // dictscreen.js: the Dictionary screen, reached from Settings (Dec 12, 2026).
 //
-// The owner, Dec 12: [the owner's words, omitted]
-//
 // Each entry: what is heard, what is meant, and whether it was learned from his
 // edits or added. One tap on Remove takes an entry away; he can add one. All text selectable.
 // The bridge keeps it (bridge/app/dictionary.py) and leaves agent names off the list.

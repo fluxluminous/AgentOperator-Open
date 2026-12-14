@@ -1,10 +1,6 @@
 """The talk hold, narrowed (L-217, Dec 9, 2026).
 
-Casey, about 12:36 PM, of the bolt's 6 while all of OperatorLab's loops were held: [the owner's words, omitted]
 About 12:45 PM, of a short
-hold while the agent thinks: [the owner's words, omitted]
-
-
 
 So a plain message holds that agent's loops only while it is still on it, at most TALK_HOLD_S (60 s;
 it was 600), or, once its turn ended within that limit, until a fleet read begun after that end (at

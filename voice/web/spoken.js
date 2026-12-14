@@ -153,8 +153,8 @@ function token(tok) {
 const MONTH_FULL = Object.fromEntries(MONTHS.map((m) => [m.slice(0, 3), m]));
 const UNIT_SRC = Object.keys(UNITS).sort((a, b) => b.length - a.length).join("|");
 
-// Present-tense "read" said "reed" (the owner, 2026-12-05: [the owner's words, omitted]
-// ), only in clear patterns; a past "read" stays "red". spoken.py
+// Present-tense "read" said "reed" (the owner, 2026-12-05)
+// only in clear patterns; a past "read" stays "red". spoken.py
 // _READ_PRE, _READ_ALOUD and _READ_ONLY say the same.
 const reed = (w) => (w === w.toUpperCase() ? "REED" : w[0] + "eed");
 const READ_SUBJ = "(?:you|i|we|they|he|she|it|someone|anyone|everyone|somebody|anybody|everybody)";

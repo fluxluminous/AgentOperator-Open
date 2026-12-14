@@ -1,7 +1,5 @@
 // phonestt.js: speech to text on the phone (iPhone app only), so only text goes to the Mac.
 //
-// The owner (2026-11-11): [the owner's words, omitted]
-// , [the owner's words, omitted].
 // Settings > Transcription: On the Mac / On this phone (Parakeet) / On this phone (Apple). A
 // fresh install of the iPhone app starts on Parakeet and downloads it (the owner, 2026-12-05,
 // firstrun.js); a device that ran the app before keeps its choice (the Mac when it never chose). The shell's AgentSTT plugin (NativeTranscriber.swift) transcribes
@@ -310,7 +308,7 @@ export function maybeCompare(uid, pcm, local) {
 }
 
 // ---------- Kept clips (2026-11-12) ----------
-// A phone-transcribed clip used to leave no trace but its words, so a wrong one ([the owner's words, omitted]
+// A phone-transcribed clip used to leave no trace but its words, so a wrong one
 // for "go ahead") could not be replayed. Now the last 20 are kept on the
 // Mac (bridge sttdebug.py: owner-only files, rotated, never leave the Mac) with the phone's
 // words; voice/scripts/stt-compare.sh runs them through the Mac's Parakeet. On by default

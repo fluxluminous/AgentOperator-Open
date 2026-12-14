@@ -3,7 +3,7 @@ as --dangerously-load-development-channels on every fleet launch, and the warnin
 flag brings is shown to Casey and never answered by the fleet or an agent.
 
 The warning screen fixture (fixtures/panes/prompt_dev_channels.txt) is rebuilt from Claude Code
-2.1.337's own strings (DevChannelsDialog: title, text, [the owner's words, omitted]
+2.1.337's own strings (DevChannelsDialog: title, text,
 / "2. Exit" from its confirm component), not captured live: the fleet must not
 start a session with the flag by itself. Fake tmux and subprocess throughout; nothing real is
 started or typed.

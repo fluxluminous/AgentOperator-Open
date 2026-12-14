@@ -184,7 +184,7 @@ def test_bad_config_falls_back(env):
 
 
 def test_off_by_default_without_config(env):
-    """Casey, 2026-12-05: [the owner's words, omitted]. No config, no note."""
+    """ No config, no note."""
     sc.CONFIG.unlink()
     write_sub(env, 300_000)
     assert sc.config()["enabled"] is False

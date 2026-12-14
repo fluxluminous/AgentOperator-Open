@@ -1,8 +1,6 @@
 """Ask about a prompt card (L-211, the owner, Dec 9, 2026): a small text chat with the operator inside
 any pop-up card, without leaving the session he is in.
 
-His words, 4:47 AM: [the owner's words, omitted]
-
 4:48 AM: "It doesn't need to be by voice. It should just be a text interface
 for the pop-up cards, so you don't need to change what session you are in, you're just having a
 chat".

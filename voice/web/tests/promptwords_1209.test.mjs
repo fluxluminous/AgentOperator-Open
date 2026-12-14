@@ -1,6 +1,5 @@
 // Run: node web/tests/promptwords_1209.test.mjs
-// The card's words after Casey used it live (Dec 9, 2026, 4:29 to 4:45 AM): [the owner's words, omitted]
-// , "wording that just is not going to fly with non-technical users", [the owner's words, omitted]
+// "wording that just is not going to fly with non-technical users",
 // A known screen has its own plain title, one sentence of facts and a line
 // under every option; only the usual option stands out; switches are never buttons; a screen the app
 // could not read says what he can do; his held message says why in plain words. Tiny fake page.

@@ -1,6 +1,5 @@
 // Headless check: one plan for every arrival (arrival.js; the summary overhaul, Dec 6, 2026), at
-// 393 px, on a FitBot-like case (Casey, Dec 6, 6:17 PM, with a screenshot: [the owner's words, omitted]
-// ).
+// 393 px, on a FitBot-like case (Casey, Dec 6, 6:17 PM, with a screenshot)
 //  - The bubble consumes what it covers: the covered replies are not shown on their own while it is
 //    folded; a reply shown on its own is not in it.
 //  - The bubble shows written text (11:13 AM), never the spoken form ("eleven thirteen A em").
@@ -188,8 +187,8 @@ await shot("arrival-summary-spoken-393.png");
 // "Heard" is the plan played to its end (arrival-plan-heard), logged once part 2's said bubble ended.
 check("the plan played to its end is logged (arrival-plan-heard)", await ev(`(window.__clogData || []).some((x) => x.ev === "arrival-plan-heard" && x.kind === "bubble")`));
 
-// 4. He starts talking while the summary is said (Dec 6, about 6:20 PM: [the owner's words, omitted]
-// ): folded stays folded; opened by his hand stays open.
+// 4. He starts talking while the summary is said (Dec 6, about 6:20 PM)
+// folded stays folded; opened by his hand stays open.
 const talkCase = async (openFirst) => {
   await ev(`(__fv.selectSession(${JSON.stringify(OTHER)}), true)`);
   await sleep(1000);

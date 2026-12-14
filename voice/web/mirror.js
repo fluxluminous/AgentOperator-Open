@@ -1,8 +1,5 @@
 // mirror.js: the computer mirrors the iPhone's session (V-132). Pure; tested in tests/mirror.test.mjs.
-// The owner, Dec 5, 2026: [the owner's words, omitted]
-//
-// and [the owner's words, omitted]
-// 
+// and
 //
 // The toggle is shown only on a computer (the Mac app, a desktop-width browser), off by default,
 // kept in this page's own storage (never synced). Every page already tells the bridge which session

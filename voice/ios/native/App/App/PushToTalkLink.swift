@@ -2437,7 +2437,7 @@ final class PTTCapture {
     /// no engine of its own running (frames, not started, or no node). report: how "capture", ok,
     /// playing, durMs, nodeVolume, mixerVolume, vp, ducking, then 80 ms later positionMs (frames
     /// the node rendered, the leading silence included) and playingLater.
-    /// loop (2026-11-18, the owner: [the owner's words, omitted]): the page's
+    /// loop (2026-11-18, the owner): the page's
     /// listening loop (state_listening.wav, the same samples as in the app) right after the cue,
     /// faded in over its first second as the page's is, at `loopGain`, until the transmission ends
     /// (stop() stops the node). In the app it plays while the mic takes his voice; here it starts
@@ -3187,8 +3187,8 @@ enum PTTPress {
 
     /// No transmission stays open: unheldGraceMs after no button holds it ("unheld"), or
     /// maxOpenMs in all ("cap"). nil: it goes on. unheldMs nil: held, or not known.
-    /// maxOpenMs was 5 minutes; 30 since 2026-12-10 (the owner: [the owner's words, omitted]
-    /// ): only a stuck button's safety net,
+    /// maxOpenMs was 5 minutes; 30 since 2026-12-10 (the owner)
+    /// only a stuck button's safety net,
     /// the page's stuck hold cap (web/stuckguard.js) is the same 30 minutes.
     static let unheldGraceMs = 2000.0
     static let maxOpenMs = 1_800_000.0

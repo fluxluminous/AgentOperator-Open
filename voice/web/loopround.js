@@ -1,23 +1,19 @@
 // loopround.js: open loops that wait on him, as Lightning round items (2026-12-06, setting
 // "rapidLoops": off, due, all; default all since Dec 6, 9:47 AM).
 //
-// The owner, Dec 6: [the owner's words, omitted]
-// 
-// Agreed the same night ([the owner's words, omitted]): every loop waiting on him, from any agent,
+// Agreed the same night: every loop waiting on him, from any agent,
 // becomes an item stated as one line he can answer cold; his answer closes or advances it. Not
-// his life to-dos or messages (a separate round, L-154). Dec 6, about 9:50 AM: [the owner's words, omitted]
-//
+// his life to-dos or messages (a separate round, L-154).
 // and, of the
-// empty bolt: [the owner's words, omitted]
-// : the agents with loops on him count on the bolt (distinct agents, never loops).
+// the agents with loops on him count on the bolt (distinct agents, never loops).
 //
 // The bridge (bridge loopfeed.py, from the fleet's own `loop-feed`) gives the items, each with
 // the session he is put in, its line and where the line came from. Here, pure:
 //   orderItems   the round's order: overdue, today, tomorrow, due within dueSoonDays, then the rest
 //                (no date or a far one) by the loop's priority, then oldest (loopslist.js
 //                priorityOrder, the list's Priority sort), each agent's loops together
-//   isDue        "due" for the round: overdue to within the window (Dec 6, about 10:20 AM: [the owner's words, omitted]
-//                ; a year out is not)
+//   isDue        "due" for the round: overdue to within the window (Dec 6, about 10:20 AM)
+//                a year out is not)
 //   loopEntries  which items join the round now, and why the others do not (the page's reasons);
 //                follow: after his answer to one loop is sent (or his next), that agent's next loop
 //                comes there, before anyone else (no bouncing between agents per loop)
@@ -48,9 +44,8 @@
 //                own after such a send (loopfeed.js), only while that agent may still be on his
 //                message and at most TALK_HOLD_S (Dec 9: 60 s; it was 10 minutes); loopEntries
 //                "talking", the stop he is on never pulled.
-//   loopHold     the one eligibility rule (Dec 9, 12:36 PM, the owner: [the owner's words, omitted]
-//
-//                ): a loop is
+//   loopHold     the one eligibility rule (Dec 9, 12:36 PM, the owner)
+//                a loop is
 //                offered by the round and counted on the bolt only when loopHold says "" (no session,
 //                answered, passed, held for where he is, held while its agent is on his message are
 //                neither). loopEntries and loopAgents both use it, so the number and the round's walk
@@ -136,7 +131,7 @@ export function refreshHeld(it, pending = {}, now = Date.now()) {
 }
 
 /** Held for where he is (GTD pass 1b): the bridge's ctx_held mark, never the stop he is on (current:
- *  its ref). The owner, Dec 8, about 12:10 AM, of the plan [the owner's words, omitted]:
+ *  its ref). The owner, Dec 8, about 12:10 AM, of the plan :
  *  "Yes, go ahead and build it all, please." */
 export const ctxHeld = (it, current = "") => Boolean(it?.ctx_held) && !(current && it?.ref === current);
 
@@ -151,14 +146,13 @@ export const talkHeld = (it, current = "") => Boolean(it?.talk_held) && !(curren
 export const TALK_HOLD_S = 60;
 
 /** How long an agent he has just talked to in plain chat waits behind every other agent's loops
- *  (seconds; talkBehind). Dec 9, 3:12 PM, TideOS L-37: at 3:11:06 he told TideOS [the owner's words, omitted]
- (one of them answered L-37), the 60 s talk hold ran out at 3:12:06, and at 3:12:07
+ *  (seconds; talkBehind). Dec 9, 3:12 PM, TideOS L-37: at 3:11:06 he told TideOS
+ *  (one of them answered L-37), the 60 s talk hold ran out at 3:12:06, and at 3:12:07
  *  the round put him back at TideOS and read L-37 again, while ten other agents had loops waiting.
- *  TideOS rewrote L-37 at 3:13:33. The owner: [the owner's words, omitted]
-
- Its thinking time is only waited out when nobody else has
- *  anything (12:45 PM: [the owner's words, omitted]
- ). */
+ *  TideOS rewrote L-37 at 3:13:33.
+ *  Its thinking time is only waited out when nobody else has
+ *  anything (12:45 PM)
+ *  */
 export const TALK_BEHIND_S = 600;
 
 /** The round's queue with the loop stops of agents he talked to in plain chat less than windowS ago
@@ -230,8 +224,8 @@ export function loopEntries(items = [], { activeId = "", canGo = () => true, que
     const hold = loopHold(it, { canGo, pending, armed, now, passed, current });
     if (hold) out(hold);
     else if (noDue && !due && !noDue.has(it.ref)) out("held");
-    // The stop he is on is not a further stop. The agent's other loops are (Dec 9, 12:36 PM: [the owner's words, omitted]
-    // ): asked in
+    // The stop he is on is not a further stop. The agent's other loops are (Dec 9, 12:36 PM)
+    // asked in
     // place (app.js rapidLoopHere). Until Dec 9 every loop of the agent he was on was left out here
     // unless it followed his answer, so a group round sat silent beside that agent's six loops.
     else if (sid === activeId && current && it.ref === current) out("here");
@@ -319,8 +313,8 @@ export function batchPick(items = [], batch = null, { others = false, dated = fa
   return { batch: { refs, done: false, at: now }, started: true, finished: false };
 }
 
-/** The round's refresh (H-039, the owner, Dec 7, 2026, about 4:30 PM: [the owner's words, omitted]
- ): the loops the round would bring, best first:
+/** The round's refresh (H-039, the owner, Dec 7, 2026, about 4:30 PM)
+ *  the loops the round would bring, best first:
  *  every due one (isDue) and the first size without a due date (the batch batchPick would start
  *  with), each with a session he can be put in, not answered here and not held for where he is
  *  (ctxHeld: its agent is asked once he is where it fits). Their agents are asked. */
@@ -340,9 +334,8 @@ export function answerText(text, id, note = "") {
   return note && !tagged.includes(note) ? `${tagged}\n${note}` : tagged;
 }
 
-/** The owner, Dec 7, 2026, about 5:20 PM (ZestFX L-15: he said [the owner's words, omitted] to the question on screen and the
- *  agent asked what the no was to): [the owner's words, omitted]
- The app
+/** The owner, Dec 7, 2026, about 5:20 PM (ZestFX L-15: he said to the question on screen and the
+ *  The app
  *  asks a loop's stored Question: line, which the agent may not have in mind, so his message carries
  *  it: one agent-only line after his words, "(App note: ...)" (receipts.js stripBridgeNote hides it
  *  from his bubble, as it hides the bridge's other notes). Three kinds:
@@ -360,10 +353,8 @@ export const CONTEXT_MS = 10 * 60 * 1000;
 export const QUICK_DONE = "This was a quick ask, so his answer settles it: close its loop now if it has one, and send him no follow-up question about it.";
 export const isQuick = (it) => String(it?.shape || "").toLowerCase() === "quick";
 
-/** The owner, Dec 9, 2026, about 1:15 PM (CoinBot L-14 at a list stop, he asked [the owner's words, omitted]
- and CoinBot answered [the owner's words, omitted]): [the owner's words, omitted]
-
- So the note also carries the loop's title and its latest note (the agent places it at
+/** The owner, Dec 9, 2026, about 1:15 PM (CoinBot L-14 at a list stop, he asked
+ *  So the note also carries the loop's title and its latest note (the agent places it at
  *  once), and a question back is said to be one. */
 export const TITLE_MAX = 120;
 export const LAST_NOTE_MAX = 240;
@@ -371,7 +362,7 @@ export const LAST_NOTE_MAX = 240;
  *  spaces, quotes and brackets aside, end with a question mark. Then it is never his answer: the loop
  *  is not recorded as answered (no 24-hour hold, no note of his words in the loop, no quick close), and
  *  the agent is told it is his question about the loop. Since Dec 10, 2026 a request for context
- *  ([the owner's words, omitted], "what are you referring to"), question mark or not, is one too
+ *  "what are you referring to"), question mark or not, is one too
  *  (isContextAsk; the fleet's loopfeed.py context_ask has the same list). */
 export function isQuestionBack(text) {
   const t = String(text ?? "").replace(/[\s"'”’»)\]]+$/u, "");
@@ -393,7 +384,7 @@ export function holdsAsAnswer(text) {
 export const ASKED_BACK = "He is asking you a question back about this loop, not answering it: answer him as the one who asked, and keep the loop open.";
 /** A text quoted inside an app note: one line, whole when it fits in max, else cut at the last whole
  *  word that fits and marked so (more), never mid-word and never bare dots. The owner, Dec 10, 2026,
- *  11:08 AM: [the owner's words, omitted] (an agent's
+ *  (an agent's
  *  notes had come back as "...when units ship with a f..."). The bridge's presented.py note_quote is
  *  the same, character for character. */
 export const QUOTE_CUT = " [cut here for length]";

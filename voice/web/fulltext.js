@@ -1,6 +1,4 @@
 // Full text, always reachable (the owner, Dec 10, 2026, 11:08 AM, after a Lightning round opening of
-// an agent's came cut with "..." in the app: [the owner's words, omitted]
-// ).
 //
 // Agent text he reads or hears is never cut (bubbles, round openings, copy blocks). A short line that
 // is meant to be short (a small system line in the transcript) may show only its start, cut at a word,

@@ -34,9 +34,8 @@ of its return session.
     POST /api/handoff/noanswer        {id, session_id, device, check?}  (the page: nothing from the agent in time;
                                       409 engaged/working while he talked to it or its turn runs; check: ask only)
 
-Prepared openings (2026-11-29, the owner after the first real use: [the owner's words, omitted]
-
-): an agent asked ahead (prepare) gives its opening (who it is plus
+Prepared openings (2026-11-29, the owner after the first real use)
+an agent asked ahead (prepare) gives its opening (who it is plus
 its question) with hand_ready; the bridge keeps it per agent and topic, has the clip made in the
 agent's voice at once, and the next handoff to that agent carries it: the page speaks it the
 moment the switch lands, and the agent learns by a quiet inbox note (folded in with his answer)
@@ -87,8 +86,6 @@ return: he is switched back and the return session woken with the summary. Elsew
 moved, and the tool says so.
 
 Two return rules (Nov 30, after OKRbot answered his direct question and handed him straight
-back): [the owner's words, omitted]
-
 Each handoff has a kind:
   question  an agent put him through for a question (hand_to reason "question" or "offered").
             Its hand_back is allowed, except once right after he asked something of his own
@@ -146,8 +143,7 @@ MAX_PREPARED = 2         # openings waiting at a time: the next one or two, neve
 AWAIT_S = 25.0           # a late opening may take this long after the switch, then the agent speaks itself
 HEARD_WAIT_S = 10.0      # an opening the page has not played this long after he arrived: the agent says it
 # A runaway guard only: an opening longer than this is refused (too_long), never cut. Until Dec 10,
-# 2026 it was 320 and cut long openings mid-word (the owner, 11:08 AM: [the owner's words, omitted]
-# ).
+# 2026 it was 320 and cut long openings mid-word (the owner, 11:08 AM)
 MAX_OPENING = 20000
 PROTO = 2                # the page's handoff protocol; 2: it moves the shell's background voice to the agent
 PAGE_SEEN_S = 12 * 3600  # a page's reported protocol counts this long

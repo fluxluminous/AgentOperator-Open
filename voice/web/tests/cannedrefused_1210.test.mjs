@@ -6,8 +6,7 @@
 // today?". app.js built the stop's words from the loop feed's item merged over the live entry ({...li,
 // ...c.loop} with li the feed item) and sayRoundOpening read li.line: the stored Question. From 11:19 AM
 // (e7f920ba) to the fix, 8 openings: OperatorLab L-247 four times, TideOS L-16 twice, sketch2cnc L-72,
-// 1999_CORE L-25. Casey: [the owner's words, omitted]
-// 
+// 1999_CORE L-25.
 //   node --test voice/web/tests/cannedrefused_1210.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";

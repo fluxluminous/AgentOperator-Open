@@ -2,8 +2,6 @@
 
 Drop a `.yaml` (or `.json`) file into `~/.superorchestrator/adapters/` and the backend starts that integration on boot. No code. Remove the file to remove the integration. This folder holds copy-pasteable reference manifests; they are NOT active config (active config lives in your home dir).
 
-See [`../../roadmaps/event-driven-agents.md`](../../roadmaps/event-driven-agents.md) for the architecture.
-
 ## How an event flows
 
 A manifest tells a generic **engine** how to notice a change and emit a normalized event `{persona, type, payload, delivery}` onto the bus. A per-persona worker delivers each event as a turn on that persona's live session.

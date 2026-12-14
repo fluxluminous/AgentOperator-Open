@@ -1,7 +1,6 @@
 // replysummaries_off_1210.test.mjs: the catch-up summaries switched off (Casey, Dec 10, 2026, about
-// 9:20 AM, by voice: [the owner's words, omitted]
-// and [the owner's words, omitted]
-// ). Setting replySummaries, off by default. Off: no bubble, every route
+// and
+// Setting replySummaries, off by default. Off: no bubble, every route
 // plays each reply in full, oldest first, under the usual guards (as a Lightning round stop does).
 import test from "node:test";
 import assert from "node:assert/strict";

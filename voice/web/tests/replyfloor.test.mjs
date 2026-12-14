@@ -1,6 +1,4 @@
 // Run: node --test web/tests/replyfloor.test.mjs
-// Casey, Dec 6, 2026, about 5:27 PM (OperatorLab): [the owner's words, omitted]
-// 
 // The decision for a reply clip refused only because another device holds the floor (replyfloor.js).
 // The page-level repro (send, quick line spoken, headline held, tools, the Mac takes the floor, the
 // [needs you] answer arrives) is tests/replyfloor.check.mjs.

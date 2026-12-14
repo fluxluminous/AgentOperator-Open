@@ -4,8 +4,8 @@
 // (voice/ios/native/App/App/ButtonLink*.swift, Capacitor.Plugins.ButtonLink):
 //  - Find my button (a short scan) and suggestions: devices that look like buttons, known ones
 //    (KNOWN_BUTTONS) on top by product name, usable without learning. Never
-//    connected until he taps [the owner's words, omitted] and then Allow in the phone's own dialog.
-//  - [the owner's words, omitted] also on every row of the lab's scan list (blelab.js scanRowExtra).
+//    connected until he taps and then Allow in the phone's own dialog.
+//  - also on every row of the lab's scan list (blelab.js scanRowExtra).
 //  - His buttons: connected or not, recognised or not, Learn a button, Forget.
 //  - Learn a button: he presses and releases it 3 times; the app finds the signal, saves a
 //    profile for that device and button, and the button mapping (Settings > Bluetooth buttons)
@@ -317,7 +317,7 @@ export function mountButtonLab(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
     /** For blelab.js: the scan list with known buttons on top, and a row's product name. */
     sortRows: knownFirst,
     rowLabel: (d) => (d?.blocked ? "" : knownLabel(d)),
-    /** For blelab.js: a [the owner's words, omitted] button on a scan row (none for blocked ones or his own). */
+    /** For blelab.js: a button on a scan row (none for blocked ones or his own). */
     rowButton(d) {
       if (!d?.id || d.blocked || (status?.devices || []).some((x) => x.id === d.id)) return null;
       return btn("Use as my button", () => use(d), "btn ghost small");

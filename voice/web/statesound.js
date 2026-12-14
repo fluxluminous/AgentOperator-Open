@@ -1,7 +1,4 @@
-// statesound.js: which of the three soft repeating sounds plays (the owner, 2026-11-11: [the owner's words, omitted]
-//
-//
-// ).
+// statesound.js: which of the three soft repeating sounds plays (the owner, 2026-11-11)
 //
 //   listening  the app is taking his voice (the low steady pad, at the listening level):
 //              a hold (once its capture is live), a hands-free utterance (from speech start
@@ -38,8 +35,8 @@ const rank = (name) => LOOPS.indexOf(name);
  *  speaking:  a reply (or any speech) is playing
  *  paused:    the reply in hand is paused (not sounding: it waits for his talk's outcome)
  *  muted:     talk-back muted;  cuesOn: wait sounds on;  listenSound: the listening loop is on
- *  A talk over a reply he had paused (the owner, 2026-12-12: [the owner's words, omitted]
- ): the paused reply is silent, so
+ *  A talk over a reply he had paused (the owner, 2026-12-12)
+ *  the paused reply is silent, so
  *  the listening loop plays as for any talk. Only listening: nothing else plays under a paused reply. */
 export function pickLoop({ pressed = false, listening = false, sending = false, thinking = false, speaking = false, paused = false, muted = false, cuesOn = true, listenSound = true } = {}) {
   if (!cuesOn || muted) return null;

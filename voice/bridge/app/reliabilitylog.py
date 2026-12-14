@@ -1,8 +1,6 @@
 """The reliability log (2026-12-06): every moment the app was unusable for the owner, kept apart from
 client.log in logs/reliability.jsonl for 8 days, so the daily report (voice/scripts/
-reliability_report.py) can count and explain them. The owner, Dec 6 2026: [the owner's words, omitted]
-
-.
+reliability_report.py) can count and explain them.
 
 client.log rotates at 5 MB (about 9 hours of his use), which loses most of a day. This file keeps
 only the events that say "unusable, and why" (link outages, mic outages, relaunches, holds that
@@ -65,8 +63,7 @@ KEEP = frozenset({
     "update-restored", "audio-config", "tts-local", "tts-local-fallback", "tts-slow-clip", "wait",
     # who restarted the app (2026-12-06, voice/scripts/restarts.py): the page's boot-cause (its
     # previous run's last state), the shell's app-prev-exit, every reload's reason, and what he
-    # was in the middle of (thinking, prompt cards, lightning round). The owner, Dec 6: [the owner's words, omitted]
-    # 
+    # was in the middle of (thinking, prompt cards, lightning round).
     "boot-cause", "app-prev-exit", "update-gap", "update-waiting-for-gap", "reload-now-waiting", "audio-resume-reload",
     "mic-engine-reload", "webview-probe", "thinking-start", "thinking-stop", "notice-added",
     "rapid-entered", "rapid-left",

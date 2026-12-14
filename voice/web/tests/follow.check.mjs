@@ -3,8 +3,7 @@
 // played by each entry point. For each: the transcript scrolls so the spoken sentence is on
 // screen (inside the transcript box, not just the bubble top), the highlight advances
 // sentence by sentence, the bubble is marked playing, and everything clears at the end, on
-// stop, on a barge-in and when another playback starts. Casey 2026-11-11: [the owner's words, omitted]
-// .
+// stop, on a barge-in and when another playback starts.
 // Entry points: the play button, holding it (a run), a long press on the text (read from
 // here), "repeat that" (voice), a scrub, the spoken catch-up after a reload ("From earlier:"
 // unheard, by turn id with no bubble carrying it), another session's held replies spoken on
@@ -318,8 +317,8 @@ await ev(`(() => { const i = document.getElementById('typeInput'); i.value = 'te
 results.live = report("live reply", await watch(20, 12000, { live: true }));
 await cleared("live reply");
 
-// 9. Scrubbing during playback (Casey: [the owner's words, omitted]
-// , [the owner's words, omitted]). The
+// 9. Scrubbing during playback (Casey)
+// The
 // TTS acts like the real voice service here (600 ms each, one at a time).
 const drag = async (x0, y, dx) => {
   await cdp("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x0, y }] });

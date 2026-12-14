@@ -69,7 +69,7 @@ t("one session with its prompt in plain words: one short sentence; else the plai
   assert.equal(blockedLine(["A", "B"], "wants to query a database"), "Two sessions are blocked: A and B.");
   const w = new BlockedWatch(store());
   w.observe([row("a", "needs_attention", { need_at: 1 })], nameOf);
-  assert.equal(w.take((sid) => (sid === "a" ? "wants to push code to a remote" : "")).line, "A needs you: it wants to push code to a remote.");
+  assert.equal(w.take((sid) => (sid === "a" ? "wants to push code to a remote" : "")).line, "A needs a permission."); // who, not what (Dec 13)
   const w2 = new BlockedWatch(store());
   w2.observe([row("a", "needs_attention", { need_at: 1 })], nameOf);
   assert.equal(w2.take(() => { throw new Error("not ready"); }).line, "A is blocked and needs you.");
@@ -101,22 +101,24 @@ t("inGap: never over speech, a talk, waiting lines, the shell's voice, or a repl
 
 const DESC = "It wants to rewrite a comment in its YouTube filter file and then search that file. It is in the middle of building the off-topic button.";
 
-t("a prompt's stop says its description when it is ready (Casey, Dec 10, 8:31 AM)", () => {
-  // Before: "AntiChat needs you: it is asking for permission."
-  assert.equal(promptStopLine("AntiChat", "", "is asking for permission"), "AntiChat needs you: it is asking for permission.");
-  assert.equal(promptStopLine("AntiChat", DESC, "is asking for permission"), `AntiChat needs you. ${DESC}`);
-  assert.equal(promptStopLine("AntiChat", "It wants to go", ""), "AntiChat needs you. It wants to go.");
-  assert.equal(promptStopLine("AntiChat", "x".repeat(SPEAK_MAX + 1), ""), "AntiChat is blocked and needs you.");
+t("a prompt's stop says only who needs him, never the request's details (Casey, Dec 13, 9:36 PM)", () => {
+  assert.equal(promptStopLine("AntiChat", "", "is asking for permission"), "AntiChat needs a permission.");
+  assert.equal(promptStopLine("AntiChat", "", "wants to query a database"), "AntiChat needs a permission.");
+  assert.equal(promptStopLine("AntiChat", DESC, "is asking for permission"), "AntiChat needs a permission.");
+  assert.equal(promptStopLine("AntiChat", "It wants to go", ""), "AntiChat needs a permission.");
+  assert.equal(promptStopLine("AntiChat", "x".repeat(SPEAK_MAX + 1), ""), "AntiChat needs a permission.");
+  assert.equal(promptStopLine("AntiChat", "", ""), "AntiChat is blocked and needs you.");
+  assert.ok(!promptStopLine("The Surveyor", DESC, "wants to run a command").includes("wants"));
   assert.equal(promptStopLine("", DESC, ""), "");
   assert.equal(describedFollowLine("AntiChat", DESC), `AntiChat: ${DESC}`);
   assert.equal(describedFollowLine("AntiChat", ""), "");
   assert.ok(!/[\u2014\u2013]/.test(promptStopLine("A", DESC) + describedFollowLine("A", DESC)));
 });
 
-t("take: one blocked session with a description says it; several never do", () => {
+t("take: one blocked session says who needs him, not the description; several by name", () => {
   const w = new BlockedWatch(store());
   w.observe([row("a", "needs_attention", { need_at: 1 })], nameOf, true);
-  assert.deepEqual(w.take(() => "is asking for permission", () => DESC), { line: `A needs you. ${DESC}`, sids: ["a"] });
+  assert.deepEqual(w.take(() => "is asking for permission", () => DESC), { line: "A needs a permission.", sids: ["a"] });
   const w2 = new BlockedWatch(store());
   w2.observe([row("a", "needs_attention", { need_at: 1 }), row("b", "needs_attention", { need_at: 1 })], nameOf, true);
   assert.deepEqual(w2.take(() => "x", () => DESC), { line: "Two sessions are blocked: A and B.", sids: ["a", "b"] });

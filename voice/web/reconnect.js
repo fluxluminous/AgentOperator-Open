@@ -23,8 +23,8 @@ export const FG_RETRY_MS = 5000; // foreground watchdog: still not open, reconne
 export const FG_RELOAD_MS = 30000; // foreground watchdog: still not open, reload the page
 export const FG_DEBOUNCE_MS = 1000; // visible, pageshow and the shell's appActive arrive together
 
-// 2026-12-06 (A10; the owner, Dec 6: [the owner's words, omitted]
-// ): the first retry after a close goes in 100 ms
+// 2026-12-06 (A10; the owner, Dec 6)
+// the first retry after a close goes in 100 ms
 // (was 400), doubling, and our own wait never passes 1 s (was 3 s). Tries after a close, in s
 // from the drop: before 0.4, 1.0, 2.1, 3.7, 6.3, 9.3, 12.3 ...; now 0.1, 0.3, 0.7, 1.5, 2.5,
 // 3.5 ... So a drop of under a second is back by about 1 s (was up to 2.1 s), and once the

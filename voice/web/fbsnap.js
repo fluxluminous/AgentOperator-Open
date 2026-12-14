@@ -1,6 +1,6 @@
 // fbsnap.js: the automatic screenshot of a feedback note (step 2 of
 // .agent/handoff/feedback-in-every-app-design-2026-12-12.md; the owner, Dec 12, to the thumbnail with
-// an x: [the owner's words, omitted]). Taken the moment he holds the agent's name, before the box draws.
+// Taken the moment he holds the agent's name, before the box draws.
 //
 // What it is: a copy of the app's own page as it looked (its elements and its styles), never a
 // pixel grab, so no permission prompt anywhere and no phone build: the page clones itself, the same
@@ -28,6 +28,22 @@ export function cssText(doc) {
 }
 
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+
+/** Text an XML picture can hold: characters XML 1.0 forbids (control characters, lone surrogates,
+ *  U+FFFE/U+FFFF) removed. One of them anywhere and the whole SVG picture fails to load: on his
+ *  iPhone (Dec 13, 9:36 AM) the mic card's data-words="|\x01\x01" (dictcard.js) broke the
+ *  thumbnail, which showed only its words "Screenshot of this screen". */
+export function xmlSafe(s) {
+  return String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "");
+}
+
+/** How far (px, usually negative) the rows kept from a scrolled list move in the copy, which does
+ *  not scroll: in the copy the first kept row sits where the list's first row sat unscrolled
+ *  (firstTop + scrollTop on screen), and it must sit where he saw it (keptTop). */
+export function scrolledShift(firstTop, keptTop, scrollTop) {
+  const d = Math.round(keptTop - firstTop - scrollTop);
+  return Number.isFinite(d) ? d : 0;
+}
 
 /** The clone of doc.body as he saw it: {body (the clone), w, h}. */
 export function cloneView(doc, win, { skipIds = SKIP_IDS } = {}) {
@@ -62,15 +78,29 @@ export function cloneView(doc, win, { skipIds = SKIP_IDS } = {}) {
     for (const at of [...(c.attributes || [])]) {
       if (/^on/i.test(at.name) || /^\s*javascript:/i.test(at.value)) c.removeAttribute(at.name);
     }
-    // A scrolled list: only the rows that were in view, from its top, nothing scrolls in the copy.
+    // A scrolled list: only the rows that were in view, nothing scrolls in the copy. The rows kept
+    // are moved up by what was scrolled past, so a row taller than the list (an approval card he
+    // had scrolled down to its buttons, Dec 13) shows the part he saw, not its top.
     if (o.scrollTop > 0 && o.children?.length) {
       const box = o.getBoundingClientRect();
       const kids = [...o.children];
       const ck = [...c.children];
+      const rects = kids.map((k) => k.getBoundingClientRect());
+      const kept = [];
       kids.forEach((k, j) => {
-        const r = k.getBoundingClientRect();
+        const r = rects[j];
         if (r.bottom <= box.top || r.top >= box.bottom) ck[j] && gone.push(ck[j]);
+        else kept.push(j);
       });
+      const dy = kept.length ? scrolledShift(rects[0].top, rects[kept[0]].top, o.scrollTop) : 0;
+      if (dy) {
+        for (const j of kept) {
+          const pos = win?.getComputedStyle?.(kids[j])?.position || "static";
+          if (ck[j] && (pos === "static" || pos === "relative")) {
+            ck[j].setAttribute("style", `${ck[j].getAttribute("style") || ""};position:relative;top:${dy}px`);
+          }
+        }
+      }
       c.setAttribute("style", `${c.getAttribute("style") || ""};overflow:hidden`);
     }
   }
@@ -106,11 +136,11 @@ export function thumbCss(css) {
 export function thumbSrc(snap, { serializer = globalThis.XMLSerializer, rootClass = "", rootStyle = "" } = {}) {
   try {
     if (!snap?.body || !serializer) return "";
-    const body = new serializer().serializeToString(snap.body);
-    const css = thumbCss(snap.css).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+    const body = xmlSafe(new serializer().serializeToString(snap.body));
+    const css = xmlSafe(thumbCss(snap.css)).replace(/&/g, "&amp;").replace(/</g, "&lt;");
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${snap.w}" height="${snap.h}" viewBox="0 0 ${snap.w} ${snap.h}">`
       + `<foreignObject x="0" y="0" width="${snap.w}" height="${snap.h}">`
-      + `<div xmlns="http://www.w3.org/1999/xhtml" class="fbsnap-root ${esc(rootClass)}" style="${esc(rootStyle)};width:${snap.w}px;height:${snap.h}px;overflow:hidden">`
+      + `<div xmlns="http://www.w3.org/1999/xhtml" class="fbsnap-root ${esc(xmlSafe(rootClass))}" style="${esc(xmlSafe(rootStyle))};width:${snap.w}px;height:${snap.h}px;overflow:hidden">`
       + `<style>${css}</style>${body}</div></foreignObject></svg>`;
     return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
   } catch {

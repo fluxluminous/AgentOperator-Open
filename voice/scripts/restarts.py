@@ -8,9 +8,6 @@ no network. Imported by reliability_report.py; runnable on its own:
   restarts.py --day 2026-12-06 --json     the same, as JSON
   restarts.py --days 7                    today and the 6 days before, one line a day
 
-The owner, Dec 6 2026, about 3:25 PM: [the owner's words, omitted]
-
-
 
 Classes (each with a confidence: high, medium or low; never a silent guess):
 

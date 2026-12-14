@@ -1,6 +1,4 @@
-// settingsfold.js: Settings in a few closed sections (the owner, 2026-12-12: [the owner's words, omitted]
-//
-// ).
+// settingsfold.js: Settings in a few closed sections (the owner, 2026-12-12)
 //
 // Pure regrouping. Every control keeps its id, its setting key, its handlers, its label and its
 // value; only where it sits changes. index.html holds the static rows inside one

@@ -1,5 +1,4 @@
-// routine.js: replies to turns the owner did not start (the owner, 2026-11-11: [the owner's words, omitted]
-// ).
+// routine.js: replies to turns the owner did not start (the owner, 2026-11-11)
 // The bridge tags each turn with who started it (bridge transcript.prompt_origin): "him",
 // "agent" (another session or fleet typed it) or "routine" (scheduled fire, heartbeat, hook,
 // task or system notification). Absent means an older bridge: today's behaviour.

@@ -1,5 +1,4 @@
-"""Hold-to-record swipes in every listening mode (2026-11-10, Casey: [the owner's words, omitted]
-).
+"""Hold-to-record swipes in every listening mode (2026-11-10, Casey)
 
 The cause on the phone was a finger iOS never ended (no pointerup or pointercancel): it stayed
 in the "fingers down" set, every later hold counted as two fingers and its swipes were ignored.

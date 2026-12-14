@@ -1,6 +1,4 @@
-// Headless check: a reply's play button, tap versus hold (Casey, 2026-11-18: [the owner's words, omitted]
-//
-// ).
+// Headless check: a reply's play button, tap versus hold (Casey, 2026-11-18)
 // Real touches (CDP touch input) at iPhone size, every reply already heard (the usual case; the
 // old run took only unplayed replies, so a hold there played one reply, the same as a tap).
 //   1. A quick tap plays only that reply and stops.

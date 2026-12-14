@@ -1,5 +1,5 @@
-"""A held talk goes on as long as he holds (Casey, 2026-12-10: [the owner's words, omitted]
-), up to the 30 minute stuck hold cap. Its
+"""A held talk goes on as long as he holds (Casey, 2026-12-10)
+up to the 30 minute stuck hold cap. Its
 clip must be transcribed whole: the voice service call's timeout grows with the clip
 (proxy.stt_timeout_s), where it was a fixed 120 s for any clip."""
 

@@ -60,8 +60,8 @@ enum NavPauseRules {
     static func prompt(otherAudio: Bool, hint: Bool) -> Bool { otherAudio }
 
     /// Where a resume starts in the paused clip (seconds). A nav resume starts the interrupted
-    /// sentence again (the owner, 2026-12-01: [the owner's words, omitted]
-    /// ): BgVoice's clip is one sentence, so its start. Any other resume: from the spot.
+    /// sentence again (the owner, 2026-12-01)
+    /// BgVoice's clip is one sentence, so its start. Any other resume: from the spot.
     /// The page does the same in app.js (navRewinds); the Action button's clips hold several
     /// sentences (ReplyChunks, up to 280 characters) and keep the spot.
     static func resumeAt(pausedAt: Double, nav: Bool) -> Double { nav ? 0 : pausedAt }

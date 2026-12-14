@@ -1,7 +1,7 @@
 // NativeTranscriber.swift: speech to text on the phone, so only text has to leave it.
 //
 // Why (2026-11-11): the owner asked for a setting to transcribe on the phone instead of the Mac
-// ([the owner's words, omitted]). Two engines:
+// Two engines:
 //  - "parakeet": NVIDIA parakeet-tdt-0.6b-v2 in Core ML through FluidAudio (CocoaPods, pinned
 //    in the Podfile), the same model the Mac's voice service runs. About 460 MB, downloaded
 //    from Hugging Face only when the page asks (prepare({engine: "parakeet", download: true}),

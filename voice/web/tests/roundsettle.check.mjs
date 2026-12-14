@@ -1,7 +1,5 @@
-// Headless check: a round stop he left is settled (Casey, Dec 6, 2026, 10:36 PM: [the owner's words, omitted]
-//
-// ; 10:40 PM: [the owner's words, omitted]
-// ). His phone (be0b4b8822, OperatorLab 5f690d79): an answer
+// Headless check: a round stop he left is settled (Casey, Dec 6, 2026, 10:36 PM)
+// His phone (be0b4b8822, OperatorLab 5f690d79): an answer
 // skipped part way came back from its first sentence, twice, for two answers; every stop there listed
 // three owed answers older than his latest message (never closed: the before-send rule only held them).
 // The real app.js against the mock bridge:

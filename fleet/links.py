@@ -3,9 +3,8 @@
 
 The owner's model (Dec 12, 2026, his answers to all five design questions): each person sets up
 their own fleet and a bridge joins two fleets; each owner picks, for their own agents, which the
-other side may reach and whether it may ask or command ([the owner's words, omitted]
-
-); command lasts until changed; a linked agent's question may wake the other agent,
+other side may reach and whether it may ask or command
+command lasts until changed; a linked agent's question may wake the other agent,
 throttled, and each side knows the other's throttle. Another person's words are never the
 owner's approval. Design: .agent/handoff/fleet-links-design-2026-12-13.md, section 5, stage 1.
 

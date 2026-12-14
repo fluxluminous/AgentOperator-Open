@@ -1,6 +1,4 @@
 // "No longer relevant" at a loop stop and the open loops list's swipes (loopdismiss.js; F-051, Casey,
-// Dec 6, about 10:30 PM: [the owner's words, omitted]; 10:50 PM: [the owner's words, omitted]
-// ).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DISMISS_LABEL, LATER_LABEL, LATER_SWIPE, isDismissWords, dismissText, laterText, heldLabel, bodyOf, SWIPE, swipeStart, swipeMove, swipeEnd } from "../loopdismiss.js";

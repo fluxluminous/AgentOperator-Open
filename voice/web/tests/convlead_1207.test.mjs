@@ -1,7 +1,6 @@
 // Run: node --test web/tests/convlead_1207.test.mjs
 // "Conversation" before a conversation loop in Lightning round (L-175, Casey, Dec 7 2026 about
-// 11:52 AM): [the owner's words, omitted]
-// . The word is a preface (meta.lead) on
+// The word is a preface (meta.lead) on
 // the loop question's clip, said once per stop; no word for any other stop.
 import { test } from "node:test";
 import assert from "node:assert/strict";

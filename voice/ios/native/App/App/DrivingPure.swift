@@ -3,7 +3,6 @@ import Foundation
 // Driving mode from the phone's motion (2026-11-29): the decisions, no CoreMotion here, so
 // ios/scripts/test-driving.sh compiles this file alone. The shell is Driving.swift.
 //
-// The owner: [the owner's words, omitted]
 // CoreMotion's activity reports arrive only when the activity changes, so each report holds
 // until the next one: the machine keeps the current class and when it began, and decides at a
 // report or at a tick (the deadline it names).

@@ -1,15 +1,12 @@
 // afterthought.js: in a Lightning round, words he starts right after his send moved him belong to the
 // agent he just answered, not the one he was moved to (pure; app.js wires it, node tested).
 //
-// The owner, Dec 10, 2026, about 3:30 PM: [the owner's words, omitted]
 // The case (client.log, phone, 2:20 PM by
 // the Mac's clock): he answered The Surveyor's L-254 and let go at 14:20:25.010; the round moved him
 // to CoinBot at 25.531 and its name started at about 25.66; he pressed again at 26.132 (0.6 s after
-// the move, 0.5 s into the name) and said [the owner's words, omitted], which went to
+// the move, 0.5 s into the name) and said , which went to
 // CoinBot as his answer to its L-87, and the round moved him on again.
 //
-// His ruling, the same day: [the owner's words, omitted]
-// 
 //
 // The rule (decide): after a move that his send caused (moved), a message he STARTS (press, or the
 // start of hands-free speech) while he is still where the round put him goes to the agent he answered

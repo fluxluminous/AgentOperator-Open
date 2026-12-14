@@ -5,7 +5,6 @@ Lightning round (a profit figure from the books agent, then again from a to-do a
 third time from another agent; a question he had answered one agent in the morning asked
 again by another in the afternoon; a job's outcome he had already heard re-told by the agent
 that did the job). Evidence: .agent/handoff/round-duplicates-2026-12-10.md (main checkout, untracked).
-His words, about 4:10 PM: [the owner's words, omitted]
 To the three proposed rules (one owner per
 subject, a job done for another agent is reported to that agent, his answers are passed on):
 "Those all sound correct. Please have all of the related agents save this to their Claude MD

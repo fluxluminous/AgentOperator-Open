@@ -1,5 +1,5 @@
-// Headless check: a message he sends ends the reply it interrupted (Casey, 2026-11-22: [the owner's words, omitted]
-// ). By every
+// Headless check: a message he sends ends the reply it interrupted (Casey, 2026-11-22)
+// By every
 // route (a screen hold, a Bluetooth button's hold, hands-free, typed, a talk the app recorded) and
 // to every target (this session, "Hey Command, tell <this session> ...", "... tell <another
 // agent> ...", and a "tell ..." that asks which agent), over a reply that was playing and one he had paused: the

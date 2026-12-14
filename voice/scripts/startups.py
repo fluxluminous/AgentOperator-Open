@@ -4,11 +4,7 @@ Plain Python, no model, no network. Imported by reliability_report.py; runnable 
 
   startups.py --day 2026-12-05      the startups and waits of that day, as JSON
 
-The owner, Dec 6 2026, about 2:15 AM: [the owner's words, omitted]
-
 And 2:35 AM:
-[the owner's words, omitted]
-
 
 Every kind of start, from what the phone, the bridge and the fleet already log (rows as
 reliability_report.load gives them, plus fleet files):

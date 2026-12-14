@@ -473,7 +473,7 @@ final class AudioSessionGuard {
     /// others" (deliberate). done (main thread): true when it was playing and the activation went
     /// through (iOS may refuse a non-mixable activation in the background: cannotInterruptOthers).
     ///
-    /// atDown (2026-12-12, [the owner's words, omitted]): every press's first
+    /// atDown (2026-12-12, ): every press's first
     /// down. Nothing playing: nothing changes and nothing is logged. Push to Talk owning the session
     /// (or about to: the fallback) is left alone; its own activation interrupts other audio.
     func pauseOtherMedia(why: String, atDown: Bool = false, done: @escaping (Bool) -> Void) {
@@ -831,7 +831,7 @@ final class AppLifecycleLogger {
         note("launch")
     }
 
-    // Who ended the previous run (2026-12-06, voice/scripts/restarts.py). The owner: [the owner's words, omitted]
+    // Who ended the previous run (2026-12-06, voice/scripts/restarts.py).
     // Every lifecycle state is
     // stamped in UserDefaults (state, time, build, uptime, memory warnings); at launch the previous
     // run's stamp goes out as "app-prev-exit". iOS never says "he swiped it away": willTerminate

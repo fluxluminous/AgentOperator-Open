@@ -12,18 +12,18 @@
 // bubble shows a one-line headline per reply and it says those. It never plays replies hidden under
 // a summary and never jumps back to something older."
 //
-// His decisions, Dec 6, about 6:25 PM: [the owner's words, omitted] (headlines at
+// (headlines at
 // once when the summary is late, never the newest reply in full, never a wait or the thinking sound;
 // the direct answer to his last message is inside the one summary, nothing plays in full after it.)
-// [the owner's words, omitted] (pileview.js: the bubble opens and closes
+// (pileview.js: the bubble opens and closes
 // only by his hand; a fresh arrival starts folded.)
 //
 // The unheard set U comes from the bridge (pilesum.py brief: one list per session, quiet replies
 // never in it), with the session list and the round's scan, so nothing here waits for the network.
 // Replies this phone holds that the brief does not know yet (they came after it) join it.
 //
-// Nothing from before his latest message is in U (Dec 6, 6:12 PM: [the owner's words, omitted]
-// ; 6:17 PM, FitBot: a pile held replies from 11:13
+// Nothing from before his latest message is in U (Dec 6, 6:12 PM)
+// 6:17 PM, FitBot: a pile held replies from 11:13
 // AM on): the bridge cuts at his latest turn, and the phone again at its own cut (beforesend.js,
 // which also knows when his talk began). And a pile condenses or it is not a pile (6:17 PM): three
 // or more replies with PILE_MIN_WORDS in all; fewer words play and show as they are.
@@ -119,18 +119,17 @@ export function foldsU(brief, u) {
 }
 
 // A reply that came while he was recording (the one exception, S-007; the owner, Dec 7, about 5:35 PM:
-// [the owner's words, omitted]
-// ). The cut
+// The cut
 // starts when his talk for his latest message began (beforesend.js), so such a reply is in U; it is
 // from before his send (sentAt). When the round moved him on at once (DeskBot, 4:00:56 PM), it is
 // said at his next arrival there, led by "From earlier:", and the first reply after his send by "To
 // your latest:" (unheard.js prefacePlan, the same words). Only replies said in full carry them.
 // fold: the catch-up summaries are on (setting replySummaries). Switched off at his request
-// (the owner, Dec 10, 2026, about 9:20 AM: [the owner's words, omitted]
+// (the owner, Dec 10, 2026, about 9:20 AM)
 // and "temporarily disable those"): every route
 // then plays U as the Lightning round does, each reply in full, oldest first, under the same guards.
 // reloadHeld(turn): a reply begun on this device before the page loaded, held silent until his press
-// (reloadsilent.js; the owner, Dec 10, 2026: [the owner's words, omitted]); refused [the owner's words, omitted].
+// (reloadsilent.js; the owner, Dec 10, 2026); refused .
 export function planArrival({ sid = "", route = "hand", brief = null, held = [], roundItem = null, canSpeak = true, mark = null, spoken = () => false, reloadHeld = () => false, forwardExempt = () => false, cut = 0, sentAt = 0, fold = true } = {}) {
   const all = unheardSet(brief, held);
   // From his latest message on (the phone's cut; the bridge already cut at his latest turn).

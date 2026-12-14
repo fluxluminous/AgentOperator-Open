@@ -1,7 +1,4 @@
-// attention.js: spoken attention requests, the page's part (2026-12-04, L-125). The owner: [the owner's words, omitted]
-//
-//
-// 
+// attention.js: spoken attention requests, the page's part (2026-12-04, L-125).
 //
 // The bridge (bridge/app/attention.py) knows what waits on him (the fleet's ask ledger), which
 // tier each is, the words, and what was already said; the page alone knows whether he is in the

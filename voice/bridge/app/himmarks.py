@@ -1,7 +1,5 @@
 """His latest turn per session, remembered: the "My latest interaction" sort's high-water marks.
 
-The owner, Dec 9, 2026, about 5:12 AM: [the owner's words, omitted]
-
 PromoBot had moved to
 goldmac; the probe reads only the last 4 MB of a remote transcript, and the agent wrote more than
 that after his message, so the probe found no time and the row sank to the bottom.

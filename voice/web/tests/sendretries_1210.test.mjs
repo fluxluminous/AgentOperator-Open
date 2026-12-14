@@ -1,5 +1,5 @@
-// Dec 10, 2026, about 4:35 PM: Casey approved the round's circle-back line ([the owner's words, omitted]
-// ) and added: "Yeah, that sounds great. It should have tried at least a
+// Dec 10, 2026, about 4:35 PM: Casey approved the round's circle-back line
+// and added: "Yeah, that sounds great. It should have tried at least a
 // couple times before it sends that message, though."
 // So: every post of a message has its own end (delivery.js SEND_TIMEOUT_MS, a fresh attempt after it),
 // each attempt is logged, and the round circles back only after STUCK_MS AND at least MIN_FAILS failed

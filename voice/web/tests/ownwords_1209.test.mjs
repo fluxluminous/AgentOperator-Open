@@ -1,5 +1,4 @@
 // No fleet-written line stands in for an agent's own words in a Lightning round (Dec 9, 2026).
-// Casey, the same evening: [the owner's words, omitted]
 // and nothing pre-written is read to him in a round, no variant (CLAUDE.md "What this app is for").
 // From client.log (phone dev-927f, build 31bc005555, round 263d7f73):
 //   9:02:37.98 PM DemoBot 5cf21aea ended a background turn ext-c030b95c44 (reply-kind quiet, folded)
@@ -116,7 +115,7 @@ test("a round stop never says the pile's summary: the replies play as they are, 
   assert.equal(round.show.fold, false);
   assert.equal(round.log.unfolded, true);
   assert.equal(round.log.why, "3 in full (round: no summary)");
-  // Every other route keeps the pile he approved (Dec 6: [the owner's words, omitted]).
+  // Every other route keeps the pile he approved (Dec 6).
   for (const route of ["hand", "notice", "button", "reload"]) {
     const p = planArrival({ sid: "f3375cd8", route, brief: withTexts });
     assert.equal(p.kind, "bubble", route);

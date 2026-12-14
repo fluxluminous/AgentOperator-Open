@@ -1,6 +1,5 @@
-// Headless check: three state sounds, one at a time (statesound.js; Casey, 2026-11-11: [the owner's words, omitted]
-//
-// ). The real app.js against the mock bridge; every
+// Headless check: three state sounds, one at a time (statesound.js; Casey, 2026-11-11)
+// The real app.js against the mock bridge; every
 // loop start and stop and every cue is recorded in the page (Chrome is muted, nothing is heard):
 //  1  thinking plays; press and hold: thinking stops within 150 ms, listening starts only once
 //     the hold's capture is live

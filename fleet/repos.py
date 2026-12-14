@@ -1,11 +1,6 @@
 """repos: fleet sessions create and push GitHub repositories (F-084, 2026-12-06).
 
-The owner, Dec 6, 2026, about 11:10 PM: [the owner's words, omitted]
-
-and [the owner's words, omitted]
-
-
-
+and
 
 How (11:17 PM, his go-ahead to use the GitHub CLI): ordinary git already works over the Mac's
 SSH key, so only the creation itself needs GitHub's API. `gh` is signed in on each Mac (its

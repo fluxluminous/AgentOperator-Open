@@ -1,8 +1,6 @@
 // Run: node web/tests/soundmeaning.test.mjs
-// One sound per meaning, in every context (Casey, 2026-11-18: [the owner's words, omitted]
-//
-//
-// ). The sound the page plays
+// One sound per meaning, in every context (Casey, 2026-11-18)
+// The sound the page plays
 // in the app is the canonical one; every other context must be that sound. This test fails when
 // two contexts use different parameters or assets for the same meaning:
 //  - every bundled file the iPhone app plays (ios/www/cues, NATIVE_SOUNDS) against the page's own

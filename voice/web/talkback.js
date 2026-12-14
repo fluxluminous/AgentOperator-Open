@@ -1,6 +1,4 @@
-// talkback.js: talk-back muted means silent, every path (the owner, 2026-11-17: [the owner's words, omitted]
-//
-// ).
+// talkback.js: talk-back muted means silent, every path (the owner, 2026-11-17)
 //
 // Before, mute only held back replies that spoke by themselves. Everything marked `force`
 // still spoke: a tap on a reply's text, a long press on it (read from here), its play

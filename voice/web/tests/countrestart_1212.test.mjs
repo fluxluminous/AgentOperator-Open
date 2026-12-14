@@ -1,5 +1,5 @@
-// After a bridge restart (Dec 12, 2026, about 6:32 PM, by voice: [the owner's words, omitted]
-// ): the bridge said pending (no read yet) and the page took it as
+// After a bridge restart (Dec 12, 2026, about 6:32 PM, by voice)
+// the bridge said pending (no read yet) and the page took it as
 // "no loops" for two minutes. Now a not loaded answer keeps the last count and list, a kept copy
 // (stale) counts as known, and a read done but empty clears them at once. Neutral names only.
 //   node --test voice/web/tests/countrestart_1212.test.mjs

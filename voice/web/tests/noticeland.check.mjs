@@ -1,6 +1,5 @@
 // Headless check at 390 px: a tapped notice lands on the reply it is about (Casey, Dec 6, 12:31 AM:
-// [the owner's words, omitted]
-// ). Reproduces his OPERATOR case: the notice is the fleet's turn-end
+// Reproduces his OPERATOR case: the notice is the fleet's turn-end
 // verdict ("press Enter in TideOS's terminal..."), the reply it is about is a quiet background
 // reply folded in "Background: N updates", and the receipts' newest non-quiet reply is an older
 // unrelated "Putting you through to PromoBot.".

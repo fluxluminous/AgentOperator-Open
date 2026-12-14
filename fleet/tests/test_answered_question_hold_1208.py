@@ -1,7 +1,5 @@
 """An answered loop is never read to him again with the same question (Dec 8, 2026; Casey, of
-AntiChat: [the owner's words, omitted]
-; Dec 7: canned questions make him "nervous"; the Beth notes: [the owner's words, omitted]
-).
+Dec 7: canned questions make him "nervous";
 
 Until today a loop_confirm alone (a new Confirmed line, the Question line unchanged) handed the
 answered loop back with the very question he had answered. Now the answered store keeps the

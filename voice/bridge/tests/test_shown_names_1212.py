@@ -1,5 +1,4 @@
-"""Old names never reach the owner, at the bridge's output boundary (Casey, Dec 12, 2026, 7:34 PM: [the owner's words, omitted]
-).
+"""Old names never reach the owner, at the bridge's output boundary (Casey, Dec 12, 2026, 7:34 PM)
 
 shownnames.py (over fleet/displaynames.py) replaces an agent's recorded former name with its current
 one where text is shown or spoken: replies (relay follower, history), phone alerts, approval cards,

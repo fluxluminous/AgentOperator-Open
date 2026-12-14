@@ -1,7 +1,6 @@
 // openitems.test.mjs: THE one list of what is still open for him (rapidfire.js openItems), from
 // which both the notices at the top ("X has something") and the Lightning round queue (and the
-// bolt's count) are read (Casey, Dec 5, 11:10 PM: [the owner's words, omitted]
-// ).
+// bolt's count) are read (Casey, Dec 5, 11:10 PM)
 //   node web/tests/openitems.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -102,7 +101,7 @@ test("the open run: the newest open reply and the open ones just before it", () 
 test("Dec 5, 11:09 PM: FitBot's notice was stale, Sketch2CNC's is one news notice, and nothing counts as needing him", () => {
   // From the bridge's receipts that night (texts shortened). FitBot: its newest reply for him
   // (9:41 PM) was heard to the end when Lightning round brought him there at 9:58 PM; the 10:00 PM
-  // turn is quiet. The page still showed [the owner's words, omitted]
+  // turn is quiet. The page still showed
   // (an 8:59 PM reply he had answered at 9:03 PM).
   const T = (h, m) => new Date(2026, 11, 5, h, m).getTime() / 1000;
   const now = new Date(2026, 11, 5, 23, 9).getTime();
@@ -130,8 +129,6 @@ test("Dec 5, 11:09 PM: FitBot's notice was stale, Sketch2CNC's is one news notic
 });
 
 test("the notices are ordered by priority: a prompt, then asks and verdicts, then replies that need him (oldest first), then news (newest first)", () => {
-  // Casey, Dec 5, 11:50 PM: [the owner's words, omitted]
-  // 
   const items = openItems({
     now: NOW,
     rows: [
@@ -150,7 +147,7 @@ test("the notices are ordered by priority: a prompt, then asks and verdicts, the
 });
 
 test("a question in a turn he started from the Mac reaches the queue and the notices after the wait, unless shown, heard or answered", () => {
-  // OperatorLab, Dec 5, 10:37 PM: [the owner's words, omitted] in a turn he started on the Mac.
+  // in a turn he started on the Mac.
   const mac = (minsAgo, extra = {}) => ({ turn_id: "ext-op1", origin: "him", texts: ["The fix is ready.", "Which agent should I pass it to?"], sentences: 2, heard: 0, seen: null, ended: true, t0: (NOW - (minsAgo + 1) * MIN) / 1000, ts: (NOW - minsAgo * MIN) / 1000, ...extra });
   const rows = [{ session_id: "op", last_user_active: NOW - (5 + 1) * MIN }];
   const q = (r) => questions({ now: NOW, rows, receipts: { op: [rcpt("o0", ASK, 30), r] } });

@@ -1,5 +1,5 @@
 // voicemode.js: how an addressed message ("Hey FitBot, ...") ends, the pure parts
-// (node-testable). The owner, 2026-11-10: after [the owner's words, omitted] everything he says is one message
+// (node-testable). The owner, 2026-11-10: after everything he says is one message
 // to that agent until a real pause; no closing phrase needed. A closing phrase ("send it",
 // "that's all") still sends early and is never part of the text (wake.js stripEndPhrase).
 //
@@ -8,7 +8,7 @@
 //   pauseToSend  a wake or relay message: SEND_PAUSE_MS of silence sends it
 //   manualSend   a tap to talk: only an end phrase, a tap or the "send or cancel?" answer
 //   buttonSend   a button pairing (the watch): a "start" message opens, a "stop" sends
-// A later [the owner's words, omitted] mode is manualSend for wakes too; a headphone
+// A later mode is manualSend for wakes too; a headphone
 // button or ring is buttonSend with its own start and stop source.
 
 export const SEND_PAUSE_MS = 2500; // silence that ends and sends an addressed message

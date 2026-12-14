@@ -1,5 +1,5 @@
 // roundbgsend_1212.test.mjs: Lightning round moves on after a send made while the app is in the
-// background (Casey, Dec 12, 2026, approved: [the owner's words, omitted]).
+// background (Casey, Dec 12, 2026, approved).
 //
 // Replayed from client.log (goldmac, round 1c546512, Dec 12): at 3:09:16 to 3:09:20 PM he pressed the
 // AirPods button with the phone in his pocket at AntiChat (89e8b92f). The shell sent it itself; the

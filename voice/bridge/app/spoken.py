@@ -138,8 +138,8 @@ _UNIT = re.compile(r"(?<![\w.,])(\d+)(?:\.(\d+))?(" + "|".join(sorted(_UNITS, ke
                    + r")(?![\w])", _A)
 _COMMA_NUMBER = re.compile(r"(?<![\w.,])(\d{1,3}(?:,\d{3})+)(?:\.(\d+))?(?![\w%]|[.,]\d)", _A)
 _DECIMAL = re.compile(r"(?<![\w.,])(\d+)\.(\d+)(?![\w%]|[.,]\d)", _A)
-# Present-tense "read" said "reed" (the owner, 2026-12-05: [the owner's words, omitted]
-# ). Only clear patterns: after to, please, let me / let's, a modal or
+# Present-tense "read" said "reed" (the owner, 2026-12-05)
+# Only clear patterns: after to, please, let me / let's, a modal or
 # do/does/did (with "not" and a pronoun between: "can you read", "didn't read"), "I'll read";
 # "read it out", "read aloud" unless a past or passive word comes just before ("was read
 # aloud", "he read it out"); read-only and read-write. Anything else ("I read it", "Read the
@@ -388,7 +388,6 @@ def _rebuild(names: dict[str, str]) -> None:
 
 
 # -- session and machine names ----------------------------------------------------------------
-# The owner, 2026-11-22: [the owner's words, omitted]
 # Every name the bridge knows (sessions
 # on every Mac, machines; sessions.roster calls set_names) is said as its words: split on - _ and
 # spaces, on camelCase, and before a known last word (greenmac "green Mac", FitBot "Health

@@ -25,8 +25,8 @@ export function opens(ev) {
 }
 
 /** A bare wake he said on a press the phone sent itself, locked or in the background ("Hey
- * FitBot", "Go to FitBot"; the owner, 2026-12-09: [the owner's words, omitted]
- ). The bridge queues it (proxy.ptt_bare_wake,
+ * FitBot", "Go to FitBot";
+ * The bridge queues it (proxy.ptt_bare_wake,
  * wake "phone") and sends his presses to that agent until this page applies it. Applied as his
  * own wake switch (by "wake": Lightning round and a live handoff take it as his choice), never
  * as an agent's switch (no name said, no held replies played). */

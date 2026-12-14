@@ -213,7 +213,7 @@ class ReceiptStore:
         """His talk (or typing) for the message that became turn_id began at at_s (seconds, the
         phone's send talk_at). A reply that came after that, while he was still recording or the
         message was on its way, is after his message, not before it (pilesum.py sent_cut; the owner,
-        Dec 7: a message that comes in while he is recording plays after, [the owner's words, omitted])."""
+        Dec 7: a message that comes in while he is recording plays after, )."""
         if not sid or not turn_id or not at_s:
             return
         with self._lock:

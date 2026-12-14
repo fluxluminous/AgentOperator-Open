@@ -1,5 +1,4 @@
-// Headless check: replies to turns Casey did not start (routine.js, Casey 2026-11-11: [the owner's words, omitted]
-// ).
+// Headless check: replies to turns Casey did not start (routine.js, Casey 2026-11-11)
 // Seven routine "silent" replies arrive while the session is not on screen: opening it speaks
 // nothing, shows one line "silent · 7 times", no unheard outline. A real routine reply (a
 // scheduled reminder) and another agent's paragraph that came while away: not spoken on arrival,

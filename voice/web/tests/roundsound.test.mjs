@@ -1,7 +1,4 @@
 // roundsound.js: Lightning round complete is a sound, not a spoken line (H-023). Casey, Dec 6,
-// about 2:50 AM: [the owner's words, omitted]
-//
-// 
 //   node --test web/tests/roundsound.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -180,7 +177,6 @@ test("the call site: rapidComplete stays where he is, speaks nothing, and plays 
   const body = src.slice(at, end);
   assert.match(body, /playRoundComplete\(\{ cues, choice: prefs\.get\("roundCompleteSound", ROUND_SOUND_DEFAULT\), facts: \(\) => \(\{ muted: mutedBlocks\(state\.talkMuted\), talking: talkOpen\(\), speaking: queue\.isActive, stale: !r\.on \|\| r\.armed \|\| \(r\.donePressAt \|\| 0\) >= at \}\), log: clog \}\)/); // Dec 10: a next press already sounded this clearing
   assert.ok(!/speak\(|speakSystem\(|RAPID_COMPLETE_LINE/.test(body), "nothing spoken");
-  // Casey, Dec 6, about 3:00 AM: [the owner's words, omitted]
   assert.ok(!/selectSession\(|isOperator\(|rapidMove\(/.test(body), "no move to the operator or anywhere");
   assert.match(body, /clog\("rapid-complete", \{ from: state\.activeId, to: null, stayed: state\.activeId, spoken: false \}\)/);
   assert.match(src, /from "\.\/roundsound\.js"/);

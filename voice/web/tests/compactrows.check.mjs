@@ -1,6 +1,4 @@
-// Headless check: compact Sessions list rows (V-159; Casey, Dec 9, 2026, about 7:35 PM: [the owner's words, omitted]
-//
-// ).
+// Headless check: compact Sessions list rows (V-159; Casey, Dec 9, 2026, about 7:35 PM)
 // No folder, model or context on any row; the name alone on its line, state, age, Mac and chip on
 // the one under it; what needs him (the red dot, the need line, bolts) stays; rows are short but
 // never under the tap size; nothing runs under the "..." button; a pinned row keeps its number
@@ -66,7 +64,7 @@ const rows = () => ev(`[...document.querySelectorAll('#sessionList li')].filter(
 })`);
 
 // A relay with nothing to say (no state, no Mac, no age): the usual case, so no "relay" chip and
-// one line (Casey, Dec 9, about 8:55 PM, on dropping [the owner's words, omitted] from the rows: [the owner's words, omitted]).
+// one line (Casey, Dec 9, about 8:55 PM, on dropping from the rows).
 await fetch(`${BASE}/mock/session`, { method: "POST", body: JSON.stringify({ session_id: "66666666-aaaa-4bbb-8ccc-000000000006",
   name: "QuietRelay", cwd: "/Users/sam/code/QuietRelay", live: true, owner: null, mode: "relay", attachable: true, pane: "%7" }) });
 await cdp("Page.enable");

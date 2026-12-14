@@ -577,10 +577,8 @@ enum PTTCaptureCheck {
     }
 }
 
-/// A talk press that failed while the button is still held (the owner, 2026-11-28: [the owner's words, omitted]
-///
-///
-/// ). The press's one fail cue (ButtonLink.fail: two vibrations 0.5 s
+/// A talk press that failed while the button is still held (the owner, 2026-11-28)
+/// The press's one fail cue (ButtonLink.fail: two vibrations 0.5 s
 /// apart, the btn_nothing thud away from the app) plays again every everyMs while the talk key
 /// stays down. It stops at the release, the moment a recording really starts again, a new talk,
 /// and at the cap (a lost release never buzzes on). Never for a press that records, a muted press
@@ -1129,15 +1127,15 @@ enum SideKeys {
 
     /// A single press of Left or Right while a reply speaks or is paused in place: a sentence back
     /// (Left, playPrev) or on (Right, playNext), whatever is saved for the plain press (the owner,
-    /// 2026-11-21: [the owner's words, omitted]; his map had Previous / Next pinned agent).
+    /// his map had Previous / Next pinned agent).
     /// nil: the saved press runs. The same as sidekeys.js speakingPress.
     static func speakingPress(role: String?, speaking: Bool) -> String? {
         guard speaking else { return nil }
         return role == "left" ? "playPrev" : role == "right" ? "playNext" : nil
     }
 
-    /// While the talk key is held (the owner, 2026-11-19: [the owner's words, omitted]
-    /// ), whatever the keys' own gestures are.
+    /// While the talk key is held (the owner, 2026-11-19)
+    /// whatever the keys' own gestures are.
     static func overTalk(_ role: String?) -> String? { role == "left" ? "sendQuiet" : role == "right" ? "cancel" : nil }
 
     /// A talk key's up this close (ms) to a side key's down is that key's (one button at a time):
@@ -1147,8 +1145,8 @@ enum SideKeys {
     /// Any count from a double press up does something: a single press then waits out the gap.
     static func waitsForMore(_ s: ButtonSlotsLike) -> Bool { (2...10).contains { s.sideCount($0) != nil } }
 
-    /// A message back or on (the owner, 2026-11-21: a double press of Left / Right [the owner's words, omitted]
-    /// ): by reply, never by sentence.
+    /// A message back or on (the owner, 2026-11-21: a double press of Left / Right
+    /// by reply, never by sentence.
     static let messageActions: Set<String> = ["msgPrev", "msgNext"]
     private static let playbackSingles: Set<String> = ["playPrev", "playNext", "msgPrev", "msgNext"]
 

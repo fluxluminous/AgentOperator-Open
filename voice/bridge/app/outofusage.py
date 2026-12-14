@@ -1,7 +1,6 @@
 """outofusage: an agent that cannot work right now (its account is out of usage, or its Mac is signed out).
 
-the owner, Dec 12, 2026, 8:46 PM, in Lightning round at TeamClip on greenmac: [the owner's words, omitted]
-. greenmac's Claude account had used its week
+greenmac's Claude account had used its week
 (until Dec 16 at 2 AM); every turn of TeamClip, FelixBot and tideos ended with the harness's own
 line "You've hit your weekly limit · resets Dec 16 at 2am (America/Boise)". The four counted
 loops were all TeamClip's, the round took him there as a wait stop and held him, and the limit

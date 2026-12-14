@@ -1,13 +1,7 @@
 // Lightning round with nowhere to go (L-217, Dec 9, 2026, 12:20 to 12:28 PM, his iPhone). He was in a
 // picked group (OperatorLab, PromoBot, FitBot), sent twice to OperatorLab, nothing else in the
-// group waited, and the round sat silent for about 7 minutes. Casey, 12:28 PM: [the owner's words, omitted]
-//
-// . About 12:36 PM, of the bolt's 6 while all six of
-// OperatorLab's loops were held: [the owner's words, omitted]
-//
-// About 12:45 PM, of the short hold while the agent thinks: [the owner's words, omitted]
-//
-// 
+// group waited, and the round sat silent for about 7 minutes.
+// About 12:36 PM, of the bolt's 6 while all six of
 // Each test names what failed on the code before:
 //   D  other agents' list items were walked one per tick (15 items, 16 s) before the round could end
 //   E  a send with nowhere to go, or a round turned on with nothing waiting, said nothing at all
@@ -231,8 +225,8 @@ async function walk(f, activeId) {
 // always show the number of open loops.") it is every open loop of the agents the round covers: the
 // walk (one opening per agent) is a part of it, a loop with no session he can be put in does not count
 // (no row, no stop), and answering at a live opening records nothing in the stored loop (the agent
-// closes it), so the number holds until the agent does. Since Dec 10, 2026 (Casey: [the owner's words, omitted]
-// ) a loop held for where he is is
+// closes it), so the number holds until the agent does. Since Dec 10, 2026 (Casey)
+// a loop held for where he is is
 // off the number too, as it is off the round (it counted from Dec 9, 8:10 PM: 7 and 5 here).
 for (const [name, skip, open] of [["the full round", () => false, 6], ["a picked group", pickedLoopOut(PICK, ROWS), 4]]) {
   test(`count is every open loop the round covers: ${name}; the walk is part of it`, async () => {

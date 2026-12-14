@@ -211,7 +211,8 @@ test("a spoken answer may pick any option he can tap", () => {
   assert.equal(matchSpoken("change login", opts.filter((o) => !o.macOnly)), 2);
 });
 
-const ny = mountNeedsYou({ activeId: () => "CORE", rows: () => [{ session_id: "CORE", name: "1999 Core", mode: "relay", state: "needs_attention" }],
+const readDetails = [];
+const ny = mountNeedsYou({ onReadDetails: (sid, text) => readDetails.push({ sid, text }), activeId: () => "CORE", rows: () => [{ session_id: "CORE", name: "1999 Core", mode: "relay", state: "needs_attention" }],
   row: () => ({ session_id: "CORE", name: "1999 Core", mode: "relay", state: "needs_attention" }) });
 ny.armMs = 0;
 globalThis.setInterval = realSetInterval;
@@ -233,7 +234,7 @@ test("on the page: one button per option, compact, the details closed below the 
   assert.ok(kids.indexOf("ny-actions") < kids.indexOf("ny-all")); // the answers first, Details below
   assert.equal(card.querySelector(".ny-all").open, false);
   assert.equal(card.querySelector(".ny-help").textContent, APPROVED_ACCOUNT.text);
-  // "Usually this one" on exactly the option that is usually right (Casey, 2026-12-09: [the owner's words, omitted]).
+  // "Usually this one" on exactly the option that is usually right (Casey, 2026-12-09).
   assert.deepEqual(btns().map((b) => Boolean(b.querySelector(".ny-usual"))), [false, false, false, true]);
   assert.equal(btns()[3].querySelector(".ny-usual").textContent, "Usually this one");
   assert.equal(card.querySelectorAll(".ny-cancel").length, 0); // "Esc to exit" is no Cancel here
@@ -438,8 +439,6 @@ test("a password the terminal was no longer asking for: 'Not sent', and the card
 });
 
 // ---------- the description first, the actual text under Details (Casey, Dec 9, about 11:00 AM) ----------
-// [the owner's words, omitted]
-// 
 const EXPLAINED = { state: "ready", what: "It wants to delete the build folder and build the app again. That rewrites files in its own project.",
   why: "You asked it to fix the failing build.", risk: "Little can go wrong: the folder is made again by the build." };
 const SUMMARY = { state: "ready", said: "Clean and rebuild", warning: "Command contains a deletion", hint: "This may change things: it deletes files.", risk: "change" };
@@ -477,6 +476,11 @@ test("a described permission card: title, the description in view, the options, 
   assert.ok(!card.textContent.includes("No description available."));
   // One summary-or-explanation block on the card, not two.
   assert.equal(card.querySelectorAll(".ny-explain").length, 1);
+  // Not spoken by itself; a tap on it reads it aloud (Casey, Dec 13, 9:36 PM).
+  assert.equal(readDetails.length, 0);
+  desc().click();
+  assert.deepEqual(readDetails, [{ sid: "CORE", text: `${EXPLAINED.what} ${EXPLAINED.why} ${EXPLAINED.risk}` }]);
+  assert.ok(card.querySelector(".ny-title")); // the card stays
 });
 
 test("while the description is written: 'Explaining...' in view, the command already under Details; it lands in place", async () => {

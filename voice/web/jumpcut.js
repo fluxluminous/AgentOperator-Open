@@ -1,7 +1,5 @@
 // jumpcut.js: a reply cut by his own jump to another session is not finished (the owner, Dec 10, 2026).
 //
-// His words (3:29 PM): [the owner's words, omitted]
-//
 // Asked whether a cut reply should resume where it stopped or start over on his return
 // (about 4:05 PM): "It should start over." (his Dec 5 rule: a reply he comes back to plays from its
 // first sentence).

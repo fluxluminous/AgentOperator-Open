@@ -149,8 +149,8 @@ def turn_running(hook: dict | None, status: str | None, status_at: float | None,
 
 
 # --- the turn clock (A17, 2026-12-06) -------------------------------------------------------
-# The owner, Dec 5, 5:18 PM, to [the owner's words, omitted]
-# : "Yes, please." The fleet computed a 120 s quiet flag (fleet.py _freshness) that
+# The owner, Dec 5, 5:18 PM, to
+# "Yes, please." The fleet computed a 120 s quiet flag (fleet.py _freshness) that
 # nothing showed. The roster now carries, per working local row, "clock": {since, quiet_s,
 # trouble}, and per row whose last turn just ended on an API error, "clock": {trouble, error}.
 #   since    when the turn began: the newest real prompt in the transcript after its last end,

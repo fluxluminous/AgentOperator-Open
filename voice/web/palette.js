@@ -1,8 +1,5 @@
 // palette.js: every short cue the app plays, as one description (2026-11-12).
 //
-// The owner, 2026-11-12: [the owner's words, omitted]
-//
-//
 // (onomatopoeia: each sound is its action).
 //
 // Each cue is made in code here (sines with pitch glides and harmonics, filtered noise, short
@@ -337,7 +334,7 @@ export const PALETTE = {
       tone(o, r, { at: 0.035, dur: 0.165, f0: 2093, attack: 0.002, tau: 0.055, release: 0.03, harm: [[2.76, 0.3]] });
     },
   },
-  // "Briefly X" (2026-12-03, the owner: [the owner's words, omitted]). Retune here:
+  // "Briefly X" (2026-12-03, the owner). Retune here:
   // the two pips' pitch (f0), spacing (the second's `at`) and length (dur, tau).
   brief: {
     label: "\"Briefly\" heard",

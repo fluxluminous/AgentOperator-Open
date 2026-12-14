@@ -1,6 +1,5 @@
-// Headless check: "Hey X" switches without playing X's waiting reply (Casey, 2026-11-25: [the owner's words, omitted]
-//
-// ). The real app.js in mock mode:
+// Headless check: "Hey X" switches without playing X's waiting reply (Casey, 2026-11-25)
+// The real app.js in mock mode:
 //  1. a bare "Hey FitBot" from another agent: it switches and listens; FitBot's waiting
 //     reply is not spoken and keeps its place (still held, unread)
 //  2. a single tap with nothing speaking then plays it (the normal play control)

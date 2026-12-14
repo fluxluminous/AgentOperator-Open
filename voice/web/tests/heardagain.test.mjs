@@ -1,6 +1,6 @@
 // heardagain.test.mjs: a reply sentence he already heard, about to be said again by the app itself,
-// names the record that says so and its code path (Casey, Dec 10, 8:32 AM: [the owner's words, omitted]
-// ). app.js speak() logs it as speak-heard-again.
+// names the record that says so and its code path (Casey, Dec 10, 8:32 AM)
+// app.js speak() logs it as speak-heard-again.
 //   node --test web/tests/heardagain.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";

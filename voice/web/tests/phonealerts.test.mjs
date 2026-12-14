@@ -19,7 +19,7 @@ test("words: the app's name for the session, else the alert's label, else a plai
   assert.equal(alertWords(al("a"), (sid) => (sid === "s1" ? "Nick" : "")), "Nick: needs a look");
   assert.equal(alertWords(al("a")), "Bot: needs a look");
   assert.equal(alertWords(al("a", { sid: "", from: "" })), "An agent: needs a look");
-  // Dec 12: the name is said once ([the owner's words, omitted])
+  // Dec 12: the name is said once
   assert.equal(alertWords(al("a", { text: "bluemac is stopped at a prompt (x). Tap to answer." }), () => "bluemac"),
     "bluemac is stopped at a prompt (x). Tap to answer.");
   assert.equal(alertWords(al("a", { text: "2DBot needs your permission. Tap to answer." }), () => "2dbot"),

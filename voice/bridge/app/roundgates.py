@@ -1,11 +1,5 @@
 """Lightning round re-ask gates (Dec 12, 2026): he is never asked the same question twice.
 
-the owner, Dec 12, 2026, about 6:45 PM: [the owner's words, omitted]
-
-About 7:05 PM: [the owner's words, omitted]
-
-His standing principle the same day: [the owner's words, omitted]
-
 
 The gates (enforced by code, each refusal and hold logged with who and why):
 

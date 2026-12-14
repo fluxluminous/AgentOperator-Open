@@ -1,7 +1,5 @@
 // The app's own lines with words of their own are shown before they are said (loopbubble.js
-// systemLineMeta; Casey, Dec 7, 2026, about 9:34 PM: [the owner's words, omitted]
-//
-// ).
+// systemLineMeta;
 //
 // The 9:34 PM case itself was the pile bug fixed on main at 9:22 PM (merge d030b18c, not yet deployed
 // at 9:34): the operator's headline "Shall it roll that out to every agent?" bound to a gone bubble.

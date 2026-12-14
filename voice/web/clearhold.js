@@ -1,7 +1,5 @@
 // clearhold.js: an approved self clear that is still waiting, in plain words on its agent's row
-// (the owner, Dec 9, 2026, about 6:17 AM: [the owner's words, omitted]
-//
-// ).
+// (the owner, Dec 9, 2026, about 6:17 AM)
 //
 // The bridge puts the fleet's hold on the row as s.clearing (bridge/app/clearhold.py):
 // {items: [{what, done}], since, gives_up, updated} in epoch ms. This words it: a short head line

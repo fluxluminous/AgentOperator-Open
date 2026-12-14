@@ -1,6 +1,5 @@
 // Headless check (Dec 9, 2026): "Update now" while a bridge deploy waits for his quiet gap (Casey,
-// about 2:24 PM: [the owner's words, omitted]
-// ). The real app.js in mock mode:
+// The real app.js in mock mode:
 //  1. nothing waits: no pill
 //  2. the bridge says a deploy waits: the header pill shows "Update now · <build>"
 //  3. one press: the pill goes at once and the release is logged; the same wait re-sent (a

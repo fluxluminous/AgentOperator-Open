@@ -2,7 +2,7 @@
 
 4:43 AM, Otters (bluemac) at the account menu: the card said "is asking for permission", showed
 "Please read and act on them." (the fleet's wake nudge above the dialog) as its first line, and only
-"Change login" had a line ([the owner's words, omitted]). Cause: the region above the options ran
+"Change login" had a line. Cause: the region above the options ran
 past Claude Code's dialog edge (a row of "▔") into the nudge, so the first line read as the title
 was the nudge's, and the screen, matched on its title, was not recognised. 4:45 AM, HouseKit (graymac)
 at "Teach auto mode about your environment?": a notice above the dialog was the title and the

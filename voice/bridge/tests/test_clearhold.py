@@ -1,5 +1,5 @@
-"""An approved self clear that still waits shows on its agent's row (Casey, Dec 9, 2026: [the owner's words, omitted]
-)."""
+"""An approved self clear that still waits shows on its agent's row (Casey, Dec 9, 2026)
+"""
 import json
 
 from app import clearhold

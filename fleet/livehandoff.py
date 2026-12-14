@@ -3,11 +3,9 @@ MCP side.
 
 The owner, by voice while driving: the operator stays the queue, but for a question from agent X he
 is put through to X itself, which asks in its own voice and holds a real back-and-forth; he
-comes back when he says "next" (or "back to the operator") or when X hands him back. [the owner's words, omitted]
-: any session
+comes back when he says "next" (or "back to the operator") or when X hands him back.
+any session
 he is talking to may call hand_to.
-
-After the first real use (same day): [the owner's words, omitted]
 
 So an agent can be prepared ahead: hand_prepare (or hand_to's next_agent)
 sends it PREPARE; it answers with hand_ready(opening), which the bridge keeps and has spoken in
@@ -265,8 +263,8 @@ def register(mcp, http, caller: Callable[[str], dict], wake: Callable[..., str],
         operator, going through its queue). Any session he is talking to may call it. Never move
         him to another agent unless he asked: also when he came to you himself.
         reason: "asked" when he asked for that agent (a visit: it keeps him until he asks to go
-        back); "offered" when you offered it ([the owner's words, omitted]
-        ) and he said yes (a question handoff: it returns him once its question
+        back); "offered" when you offered it
+        and he said yes (a question handoff: it returns him once its question
         is settled); "question" (the default) hands him over without asking, allowed only when the
         app setting handoffAuto is on. With handoffAuto off (the default) a hand_to without "asked"
         or "offered", or with no words of his to you in the last 5 minutes, is refused (code

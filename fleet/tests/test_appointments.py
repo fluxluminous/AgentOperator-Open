@@ -1,6 +1,5 @@
 """Appointments (Dec 8, 2026): every session the owner scheduled with an agent gets an outcome
 (kept, moved, cancelled, missed), decided only from the app's own records of him. The owner, Dec
-8: [the owner's words, omitted]
 Every clock is pinned (Tuesday, Dec 8, 2026, 2:00 PM local); owner records are fakes;
 nothing reaches a session, a phone, the network or another Mac."""
 import json

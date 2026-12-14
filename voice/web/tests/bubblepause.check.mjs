@@ -1,7 +1,4 @@
 // Headless check: a reply's text is only text, and its play button is play and pause. Casey,
-// 2026-12-06: [the owner's words, omitted]
-//
-// 
 // Mock mode, phone 390x844 (touch) and the Mac page 1280x860 (mouse): a tap on the text plays,
 // pauses and resumes nothing (idle, playing, paused); the play button plays the reply, shows the
 // transport's pause glyph while it plays, pauses exactly as the transport (position, clip and

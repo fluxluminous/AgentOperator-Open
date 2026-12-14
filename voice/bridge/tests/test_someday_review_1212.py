@@ -1,5 +1,5 @@
-"""How often someday items come back to the owner (Dec 12, 2026: [the owner's words, omitted]
-). Setting
+"""How often someday items come back to the owner (Dec 12, 2026)
+Setting
 somedayReview, global: monthly (default), weekly, never; read by fleet/reviewlists.py on the
 operator's Mac for the weekly review.
     cd voice/bridge && python -m pytest tests/test_someday_review_1212.py -q

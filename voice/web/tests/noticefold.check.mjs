@@ -1,6 +1,6 @@
 // Headless check: "+N more" shows every notice at the top, and the same control, "Show fewer",
-// folds them back exactly as they were (Casey, Dec 8, 5:50 PM: [the owner's words, omitted]
-// ). At 390 px, three notices (the default order shows
+// folds them back exactly as they were (Casey, Dec 8, 5:50 PM)
+// At 390 px, three notices (the default order shows
 // one, "+2 more"): expand, re-renders keep it expanded, collapse, the collapsed look is the same as
 // before, nothing dismissed, playback untouched, re-renders keep it collapsed.
 //   node web/tests/noticefold.check.mjs        (FOLD_SHOT=/dir saves screenshots; needs Chrome and node 22)

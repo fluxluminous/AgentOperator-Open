@@ -1,6 +1,5 @@
 // Headless check: the open loops list (the bolt held) and the list round, over a fixture feed, with
-// no extension (the mock is started with AO_EXTENSIONS=off). Casey, Dec 6: the bolt held opens [the owner's words, omitted]
-// ;
+// no extension (the mock is started with AO_EXTENSIONS=off). Casey, Dec 6: the bolt held opens
 // the lists as sections; sort by priority, agent, time; the list round speaks each item and takes
 // one answer.
 //  1. a tap still toggles Lightning round; held, the list opens (screenshots at 390 px, 3 sorts)

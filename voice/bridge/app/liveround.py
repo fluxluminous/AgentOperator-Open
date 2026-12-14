@@ -1,12 +1,6 @@
 """Live Lightning round (L-240, 2026-12-09): every agent prepares its own opening, and he is brought
 only to agents that are ready.
 
-The owner, Dec 9, 2026: [the owner's words, omitted]
-
-
-Then: [the owner's words, omitted]
-
-
 To building it and retiring the canned lines: "Yes, please."
 
 The stored loops stay as they are (files, fleet tools, the freshness gate, the round's order):
@@ -97,8 +91,8 @@ LOG_PATH = Path.home() / ".agentoperator" / "fleet" / "live-rounds.jsonl"
 READY_S = 75.0           # an agent that has not answered the prepare message this long is left out of this pass
 ASK_AGAIN_S = 10 * 60    # an agent that said nothing, or whose opening he skipped, is not asked again sooner
 # A prepare that timed out does not drop the agent from the round while it still has counted items
-# (the owner, Dec 10, 2026, about 12:30 PM: [the owner's words, omitted]
-# ): a start asks it again this long after it was asked, unless its
+# (the owner, Dec 10, 2026, about 12:30 PM)
+# a start asks it again this long after it was asked, unless its
 # session is in a turn (the message waits in its inbox then). Until Dec 10: ASK_AGAIN_S (10 minutes).
 TIMEOUT_AGAIN_S = 150.0
 SETTLED_KEEP_S = 180.0   # a "nothing" names the loops it settled this long (the page keeps them off the count until the feed catches up)
@@ -127,7 +121,7 @@ def speech_of(text: str) -> list:
     """An opening as it is spoken: the sentences a reply of the agent's with these words is said in
     (chunker.py SentenceChunker: a copy block's words read and its fences not, other code said as a
     marker, links and paths short, numbers spelled). The whole opening, never cut (the owner, Dec 10,
-    2026, 11:08 AM: [the owner's words, omitted]); [] when nothing is sayable."""
+    [] when nothing is sayable."""
     from .chunker import SentenceChunker
     c = SentenceChunker()
     return [str(x) for x in c.feed(str(text or "") + "\n") + c.flush() if str(x).strip()]
@@ -569,8 +563,7 @@ class RoundBook:
         from an older fleet (then nothing is taken as before). held(loop): its Context does not fit where
         he is now (herenow.held), so it is off his number. A nothing that leaves a loop the round named
         for this agent counted is refused (409, code unsettled, left: those loops): "nothing" must be
-        honest (the owner, Dec 10: [the owner's words, omitted]
-        ).
+        honest (the owner, Dec 10)
 
         The re-ask gates (roundgates.py, Dec 12): an opening the same as, or nearly, one of this agent's he
         answered (409 repeat_answered, quoting his answer and when), or one that repeats its own recent reply
@@ -908,8 +901,8 @@ def _bg(coro) -> None:
 
 async def _prepare(request: Request, book: RoundBook, ask: list, here: dict | None = None) -> None:
     """Send the prepare message to the stops asked. Never raises. here: where he is now in words
-    (herenow.py where_now, Dec 10: [the owner's words, omitted]
-    ), {place, line}; each target carries it as "where" (fleet liveround.py)."""
+    (herenow.py where_now, Dec 10)
+    {place, line}; each target carries it as "where" (fleet liveround.py)."""
     runner = getattr(request.app.state, "round_preparer", None) or run_prepare
     w = {"place": here["place"], "line": here["line"]} if isinstance(here, dict) and here.get("line") else None
     targets = [{"agent": s["agent"], "machine": s["to"].get("machine") or "", "name": s["to"].get("name") or s["agent"],

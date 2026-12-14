@@ -1,7 +1,5 @@
 // Headless check at 390 px: the self clear approval card closes with one press (Casey, Dec 6,
-// 2026, 1:10 AM: [the owner's words, omitted]
-//
-// ). His phone's log: Allow at 01:10:10.52, http 200 at 01:10:10.55, then a second tap on the
+// His phone's log: Allow at 01:10:10.52, http 200 at 01:10:10.55, then a second tap on the
 // approvals strip at 01:10:11.68 (the "Done · Allowed from this device." card's Close).
 //  1. a self clear request shows its card with Deny and Allow
 //  2. one tap on Allow sends one answer and the card is gone at once (no Done card, no strip)

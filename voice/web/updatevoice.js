@@ -1,7 +1,5 @@
 // updatevoice.js: the app says aloud when it updates, if he would hear it by his own choice
-// (the owner, Dec 6, 2026, about 7:05 PM, driving: [the owner's words, omitted]
-// and then: [the owner's words, omitted]
-// )
+// (the owner, Dec 6, 2026, about 7:05 PM, driving)
 //
 // Until now an update was a quiet text line only ("Updating the app now", "Update complete",
 // app.js announceUpdating / announceComplete; S-056). Those stay; this adds two spoken lines in
@@ -20,9 +18,7 @@
 //    phone is the device he uses, or a mirroring computer), never while the shell's background
 //    voice has the turn.
 //  - "Updated" is said at once, also over him or a reply (the owner, Dec 8, 2026, about 2:35 AM:
-//    [the owner's words, omitted]
-//
-//    ): a reply playing is paused for it and goes on from where it stopped; his recording is
+//    a reply playing is paused for it and goes on from where it stopped; his recording is
 //    left as it is (app.js sayUpdateOver). Until Dec 8 it waited for the end of a talk or a reply.
 //  - "Updating" is still skipped while he records or a reply plays (the restart does not wait):
 //    his words covered "Updated" only.

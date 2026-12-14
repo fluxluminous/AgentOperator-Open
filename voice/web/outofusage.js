@@ -1,8 +1,7 @@
 // outofusage.js: an agent that cannot work right now (its account is out of usage, or its Mac is signed
 // out of Claude) is never a round stop, never on his round number, and he is told once, in plain words.
 //
-// the owner, Dec 12, 2026, 8:46 PM, in Lightning round at TeamClip on greenmac: [the owner's words, omitted]
-// . greenmac's account had used its week; the four counted
+// greenmac's account had used its week; the four counted
 // loops were all TeamClip's, the round took him there as a wait stop (a new round had not yet seen it
 // fail to wake), held him with nothing to say, and "You've hit your weekly limit" was spoken twice.
 //

@@ -78,7 +78,6 @@ check(m.shown == .paused && m.rate == 0, "interrupted (call, Siri): shown paused
 check(m.decide(.play, appActive: false).act == "resume", "interrupted: play resumes")
 m.interrupted = false
 
-// Casey, 2026-12-03: [the owner's words, omitted]
 // A reply shown when a message is sent from the app is old: it may
 // pause, never go on (lock screen, CarPlay, headset, a button's tap, the nav pause's own resume).
 var o = NowPlayingModel()

@@ -1,7 +1,5 @@
 // histcache.js: each session's history kept on the phone, so a switch shows it at once.
 //
-// The owner, 2026-11-19: [the owner's words, omitted]
-// 
 // Before this every switch blanked the conversation and waited for the bridge (TIDEOS on bluemac:
 // 11 to 24 s). Now the page draws the kept history at once, then asks the bridge only for what
 // came after its newest item (?since=), and merges it in through order.js like everything else.

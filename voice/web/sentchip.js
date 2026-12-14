@@ -2,7 +2,7 @@
 // went to another agent (a late transcript after the round moved him on, a quiet aside, a lock-screen
 // send, a recording sent after a reconnect). app.js sentElsewhereChip draws it.
 //
-// Dec 9, 2026, 3:12 PM: he said [the owner's words, omitted] at OperatorLab's L-195 stop; the round moved him to TideOS
+// Dec 9, 2026, 3:12 PM: he said at OperatorLab's L-195 stop; the round moved him to TideOS
 // at his release, and the chip "“No, yeah.” Sent to The Surveyor" landed under TideOS's L-37 question,
 // where it read as his answer to L-37. The routing was right; the chip did not say which question the
 // words answered. Now it names it: for a loop answer, "for its question: “<the question as read>”";

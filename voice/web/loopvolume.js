@@ -2,10 +2,6 @@
 // their rise in noisy places. Pure (the clock is injected), node tested
 // (tests/loopvolume.test.mjs).
 //
-// The owner, 2026-12-08, about 12:16 AM: [the owner's words, omitted]
-//
-//
-//
 // Labels approved the same night
 // (about 12:17 AM, "Yes, sounds great."); they live in index.html only.
 //

@@ -1,13 +1,11 @@
-// The holders of the mic button's hold (2026-11-11, the owner: [the owner's words, omitted]
-//
-// ). Pure: no DOM. The hold belongs to the set of holders that pressed it; it ends only
+// The holders of the mic button's hold (2026-11-11, the owner)
+// Pure: no DOM. The hold belongs to the set of holders that pressed it; it ends only
 // when the last of them lets go. One of them, the owner, steers the swipe gestures, and only
 // while it is the only finger down: the other fingers' touches (a thumb scrolling the
 // transcript, a second finger joining on the button) never read as a swipe.
 //
-// Not every holder is a finger (2026-11-12, the owner: [the owner's words, omitted]
-//
-// ). A Bluetooth button or the Space key holds
+// Not every holder is a finger (2026-11-12, the owner)
+// A Bluetooth button or the Space key holds
 // the same way, with no position (x and y null): it is never counted as a finger, so it never
 // blocks a finger's swipe, and a finger landing on a hold that no finger holds takes the
 // gestures at once ("take"), measured from where it landed.

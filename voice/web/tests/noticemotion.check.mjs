@@ -1,7 +1,5 @@
-// Headless check: the notices at the top move (noticemotion.js; Casey, Dec 6, 3:05 PM: [the owner's words, omitted]
-//
-//
-// ). At 393 px, with
+// Headless check: the notices at the top move (noticemotion.js; Casey, Dec 6, 3:05 PM)
+// At 393 px, with
 // noticeFreshSec 3 to keep it short, positions recorded every frame:
 //   1. an arrival: the new news notice slides in on top of a higher-priority one, the one below is
 //      pushed out and hazes (opacity below 1 past the edge, the stack's bottom edge soft), no two
@@ -203,8 +201,8 @@ check("4: one press on the X put it away", !(await drawn()).includes(B) && (awai
 check("4: it faded as a copy (no hard vanish)", r4.some((s) => s.ghosts.some((g) => g.op > 0 && g.op < 1)));
 check("4: the count is right after it", await ev(`document.querySelector("#heldChips .held-more")?.textContent === "+1 more"`), await ev(`document.querySelector("#heldChips .held-more")?.textContent || ""`));
 check("4: the leaving copies are gone once faded", await ev(`!document.querySelector("#heldChips .held-ghost")`));
-// 5. One stack, one cap (Casey, Dec 6, 2:26 PM: [the owner's words, omitted]
-// ): attention requests are pills of the same stack.
+// 5. One stack, one cap (Casey, Dec 6, 2:26 PM)
+// attention requests are pills of the same stack.
 // Sketch2CNC has a notice AND asks to talk (one pill, the attention words); DeskBot only has a hard
 // block (its own pill, ranked with the needs).
 const BZ = "33333333-aaaa-4bbb-8ccc-000000000003";

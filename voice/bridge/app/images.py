@@ -117,8 +117,8 @@ def _strings(v, depth: int = 0):
 
 
 # Shell commands that only look at, list, stage or remove files never make or show an image:
-# `git status -- x.png`, `git add x.png`, `ls`, `rm` (the owner, 2026-12-09: [the owner's words, omitted]
-# ). Any other command keeps its paths
+# `git status -- x.png`, `git add x.png`, `ls`, `rm` (the owner, 2026-12-09)
+# Any other command keeps its paths
 # (screencapture, sips --out, fleet-helper screenshot --out, a plotting script).
 _NOT_MAKERS = {"git", "ls", "rm", "rmdir", "trash", "stat", "du", "find", "file", "wc", "shasum", "md5",
                "mdls", "xattr", "chmod", "chown", "touch", "test", "[", "echo", "printf", "grep", "rg"}

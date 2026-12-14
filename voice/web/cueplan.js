@@ -2,10 +2,6 @@
 // (2026-11-30). Pure, node tested (tests/cueplan.test.mjs). The phone's twin is CueLoud in
 // ios/native/App/App/SpeakerGatePure.swift (same ports, same table, same numbers).
 //
-// The owner, by voice while driving (2026-11-30): [the owner's words, omitted]
-//
-//
-// 
 //
 // Routes (the shell's audioRoute outputs, the speaker gate's port names, routewatch.js):
 //   headset  a personal headset, the microphone does not hear what it plays: Headphones (wired),
@@ -40,7 +36,7 @@ export const OPEN_PORTS = new Set(["Speaker", "Receiver", "CarAudio", "AirPlay",
 /** The louder cases, in dB (about +6 dB: the pads peak at -44 and -45 dBFS at the default cue
  *  level, so there is far more clean headroom than this). Hidden settings tune the two loops
  *  (cueLouderThinkingDb, cueLouderListeningDb, 0 to LOUDER_MAX_DB; not in the UI). The limit is
- *  30 dB (2026-12-01, owner in the car on AirPods: [the owner's words, omitted]): the pads sit
+ *  30 dB (2026-12-01, owner in the car on AirPods): the pads sit
  *  about 35 dB under the spoken reply on average, and LOUD_PEAK_MAX_DB still caps every peak. */
 export const LOUDER = {
   thinkingSpeakerDb: 6, // thinking on an open route (the phone's speaker, CarPlay, AirPlay)

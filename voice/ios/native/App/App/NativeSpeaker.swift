@@ -1,6 +1,5 @@
 // NativeSpeaker.swift: text to speech on the phone, so only text has to come from the Mac.
 //
-// Why (2026-11-10/11): the owner: [the owner's words, omitted]
 // The Mac's Kokoro takes 1.1 to
 // 2.5 s per sentence before any audio is sent; on the phone there is no network in the way and
 // replies are spoken with the Mac reachable for text only.
@@ -12,10 +11,10 @@
 // as on the bridge. Non-English voices are not made here: the page and BgVoice send those
 // sentences to the Mac (NativeSpeakerPure.route). Apple's system voice is never used.
 //
-// Blended voices (2026-12-06). The owner, Nov 18: [the owner's words, omitted]
-// ; Dec 5,
-// asked whether to build blends on the phone: [the owner's words, omitted]; Dec 6, 2:45 AM:
-// [the owner's words, omitted] That night
+// Blended voices (2026-12-06).
+// Dec 5,
+// Dec 6, 2:45 AM:
+// That night
 // 207 blended clips came from the Mac at about 1.8 s each, against about 0.2 s on the phone.
 // A Kokoro voice is a style vector (510 rows by phoneme count, 256 floats); a blend is the
 // weighted sum of its parts' vectors (bridge blend.py). The page sends each blend's recipe

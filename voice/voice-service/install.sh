@@ -3,7 +3,16 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 export PATH="/opt/homebrew/bin:$HOME/.local/bin:$PATH"
-UV="${UV:-$HOME/.local/bin/uv}"
+# uv wherever it is installed: $UV, PATH, Homebrew, or astral's installer (~/.local/bin, ~/.cargo/bin).
+if [ -z "${UV:-}" ]; then
+  for c in "$(command -v uv 2>/dev/null || true)" /opt/homebrew/bin/uv /usr/local/bin/uv "$HOME/.local/bin/uv" "$HOME/.cargo/bin/uv"; do
+    if [ -n "$c" ] && [ -x "$c" ]; then UV="$c"; break; fi
+  done
+fi
+if [ -z "${UV:-}" ] || [ ! -x "$UV" ]; then
+  echo "error: uv not found. Install it with: brew install uv   (or see https://docs.astral.sh/uv/)" >&2
+  exit 1
+fi
 PY=".venv/bin/python"
 
 mkdir -p logs

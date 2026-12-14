@@ -1,7 +1,6 @@
 // dictnames.js: the fleet's names list for the phone's transcriber (Dec 8, 2026).
 //
-// The owner, Dec 8: [the owner's words, omitted]
-// . The bridge serves the list
+// The bridge serves the list
 // (GET api/dictation-names, bridge/app/dictnames.py); phonestt.js gives it to the transcriber
 // after the wake targets and its usual words, so it never displaces them.
 //

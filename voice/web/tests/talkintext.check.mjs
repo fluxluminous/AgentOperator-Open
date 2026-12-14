@@ -1,9 +1,5 @@
-// Headless check: a talk press while typing (Casey 2026-11-18: [the owner's words, omitted]
-//
-//
-// And: [the owner's words, omitted]
-//
-// ). The real app.js in mock mode, phone-sized, with the iPhone shell faked
+// Headless check: a talk press while typing (Casey 2026-11-18)
+// The real app.js in mock mode, phone-sized, with the iPhone shell faked
 // (VoiceCore with AgentAudio.typing, a ButtonLink Bluetooth button), real touch and key events:
 //  1. a photo picked into the tray, a tap into the field, words typed, the caret moved back
 //  2. the Bluetooth talk button held: the keyboard goes (field blurred), the mic is back, and

@@ -1,11 +1,8 @@
 """One-line replies: the "Briefly" wake word (2026-12-03).
 
-The owner: [the owner's words, omitted]
-
-
 He approved "Briefly".
 
-[the owner's words, omitted]: the page sends the words after the name with
+the page sends the words after the name with
 `brief: true` (POST /api/sessions/<id>/send); the phone's own Push to Talk sends the whole
 recording and the bridge finds the wake itself (proxy.ptt_wake_route). Either way the message
 gets BRIEF_NOTE after his words, the same way as driving mode's note (driving.py): after, not

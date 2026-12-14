@@ -1,6 +1,6 @@
 // switchstop.js: the shell's stop for a switch never cuts what the new session says first (its
 // name in Lightning round, then its reply), on every arrival path; it still ends speech of the
-// session he left. Casey, Dec 6, 2:06 AM: [the owner's words, omitted]
+// session he left.
 //   node --test web/tests/switchstop.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";

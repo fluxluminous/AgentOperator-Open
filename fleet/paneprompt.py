@@ -12,7 +12,7 @@ How a menu is found (no wording is special-cased):
   while the numbers run in sequence in the same column. Lines indented to the label column
   belong to the row above (a wrapped label, or a description). So a numbered plan or a file
   shown above the question is never taken for options.
-- Unnumbered menus ([the owner's words, omitted]): the neighbouring rows whose
+- Unnumbered menus: the neighbouring rows whose
   label starts in the same column.
 - Anything else: no options; the caller shows the last lines.
 
@@ -136,7 +136,7 @@ _GATE_Q = re.compile(r"^(?:Do you want to (?:proceed|make this edit|create|edit|
 # Two words more than a few spaces apart: text from beside the dialog (a side panel), never
 # a permission prompt's own question or option.
 _SIDE = re.compile(r"\S {6,}\S")
-# [the owner's words, omitted]: the development channels warning a persona started
+# the development channels warning a persona started
 # with --dangerously-load-development-channels shows at every launch (fleet/devchannels.py,
 # 2026-12-06). The owner's alone to answer, like the trust prompt.
 _GATE_OPT = re.compile(r"don[’']?t ask again|trust this folder|tell Claude what to do differently|auto[- ]approve|"

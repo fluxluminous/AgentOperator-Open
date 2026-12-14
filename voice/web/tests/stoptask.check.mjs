@@ -113,8 +113,7 @@ for (const [w, h, mobile] of [[393, 852, true], [1280, 800, false]]) {
   check(`${tag} after the stop: the button goes`, !(await visible()));
 
   // His message, then Stop before any reply: an interrupt that early sends no turn end at all.
-  // "Stopped", then the true idle state, never "Thinking" again (Casey, 2026-11-12: [the owner's words, omitted]
-  // ).
+  // "Stopped", then the true idle state, never "Thinking" again (Casey, 2026-11-12)
   await sleep(2200);
   await mockSet({ sid: SID, working: true, answer: "stopped" });
   await ev(`(__fv.sendText("meanwhile do the long thing"), true)`); // the mock answers nothing to it

@@ -12,7 +12,7 @@ Learned 2026-11-11 (docs/wiki/LESSONS.md):
   Text now goes in as ONE bracketed paste (`set-buffer` + `paste-buffer -p`), which keeps
   every byte (long ones arrive as <pasted_content> in the prompt) and makes the Enter after
   it a plain keypress.
-- Enter did not always submit (a load spike, load average near 285). The relay counted [the owner's words, omitted]
+- Enter did not always submit (a load spike, load average near 285). The relay counted
   as delivered, but the slow terminal had not
   drawn them yet; they then sat unsent for 12 minutes and held every later message.
   Delivered now needs positive evidence: the prompt in the transcript, our words echoed
@@ -67,8 +67,8 @@ NOT_SUBMITTED_AT = 4.0  # still ours this long: say "typed, not submitted yet"
 STUCK_AFTER = 20.0      # still not taken after the retries: stuck, say so plainly
 # A patient sender (the voice bridge; the owner waits on the bubble, not on a blocking call) keeps
 # pressing Enter while the box holds exactly its own words, then gives up and says so. Never
-# a question for words it typed itself (the owner, 2026-11-19: [the owner's words, omitted]
-# ). OperatorLab, 2026-11-19 2:21 AM: Claude Code took
+# a question for words it typed itself (the owner, 2026-11-19)
+# OperatorLab, 2026-11-19 2:21 AM: Claude Code took
 # 50 s to take an Enter; the old policy stopped at 15 s and asked him.
 PATIENT_RETRY_AT = (25.0, 40.0, 60.0, 90.0, 120.0, 180.0)
 GIVE_UP_AFTER = 240.0   # still exactly ours this long: not sent (GAVE_UP), his words kept

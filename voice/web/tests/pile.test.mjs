@@ -79,8 +79,8 @@ test("the bubble stays after the pile is heard, until he writes or its replies a
   assert.equal(keepShown(null, null), null);
 });
 
-// Dec 6 (his words: [the owner's words, omitted]
-// ): the bubble is an ordinary reply bubble; its play text
+// Dec 6 (his words)
+// the bubble is an ordinary reply bubble; its play text
 // is what it shows, and its sentences are said in that order, highlighted in place.
 test("the bubble's text: the summary, else the headlines as a list", () => {
   assert.equal(bubbleText(PILE), PILE.summary.text);
@@ -91,8 +91,7 @@ test("the bubble's text: the summary, else the headlines as a list", () => {
 // Dec 6, 2:46:24 AM (client.log, the phone): Lightning round moved him to CoinBot (dc83b964) and the
 // arrival said pile 311043573adf6e327b55; its first clip was 84 characters, the bubble's SECOND
 // sentence, because the arrival said the spoken form (what changed first, the question last) while
-// the bubble showed the question first. Since Dec 6 the bridge makes one order (question last) for both. Casey: [the owner's words, omitted]
-// 
+// the bubble showed the question first. Since Dec 6 the bridge makes one order (question last) for both.
 test("Dec 6 CoinBot: every playback of the summary starts at the bubble's first sentence", () => {
   const NEEDS = "Should the three held purchases, totaling five thousand four hundred eighty two dollars and mostly the Smart Glass order on your personal card, count as business costs of Infinity Room?";
   // the same pile as the bridge shapes it since Dec 6: at most two sentences, then the question last;

@@ -1,6 +1,5 @@
-// Headless check: a Bluetooth talk button's press counts (Casey, 2026-11-19: [the owner's words, omitted]
-//
-// ). The real app.js in mock mode, the fake iPhone shell and a
+// Headless check: a Bluetooth talk button's press counts (Casey, 2026-11-19)
+// The real app.js in mock mode, the fake iPhone shell and a
 // fake ButtonLink that counts presses itself (grammar 2, as build 2611181450):
 //  1. Settings: Double, Triple, 4 and 5 presses pickers; his map saved before the press defaults
 //     changed keeps double = "Swap to the previous agent" (written out), triple pinned agent 2; "One agent" lists the sessions; 44 px; nothing past the edge;
@@ -243,8 +242,7 @@ await hook();
 check("6: the recent agents survive: a double press goes back to Sketch2CNC", await waitFor(`__btn.pins.at(-1)?.pins?.[0]?.sid === ${JSON.stringify(V2P)}`, 8000),
   JSON.stringify(await ev(`[localStorage.getItem("fleetvoice.recentAgents"), JSON.stringify(__btn.pins.at(-1))]`)));
 
-// 7. A button switch's name line heard back is not a wake (Casey, 2026-11-19: [the owner's words, omitted]
-// ).
+// 7. A button switch's name line heard back is not a wake (Casey, 2026-11-19)
 await ev(`(() => {
   window.__chimes = [];
   const c = __fv.cues, f = c.chime.bind(c);

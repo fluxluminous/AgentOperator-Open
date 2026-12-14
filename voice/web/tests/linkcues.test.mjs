@@ -85,7 +85,6 @@ test("a long outage while recording: lost once at 10 s, silent when it returns",
   c.advance(45000);
   assert.equal(s.set(false), true); // lost had played (logged by the page), but no sound now
   assert.deepEqual(lost(), [LINK_SCHEDULE.lostAfterMs]); // once, not a pulse every few seconds
-  // Casey, 2026-12-05: [the owner's words, omitted]
   assert.deepEqual(backs(), []);
   assert.deepEqual(fails(), []);
 });

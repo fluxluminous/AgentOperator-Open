@@ -32,7 +32,7 @@ MISHEAR_PREFIX = {"he", "hei", "hate", "a", "eh", "ay", "high", "k", "kay", "yal
 GUARDED_HEY = {"a", "hang", "be", "bay"}
 # Press-started talks (the page's meta.mode, or the phone's own Push to Talk): "hold" (the mic
 # button or a Bluetooth button held), "cut" (a hold cut off before its release), "ptt" (the
-# phone's native Push to Talk / Action Button). The owner, 2026-11-12: [the owner's words, omitted] at the very
+# phone's native Push to Talk / Action Button). at the very
 # start of a press is the same as saying it to Waiting for Hey; later in it, it is just words.
 PRESS_MODES = {"hold", "cut", "ptt"}
 # 2026-12-05 11:24 PM: inside a live handoff to PromoBot he held his button and said a
@@ -109,8 +109,8 @@ BRIDGE_WORDS = {"there"}
 # Needs a name of at least this many letters (so "code" alone is just text).
 BARE_MIN_LETTERS = 5
 BARE_MIN = 0.85
-# A name first, then a break the transcriber wrote as punctuation, then the message ([the owner's words, omitted]
-# , "Operator, what's open?"): the "hey" was lost or never said. Only an
+# A name first, then a break the transcriber wrote as punctuation, then the message
+# "Operator, what's open?"): the "hey" was lost or never said. Only an
 # almost exact name (no partial names, no sound-alikes below this) right at the start, and only
 # with words after the break: "FitBot is down" (no break) stays ordinary text (2026-11-10).
 NAME_FIRST_MIN = 0.9
@@ -184,23 +184,23 @@ WAKE_WORDS = {
                                           "quite lee", "quiet ly", "quite ly", "quiet leigh", "quite leigh"]},
     "silently": {"quiet": True, "heard": ["silently", "silentley", "silentlee", "silentli", "silent lee",
                                            "silent ly", "silent leigh", "silence lee"]},
-    # brief (2026-12-03): [the owner's words, omitted]: a one-line spoken answer
+    # a one-line spoken answer
     # (brief.py adds the note to the message; the page speaks the first sentence). Never the bare
-    # "brief" ([the owner's words, omitted] is a sentence).
+    # "brief" is a sentence).
     "briefly": {"brief": True, "heard": ["briefly", "breifly", "breefly", "briefley", "brieflee", "brief lee",
                                           "brief ly", "brief leigh", "breef lee"]},
-    # quickly (2026-12-08, the owner: [the owner's words, omitted]): the same as
+    # quickly (2026-12-08, the owner): the same as
     # "briefly", first word only like every word here. Never the bare "quick" ("Quick question, ...").
     "quickly": {"brief": True, "heard": ["quickly", "quickley", "quicklee", "quick lee", "quick ly", "quick leigh"]},
 }
 
 # Measured mishearings of a wake word that are themselves ordinary English (2026-12-09, the owner:
-# "Silently FitBot" held on his button came out [the owner's words, omitted] and went
+# "Silently FitBot" held on his button came out and went
 # whole to the open session). Unlike "heard" above, such a form is a wake word ONLY as the very
 # first words of the utterance (no filler before it) AND directly followed by an all but exact
 # agent name by spelling (PRESS_NAME_MIN; no partial names, no sound-alikes; exact on an
 # arrival), in a press and in open listening alike. Without that name it is his own words, whole:
-# [the owner's words, omitted] (Dec 8, a real sentence of his) is never a wake. Each form
+# (Dec 8, a real sentence of his) is never a wake. Each form
 # carries its count in his stored transcripts and logs (Nov 8 to Dec 9; see the handoff
 # .agent/handoff/press-wake-mishearings-2026-12-09.md). Keys must be WAKE_WORDS keys.
 WAKE_MISHEARD = {
@@ -210,13 +210,13 @@ WAKE_MISHEARD = {
     # Dec 5: "A FitBot update is out"), not "I hate" ("I hate antichat.", Dec 9: also a
     # sentence of his), not "El" ("El DeskBot had posted ...", Dec 4: unclear what he said).
     "hey": ["l", "elf", "pay"],
-    # "Silently FitBot, ..." held on his button: [the owner's words, omitted] 1 (Dec 9
-    # 1:42 PM); [the owner's words, omitted] (Dec 8) is his own sentence and stays one.
+    # 1 (Dec 9
+    # 1:42 PM); (Dec 8) is his own sentence and stays one.
     "silently": ["i only"],
 }
 
-# Switch-only wake phrases (2026-12-09, the owner: [the owner's words, omitted]
-# ; then [the owner's words, omitted]).
+# Switch-only wake phrases (2026-12-09, the owner)
+# then ).
 # "Go to FitBot" / "Show FitBot" switches to that agent and nothing else: no message, no
 # listening turn, no greeting (the page, web/app.js gotoWake). Only the whole utterance counts
 # (leading filler and trailing politeness allowed, TRAIL_FILLER): "Show FitBot the logs" and
@@ -498,7 +498,7 @@ def match_wake(text: str, targets: list[dict], aliases: dict | None = None, pres
             break
         if w in STRONG_PREFIX:
             strong = True
-            # "okay" starts many sentences ([the owner's words, omitted]): strong, but the
+            # "okay" starts many sentences: strong, but the
             # name then has to be all there, as after a mishearing.
             real_hey = real_hey or w not in SOFT_HEY
         elif w in MISHEAR_PREFIX and i == 0:
@@ -588,7 +588,7 @@ def _press_wake(text: str, toks: list, targets: list[dict], arrival: bool, why: 
 
 
 # A press that starts with one or two words the matcher does not know and then an exact agent
-# name ([the owner's words, omitted] before "I only" was measured): the app cannot tell a
+# name before "I only" was measured): the app cannot tell a
 # misheard wake word from his own sentence ("Tell FitBot ..."), so it does not switch, but the
 # decision log keeps those first words and the name (never the rest) so new mishearings get
 # measured (2026-12-09). Only names of at least this many letters ("code" is a word).
@@ -611,8 +611,8 @@ def _near_prefix(text: str, toks: list, targets: list[dict], why: dict) -> None:
 
 def miss_prefix(text: str, targets: list[dict], aliases: dict | None = None) -> dict:
     """{prefix, name, score} for a Waiting for Hey clip that matched no wake phrase but has an
-    exact agent name right after its first one or two words, else {} (2026-12-09, the owner: [the owner's words, omitted]
-    ; the two
+    exact agent name right after its first one or two words, else {} (2026-12-09, the owner)
+    the two
     misses left no words anywhere, so how "Silently" was written could not be measured). For the
     decision log only, like a press (_near_prefix): never the words after the name."""
     if not text or not targets:
@@ -801,7 +801,7 @@ def _runner_up(toks: list, i: int, k: int, targets: list[dict], t: dict, partial
 
 
 def _name_first(text: str, toks: list, targets: list[dict]) -> dict | None:
-    """[the owner's words, omitted]: an exact name opens the utterance, a written break
+    """ an exact name opens the utterance, a written break
     follows it, and more words follow the break. via="name" (the page ignores it mid-message)."""
     best = (0.0, None, 0)
     for k in range(1, min(MAX_NAME_WORDS, len(toks) - 1) + 1):
@@ -858,9 +858,9 @@ HEYISH = (STRONG_PREFIX | WEAK_PREFIX | MISHEAR_PREFIX | HEY_ONLY) - {"hang"}
 # "They said so" stay ordinary text. Parakeet on the phone is the Mac's model: no change.
 PHONE_HEY = {"apple": {"pay", "play", "they", "kay"}}
 # 2026-11-12 (his real use: two FitBot food logs that never reached FitBot): Apple wrote
-# "Hey FitBot" as "Our FitBot just ..." and [the owner's words, omitted] ("help but" is FitBot
+# "Hey FitBot" as "Our FitBot just ..." and ("help but" is FitBot
 # by the sound folding). "I" and "Our" start many sentences, so after them the name must be
-# all but exact (STRICT_MIN): [the owner's words, omitted] (0.88 for Operator) stays text. Run over
+# (0.88 for Operator) stays text. Run over
 # 2,991 messages of his (Nov 5 to 12), these two words woke nothing but the two misses.
 PHONE_HEY_STRICT = {"apple": {"i", "our"}}
 STRICT_MIN = 0.95
@@ -1080,7 +1080,7 @@ def match_relay(text: str, targets: list[dict], aliases: dict | None = None) -> 
 
 
 # ---------- wake trace (2026-11-27): why a "Hey <agent>" did not wake, without keeping speech ----------
-# 1,114 standby wake checks between Nov 26 11 AM and Nov 27 12:40 AM said only [the owner's words, omitted]: the
+# 1,114 standby wake checks between Nov 26 11 AM and Nov 27 12:40 AM said only : the
 # words were (rightly) never kept, so a failed "Hey X" could not be told from ordinary talk. The
 # trace is the first TRACE_WORDS heard words and nothing else of the sentence, whether they start
 # "hey"-like, the stage that decided, and the two best agents for the words after the "hey" with

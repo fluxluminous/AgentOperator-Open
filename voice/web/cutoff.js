@@ -1,7 +1,7 @@
 // cutoff.js: a recording cut off by something other than the owner (the app went to the
 // background, the phone locked, an audio interruption, the microphone stopped) is kept and
-// sent, marked, never dropped. The owner 2026-11-10: [the owner's words, omitted]
-// , and "If it fails to send
+// sent, marked, never dropped.
+// and "If it fails to send
 // should keep trying to send." The page side is in app.js (cutCapture, deliverCut).
 
 /** What the agent sees after his words: the message may stop mid-sentence. */
@@ -68,7 +68,7 @@ export function cutChecksWake(it) {
   return Boolean(it && it.kind === "hold" && !it.prefix && it.relayFrom == null && !it.early);
 }
 
-// A cut hold that began "Hey <agent>" (the owner, 2026-11-12: at 13:41 his button hold [the owner's words, omitted]
+// A cut hold that began "Hey <agent>" (the owner, 2026-11-12: at 13:41 his button hold
 // was cut by a tap and sent as text to OperatorLab). Within this long of the cut it is the wake
 // it would have been on release; later (a retry after a reload, the network back) only the words
 // after the name go to that agent, with no switch.

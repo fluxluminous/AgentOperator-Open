@@ -1,7 +1,7 @@
 // Run: node web/tests/barewake_locked.test.mjs
 // A bare "Hey <agent>" or "Go to <agent>" on a press the phone sent itself, locked or in the
-// background (Casey, 2026-12-09: [the owner's words, omitted]
-// ). The bridge sends nothing and queues a switch with wake "phone"
+// background (Casey, 2026-12-09)
+// The bridge sends nothing and queues a switch with wake "phone"
 // (bridge proxy.ptt_bare_wake); this page applies it when it is back, also after more than 60 s,
 // as his own wake switch (by "wake"), and forgets the app's sent record of the phrase.
 import assert from "node:assert/strict";

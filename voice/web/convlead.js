@@ -1,10 +1,6 @@
 // convlead.js: "Conversation" before a conversation loop in Lightning round (L-175, Dec 7 2026), pure.
 //
-// The owner, Dec 7 about 11:52 AM, asked whether the round should say [the owner's words, omitted] or [the owner's words, omitted]
-// before each stop: [the owner's words, omitted]
-// . Earlier that morning: [the owner's words, omitted]
-//
-// 
+// The owner, Dec 7 about 11:52 AM, asked whether the round should say or
 //
 // So: a loop stop whose loop carries `Kind: conversation` (fleet loopfeed.py loop_kind) has the one
 // word said as a preface (meta.lead, the same mechanism as "From earlier:") at the start of its

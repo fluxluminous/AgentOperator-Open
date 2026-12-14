@@ -1,6 +1,5 @@
 // noticeorder.test.mjs: the notices at the top most recent first, only the newest shown (Casey,
-// Dec 6, 11:30 PM: [the owner's words, omitted]
-// ), against the priority order kept as it was.
+// against the priority order kept as it was.
 //   node web/tests/noticeorder.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";

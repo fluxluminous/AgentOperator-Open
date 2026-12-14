@@ -13,8 +13,8 @@
 // The 11-11 rule (no voice for the link's state) still holds: the drop itself is only the link
 // sounds (linkcues.js); this line is about his messages and replies, said only when something
 // was waiting, never after a deploy restart (Settings: "Say what happened when the Mac is back").
-// Off by default since 2026-12-05 (the owner: [the owner's words, omitted]
-// ): the setting stays for anyone who wants it, and a
+// Off by default since 2026-12-05 (the owner)
+// the setting stays for anyone who wants it, and a
 // device that had it on is turned off once (migrateBackOnlineOff).
 
 import { mayPlayGeneral } from "./readstate.js";
@@ -98,8 +98,8 @@ const toMs = (s) => (s == null ? null : s < 1e12 ? s * 1000 : s);
  *   markerAtDrop: his newest message to the session when the link went down (ms); a reply
  *     that came after the drop answers something he said before it
  *   sentDuring: his newest message to the session typed or said while the link was down (ms,
- *     this phone's clock; 0: none). The owner, 2026-12-03: [the owner's words, omitted]
- A reply he had started
+ *     this phone's clock; 0: none).
+ *     A reply he had started
  *     hearing (cut mid-speech, or a sentence of it heard) from before it is over: not gone on
  *     with, not caught up (its play button still plays it). A reply he has not heard at all
  *     that came while the link was down is still caught up once (readstate.js mayPlayGeneral,
@@ -255,8 +255,7 @@ export function migrateBackOnlineOff(prefs) {
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 /** A message of his that waited out an outage and is delivered on the way back (pure): its
- *  delivered tick stays quiet too (the owner, Dec 6, about 2:55 AM: [the owner's words, omitted]
- ).
+ *  delivered tick stays quiet too (the owner, Dec 6, about 2:55 AM)
  *  cur: the outage still open ({at}); last: the one that just ended ({at, end}); a message made
  *  from just before the drop (CUT_MARGIN_MS) until the link came back, delivered within
  *  QUIET_AFTER_MS of it. A send that fails for good is not this: it still asks for him. */

@@ -1,6 +1,6 @@
 // Headless check: a talk press pauses the reply being spoken; a press that says nothing gives it
-// back (talkpause.js; Casey, 2026-11-18: [the owner's words, omitted]
-// ). The real app.js in mock mode, the iPhone shell faked, speech frames scripted:
+// back (talkpause.js; Casey, 2026-11-18)
+// The real app.js in mock mode, the iPhone shell faked, speech frames scripted:
 //  1. an empty hold (nothing said, transcribed empty): the reply resumes from the cut sentence
 //  2. a cancelled hold (swipe up): resumes
 //  3. a real utterance, sent: stays stopped (unheard, replayable)

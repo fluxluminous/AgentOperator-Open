@@ -48,7 +48,7 @@ export function newestModel(models) {
   return (dated[0] || all[0]).id;
 }
 
-/** [the owner's words, omitted] -> "garden", with the full path kept for the smaller line. */
+/** -> "garden", with the full path kept for the smaller line. */
 export function folderName(path) {
   const parts = String(path || "").split("/").filter(Boolean);
   return parts[parts.length - 1] || "/";

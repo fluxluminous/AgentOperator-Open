@@ -487,7 +487,7 @@ final class NativeAudio {
     private var stallTimer: DispatchSourceTimer?
     private var interruptedAt: Date?
     private var configChanges = 0
-    // The always-on mic (OwnMic.swift, 2026-11-19, the owner: [the owner's words, omitted]):
+    // The always-on mic (OwnMic.swift, 2026-11-19, the owner):
     // the duplex engine keeps its input running for presses away from the app, also with the mic
     // off in the page. Its frames go nowhere: not to the page, not to the backlog. Only the
     // pre-roll ring holds the last 2.0 s, and a press's frame sink (PTTCapture) the press itself.
@@ -587,7 +587,7 @@ final class NativeAudio {
     /// -1 also on the speaker (simulator test).
     private(set) var holdMinutes = UserDefaults.standard.object(forKey: NativeAudio.holdKey) as? Int ?? 0
 
-    // Conversation live (2026-11-11, the owner: [the owner's words, omitted]): from a
+    // Conversation live (2026-11-11, the owner): from a
     // turn the page reports (conversation {live: true}: a press, Hey, hands-free, an utterance)
     // until Mic off is chosen (conversation {live: false}) or liveMinutes pass with no turn (capture start or stop, a reply starting
     // or ending). While live the duplex engine runs continuously, gate closed between turns,
@@ -598,8 +598,8 @@ final class NativeAudio {
     private var lastTurn: Date?
     private var liveSaid = false
 
-    // Typing (2026-11-11, the owner: [the owner's words, omitted]
-    // ). While the page's
+    // Typing (2026-11-11, the owner)
+    // While the page's
     // text field has focus the duplex (voice-processing) engine stops: no input runs in this
     // process, so the keyboard's dictation can take the mic. The session stays active with the
     // same category (a category change costs a mute blip and re-picks the route); a reply plays

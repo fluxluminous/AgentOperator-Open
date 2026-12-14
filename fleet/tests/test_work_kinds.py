@@ -1,9 +1,8 @@
 """His kinds of work in the fleet (Dec 8, 2026): a Context line, an ask's context and the round's
 refresh may name any kind on his list (kept by the voice bridge, GET /api/workkinds), by id or name.
 
-Casey, Dec 8, about 10 AM, by voice, to [the owner's words, omitted]
-
-: "Yes, please."
+Casey, Dec 8, about 10 AM, by voice, to
+"Yes, please."
 """
 import json
 import sys

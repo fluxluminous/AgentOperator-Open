@@ -1,8 +1,5 @@
 """An approved self clear that is still waiting, on its agent's row (2026-12-09).
 
-The owner, Dec 9, about 6:17 AM: [the owner's words, omitted]
-
-
 
 The fleet (fleet.py _self_clear_try) keeps each open request in that Mac's
 ~/.agentoperator/fleet/self-clear.json; an approved one that waits carries a "hold": what it

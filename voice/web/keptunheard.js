@@ -1,9 +1,7 @@
 // keptunheard.js: a reply that came while he was busy in its session (holding to talk, typing,
 // dictating) and that he neither heard to its end nor had on screen long enough to read is NOT
 // marked read or heard by his send (the owner, Dec 6, 2:07 AM, about a [needs you] reply that landed
-// during his 50 s hold in OperatorLab: [the owner's words, omitted]
-//
-// ). Until then his send marked the newest reply read ("replied"), his marker
+// Until then his send marked the newest reply read ("replied"), his marker
 // counted it answered, and the bridge was told it was seen: no notice, no bolt, no Lightning round.
 //
 // The rules (pure; app.js wires them, tests/keptunheard.test.mjs):
@@ -67,9 +65,8 @@ export function needsFirst(items = [], needs = () => false, earlier = () => true
   return [...early.filter(isNeeds), ...early.filter((x) => !isNeeds(x)), ...late];
 }
 
-// OLD REPLIES AFTER HIS SEND (the owner, Dec 6, 2026, about 12:50 PM, OperatorLab: [the owner's words, omitted]
-//
-// ). His 12:46:42 PM send brought back the
+// OLD REPLIES AFTER HIS SEND (the owner, Dec 6, 2026, about 12:50 PM, OperatorLab)
+// His 12:46:42 PM send brought back the
 // answer to his 12:00:45 message (566643fd44ce, [needs you], 45 minutes old, 3 of 10 sentences heard
 // before the page died in the background at 12:01:50): the owed-answer offer after a send
 // (app.js keptToOffer) played it "From earlier". The rule now: after he sends, nothing that arrived
@@ -94,7 +91,6 @@ export function heldAsOld(e = {}, { start = 0, now = Date.now() } = {}) {
 }
 
 // ---------- a replay of a kept reply's bubble is that reply (the owner, Dec 8, 4:59 PM) ----------
-// [the owner's words, omitted]
 // A reply drawn from history carries no turn id (its bubble has only a time), while its
 // kept or owed entry has the live turn id. A replay of that bubble (a scrub, a tap, a play button)
 // then counted for nothing: the owed answer stayed unheard, so the next offer (keptToOffer, the 1 s

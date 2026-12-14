@@ -1,8 +1,6 @@
 // transport.js: the playback transport bar beside the status pill (Previous, Play/Pause, Stop,
 // Next, Speed), pure. app.js gathers the facts, this decides what each button shows and does.
 //
-// The owner, 2026-11-11: [the owner's words, omitted]
-// 
 //
 // Facts (all booleans unless noted):
 //   active      something is loaded: a clip playing, fetched or waiting (queue.isActive)
@@ -19,7 +17,7 @@
 //               hasReplies). The owner, 2026-12-03: once he has sent a message, Play never plays
 //               or resumes a reply from before it; only that reply's own play button does.
 //   roundOn     Lightning round is on: its next-agent button shows, also with nobody waiting (the owner,
-//               Dec 6, 6:25 PM: [the owner's words, omitted]); a press with
+//               a press with
 //               nobody left gives the nothing feedback.
 
 export const RESTART_AFTER_MS = 3000; // Previous restarts the reply once past this, else goes back one
@@ -63,15 +61,15 @@ export function transportView(f) {
     },
     prev: { enabled: prevAction(f) != null, label: prevAction(f) === "restart" ? "Back to the start of this reply" : "Previous message" },
     stop: { enabled: stopAction(f) != null, label: "Stop" },
-    // Next is always the next message here, its normal look (the owner, Dec 5, 11:55 PM: [the owner's words, omitted]
-    // ; from 9:03 PM until then it turned amber and went to
+    // Next is always the next message here, its normal look (the owner, Dec 5, 11:55 PM)
+    // from 9:03 PM until then it turned amber and went to
     // the next agent when this one had no further reply).
     next: { enabled: nextAction(f) != null, label: "Next message" },
     // Lightning round: a separate next-agent button in the bolt's amber, shown only while the mode is
-    // on (the owner, Dec 5, 11:55 PM: [the owner's words, omitted]
-    // ); from Dec 6, 6:25 PM to Dec 8 whether or not anyone
-    // waited. Since Dec 8, 2:40 AM ([the owner's words, omitted]
-    // , H-046): with nobody to go to (roundNext false) it is vacant, its
+    // on (the owner, Dec 5, 11:55 PM)
+    // from Dec 6, 6:25 PM to Dec 8 whether or not anyone
+    // waited. Since Dec 8, 2:40 AM
+    // H-046): with nobody to go to (roundNext false) it is vacant, its
     // place kept (shown stays true, so nothing beside it moves) but empty and not pressable.
     // roundNext undefined (an older caller): as before, there.
     agent: { shown: Boolean(f.roundOn), enabled: Boolean(f.roundOn && f.roundNext !== false), vacant: Boolean(f.roundOn && f.roundNext === false), label: "Next agent" },

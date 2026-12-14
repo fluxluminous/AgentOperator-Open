@@ -1,5 +1,5 @@
-"""This Mac's default permission mode (Casey, 2026-12-10: [the owner's words, omitted]
-). Asked once at setup, kept in
+"""This Mac's default permission mode (Casey, 2026-12-10)
+Asked once at setup, kept in
 fleet/config.json "permission_mode", followed by every agent the fleet starts or restarts on the
 Mac unless the agent has its own mode. Never answered: no flag, exactly as before. Nothing here
 starts a session (the `fl` fixture fakes subprocess), and no real config or Claude file is read

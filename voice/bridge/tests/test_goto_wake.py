@@ -1,5 +1,5 @@
-"""Switch-only wake phrases (Casey, 2026-12-09: [the owner's words, omitted]
-; [the owner's words, omitted]): "Go to <agent>" and
+"""Switch-only wake phrases (Casey, 2026-12-09)
+"Go to <agent>" and
 "Show <agent>" as the whole utterance are a wake with via "goto"; anything more is ordinary speech."""
 
 import json

@@ -2,15 +2,10 @@
 // on by itself a short beat after its last sentence has played, without his next (pure rules and a
 // small controller with injected timers; app.js wires it, node tested).
 //
-// The owner, Dec 10, 2026, about 4:15 PM: [the owner's words, omitted]
-//
-//
-//
-// 
 //
 // History: on Dec 6, 5:36 to 5:39 PM news stops left by themselves 6 s after their speech (eight in a
-// row) and he ruled then that every stop waits for him ([the owner's words, omitted]
-// ). This trial reverses that for updates only,
+// row) and he ruled then that every stop waits for him
+// This trial reverses that for updates only,
 // behind roundAutoNextAfterNews (on by default for the trial). Off: today's behaviour exactly.
 //
 // The rule (decide): the stop he is at was made by the round (visit by "rapid"), and everything it

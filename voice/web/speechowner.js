@@ -1,6 +1,5 @@
 // speechowner.js: the one speech owner, page side (2026-11-12).
 //
-// The owner, 2026-11-11, four reports in one hour of two voices at once: [the owner's words, omitted]
 // The cause (his phone's
 // log): the page, kept awake behind the lock screen by the live microphone, spoke each reply as
 // it streamed in while the app's own reply speaker (after an Action button or Lock Screen talk)

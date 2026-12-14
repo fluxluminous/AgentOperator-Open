@@ -1,9 +1,5 @@
 // heardchoke_1210.test.mjs: one choke point in speak() refuses every automatic speak of a sentence he
 // heard ("visit", "owed") or passed by his own press ("passed"), on every path.
-// Casey, Dec 10, 12:37 PM, feedback: [the owner's words, omitted]
-//
-//
-// .
 // His phone (client.log and the spoken log), owed answer 2c2cd6db5434, 12 sentences:
 //   12:36:57 the round moves him to the next agent after his answer to The Surveyor (no send to it);
 //   12:36:59 to 12:37:09 the arrival (plan-round) says 0, 1, 2, 3 to their end, 4 starts;

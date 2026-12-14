@@ -1,5 +1,5 @@
-// Headless check: a send in progress is never spoken (Casey, 2026-11-11: [the owner's words, omitted]
-// ). The real app.js against the mock bridge in delivery mode,
+// Headless check: a send in progress is never spoken (Casey, 2026-11-11)
+// The real app.js against the mock bridge in delivery mode,
 // with the send sound's clock faked in the page (130 s pass in a moment):
 //  1  a send held by a menu in the terminal for 130 s: the sending chime, exactly one needs-you
 //     bell, zero speech (no "Still sending", no reason, no 2 min line), and the ticks stop at

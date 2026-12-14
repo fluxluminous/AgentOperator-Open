@@ -8,8 +8,8 @@ name is said, its waiting replies are not auto-played; voice/web/agentswitch.js)
 
 open "needs" (A18, 2026-12-06; F-048): the same command opens that session's Needs you card on
 his phone instead of switching to the session (fleet tool open_needs_you: when the operator tells
-him an agent needs him). The owner, Dec 5, 5:52 PM, asked [the owner's words, omitted]
-: "Yes."
+him an agent needs him). The owner, Dec 5, 5:52 PM, asked
+"Yes."
     GET  /api/switch/pending     ?device=<id>        a page that woke asks for its command
     POST /api/switch/claim/{id}  {device}            the page applies it: once, while fresh
 
@@ -20,8 +20,8 @@ again. A command lives TTL_S seconds; one per device (a newer one replaces it); 
 the single gate, so it is applied at most once and never after it expired. The POST waits up
 to WAIT_S for the claim, so the tool can say whether it was applied.
 
-A bare wake from the phone's own Push to Talk (2026-12-09, the owner: [the owner's words, omitted]
-; proxy.ptt_bare_wake): the
+A bare wake from the phone's own Push to Talk (2026-12-09, the owner)
+proxy.ptt_bare_wake): the
 phone records and sends a locked or background press itself, to the agent it was set to, and
 only the page can change that agent. So the bridge queues a command here with wake "phone" and
 from (the phone's agent), living WAKE_TTL_S, and until the page has it, the bridge sends that
@@ -30,9 +30,8 @@ the one record of "he switched while away": claimed (the page switched; it then 
 agent itself), replaced (a newer switch), or overtaken by his own switch on that page (viewed),
 it is gone, and the phone's presses go where the phone sends them again.
 
-Arrival note (2026-12-10, the owner by voice: [the owner's words, omitted]
-
-): a switch_app_session switch
+Arrival note (2026-12-10, the owner by voice)
+a switch_app_session switch
 carries tell {by, topic}. When the page claims it (he has landed, at once or later from a locked
 phone), the bridge wakes the target on its own Mac with ARRIVAL (a "[live handoff]" note like
 hand_to's brief, with no return rules: this is no handoff) and it greets him in one spoken line

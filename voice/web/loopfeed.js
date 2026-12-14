@@ -69,8 +69,8 @@ export function createLoopFeed({ on = () => false, round = () => true, clog = ()
     }
   };
   // The items a stop may present: only the agents' ready openings (liveItems), never a stored Question
-  // line, with or without a live view (the owner, Dec 9, 7:05 PM: [the owner's words, omitted]
-  // ). Until then a null view (the rollback setting, a bridge without the live
+  // line, with or without a live view (the owner, Dec 9, 7:05 PM)
+  // Until then a null view (the rollback setting, a bridge without the live
   // round, the round off for the next-agent button) gave the stored lines. The stored items still
   // decide who is asked to prepare (liveround.js stopsFor) and the bolt's count with the round off.
   const roundItems = () => {
@@ -203,13 +203,13 @@ export function createLoopFeed({ on = () => false, round = () => true, clog = ()
    *  with n, its open loops. here: the agent he is on too, loops passed this round left out (H-041). */
   function count({ activeId = "", canGo = () => true, here = false } = {}) {
     if (!on()) return [];
-    // The same number in every state (the owner, Dec 9, 2026, about 8:10 PM: [the owner's words, omitted]
-    // ): the stored loops that wait on him, round on or off, agents ready,
+    // The same number in every state (the owner, Dec 9, 2026, about 8:10 PM)
+    // the stored loops that wait on him, round on or off, agents ready,
     // preparing or not. Only an answer (recorded, or on its way) or the loop leaving the feed (closed,
     // deferred, dismissed) takes one off; a hold on asking it now (passed this round, the talk hold)
     // does not. Until then, with the round on, it counted the ready openings.
-    // The number is true (the owner, Dec 10, 2026, about 12:30 PM: [the owner's words, omitted]
-    // ): a loop whose Context does not fit where he is now
+    // The number is true (the owner, Dec 10, 2026, about 12:30 PM)
+    // a loop whose Context does not fit where he is now
     // (ctx_held) is off it, as it is off the round (from Dec 9, 8:10 PM to Dec 10 it was counted while
     // the round could not bring it), and so are the loops an agent's honest "nothing" just settled
     // (settledNow), until the feed's next read shows them closed or put off.
@@ -239,9 +239,7 @@ export function createLoopFeed({ on = () => false, round = () => true, clog = ()
 
   /** How many loops of the agent he is on are held only because it is still on his message (the talk
    *  hold, loopround.js loopHold "talking"; at most the talk hold's limit). The owner, Dec 9, about 12:45
-   *  PM: [the owner's words, omitted]
-
-   While any are held the round does not say it is complete: it waits with that agent and
+   *  While any are held the round does not say it is complete: it waits with that agent and
    *  asks the next loop there once the hold ends. Not in the bolt's count (not askable this instant). */
   function thinking({ activeId = "", canGo = () => true, current = "" } = {}) {
     if (!on() || !round() || !activeId) return 0;

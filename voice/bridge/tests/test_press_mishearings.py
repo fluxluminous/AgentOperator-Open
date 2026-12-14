@@ -1,10 +1,10 @@
 """Measured mishearings of a wake word (wake.WAKE_MISHEARD, 2026-12-09).
 
 Casey held his button and said "Silently FitBot, just had salmon"; the phone's Parakeet wrote
-[the owner's words, omitted] and, with no literal wake word first, the press sent it whole
+and, with no literal wake word first, the press sent it whole
 to the session he was in (Sketch2CNC). A measured mishearing that is ordinary English counts only
 as the very first words AND directly followed by an all but exact agent name; anything else is
-his words, whole. The Dec 5 sentence ([the owner's words, omitted], test_press_wake.py) stays refused."""
+his words, whole. The Dec 5 sentence, test_press_wake.py) stays refused."""
 
 import json
 
@@ -186,8 +186,7 @@ def test_stt_hold_near_prefix_is_logged_without_the_message(client, caplog):
     assert "salmon" not in line
 
 
-# 2026-12-09 6:25 PM, Casey: [the owner's words, omitted]
-# . All three were in Waiting for Hey; the third reached FitBot as "had three
+# All three were in Waiting for Hey; the third reached FitBot as "had three
 # slices of bacon.". The misses left no words anywhere (a standby miss logs a count only), so how
 # "Silently" was written cannot be read. Since then a standby miss with an exact agent name after
 # its first one or two words logs those words (prefix=), as a press does. The first words below are

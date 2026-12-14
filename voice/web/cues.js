@@ -10,11 +10,11 @@
 //    "wake" plays the moment a wake phrase matches (in Off while he is still talking, see
 //    wakeprobe.js); the agent says its name only after a pause (app.js armNamePause).
 //  - thinking loop (startAmbient): the chosen thinking sound, by default the listening pad
-//    pulsing at 0.5 Hz, a little softer (the owner, 2026-11-11: [the owner's words, omitted]);
+//    pulsing at 0.5 Hz, a little softer (the owner, 2026-11-11);
 //    fades in over 1 s and stops when speech starts or the turn ends.
 //  - listening loop (startListen): the low steady pad (sounds/ambient.wav) at the listening
 //    level, while the app is taking his voice (a hold, a hands-free utterance, a "Hey X"
-//    message). The owner, 2026-11-11: [the owner's words, omitted].
+//    message).
 //    Which loop plays (listening, sending, thinking) is statesound.js's.
 //  - 2026-11-30: on a loudspeaker route (the phone's speaker, CarPlay, AirPlay) the listening
 //    loop does not play, and on it or in driving mode the loops are louder (cueplan.js decides;
@@ -111,8 +111,8 @@ export const retryPulse = (rate) => renderCue("retry", rate);
 export const linkBack = (rate) => renderCue("back", rate);
 /** The three remote button sounds, by the name the page and the app play them under. */
 export const BUTTON_SOUNDS = { press: "btn_press", release: "btn_release", nothing: "btn_nothing" };
-/** The thinking sound (the owner, 2026-11-11: [the owner's words, omitted]
- ): the listening pad itself (same
+/** The thinking sound (the owner, 2026-11-11)
+ *  the listening pad itself (same
  *  pitches and timbre, D2 to E4, 74 to 330 Hz), swelling at `hz` (0.5 Hz, the old thinking tone's
  *  rate) from `floor` (0.1, -20 dB) to full. The pad is 24 s, a whole number of pulses, so the
  *  loop stays seamless; it starts at a trough. Peak `peakDb` dBFS before the cue level. */

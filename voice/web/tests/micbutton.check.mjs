@@ -1,8 +1,7 @@
 // Headless check: the mic button's three states and the hold gestures (2026-11-11).
-// Casey: [the owner's words, omitted]
 // His hold map: release sends,
 // down to the text field, up "confirm only", left or right cancels. Swapped later that day
-// ([the owner's words, omitted]): up cancels, left or right
+// up cancels, left or right
 // sends "confirm only".
 // On the real app.js in mock mode, phone size (and a desktop pass for the Space hint):
 //  - a first launch says "Tap to start" and asks for no microphone until the first touch (W6, I15)
@@ -175,8 +174,8 @@ const truthful = (b) => b.ev(`(() => { const l = document.getElementById("micLab
   await b.ev("(__fv.stopPlayback(), true)");
   await sleep(600);
   // A reply the app set aside away (a switch, decision 8) counts as paused: a single tap plays it
-  // (before any topmost reply), from its FIRST sentence since Dec 5, 10:45 PM ([the owner's words, omitted]
-  // ; until then from where it stopped).
+  // (before any topmost reply), from its FIRST sentence since Dec 5, 10:45 PM
+  // until then from where it stopped).
   {
     const sid = await b.ev("__fv.state.activeId");
     const P3 = ["Parked one is the first sentence.", "Parked two is where it stopped.", "Parked three comes after it."];
@@ -298,7 +297,7 @@ const truthful = (b) => b.ev(`(() => { const l = document.getElementById("micLab
   await b.ev("(() => { const h = [...document.querySelectorAll('#settingsSheet h3')].find((x) => x.textContent === 'Listening'); h.scrollIntoView(); return true })()");
   await sleep(300);
   await b.shot("08b-settings-listening");
-  // "Hands-free for now" left Settings on Dec 12 (the owner: [the owner's words, omitted]); it is in the session menu (below).
+  // "Hands-free for now" left Settings on Dec 12 (the owner); it is in the session menu (below).
   check("Settings: one pause slider for hands-free and Hey messages, no \"Hands-free for now\" button",
     await b.ev("!document.getElementById('handsFreeSettings') && ![...document.querySelectorAll('#settingsSheet button')].some((x) => /Hands-free for now/.test(x.textContent)) && /^Send after a pause/.test(document.querySelector('label[for=pauseRange]').textContent) && !document.getElementById('wakeSendPause')"));
   await b.ev("document.getElementById('settingsClose').click(), true");
@@ -398,8 +397,7 @@ const truthful = (b) => b.ev(`(() => { const l = document.getElementById("micLab
 }
 
 // ---------- a tap is the Bluetooth talk key's press: one tap, and press counts ----------
-// Casey, 2026-11-19: [the owner's words, omitted]
-// , and the tap matches the Bluetooth single press: the reply speaking
+// and the tap matches the Bluetooth single press: the reply speaking
 // pauses, a paused one resumes where it stopped, otherwise the soft thud. Two or more quick taps
 // are the talk key's press counts from the one map ("Double, triple, quadruple, et cetera, taps
 // should be custom actions that are defined in settings").

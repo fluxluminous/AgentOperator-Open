@@ -148,7 +148,7 @@ def test_latin_text_with_chinese_voice_uses_english_pipeline(env):
 
 
 def test_saved_speed_goes_to_four_synthesis_stays_at_two(env):
-    """Casey, 2026-11-12: [the owner's words, omitted]. The saved speed goes to 4; a clip is synthesized at most
+    """ The saved speed goes to 4; a clip is synthesized at most
     at 2 (the clients play it faster on top), so an old phone build sending 4 gets a 2x clip."""
     c, _, fake, _ = env
     assert c.put("/api/sessions/s1/voice", json={"speed": 4}).json()["speed"] == 4.0

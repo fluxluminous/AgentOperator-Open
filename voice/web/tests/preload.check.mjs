@@ -1,6 +1,6 @@
 // Headless check: new messages of a session not in view are already on the phone when he
-// switches to it (histwarm.js; Casey, 2026-11-26: [the owner's words, omitted]
-// ). The real
+// switches to it (histwarm.js; Casey, 2026-11-26)
+// The real
 // app.js against the mock bridge:
 //  1. a reply written to A while B is on screen is brought into A's kept history in the
 //     background (after a roster load), asking only for what is new

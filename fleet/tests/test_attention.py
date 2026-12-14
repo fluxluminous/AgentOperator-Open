@@ -1,8 +1,6 @@
 """Spoken attention requests (L-125): the pure rules in attention.py and the fleet glue in
 ask_owner (headline, urgent and its guard), the operator's hook note and `fleet.py attention`.
 
-Why (the owner, 2026-12-03): [the owner's words, omitted]
-
 Every test runs on temp files with fake wakes and a fake alert."""
 import io
 import json

@@ -23,8 +23,8 @@ function squashLiteral(s) {
 }
 
 /**
- * The command wake word (the owner 2026-11-22: [the owner's words, omitted]
- ). Only a message that starts with it is parsed as a command
+ * The command wake word (the owner 2026-11-22)
+ * Only a message that starts with it is parsed as a command
  * (switch, tell, voice and speed, driving mode, ...); every other message goes to the agent
  * verbatim. The live value is the global setting commandWake (bridge settings.py); this is
  * its default. The bridge mirrors the matcher (wake.py command_wake_rest).
@@ -41,7 +41,7 @@ const WAKE_WORD_VARIANTS = {
 /**
  * The words after the command wake word, or null when the text does not start with it.
  * "Hey Command, mute" -> "mute"; "Hey, command." -> ""; "hey commander" -> null;
- * [the owner's words, omitted] -> null. Case and punctuation around the words do not matter.
+ * -> null. Case and punctuation around the words do not matter.
  */
 export function commandWakeRest(text, wake = DEFAULT_COMMAND_WAKE) {
   const words = String(wake || "").trim().toLowerCase().split(/[^a-z0-9']+/).filter(Boolean);
@@ -241,7 +241,7 @@ export function parseVoiceCommand(text) {
     const w = drv[1] || drv[2] || drv[3] || "on";
     return { kind: "driving", on: ["on", "start", "enter"].includes(w) };
   }
-  // Errands (L-254, Dec 12, 2026; the owner, Dec 10: [the owner's words, omitted]):
+  // Errands (L-254, Dec 12, 2026; the owner, Dec 10):
   // "errands", "errands on", "start errands", "doing errands", "I'm doing errands", "errands mode";
   // "errands off", "end errands", "done with errands", "back from errands". The bridge keeps the run
   // (errands.py); it also ends when his phone arrives at the shop or home.

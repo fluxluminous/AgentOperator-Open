@@ -147,7 +147,7 @@ for (const [w, h, mobile] of [[393, 852, true], [1280, 800, false]]) {
   const calls = await ev(`__calls.filter(c => /answer/.test(c.url))`);
   check(`${tag} a tap sends one answer`, calls.length === 1 && JSON.parse(calls[0].body).decision === "allow", JSON.stringify(calls));
   check(`${tag} token in the Authorization header, not the URL`, calls[0]?.headers?.Authorization === "Device tok-secret-123" && !calls[0].url.includes("tok-secret"));
-  // One press (Casey, Dec 6): the answered card is gone at once, no [the owner's words, omitted] card with Close.
+  // One press (Casey, Dec 6): the answered card is gone at once, no card with Close.
   check(`${tag} one tap: the answered card is gone at once`, (await ev(`!document.querySelector('.appr-card[data-id="a1"]')`)) === true);
   await ev(`(__approvals.onEvent(${REQ("a1")}), true)`); // the next poll still lists it (the Mac had not caught up)
   await sleep(150);
@@ -310,5 +310,48 @@ const del = await ev(`__calls.find(c => c.method === "DELETE" && /devices\\/pair
 check("pairing: Cancel tells the Mac, with the claim in a header", del && del.headers["X-Pair-Claim"] === "claim-1", JSON.stringify(del));
 check("pairing: one press: the card is gone at once and the request forgotten", (await ev(`!document.querySelector('.appr-pairing') && document.getElementById("approvals").hidden`)) === true
   && (await ev(`localStorage.getItem("agentoperator.pairing")`)) === null && (await ev(`localStorage.getItem("agentoperator.deviceToken")`)) === null);
+
+// ---- the answer buttons never need a scroll (Casey, Dec 13)
+// Phone size, long words.
+await cdp("Emulation.setDeviceMetricsOverride", { width: 393, height: 852, deviceScaleFactor: 3, mobile: true });
+await load(true);
+const LONG = "This is a long question that goes on. ".repeat(40);
+const INVIEW = (sel) => `(() => { const st = document.querySelector("#approvals .appr-stack").getBoundingClientRect();
+  const bs = [...document.querySelectorAll(${JSON.stringify(sel)})];
+  return bs.length > 0 && bs.every((b) => { const r = b.getBoundingClientRect();
+    return r.height > 0 && r.top >= st.top - 1 && r.bottom <= st.bottom + 1 && r.bottom <= innerHeight; }); })()`;
+const TALL = `(() => { const c = document.querySelector("#approvals .appr-card"); const s = document.querySelector("#approvals .appr-stack");
+  return c.getBoundingClientRect().height > s.getBoundingClientRect().height + 50; })()`;
+await ev(`(__approvals.clear(), __approvals.onEvent(${REQ("L1", { question: LONG })}), true)`);
+await sleep(400);
+check("no scroll: the long card is taller than the strip (the test means something)", (await ev(TALL)) === true);
+check("no scroll: Deny and Allow in view without scrolling", (await ev(INVIEW('.appr-card[data-id="L1"] .appr-actions button'))) === true);
+await ev(`(() => { const s = document.querySelector("#approvals .appr-stack"); s.scrollTop = s.scrollHeight / 3; return true; })()`);
+await sleep(200);
+check("no scroll: still in view part way down the words", (await ev(INVIEW('.appr-card[data-id="L1"] .appr-actions button'))) === true);
+await shot("no-scroll-long-card");
+await sleep(800); // past the arm delay (ARM_MS): a tap the moment a card appears is ignored
+await tap('.appr-card[data-id="L1"] .appr-allow');
+await sleep(300);
+check("no scroll: one press answers it and the card is gone", (await ev(`!document.querySelector('.appr-card[data-id="L1"]')`)) === true
+  && Boolean(await ev(`__calls.find(c => /approvals\\/L1\\/answer$/.test(c.url) && JSON.parse(c.body).decision === "allow")`)));
+// The Mac dialog card he was looking at (tmux wants your network folder), words made longer.
+const MAC = JSON.stringify({ type: "mac_dialog", id: "m1", machine: "goldmac", pressable: false,
+  words: ["tmux would like to access files on a network volume."], buttons: ["Help", "Don't Allow", "Allow"],
+  card: { badge: "goldmac · Privacy", title: "\"tmux\" wants your network folder", at_mac: "Answer it at goldmac.",
+    sections: [{ label: "What this is", text: LONG }, { label: "If you allow", text: LONG }, { label: "If you say no", text: "It cannot see that folder." }] } });
+await ev(`(__approvals.clear(), __approvals.onEvent(${MAC}), true)`);
+await sleep(400);
+check("no scroll: the Mac dialog card shows", (await ev(`Boolean(document.querySelector('.appr-card[data-id="m1"]'))`)) === true);
+check("no scroll: the Mac dialog card is taller than the strip", (await ev(TALL)) === true);
+check("no scroll: its buttons are in view without scrolling", (await ev(INVIEW('.appr-card[data-id="m1"] .appr-actions button'))) === true);
+await shot("no-scroll-mac-card");
+// The feedback screenshot (fbsnap.js) of the strip scrolled down shows the part he saw, not the card's top.
+const snapTop = await ev(`(async () => { const s = document.querySelector("#approvals .appr-stack"); s.scrollTop = 200;
+  await new Promise((r) => setTimeout(r, 100)); const f = await import("/fbsnap.js");
+  const v = f.cloneView(document, window); const c = v.body.querySelector('.appr-card[data-id="m1"]');
+  return c ? c.style.top : "no card"; })()`);
+check("screenshot: a scrolled strip's card is drawn where he saw it", snapTop === "-200px", snapTop);
+
 console.log(fails ? `${fails} FAILED` : "all ok");
 process.exit(fails ? 1 : 0);

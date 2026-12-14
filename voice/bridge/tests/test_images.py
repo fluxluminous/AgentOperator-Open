@@ -121,7 +121,7 @@ def test_collector_sources_a_to_d():
 
 
 def test_paths_in_tool_output_and_file_commands_are_not_shown():
-    """Casey, 2026-12-09: [the owner's words, omitted] Two
+    """ Two
     PNGs modified in the repo were listed by `git status` in a Bash result, and every reply of
     that turn showed them as thumbnails."""
     c = images.TurnImages()

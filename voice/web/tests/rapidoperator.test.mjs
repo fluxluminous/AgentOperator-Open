@@ -1,5 +1,5 @@
-// Lightning round leaves the operator out (Casey, Dec 6, about 3:30 PM: [the owner's words, omitted]
-// ). The first
+// Lightning round leaves the operator out (Casey, Dec 6, about 3:30 PM)
+// The first
 // tests fail on the code before it: rapidfire.js had no withoutOperator, so the operator's items were
 // stops and counted on the bolt.
 import test from "node:test";

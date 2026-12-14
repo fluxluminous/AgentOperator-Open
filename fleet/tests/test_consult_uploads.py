@@ -1,6 +1,5 @@
 """Consult with a file Casey sent in the voice app (F-081, Dec 8, 2026).
 
-Casey, Dec 8: [the owner's words, omitted]
 An agent may pass on, besides its own repo's files, exactly the uploads the voice
 bridge recorded sending to its own session (upload-sends.jsonl, voice/bridge/app/uploads.py
 record_sent). A fake `agy` stands in; generated fixtures only."""

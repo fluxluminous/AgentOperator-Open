@@ -1,6 +1,5 @@
 """His "Update now" releases a deploy waiting for its quiet gap (Casey, Dec 9, 2026, about 2:24 PM:
-[the owner's words, omitted]
-). sessions.py drain / release_deploy_wait,
+sessions.py drain / release_deploy_wait,
 main.py /api/deploy/release and the stream's deploy_waiting event."""
 import asyncio
 import threading

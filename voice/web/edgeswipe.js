@@ -41,8 +41,7 @@ export function neighborSession(list, activeId, dir, ok = () => true) {
 
 // ---- interactive page carousel (the drag follows the finger) ----
 export const START_PX = 10; // travel before the page starts to follow the finger
-// The owner, 2026-12-12: [the owner's words, omitted]
-// . A switch needs a quarter of the width however fast
+// A switch needs a quarter of the width however fast
 // the finger was, driving or not, both ways (until then a 24 px flick at 0.5 px/ms completed it, and a
 // 51 px brush in 35 ms moved him to another agent while driving). Below that it snaps back.
 export const COMMIT_FRAC = 0.25; // release past this share of the width: complete the switch

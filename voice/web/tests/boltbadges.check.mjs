@@ -1,16 +1,6 @@
 // Headless check: the two badges on the Lightning round bolt (index.html #rapidFireBtn), drawn the
 // way the app draws them, at phone, iPad and Mac widths, in every state.
-// Casey, Dec 9 2026 about 7:10 AM: [the owner's words, omitted]
-//
-//
-// About 7:11 AM: [the owner's words, omitted]
-//
-// About 12:50 PM: [the owner's words, omitted]
 // ("2 🤖").
-// Dec 12 about 9:05 PM (H-066): [the owner's words, omitted]
-//
-//
-// 
 //  Each state is a copy of the real header (same classes, same CSS, ids taken off so the app never
 //  redraws it), stacked on the page: off with a count, on with a count, caught up, the selected
 //  round of 2 with a count, of 1, of 12, of 99+. Checked in each: the group pill sits below the

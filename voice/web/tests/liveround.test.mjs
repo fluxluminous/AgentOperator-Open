@@ -1,6 +1,6 @@
-// The live Lightning round (L-240, Dec 9, 2026; liveround.js). Casey: [the owner's words, omitted]
-// and [the owner's words, omitted]
-// ; "Yes, please." to retiring the canned lines. Every agent with loops
+// The live Lightning round (L-240, Dec 9, 2026; liveround.js).
+// and
+// "Yes, please." to retiring the canned lines. Every agent with loops
 // is asked to prepare when he turns the round on; he is brought only to ready agents; the stop says the
 // agent's own opening; his answer carries it as the app note; he stays while they talk. Fakes only.
 import test from "node:test";
@@ -143,7 +143,7 @@ test("createLiveRound: begin, sync, event, landed, answered, end; logs every ste
 });
 
 test("createLiveRound: a bridge that cannot start the round (404, restarting) leaves it waiting and tries again, never canned", async () => {
-  // Casey, Dec 9, 7:05 PM: [the owner's words, omitted] Until then a
+  // Until then a
   // 404 switched this round to the canned one (the stored Question lines read by the app).
   let t = NOW;
   const logs = [];
@@ -178,7 +178,6 @@ test("createLiveRound: a bridge that cannot start the round (404, restarting) le
 });
 
 test("the stored Question line is never a stop: no live view (bridge down), the round off, a reload", async () => {
-  // Dec 9, 7:05 PM: [the owner's words, omitted]
   let live = null;
   let round = true;
   const feed = createLoopFeed({
@@ -346,8 +345,7 @@ test("the feed: with the live round its stops are the ready openings, no batch, 
 const base = { on: true, visible: true, here: true, now: NOW, settled: true, queue: [{ sid: "next" }] };
 
 test("decide: at a live stop his send moves him to the next ready opening at once (Dec 9, 7:50 PM)", () => {
-  // Until 7:50 PM he stayed while the agent answered (live-talk); Casey: [the owner's words, omitted]
-  // 
+  // Until 7:50 PM he stayed while the agent answered (live-talk);
   const visit = { sid: "biz", by: "rapid", answeredAt: NOW - 500, loop: { live: true } };
   assert.deepEqual(decide({ ...base, visit, committed: true, liveStop: true, liveDone: false }), { act: "move", to: "next" });
   assert.deepEqual(decide({ ...base, visit: { ...visit, answeredAt: 0 }, liveStop: true, liveDone: false }), { act: "stay", why: "waiting-answer" });
@@ -367,7 +365,6 @@ test("roundComplete: never while agents prepare or at a live stop still talking"
 });
 
 test("app.js wiring: the live round is the only round; no canned switch, no stored line at any arrival", () => {
-  // Casey, Dec 9, 7:05 PM: [the owner's words, omitted]
   // The rollback setting and the 404 fallback are gone.
   const app = src("app.js");
   assert.equal(LR.CANNED_SETTING, undefined);

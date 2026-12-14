@@ -1,6 +1,4 @@
-"""His answer holds the loop until the agent hands it back (Dec 7, 2026; Casey: [the owner's words, omitted]
-
-).
+"""His answer holds the loop until the agent hands it back (Dec 7, 2026; Casey)
 
 The night's failure: FitBot L-20 and sketch2cnc L-63 were answered in Lightning round, the agent
 rewrote the Question line, the new text released the 24 hour hold and the loop came straight back.

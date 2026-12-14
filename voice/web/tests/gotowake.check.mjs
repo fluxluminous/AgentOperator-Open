@@ -1,6 +1,5 @@
-// Headless check: "Go to <agent>" and "Show <agent>" switch only (Casey, 2026-12-09: [the owner's words, omitted]
-// ; [the owner's words, omitted]
-// ). The real app.js in mock mode, the real bridge matcher (the mock imports wake.py):
+// Headless check: "Go to <agent>" and "Show <agent>" switch only (Casey, 2026-12-09)
+// The real app.js in mock mode, the real bridge matcher (the mock imports wake.py):
 //  1. Waiting for Hey, "Go to FitBot": it switches; no message window, still Waiting for Hey,
 //     the switch sound ("wake") and not the listening tone, nothing said (no name, no greeting),
 //     FitBot's waiting reply not played and still held; logged as "wake" with goto

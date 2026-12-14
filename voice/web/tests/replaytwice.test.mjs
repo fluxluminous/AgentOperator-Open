@@ -1,6 +1,5 @@
 // replaytwice.test.mjs: a replay of a reply's bubble is that reply, so its owed answer is not offered
-// again behind the replay (Casey, Dec 8, 4:59 PM, OperatorLab: [the owner's words, omitted]
-// ).
+// again behind the replay (Casey, Dec 8, 4:59 PM, OperatorLab)
 // The case from his phone's client.log (Dec 8, device dev-927fc226b1bf21a1bfeb9f6f, web 4413d11374):
 //   4:57:44 his message to OperatorLab (13c58009) is delivered; answer-expected turn a4a5d8dce802;
 //           the Lightning round moves him to 80b7d115.

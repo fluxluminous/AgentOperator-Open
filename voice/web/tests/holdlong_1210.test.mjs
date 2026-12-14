@@ -1,5 +1,5 @@
-// A held talk goes on as long as he holds (Casey, Dec 10, 2026, about 9:20 AM: [the owner's words, omitted]
-// ). The rule ends a hold
+// A held talk goes on as long as he holds (Casey, Dec 10, 2026, about 9:20 AM)
+// The rule ends a hold
 // only at his release or the 30 minute stuck hold cap (stuckguard.js, tested in
 // stuckguard.test.mjs); here, what a long hold needs downstream: its clip's transcription is not
 // cut off by a fixed timeout (api.js sttAudioTimeoutMs), and the page keeps treating the app's own

@@ -578,7 +578,6 @@ def test_classifier_runs_claude_with_no_mcp_servers(monkeypatch, tmp_path):
 
 
 # ------------------------------------------------- the ask ledger (2026-12-02)
-# The owner: [the owner's words, omitted]
 # An ask he answers in the agent's own session is closed with his words, a
 # notice about it still held for the operator becomes one dropped line, and a repeat of an
 # answered ask goes back to the agent with his words instead of to the operator. Priority 3
@@ -819,7 +818,6 @@ def test_fleet_view_carries_owner_said():
 
 
 # ------------------------------------------------- stale verdicts (2026-12-06, A8)
-# Casey, Dec 6, 1:12 AM: [the owner's words, omitted].
 # OPERATOR's BLOCKED verdict ("press Enter in TideOS's terminal on bluemac") stood for over an
 # hour: judged once at the turn end, never again while the session sat idle, and about another
 # session's terminal.

@@ -34,8 +34,8 @@ export function ackReceipt(t, name = "") {
 
 /** A reply he had started hearing and that was cut (started, still unheard) does not play or
  * resume when a newer reply of the session is waiting to play: the newer one plays, the cut one
- * stays outlined, one Previous or a tap away (the owner, Dec 5: [the owner's words, omitted]
- ). Nothing newer: kept, and
+ * stays outlined, one Previous or a tap away (the owner, Dec 5)
+ * Nothing newer: kept, and
  * it plays from its first sentence (fromStart; Dec 5, 10:45 PM). Two or more never started: all kept, oldest first
  * (his answer the same day: "If it has two unheard replies, then yeah, go ahead and start with
  * an earlier one."). items: the replies about to play; started(x); atOf(x): when it began (ms),
@@ -57,8 +57,8 @@ export function leaveCutForNewer(items, started = () => false, atOf = (x) => x.a
 }
 
 /** A reply he comes back to (a session reopened, an arrival, a return after being elsewhere) plays
- *  from its first sentence, never from where it was cut (the owner, Dec 5, 10:45 PM: [the owner's words, omitted]
- ). Going on from the sentence where
+ *  from its first sentence, never from where it was cut (the owner, Dec 5, 10:45 PM)
+ *  Going on from the sentence where
  *  it stopped is only for his own pause, mute or press in the same visit. known: the sentences in
  *  hand, by index (a parked reply's are its rest: index 0 empty); full: other copies of the whole
  *  reply (the receipts' texts, the page's own). The first copy that has its first sentence and at

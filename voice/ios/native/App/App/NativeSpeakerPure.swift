@@ -6,8 +6,8 @@
 //    ("my:slug" with its recipe, "mix:a=0.6,b=0.4"). A voice of another language stays on the
 //    Mac (the phone has only the English text frontend), and so does a blend whose recipe the
 //    phone does not know.
-//  - blends (2026-12-06; the owner, Dec 5: [the owner's words, omitted]; Dec 6: [the owner's words, omitted]
-//    ): the bridge's own
+//  - blends (2026-12-06; the owner, Dec 5; Dec 6)
+//    the bridge's own
 //    recipe rule (blend.py clean_parts) and mix (blend_bytes), float for float, so a blended
 //    voice sounds the same from the phone as from the Mac (test-phonetts.sh checks it against
 //    the bridge's output for a real recipe, scripts/make-blend-fixture.py).
@@ -222,7 +222,6 @@ enum NativeSpeakerPure {
     }
 
     // MARK: the Mac's phonemes (2026-11-18)
-    // The owner: [the owner's words, omitted]
     // Each live sentence event carries
     // "ph": misaki's phonemes for it, made on the Mac (bridge phonemes.py) and sent inside the
     // event that brings the text. The phone's Kokoro speaks them as they are; the audio is still
@@ -270,8 +269,7 @@ enum NativeSpeakerPure {
     }
 
     // MARK: the vocoder's precision (2026-11-30, the garbled starts)
-    // The owner, 2026-11-30: [the owner's words, omitted]
-    // . FluidAudio issue 1135: on a CPU with SME (A19 Pro, A20, M5) under iOS 27, Core ML
+    // FluidAudio issue 1135: on a CPU with SME (A19 Pro, A20, M5) under iOS 27, Core ML
     // computes the fp16 Vocoder wrongly over about the first eighth of a clip (x_pre 25 to 65% off
     // at 26 of 36 lengths tested, 1 s to 23 s of speech); the same models are clean on the GPU and
     // on chips without SME. His phone is on iOS 27.2. FluidAudio 0.18.4 added the fix, the same

@@ -36,7 +36,7 @@ export function sortSessions(list, by = "attention", localMachine = null, loops 
       (a.machine !== localMachine) - (b.machine !== localMachine) ||
       String(a.machine || "").localeCompare(String(b.machine || "")) ||
       nameOf(a).localeCompare(nameOf(b)),
-    // Open loops (V-147; the owner, 2026-12-07: [the owner's words, omitted]): most
+    // Open loops (V-147; the owner, 2026-12-07): most
     // waiting on him first; ties and rows with none keep the default order (Needs attention).
     loops: (a, b) => owed(b) - owed(a) || attention(a, b),
   }[by] || ((a, b) => 0);
@@ -83,7 +83,7 @@ export const RESTING = {
 };
 
 /** A session the fleet is moving to another Mac (bridge moves.py "move"). Existing words only
- * until the owner approves the new ones in the Dec 6 move handoff ([the owner's words, omitted], [the owner's words, omitted]). */
+ * until the owner approves the new ones in the Dec 6 move handoff, ). */
 export function moveText(s) {
   const m = s && s.move;
   if (!m) return null;

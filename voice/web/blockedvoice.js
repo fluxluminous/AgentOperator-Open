@@ -1,8 +1,4 @@
 // blockedvoice.js: a short line in the system voice when a session becomes blocked on a
-// permission prompt (the owner, 2026-11-28, a trial): [the owner's words, omitted]
-//
-//
-// 
 //
 // - Blocked: the roster row says "needs_attention" (the fleet's Notification hook: a permission
 //   ask; the CLI's generic idle notice is already "idle" on the bridge). need_at (the hook's time,
@@ -57,15 +53,18 @@ export function blockedLine(names = [], say = "") {
 
 export const SPEAK_MAX = 480; // characters of a description that are spoken (the bridge sends at most ~60 words)
 
-/** One session's prompt line (the owner, 2026-12-10: in a Lightning round the stop's spoken part is the
- *  description, not "it is asking for permission"): with the helper's description ready (needsyou.js
- *  describedSpeech: "It wants to ... It is in the middle of ..."), "AntiChat needs you. It wants
- *  to ..."; without it, the blocked line as before. */
+/** One session's prompt line. Only who needs him, never the details of the request (the owner,
+ *  "AntiChat needs
+ *  a permission." when it is a permission prompt (the helper described it, or its plain words say it
+ *  wants or asks something), else "AntiChat is blocked and needs you.". The description stays on the
+ *  card and is spoken when he taps it (needsyou.js onReadDetails). speak and say only pick the words. */
 export function promptStopLine(name, speak = "", say = "") {
   const n = String(name || "").trim();
-  const d = String(speak || "").replace(/\s+/g, " ").trim();
-  if (n && d && d.length <= SPEAK_MAX) return `${n} needs you. ${/[.!?]$/.test(d) ? d : `${d}.`}`;
-  return blockedLine([n], say);
+  if (!n) return "";
+  const d = String(speak || "").trim();
+  const s = String(say || "").trim();
+  if (d || /^(wants|asks|is asking)\b|permission/i.test(s)) return `${n} needs a permission.`;
+  return `${n} is blocked and needs you.`;
 }
 
 /** The description said on its own when it came after the stop's plain line was spoken: "AntiChat:

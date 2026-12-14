@@ -1,6 +1,5 @@
-// Headless check: another agent's terminal prompt is answered where he is (Casey, Dec 8: [the owner's words, omitted]
-//
-// ). On a real page with one session open:
+// Headless check: another agent's terminal prompt is answered where he is (Casey, Dec 8)
+// On a real page with one session open:
 //  - the prompt alert's banner tapped: the card for that agent over the open conversation, no switch;
 //  - its notice tapped, and a Lightning round stop for it: the same, no switch, the round's stop done;
 //  - one press answers and the card goes at once; the page stays usable (talk button, text field);

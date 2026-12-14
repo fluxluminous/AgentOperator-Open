@@ -1,9 +1,8 @@
 """A loop he has just settled in plain chat is not read to him from a read made before that
-(Dec 8, 2026, AntiChat L-21; Casey: [the owner's words, omitted]
-).
+(Dec 8, 2026, AntiChat L-21; Casey)
 
 The logged sequence (bridge.err.log, client.log, the delivery ledger, AntiChat's git log):
-  1:58:36.6 AM  his [the owner's words, omitted] to AntiChat (untagged, ledger turn 19b906a1bc05)
+  1:58:36.6 AM  his to AntiChat (untagged, ledger turn 19b906a1bc05)
   1:59:18 AM    AntiChat rewrites L-21: Waits on self, no Question line (commit 9e5fa1f)
   1:59:23.7 AM  its turn ends
   1:59:33 AM    the round brings L-19 (read made before 1:59:18), he answers it (tagged) at 1:59:47

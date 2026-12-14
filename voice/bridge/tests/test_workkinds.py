@@ -1,8 +1,7 @@
 """Kinds of work (places.py, herenow.py; Dec 8 2026): his list of kinds of work is data, not code.
 
-Casey, Dec 8, about 10 AM, by voice, to [the owner's words, omitted]
-
-: "Yes, please."
+Casey, Dec 8, about 10 AM, by voice, to
+"Yes, please."
 """
 import json
 from pathlib import Path

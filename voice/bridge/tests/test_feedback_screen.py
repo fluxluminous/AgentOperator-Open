@@ -1,5 +1,5 @@
 """The automatic screenshot of a feedback note and the customer's copy to the makers (fbscreen.py,
-Dec 12, 2026). His answers: kept 30 days; the thumbnail with an x ([the owner's words, omitted]); a
+Dec 12, 2026). His answers: kept 30 days; the thumbnail with an x; a
 customer's copy to the makers off unless chosen each time, words and app state only ("Yes, please.")."""
 import json
 import os

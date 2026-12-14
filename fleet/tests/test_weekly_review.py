@@ -2,7 +2,7 @@
 importance corrections and the overwhelm order.
 
 Spec items 1, 4, 6 and 8 (~/code/TempBot/.agent/handoff/gtd-spec-for-operatorlab.md, every
-decision Casey's). Approved Dec 8, about 12:10 AM: [the owner's words, omitted]
+decision Casey's).
 Every clock here is pinned (never the wall clock): the review day is Friday, Dec 11, 2026. Every
 test runs on temp files with recorders for agent and operator messages; nothing reaches a session,
 a phone or another Mac, and no `claude` is started."""

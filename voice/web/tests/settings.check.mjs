@@ -138,8 +138,8 @@ await ev(`(()=>{const s=document.getElementById('pauseRange');s.value='3';s.disp
 await nudge();
 b = await bridge();
 check("the slider sets both keys", b[`device:${dev}`]?.pauseSec?.value === 3 && b.global?.wakeSendPauseSec?.value === 3, JSON.stringify([b[`device:${dev}`]?.pauseSec, b.global?.wakeSendPauseSec]));
-// The hold before the sentence scrub (Casey, 2026-12-10 about 4:00 PM: [the owner's words, omitted]
-// ): in Listening, not the developer box; this device's, synced.
+// The hold before the sentence scrub (Casey, 2026-12-10 about 4:00 PM)
+// in Listening, not the developer box; this device's, synced.
 check("the scrub hold slider sits in the main settings, 250 ms", await ev(`(() => { const r = document.getElementById('scrubHoldRange'); return !!r && !r.closest('#devSection') && r.value === '250' && /250 ms/.test(document.getElementById('scrubHoldOut').textContent); })()`));
 await ev(`(()=>{const s=document.getElementById('scrubHoldRange');s.value='0';s.dispatchEvent(new Event('input'))})()`);
 await nudge();

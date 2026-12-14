@@ -1,13 +1,12 @@
 // RETIRED Dec 9, 2026, 7:55 PM: app.js no longer uses this module. No list item is a Lightning round
 // stop; the agent that owns it is asked to prepare and presents it in its own words (liveround.js
-// listStops). The owner: [the owner's words, omitted]
+// listStops).
 // Kept (pure, still node tested) as the record of H-047.
 // listweave.js: his lists woven into Lightning round (H-047, Dec 8, 2026), the state of one pass,
 // pure (no page). The rules of order and rhythm are listmix.js; app.js asks this module which list
 // stop (if any) comes now and runs it through the list round's own one-item mode (listroundrun.js
 // startOne), so a list stop reads and answers exactly as the list round does.
 //
-// The owner, Dec 8, about 2:20 to 2:30 AM: [the owner's words, omitted]
 // To the
 // rhythm (two agent questions, then one list item, the lists taking turns; three at a time once the
 // questions are done): "That sounds good."

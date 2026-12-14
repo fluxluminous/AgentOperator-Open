@@ -1,12 +1,5 @@
 // The bolt's number is true, the round is never stuck, and old loops get wrapped up (Dec 10, 2026).
 // Casey, about 12:20 PM, the bolt at 3, all three loops of The Surveyor, which had said nothing because
-// it was busy: [the owner's words, omitted]
-// About 12:30 PM: [the owner's words, omitted]
-//
-//
-//
-// And: [the owner's words, omitted]
-// 
 //   node --test voice/web/tests/truecount_1210.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";

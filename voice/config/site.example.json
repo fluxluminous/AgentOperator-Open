@@ -1,6 +1,6 @@
 {
   "owner_name": "Alex",
-  "bridge_url": "https://yourmac.your-tailnet.ts.net:8444",
+  "bridge_url": "",
   "machine_emoji": { "yourmac": "💻", "othermac": "🖥️" },
   "uploads_dir": null,
   "scratch_dir": null,

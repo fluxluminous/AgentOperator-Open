@@ -82,8 +82,7 @@ def test_heard_to_the_end_leaves_the_pile_partly_heard_and_seen_stay(tmp_path):
 
 
 def test_replies_before_his_message_are_history(tmp_path):
-    # Dec 6, 6:12 PM (2DBot): [the owner's words, omitted]
-    # ; 6:17 PM (FitBot): a pile held replies from 11:13 AM on, long before his messages
+    # 6:17 PM (FitBot): a pile held replies from 11:13 AM on, long before his messages
     # since. Replaces the 12:50 PM rule ("replies older than his send ... count toward the catch-up
     # summary"), kept in the feature entry's History.
     st = ReceiptStore(tmp_path / "r.json")
@@ -173,8 +172,8 @@ def test_today_operatorlab_at_1245_only_the_answer_to_his_latest_message():
 
 def test_news_replies_are_in_the_pile_quiet_and_ack_ones_are_not(tmp_path):
     # Since the summary overhaul (Dec 6 evening) a quiet reply is never in the unheard set; since Dec 6,
-    # 10:45 PM an acknowledgement is not either ([the owner's words, omitted]
-    # : pilesum.is_ack).
+    # 10:45 PM an acknowledgement is not either
+    # pilesum.is_ack).
     st = ReceiptStore(tmp_path / "r.json")
     reply(st, "s", "ext-q", ["Background check finished.", "Nothing failed."], quiet=True, t0=1)
     reply(st, "s", "ext-g", ["Got it."], t0=1.5)
@@ -244,9 +243,6 @@ def test_prompt_has_only_the_pile_and_his_last_message(tmp_path):
     assert "own words" in low and "needs last" in low and "never invent" in low and EM not in sysp
 
 
-# Casey, Dec 6: [the owner's words, omitted]
-#
-# 
 def test_one_order_text_is_speech_summary_first_question_last():
     out = clean_output({"needs": "Should I deploy to **greenmac** too?",
                         "changed": f"The build passed {EM} logs are clean.\n- one\n- two"})

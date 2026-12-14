@@ -1,6 +1,6 @@
 // reloadsilent.test.mjs: after a reload, a crash relaunch or an update reload, a reply that had
 // already started playing on this device stays silent until his press (Casey, Dec 10, 2026, 9:00 AM:
-// "It should not pick up after a crash"; about 11:00 AM: [the owner's words, omitted]).
+// "It should not pick up after a crash";).
 // The cases from his phone's client.log:
 //   Dec 10, 7:50:08 AM: 57a5d867 ext-b0a8fb2771 (81 words) said by the reload arrival (plan-reload),
 //     granted 7:50:09; 7:51:13 the web view dies (crash-report-prev at 7:51:18, gap 5.7 s);

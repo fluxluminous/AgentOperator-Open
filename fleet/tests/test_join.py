@@ -237,8 +237,7 @@ def test_cmd_join_dry_run_reads_every_mac_and_opens_nothing(monkeypatch, capsys)
 
 
 # ------------------------------------------------------------------ tab names (Dec 10)
-# Casey, 2026-12-10: [the owner's words, omitted]
-# . Neutral names (scripts/mirror/NAMES.md).
+# Neutral names (scripts/mirror/NAMES.md).
 
 RED = mac("redmac", [up("operator"), up("OperatorLab")])
 OPR = {"machine": "redmac", "persona": "operator"}

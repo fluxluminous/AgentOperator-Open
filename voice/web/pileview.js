@@ -6,7 +6,7 @@
 // sentence being said, its time and copy button are the replies' own.
 //
 // THE BUBBLE CONSUMES WHAT IT COVERS, AND OPENS AND CLOSES ONLY BY HIS HAND (the owner, Dec 6, about
-// 6:25 PM: [the owner's words, omitted]; 6:17 PM, FitBot: "either it
+// 6:17 PM, FitBot: "either it
 // should consume it and not display the original message or Don't repeat what it's already
 // showing"). A reply covered by the bubble is not shown as its own bubble while it is folded; a reply
 // shown on its own is never in the bubble. Folded is the start of every arrival. Nothing opens it

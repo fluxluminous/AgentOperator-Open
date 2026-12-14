@@ -1,10 +1,5 @@
 """The catch-up summary of a pile of unseen replies (the owner, 2026-12-05).
 
-His words: [the owner's words, omitted]
-
-
-
-
 And his yes to the Mac starting Claude for it: "So
 long as it is a small sub-agent with minimal context other than to summarize."
 
@@ -13,9 +8,8 @@ THE UNHEARD SET U (the summary overhaul, the owner, Dec 6, 2026, about 6:25 PM; 
 every page and every route. U is every spoken reply from the last MAX_AGE_S (counted from the
 newest) that ended, was not heard to its end on any device and is not covered by a summary he
 heard to the end. Quiet ([quiet]) replies are never in U; a partly heard reply is. A reply he only
-saw on a screen stays in U unless PILE_SKIP_SEEN is on (his answer, Dec 6, about 6:30 PM: [the owner's words, omitted]
-
-: off until he decides). A PILE is U when it holds three or more
+saw on a screen stays in U unless PILE_SKIP_SEEN is on (his answer, Dec 6, about 6:30 PM)
+off until he decides). A PILE is U when it holds three or more
 ("a single answer or maybe two ... not needed"); one or two play in full on arrival.
 
 THE SUMMARY: one small model call per distinct pile (its content hash), made here on the Mac only
@@ -72,8 +66,8 @@ MAX_AGE_S = 48 * 3600   # a spoken reply this much older than the newest is not 
 DEBOUNCE_S = 4.0        # the pile must be still this long before a call
 TIMEOUT_S = 20.0        # slower than this: the headlines stay
 CAP_PER_HOUR = 30       # model calls across every session
-# The bubble's shape, the one place its caps live (the owner, Dec 6: [the owner's words, omitted]
-# ). One order everywhere: the brief summary, then the
+# The bubble's shape, the one place its caps live (the owner, Dec 6)
+# One order everywhere: the brief summary, then the
 # question last; the bubble shows and the voice says the same sentences in that order.
 SUMMARY_SENTENCES = 2   # the summary before the question: at most this many sentences
 SUMMARY_WORDS = 30      # ... and this many words (trimmed at a sentence end; a first sentence is never cut)
@@ -82,8 +76,7 @@ REPLY_CHARS = 1800      # one reply, as given to the model
 LAST_CHARS = 600        # his last message, as given to the model
 PROMPT_CHARS = 14000    # the whole user message
 HEADLINE_CHARS = 180
-# A pile condenses or it is not a pile (the owner, Dec 6, 6:17 PM, FitBot: [the owner's words, omitted]
-# ):
+# A pile condenses or it is not a pile (the owner, Dec 6, 6:17 PM, FitBot)
 HEADLINE_WORDS = 8      # a headline is a stand-in until the summary comes: about 8 words
 PILE_MIN_WORDS = 40     # replies totalling fewer words are played and shown as they are, never piled
 SUMMARY_SHARE = 0.5     # the summary is at most this share of the words it covers (and TOTAL_WORDS)
@@ -114,9 +107,9 @@ Rules: the agent's own voice, first person ("I"), speaking to him as "you". Plai
 sentences: no markdown, no lists, no tables, no headings, no sign-off, no long dashes. Use only
 facts the replies state; never invent or guess. Keep names, numbers and file names exact."""
 
-# Switched off at his request (the owner, Dec 10, 2026, about 9:20 AM: [the owner's words, omitted]
-# and [the owner's words, omitted]
-# ). Setting replySummaries
+# Switched off at his request (the owner, Dec 10, 2026, about 9:20 AM)
+# and
+# Setting replySummaries
 # (global, default off). Off: no pile in the brief or state, no model call, and U's replies carry
 # their texts so the page plays each in full. The code stays, only gated.
 SETTING = "replySummaries"
@@ -213,8 +206,8 @@ def heard_to_end(row: dict) -> bool:
     return bool(idx) and all(i in heard for i in idx)
 
 
-# Acknowledgements are never unheard (the owner, Dec 6, 2026, about 10:45 PM: [the owner's words, omitted]
-# ). The page's rule
+# Acknowledgements are never unheard (the owner, Dec 6, 2026, about 10:45 PM)
+# The page's rule
 # (web/replykind.js roundAck), the same deterministic test: a declared [ack] of any length; or an
 # unmarked reply of at most CONFIRM_WORDS words ([news]: CONFIRM_NEWS_WORDS) with no question mark,
 # no number or other new fact pattern, that opens with a confirming phrase. When unsure: not an ack.
@@ -274,8 +267,8 @@ def kind_of(t: dict) -> str:
 
 def sent_cut(rows: list[dict], his_at: float | None = None) -> float:
     """His latest message in the session (seconds, 0 none): the newest turn his own message started
-    (when his message began: _his_start), or his_at when newer. Nothing before it is in U (the owner, Dec 6, 6:12 PM: [the owner's words, omitted]
-    ; 6:17 PM, FitBot: a pile
+    (when his message began: _his_start), or his_at when newer. Nothing before it is in U (the owner, Dec 6, 6:12 PM)
+    6:17 PM, FitBot: a pile
     at 6:17 PM held replies from 11:13 AM on)."""
     cut = max((_his_start(r) for r in rows or [] if _his(r)), default=0.0)
     return max(cut, float(his_at or 0))
@@ -285,8 +278,8 @@ def _his_start(row: dict) -> float:
     """When his message for this turn began (seconds): when his talk or typing for it began on the
     phone (talk_at, receipts.py note_talk) when known and earlier, else the turn's start. A reply
     that came while he was recording, or while his message was on its way to a busy agent, is not
-    before his message (the owner, Dec 7, about 5:35 PM: [the owner's words, omitted]
-    ). DeskBot ext-5d2aeddc3b came at 4:00:56 PM,
+    before his message (the owner, Dec 7, about 5:35 PM)
+    DeskBot ext-5d2aeddc3b came at 4:00:56 PM,
     3 s into his talk; his turn started at 4:01:09 PM, and the old cut (its t0) dropped it for good."""
     t0 = float(row.get("t0") or row.get("ts") or 0)
     talk = float(row.get("talk_at") or 0)
@@ -414,7 +407,7 @@ def fit_limit(summary: dict | None, limit: int) -> tuple[dict | None, bool]:
 
 def answer_index(turns: list[dict]) -> int:
     """The index of the direct answer to his last message among the pile's replies (the newest
-    reply of a turn his own message started), or -1. The owner, Dec 6, about 6:25 PM: [the owner's words, omitted]:
+    reply of a turn his own message started), or -1.
     the summary covers it, leading with its point; nothing plays in full after the summary."""
     for i in range(len(turns) - 1, -1, -1):
         if turns[i].get("his"):

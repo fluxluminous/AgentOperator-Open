@@ -223,8 +223,8 @@ def test_off_with_its_setting(rig):  # noqa: F811
     assert v["explain"] is None and not calls and v["can_answer"]
 
 
-# -- a prompt whose header a long command pushed off the pane (Casey, 2026-12-10, AntiChat: [the owner's words, omitted]
-# ) ---------------
+# -- a prompt whose header a long command pushed off the pane (Casey, 2026-12-10, AntiChat)
+# ---------------
 from pathlib import Path  # noqa: E402
 
 from app import permsummary as sm  # noqa: E402

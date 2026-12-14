@@ -1,13 +1,5 @@
 // roundpick.js: the selected agents' Lightning round (H-048, Dec 8, 2026), pure.
 //
-// The owner, Dec 8, about 5:40 PM: [the owner's words, omitted]
-//
-//
-//
-// And: [the owner's words, omitted]
-//
-// ; [the owner's words, omitted]
-// .
 //
 // The saved selection is the synced setting roundPick (global, like the round's other settings):
 // "first" (never chosen: the agent on screen alone, as the one-agent round always was), "all",

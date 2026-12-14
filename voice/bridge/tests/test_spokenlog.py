@@ -1,5 +1,5 @@
-"""The spoken log (app/spokenlog.py; Casey, 2026-12-10: [the owner's words, omitted]
-). The page's batches, the bridge's own clips, the shell's
+"""The spoken log (app/spokenlog.py; Casey, 2026-12-10)
+The page's batches, the bridge's own clips, the shell's
 speech moved out of client.log, the file's protection and age, and a lint: speech the bridge makes,
 or the iPhone shell asks it for, cannot bypass the log."""
 

@@ -1,6 +1,5 @@
 // landing.js: where a tapped notice, a Lightning round arrival or a Sessions list "reply for you"
-// lands in the transcript (the owner, Dec 6, 12:31 AM: [the owner's words, omitted]
-// ).
+// lands in the transcript (the owner, Dec 6, 12:31 AM)
 //
 // What went wrong: OPERATOR's notice was the fleet's turn-end verdict ("press Enter in TideOS's
 // terminal..."), which carries no reply of its own. The arrival then played the receipts' newest
@@ -55,8 +54,7 @@ export function landingTarget(items = [], want = {}, { find = findText, slackMs 
 }
 
 /** Nothing from before his latest message is landed on by itself (the owner, Dec 6, 2026, 6:12 PM, and Dec
- *  10, 12:17 PM, a Lightning round verdict stop: [the owner's words, omitted]
- ; the
+ *  the
  *  12:03 PM reply "Printing it now." was landed on and played though he had written at 12:13 and
  *  12:15 PM). cut: his latest message there (ms, app.js sendCutOf; 0 unknown); born(turn): the reply
  *  came while he was recording ("From earlier", the one exception). A target whose time is before the cut

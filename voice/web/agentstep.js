@@ -1,10 +1,5 @@
 // agentstep.js: the button actions "Next agent" and "Previous agent" (catalogue ids agentNext,
-// agentPrev; B-066). The owner, 2026-12-07, about his multi-button remote: [the owner's words, omitted]
-//
-//
-//
-//
-// 
+// agentPrev; B-066).
 //
 // The speaking half is not here: on Left and Right a reply speaking or paused already skips a
 // sentence whatever the press is set to (sidekeys.js speakingPress). This file only decides where

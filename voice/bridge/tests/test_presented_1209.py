@@ -1,8 +1,6 @@
 """The item the app last put in front of him reaches the agent with a press the phone sends itself.
 
-The owner, Dec 9, 2026, 1:53 PM (an agent answered [the owner's words, omitted] to his [the owner's words, omitted]
-about a list item the app had just read him): [the owner's words, omitted]
-
+The owner, Dec 9, 2026, 1:53 PM (an agent answered to his
 The page wraps its own sends (web/presented.js; web/tests/presented_1209.test.mjs). A Push to Talk
 press from the Lock Screen or the background never passes the page (PushToTalkLink.swift posts
 /api/sessions/{sid}/send itself): the page reports the item (POST /api/presented) and the send route
@@ -144,7 +142,6 @@ def test_the_tap_is_wired(br):
     assert any(getattr(t, "presented_tap", False) for t in br.app.state.mgr.taps)
 
 
-# The owner, Dec 10, 2026, 11:08 AM: [the owner's words, omitted]
 # A quote in an app note is whole when it fits, else cut at a whole word and marked, never
 # mid-word with bare dots: the same as web/loopround.js noteQuote (tests/fullmessages_1210.test.mjs).
 @pytest.mark.parametrize("text,mx,more,want", [

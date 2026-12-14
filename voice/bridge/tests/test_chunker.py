@@ -90,8 +90,7 @@ def speak(text):
 
 
 TABLE = "| Name | Qty |\n|------|-----|\n| a | 1 |\n| b | 2 |\n"
-# A table is not read aloud; one line in its place (Casey, 2026-12-05: [the owner's words, omitted]
-# ).
+# A table is not read aloud; one line in its place (Casey, 2026-12-05)
 TABLE_SPOKEN = ["There is a table in the chat."]
 
 

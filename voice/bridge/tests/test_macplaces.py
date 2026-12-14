@@ -1,7 +1,4 @@
-"""Where each Mac is (macplaces.py, Dec 10, 2026). Casey, by voice: [the owner's words, omitted]
-
-And at about 1:35 PM: [the owner's words, omitted]
-
+"""Where each Mac is (macplaces.py, Dec 10, 2026).
 """
 import json
 import re

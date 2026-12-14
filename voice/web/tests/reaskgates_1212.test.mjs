@@ -1,5 +1,4 @@
 // The re-ask gates' freshness on the page (Dec 12, 2026; bridge app/roundgates.py gate 1). Casey, about
-// 7:05 PM: [the owner's words, omitted]
 // ZestStuff's opening readied 2:39:44 PM was said at 3:19 PM after he had settled it with that agent live
 // by 2:53 PM. A ready opening older than his message to that agent is stale here at once (liveround.js
 // heard), is never a stop or a wait stop, and the bridge asks the agent again.

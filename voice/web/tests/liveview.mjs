@@ -1,7 +1,7 @@
 // Test helper (not a test): the live round's view (liveround.js, L-240) with every agent of these loop
 // items ready, its opening its first loop's line in the round's order. Since Dec 9, 7:05 PM the round
-// never presents a stored Question line (Casey: [the owner's words, omitted]
-// ): tests of the round's mechanics (holds, order, counts) that ran on the stored lines give
+// never presents a stored Question line (Casey)
+// tests of the round's mechanics (holds, order, counts) that ran on the stored lines give
 // the feed this view instead, so each agent's stop is its own opening.
 import { orderItems } from "../loopround.js";
 

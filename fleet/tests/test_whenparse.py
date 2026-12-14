@@ -1,7 +1,5 @@
 """The fleet clock's one reader of "when" (whenparse.py, Dec 8, 2026).
 
-Casey, Dec 8: [the owner's words, omitted]
-
 Every "now" here is pinned and every zone is named: nothing reads the wall
 clock or this Mac's own zone."""
 from datetime import datetime

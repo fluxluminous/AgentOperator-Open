@@ -1,6 +1,4 @@
 // Run: node --test web/tests/clipbind.test.mjs
-// Casey, Dec 6, 2026, about 4:00 PM (OperatorLab): [the owner's words, omitted]
-//
 // client.log: 4:02:32.157 PM reply f1da1e388b66 began
 // (notice entry); 4:02:32.968 the pile bubble (headlines, summary still being made) was drawn with
 // f1da1e388b66 folded under it; it played on unlit (and again at 4:02:49). Also 3:58:40 PM
@@ -11,7 +9,7 @@ import assert from "node:assert/strict";
 import { bindDecision, clipKind, isNeeded } from "../clipbind.js";
 import { mountPileView } from "../pileview.js";
 
-// Superseded Dec 6, about 6:25 PM ([the owner's words, omitted]): the two
+// Superseded Dec 6, about 6:25 PM: the two
 // tests that said the summary instead of a covered reply, or opened the bubble for it ("expand because
 // no summary yet"), now pin the opposite. A covered reply is never said and never opens the bubble;
 // only his press opens it (arrival.js never plans a covered reply: this is an assertion).

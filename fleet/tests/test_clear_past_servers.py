@@ -1,7 +1,5 @@
 """A clear waits for background jobs, goes ahead past servers, and the fresh session is told
-what still runs (Casey, 2026-12-07 about 6:25 PM: [the owner's words, omitted] to [the owner's words, omitted]
-
-).
+what still runs (Casey, 2026-12-07 about 6:25 PM to
 
 The 2DBot case: its approved clear waited forever on `npm run alley`, a dev server it had
 started the day before, which a native /clear leaves running anyway.

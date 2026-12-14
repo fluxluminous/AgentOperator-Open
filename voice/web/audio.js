@@ -67,8 +67,8 @@ export function wavBlob(samples, sampleRate = 16000) {
   return new Blob([encodeWav(samples, sampleRate)], { type: "audio/wav" });
 }
 
-// The time a clip at the head of the queue may take to arrive (2026-11-12, the owner: [the owner's words, omitted]
-// ; the Mac
+// The time a clip at the head of the queue may take to arrive (2026-11-12, the owner)
+// the Mac
 // was overloaded and each clip took 7 to 60 s). slowMs: past it the wait is reported (onSlow
 // "slow"). retryMs: ask once more alongside the first ask (a stalled request is rescued; the
 // bridge joins a second ask for the same words to the synthesis already running, so the slow

@@ -1,6 +1,4 @@
 // nexturgent.js: the button action "Next most urgent agent" (catalogue id nextUrgent; the owner, Dec 6
-// about 3:10 PM: [the owner's words, omitted]
-// ).
 //
 // The order is the Lightning round's own (app.js rapidQueue: rapidfire.js openItems, rotate, the
 // loop items and failed sends), on or off; this file never ranks anything itself. It only walks

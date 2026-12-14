@@ -1,8 +1,8 @@
 // taptoggle.js: what a single press does with nothing speaking and nothing paused (pure).
 //
 // Until 2026-12-06 this file also made a quick tap on the transcript text play and pause
-// (the owner, 2026-11-11: [the owner's words, omitted], then
-// "that same quick tap on a bubble plays it"). Removed at his word on 2026-12-06: [the owner's words, omitted]
+// (the owner, 2026-11-11, then
+// "that same quick tap on a bubble plays it").
 // A reply's play
 // button and the transport bar are the playback controls; the text is only text.
 
@@ -11,9 +11,8 @@ import { mayPlayGeneral } from "./readstate.js";
 // A single press with nothing speaking and nothing paused (the Bluetooth talk key, a tap on the
 // mic button, the app's own copy with the page away) plays the latest message of the session on
 // screen, from its start. Until 2026-11-30 it played the topmost reply visible on screen (the owner,
-// 2026-11-19). The owner, 2026-11-30: [the owner's words, omitted]
-//
-// , then: "No, it should play the latest message. Speak it out loud."
+// 2026-11-19).
+// then: "No, it should play the latest message. Speak it out loud."
 //
 // Decided (the brief: never skip unheard replies silently): when the newest replies are unheard
 // (never played to their end; a reply still arriving counts), they play in order, oldest first,
@@ -22,12 +21,12 @@ import { mayPlayGeneral } from "./readstate.js";
 // newest ones). Otherwise the latest reply alone, again. Quiet replies (a folded background
 // reply, a no-op routine one) are never "the latest" unless the session has nothing else.
 // Playing, paused (and a reply a switch set aside, app.js playParked) are decided before this.
-// Since 2026-12-03 (the owner: [the owner's words, omitted]
-// ): a reply above his last message is old (readstate.js
+// Since 2026-12-03 (the owner)
+// a reply above his last message is old (readstate.js
 // mayPlayGeneral) and is never "the latest"; with no reply after his last message a press plays
 // nothing (the thud). Its own play button still plays it.
-// Since 2026-12-05 (the owner: [the owner's words, omitted]
-// ): a reply he had started hearing and that was cut (started, still
+// Since 2026-12-05 (the owner)
+// a reply he had started hearing and that was cut (started, still
 // unheard) is left out of the run when a newer reply is in it; the newer one plays, the cut one
 // stays outlined (Previous, or its play button). Alone it still plays (resume where it stopped).
 // Replies never started keep playing oldest first.

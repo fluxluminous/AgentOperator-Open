@@ -1,6 +1,4 @@
 // Headless check: a talk replaces the selected text, or goes in at the caret (V-163, Casey
-// 2026-12-10 about 2:50 PM: [the owner's words, omitted]
-// ).
 // The real app.js in mock mode at 390 px, the iPhone shell faked (as typedjoin.check.mjs), real
 // touch events on the talk button:
 //  1. a selection at the end, a finger hold, release: ONE message with the selection replaced

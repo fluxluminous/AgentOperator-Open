@@ -293,8 +293,8 @@ async def read_screen(m, t: Target) -> dict:
     secret_text = bool(v["secret"]) and not choice
     # needs_mac / mac_why keep their meaning for agents (fleet MCP): a password, a sign-in or a
     # menu not read for sure is never answered by an agent. The owner answers every one of them from
-    # the phone (2026-12-09, [the owner's words, omitted]
-    # ): phone says how. choice: tap an option (sign-in
+    # the phone (2026-12-09,
+    # phone says how. choice: tap an option (sign-in
     # menus and their sign-in options too); keys: the screen's own lines and Up, Down, Enter, Esc,
     # a digit or typed text (a menu not read for sure, a screen with no options); "" when nothing
     # can be sent from the phone yet (a password or code: see /secret).
@@ -365,8 +365,8 @@ def _operator_caller(m, who: str) -> bool:
 
 def proper_name(m, t: Target) -> str:
     """The agent's proper name for the card: its name, else its persona's, else "An agent".
-    Never a title that begins "[fleet]" (the owner, 2026-12-09: the card was titled [the owner's words, omitted]
-    )."""
+    Never a title that begins "[fleet]" (the owner, 2026-12-09: the card was titled
+    """
     if not _bad_name(t.name):
         return str(t.name).strip()
     row = next((r for r in getattr(m, "_last_rows", []) if r.get("session_id") == t.sid), {}) or {}
@@ -686,7 +686,6 @@ async def press(m, t: Target, fingerprint: str, key: str | None, text: str | Non
 # --------------------------------------------------------------------------
 # A password or code, typed on the phone (2026-12-09, step two)
 # --------------------------------------------------------------------------
-# The owner: [the owner's words, omitted]
 # The value goes from the request straight into the pane:
 # into tmux through stdin (never an argument, so never in a process list or an ssh command line),
 # pasted, the buffer deleted, then Enter. It is never logged, stored, put in an event or the

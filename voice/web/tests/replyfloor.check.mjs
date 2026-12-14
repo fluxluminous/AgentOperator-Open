@@ -1,7 +1,6 @@
 // Headless check: the answer to his message is said on the device he sent it from, even when another
-// device took the floor meanwhile (replyfloor.js; Casey, Dec 6, 2026, about 5:27 PM: [the owner's words, omitted]
-//
-// ). The 5:21 PM sequence from his phone's client.log, replayed on the real
+// device took the floor meanwhile (replyfloor.js; Casey, Dec 6, 2026, about 5:27 PM)
+// The 5:21 PM sequence from his phone's client.log, replayed on the real
 // app.js against the mock bridge:
 //   he sends; the quick line is spoken; the agent's headline is shown, not spoken (the bridge held it);
 //   two tool calls; the Mac's page takes the floor (POST /api/device/active, seen at the phone's next

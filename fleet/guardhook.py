@@ -1,7 +1,7 @@
 """The outside-text guard: a PreToolUse hook for agents that read outside text.
 
 The owner, 2026-12-12, 2:27 AM, on taking bypass away from the agents that read outside text so
-they must ask before running commands: [the owner's words, omitted] 2:42 AM: "Safe by default is
+2:42 AM: "Safe by default is
 right." Design: .agent/handoff/outside-text-permissions-design-2026-12-12.md (steps 1 and 2).
 
 Loaded only through the fleet's guard settings file (guard-settings.json, passed with

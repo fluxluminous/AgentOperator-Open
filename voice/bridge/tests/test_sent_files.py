@@ -2,7 +2,6 @@
 Claude Code's SendUserFile, the fleet's publish_file and `fleet.py publish`, shown where they were
 sent with the caption, live and in history, served only by token and only within the rules.
 
-Casey (2026-12-07): [the owner's words, omitted]
 Fixture records are made up here."""
 
 import asyncio

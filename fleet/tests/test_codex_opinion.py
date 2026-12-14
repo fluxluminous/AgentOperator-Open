@@ -1,5 +1,4 @@
-"""Codex for a second opinion (A30, 2026-12-06). Casey, Dec 5, 4:31 PM: [the owner's words, omitted]
-
+"""Codex for a second opinion (A30, 2026-12-06).
 
 Since F-081 (Dec 6) `codex_opinion` is a thin alias of consult("codex", mode "read"); the full
 behavior is tested in test_consult.py. A fake `codex` stands in; the real one never starts."""

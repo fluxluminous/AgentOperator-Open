@@ -59,7 +59,7 @@ def test_g2p_spelling_keeps_only_what_misaki_gets_wrong():
 
 
 def test_g2p_present_read_is_reed_past_stays():
-    # Casey, 2026-12-05: [the owner's words, omitted]. misaki
+    # misaki
     # gets "reed" as ɹˈid; a past "read" is left for its own tagging (checked 2026-12-06).
     g = spoken.spell_for_g2p
     assert g("Can you read it aloud? I'll read the log.") == "Can you reed it aloud? I'll reed the log."

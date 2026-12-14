@@ -1,6 +1,5 @@
-// Lightning round: his skip forces the agent to the very bottom (Casey, Dec 7, 2026: [the owner's words, omitted]
-//
-// ). Before: a skip held only the exact items the agent had at that moment, so anything new
+// Lightning round: his skip forces the agent to the very bottom (Casey, Dec 7, 2026)
+// Before: a skip held only the exact items the agent had at that moment, so anything new
 // from it (a reply, a fleet verdict) put it straight back at its rank, and a skip with no items left
 // (a verdict retired on arrival) held nothing at all. His phone, Dec 7: 09da4c22 skipped at 3:48:32 PM
 // was back at 3:49:31 PM for a new verdict, one stop later; its 3:50:07 PM skip logged no rapid-bottom.

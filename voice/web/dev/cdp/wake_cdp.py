@@ -250,7 +250,7 @@ async def main():
         st = await c.ev(S)
         check("hands-free wake + text to the operator: sent there, still hands-free", st[4] == OP and st[5] and sends()[s0:] == [(OP, "what's open")], [st, sends()[s0:]])
 
-        # 14) conversation: [the owner's words, omitted] from standby -> hands-free that stays on
+        # from standby -> hands-free that stays on
         C = S + ".concat([__fv.state.convo])"
         await c.ev("__fv.enterStandby('test'); true")
         await asyncio.sleep(2)

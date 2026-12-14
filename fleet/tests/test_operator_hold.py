@@ -1,7 +1,5 @@
 """Automatic wakes of the operator are held while Casey is mid-conversation (2026-11-25).
 
-Casey, to the operator: [the owner's words, omitted]
-
 Each fleet message or waiting-on-Casey notice woke the operator as a new turn while
 he was still answering its last question. Now those wakes are held (the messages stay in the
 inbox) while he talks to the voice app, just after his own turn with it, or while its last

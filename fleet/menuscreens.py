@@ -74,10 +74,8 @@ _BY_ID = {s["id"]: s for s in SCREENS}
 _PAID = re.compile(r"extra usage|\bupgrade\b|switch to (?:api|console|extra)|\bbuy\b|add (?:funds|credits?)|\bpay", re.I)
 HELP: dict = {
     # Option lines rewritten 2026-12-09 from the owner's own description (relayed by OperatorLab, about
-    # 3:36 AM), after he pressed Copy several times thinking it was the way on: [the owner's words, omitted]
-    #
     # "usual" marks the option that is usually right.
-    # The owner, 4:43 AM Dec 9, at this menu on OTTERS: [the owner's words, omitted] The card's title,
+    # The card's title,
     # one sentence of facts from the screen (never its raw lines) and these option lines (pending his
     # yes; the older approved paragraph stays as the fallback when the accounts cannot be read).
     "account_mismatch": {
@@ -112,8 +110,8 @@ HELP: dict = {
         ],
         "usual": re.compile(r"^Continue$", re.I),
         "say": "asks whether to keep going under the account this Mac is signed in to"},
-    # New 2026-12-09, 4:45 AM (the owner at this screen on HouseKit: [the owner's words, omitted]
-    # ). The screen line is OperatorLab's relay of what he needs; pending his yes.
+    # New 2026-12-09, 4:45 AM (the owner at this screen on HouseKit)
+    # The screen line is OperatorLab's relay of what he needs; pending his yes.
     "auto_mode_teach": {
         "text": "Claude offers to study this project and your recent sessions to make its automatic mode smarter. "
                 "Optional. Cancel skips it.",
@@ -172,8 +170,6 @@ HELP: dict = {
             (re.compile(r"^3rd-party platform\b", re.I), "For company cloud accounts. Not for you."),
         ],
         "usual": re.compile(r"^Claude account with subscription\b", re.I)},
-    # Changed by the owner, 2026-12-07: [the owner's words, omitted]
-    # 
     "switch_model": {
         "text": "Changing the model uses more of your allowance, because it rereads the conversation."},
 }
@@ -181,8 +177,8 @@ HELP: dict = {
 # What a sign-in, a secret or an unsure menu needs, in plain words. Approved 2026-12-07 as reasons
 # for leaving it at the Mac ("Signing in needs the Mac.", "This asks for a password or code. Type it
 # at the Mac.", "The app could not read this one clearly. Answer it at the Mac."). Since 2026-12-09
-# each is answered from the phone (the owner: [the owner's words, omitted]
-# ), so the words say what
+# each is answered from the phone (the owner)
+# so the words say what
 # he does here. The new words wait for his yes (handoff phone-prompts-2026-12-09).
 # Keys: sign_in (an option or screen that signs in), secret (a password or code to type), unclear
 # (a menu not read for sure).

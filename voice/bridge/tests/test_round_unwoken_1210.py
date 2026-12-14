@@ -1,7 +1,7 @@
 """An agent its Mac could not wake is not waited for (Dec 10, 2026, 3:34 PM; app/liveround.py).
 
-Casey: [the owner's words, omitted] and
-[the owner's words, omitted]. PromoBot's
+and
+PromoBot's
 prepare messages all landed in its inbox, but its Mac's automatic-wake loop guard refused every wake, so
 each prepare timed out 75 s later while the round waited with the thinking sound. Now the fleet's
 round-prepare names the agents another Mac could not wake ("unwoken"), the book marks them so at once

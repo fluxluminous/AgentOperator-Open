@@ -1,7 +1,4 @@
 // Where he is, for the live round (Dec 10, 2026; liveround.js whereText and liveNote, loopfeed.js).
-// Casey, about 10:35 AM, by voice in a Lightning round: [the owner's words, omitted]
-//
-//
 // The note on his answer asks for the next opening, so it says where he is too. Fakes only.
 import test from "node:test";
 import assert from "node:assert/strict";

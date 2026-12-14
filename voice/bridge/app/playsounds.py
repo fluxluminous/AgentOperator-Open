@@ -1,7 +1,5 @@
 """An agent plays the owner named app sounds by voice (L-192, Dec 12, 2026).
 
-The owner, Dec 12, 2026 (driving), about the Lightning round end sound choices: [the owner's words, omitted]
-
 Until then only the Settings sound list could play
 a sound, by touch.
 

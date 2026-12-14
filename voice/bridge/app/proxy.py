@@ -361,8 +361,8 @@ _ptt_bare_done: dict = {}  # uid -> the answer given (the page later posts the s
 
 def ptt_bare_wake(app, sid: str, uid: str | None, text: str) -> dict | None:
     """The /send answer for a press the phone sent itself whose whole recording was a bare wake
-    ("Hey FitBot", "Go to FitBot", "Show FitBot"; the owner, 2026-12-09: [the owner's words, omitted]
-    ), else None (send as before).
+    ("Hey FitBot", "Go to FitBot", "Show FitBot"; the owner, 2026-12-09)
+    else None (send as before).
     Nothing goes to any agent. The switch is queued for his phone's page (appswitch wake "phone"):
     until the page applies it, his next presses from the phone go to the new agent (phone_current),
     and when he opens the app the page is on it. Said for the agent he is already on: nothing to do
@@ -710,8 +710,7 @@ def resolve_voice(voice: str, request: Request) -> tuple[str, str]:
 
 
 # ---------- synthesized clips: kept, shared, timed ----------
-# 2026-11-12, the owner: [the owner's words, omitted]
-# . The Mac was overloaded (load average 444 at 2:02 PM: a phone build
+# The Mac was overloaded (load average 444 at 2:02 PM: a phone build
 # plus about ten agents running tests); the phone's wait for its first clip went from a median
 # of 0.9 s before 2 PM to 7 to 10 s after 2:10 PM, up to 60 s. The voice service makes one clip
 # at a time and finishes a request even after the phone gave up on it, so a phone that asks
@@ -912,7 +911,7 @@ async def save_blend(req: SaveBlendReq, request: Request):
 @router.get("/api/voices/pack/{name}")
 async def voice_pack(name: str):
     """A stock Kokoro voice's style vectors (raw float32), for the iPhone app to blend voices on the
-    phone (the owner, 2026-12-05: [the owner's words, omitted]; NativeSpeaker.swift)."""
+    phone (the owner, 2026-12-05; NativeSpeaker.swift)."""
     from . import blend
 
     try:

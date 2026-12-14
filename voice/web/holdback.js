@@ -45,7 +45,6 @@ export function holdBackSec(v) {
 }
 
 // ---- a long talk let go by accident (the owner, 2026-11-30, driving) ----
-// [the owner's words, omitted]
 // A hold of SLIP_LONG_HOLD_MS
 // or more always gets a re-press window of at least the slip window after its release, whatever
 // the hold-back setting (0 included) and whether or not the button has an undo button: a press

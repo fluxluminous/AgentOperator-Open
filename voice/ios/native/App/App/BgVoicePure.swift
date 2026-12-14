@@ -25,7 +25,7 @@
 //    or a twin of the previous short reply is dropped, anything else is said in order after
 //    the target's. With it the plan does not finish when the target ends (cancel or the job's
 //    time limit ends it).
-//  - Acknowledgements (2026-12-06, the page's acksilent.js; the owner: [the owner's words, omitted]): a reply its
+//  - Acknowledgements (2026-12-06, the page's acksilent.js; the owner): a reply its
 //    agent declared [ack] (the stream's `declared`) is shown, never spoken, here too, from the
 //    sentence that declares it (the rest of that turn is dropped). A turn he did not start (its
 //    turn_start's origin is not his message, and it is not [attention] or quiet: `gated`) waits
@@ -559,9 +559,8 @@ struct ReplySpeechOwners {
 }
 
 /// The talks the app records (Push to Talk, the always-on mic, the Action button), open from their
-/// begin until his message has gone (the owner, 2026-11-28: [the owner's words, omitted]
-///
-/// ). The native twin of the page's NativeTalks (web/nativehold.js), fed by
+/// begin until his message has gone (the owner, 2026-11-28)
+/// The native twin of the page's NativeTalks (web/nativehold.js), fed by
 /// the same "ptt" events, the page's done with a clip it took, and a sweep of the app's own store.
 /// BgVoice starts no speech while one is open. Times in ms on the caller's clock.
 struct NativeTalkGate: Equatable {

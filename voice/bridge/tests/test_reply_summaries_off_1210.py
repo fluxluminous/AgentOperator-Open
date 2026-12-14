@@ -1,6 +1,6 @@
-"""Catch-up summaries switched off (Casey, Dec 10, 2026, about 9:20 AM, by voice: [the owner's words, omitted]
+"""Catch-up summaries switched off (Casey, Dec 10, 2026, about 9:20 AM, by voice)
 and
-[the owner's words, omitted]). Setting
+Setting
 replySummaries, global, default off: no pile, no model call, and the replies carry their texts so the
 page plays each in full. On: exactly as before.
     cd voice/bridge && python -m pytest tests/test_reply_summaries_off_1210.py -q

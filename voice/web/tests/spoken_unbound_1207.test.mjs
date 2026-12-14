@@ -1,7 +1,5 @@
 // Run: node --test web/tests/spoken_unbound_1207.test.mjs
 // Spoken with no text, second report of the evening (Dec 7, 2026, 8:55 PM, OPERATOR, feedback box):
-// [the owner's words, omitted]
-// 
 //
 // What happened (client.log 8:55:09 PM, receipts): the operator had six spoken replies since his last
 // message (4:42 PM), five of them settled at earlier stops on this phone. arrivalInputs dropped the

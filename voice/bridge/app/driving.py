@@ -1,7 +1,7 @@
 """Driving mode (2026-11-12): short spoken replies while the owner drives.
 
-The global setting drivingMode (settings.py) has no switch in the app (the owner, 2026-11-29: [the owner's words, omitted]
-). It is set by:
+The global setting drivingMode (settings.py) has no switch in the app (the owner, 2026-11-29)
+It is set by:
 
   - the iPhone's motion detector (Driving.swift, DrivingPure.swift): POST /api/driving/motion
     {device, driving, at} each time its own verdict changes. Applied only while the global

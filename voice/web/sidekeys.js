@@ -2,12 +2,6 @@
 // Right keys, any other side button): single, double, triple and more presses, and a hold,
 // each set in the button map (buttonmap.js) from the one action list (buttonactions.js).
 //
-// The owner, 2026-11-19: [the owner's words, omitted]
-//
-//
-//
-//
-// 
 // Skip granularity (his answer, the same night): by sentence within the reply.
 //
 // The pure parts are node tested (tests/sidekeys.test.mjs); the app has the same rules in
@@ -58,8 +52,8 @@ export function skipTarget(dir, index, count) {
 
 /**
  * A single press of Left or Right while a reply speaks or is paused in place: a sentence back
- * (Left) or on (Right), whatever is saved for the plain press (the owner, 2026-11-21: [the owner's words, omitted]
- ; his older map had Previous / Next pinned agent there). The saved press
+ * (Left) or on (Right), whatever is saved for the plain press (the owner, 2026-11-21)
+ * his older map had Previous / Next pinned agent there). The saved press
  * applies only with nothing speaking. speech: "playing" | "paused" | "none"; role: "left" |
  * "right" | null. The answer is the action to run instead, or null (the saved one runs).
  */
@@ -68,8 +62,8 @@ export function speakingPress(role, speech) {
   return role === "left" ? "playPrev" : role === "right" ? "playNext" : null;
 }
 
-/** A message back or on (the owner, 2026-11-21: [the owner's words, omitted]
- ): the play bar's Previous / Next, by reply, never by sentence. */
+/** A message back or on (the owner, 2026-11-21)
+ *  the play bar's Previous / Next, by reply, never by sentence. */
 export const MESSAGE_ACTIONS = new Set(["msgPrev", "msgNext"]);
 /** Single presses that only move through replies: a double press after one of them may act at
  *  once (it starts from the reply the single press was in). */

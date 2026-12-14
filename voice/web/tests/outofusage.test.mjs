@@ -1,6 +1,6 @@
 // Run: node web/tests/outofusage.test.mjs
 // An agent that cannot work now (outofusage.js). The owner, Dec 12, 2026, 8:46 PM, in Lightning round:
-// [the owner's words, omitted]. Three agents on one Mac whose
+// Three agents on one Mac whose
 // account had used its week; the four counted loops were all one agent's. Names here are neutral.
 import assert from "node:assert/strict";
 import { cannotWork, whenText, namesText, nameWithoutMachine, noticeLine, groups, loopLabel, sendLine, CannotWorkNotice, SEEN_KEY } from "../outofusage.js";

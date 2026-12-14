@@ -1,8 +1,4 @@
-// onepress.js: one press closes a prompt (the owner, Dec 6, 2026, 1:10 AM: [the owner's words, omitted]
-//
-//
-//
-// ).
+// onepress.js: one press closes a prompt (the owner, Dec 6, 2026, 1:10 AM)
 //
 // What went wrong: his Allow on the self clear card reached the Mac in 30 ms (http 200), and the
 // card then stayed as "Done · Allowed from this device." with a Close button for 6 s; he tapped

@@ -2,11 +2,6 @@
 // words to that session carry about it (pure; Node tested, tests/presented_1209.test.mjs).
 //
 // The owner, Dec 9, 2026, 1:53 PM (a list item read at 1:51 PM, the round switched off while he held to
-// talk, then his next words went bare and the agent asked "Who do you mean"): [the owner's words, omitted]
-//
-//
-// Earlier that day: [the owner's words, omitted]
-// 
 //
 // The rule: whatever stored item the app shows or reads to him as if an agent were asking it (a loop
 // question, a list line, a list item, an ask, a round line), his next words to that agent, in any

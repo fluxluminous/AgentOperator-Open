@@ -7,8 +7,7 @@
 //   7:48:37.1 reply-kind ext-c169d3c677 "[quiet] Opening ready." kind ack, declared null (one line)
 //   7:48:48.6 that line spoken too, and shown as a reply bubble
 //   7:49 he answered; SproutBot said "Got it, two weeks out." and kept working; the round stayed.
-// Casey: "Session repeated itself twice over voice, but it is not shown twice in text" and [the owner's words, omitted]
-// 
+// Casey: "Session repeated itself twice over voice, but it is not shown twice in text" and
 // Namespace imports, so a function missing on old code fails its own test only.
 
 import test from "node:test";

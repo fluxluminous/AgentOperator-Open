@@ -1,5 +1,5 @@
 """The fleet clock's deferral wakes, scheduled conversations and gates (Dec 8, 2026), end to end on
-temp stores with fake agents, Macs and places. Casey, Dec 8: [the owner's words, omitted]
+temp stores with fake agents, Macs and places.
 (timing), and on gates: "Yeah, that sounds awesome." Every clock is pinned: Tuesday,
 Dec 8, 2026, 2:00 PM local. Nothing reaches a session, a phone or another Mac."""
 import json

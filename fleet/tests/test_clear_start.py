@@ -77,7 +77,9 @@ def fl(tmp_path, monkeypatch):
 
 def write_handoff(fl, status="PENDING", start="NOW"):
     p = fl._s["folder"] / "HANDOFF.md"
-    p.write_text(f"# Handoff\nStatus: {status}\nStart: {start}\nWritten: 2026-12-06 6:00 PM\n"
+    # Written today: the kick calls a handoff over seven days old stale, so a fixed date breaks.
+    written = time.strftime("%Y-%m-%d %I:%M %p").replace(" 0", " ")
+    p.write_text(f"# Handoff\nStatus: {status}\nStart: {start}\nWritten: {written}\n"
                  "## Next action\nRun the tests.\n")
     return p
 

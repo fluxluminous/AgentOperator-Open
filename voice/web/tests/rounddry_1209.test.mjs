@@ -1,7 +1,4 @@
 // The round ran dry (Dec 9, 2026, 9:03 to 9:06 PM, his iPhone, round 263d7f73). Casey, 9:05 PM, in
-// The Surveyor's session with the round on: [the owner's words, omitted]
-//
-// 
 // What the logs show (voice/bridge/logs/client.log; ~/.agentoperator/fleet/live-rounds.jsonl):
 //   8:57 to 9:00 PM  every ready opening was presented and answered (TideOS, COMETS-BLUEMAC, DeskBot,
 //                    okrbot, ProChat, DemoBot, sketch2cnc): all "used"; none was asked again (the

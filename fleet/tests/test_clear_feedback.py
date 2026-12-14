@@ -1,8 +1,7 @@
 """An approved clear either happens or says plainly what it waits for (Casey, Dec 9, 2026).
 
-[the owner's words, omitted]
 (about 6:09
-AM) and [the owner's words, omitted]
+AM) and
 (about 6:17 AM). The live case: PromoBot asked at 6:07:44 AM, he
 approved at 6:07:51 AM, the clear waited for a download, nobody told him why, and at 6:10 AM
 PromoBot told him it still waited for his approval (it had only ever been told "waiting for

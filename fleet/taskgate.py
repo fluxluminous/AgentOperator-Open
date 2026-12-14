@@ -1,8 +1,7 @@
 """taskgate: the code gate on tasks for the owner (task writing, part 2; pure, no I/O).
 
-Why this exists (the owner, Dec 12, 2026, about 8:00 PM). Asked [the owner's words, omitted]
+Why this exists (the owner, Dec 12, 2026, about 8:00 PM). Asked
 he said: "Yes. Ideally, that also has some level of code gate because it's
-very easy for agents to forget things like this." His principle from earlier that day: [the owner's words, omitted]
 So a vague task for him no longer depends on an agent remembering the
 task-writing rule or calling the clarifier: the fleet checks every one in code.
 

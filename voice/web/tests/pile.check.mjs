@@ -181,8 +181,8 @@ await sleep(300);
 check("collapsing folds them again", (await ev(`document.querySelectorAll('#transcript .msg.pile-folded').length`)) === 4
   && (await ev(`document.querySelector('#transcript .pile-toggle').getAttribute('aria-expanded')`)) === "false");
 
-// 3b. Dec 6 (Casey: [the owner's words, omitted]
-// ): the bubble is an
+// 3b. Dec 6 (Casey)
+// the bubble is an
 // ordinary reply bubble: the same play button in the same place, its time and copy button; a tap
 // plays the summary from its first sentence as shown, which is the order it is said (Dec 6: the
 // summary first, the question last; CoinBot: never from the bubble's second sentence), the sentence being said lights up and

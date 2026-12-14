@@ -1,7 +1,5 @@
 // phonetts.js: text to speech on the phone (iPhone app only), so only text comes from the Mac.
 //
-// The owner (2026-11-10): [the owner's words, omitted]
-// 
 // Settings > Voice: On the Mac / On this phone. A fresh install of the iPhone app starts On this
 // phone and downloads the voice (the owner, 2026-12-05, firstrun.js); a device that ran the app
 // before keeps its choice (the Mac when it never chose). The shell's AgentTTS
@@ -19,9 +17,9 @@
 // the phone or not loaded yet, it failed or timed out, the voice is not an English one, or it
 // is a blend the shell cannot make. Never Apple's system voice.
 //
-// Blends on the phone (2026-12-06). The owner, Nov 18: [the owner's words, omitted]; Dec 5,
-// asked whether to build blends on the phone: [the owner's words, omitted]; Dec 6, 2:45
-// AM: [the owner's words, omitted] A shell
+// Blends on the phone (2026-12-06). Dec 5,
+// Dec 6, 2:45
+// A shell
 // that says so (fvNative.tts.blends) mixes the blend's voices itself, as the bridge does
 // (NativeSpeaker.swift); the page passes each blend's recipe (from api/voices, voices.json
 // "blends") with the clip and in syncPhoneVoices. An older shell keeps sending blends to the Mac.
@@ -206,8 +204,6 @@ export function wavBlobFromBase64(b64) {
 }
 
 // ---------- the Mac's word-to-sound step (2026-11-18) ----------
-// The owner: [the owner's words, omitted]
-// And the audio stays on the phone: [the owner's words, omitted]
 // Each live sentence event carries "ph", the phonemes the Mac's
 // misaki made for it (bridge phonemes.py), inside the message that already brings the text: no
 // new request. They are kept here by the sentence's text, and a phone clip of that text passes

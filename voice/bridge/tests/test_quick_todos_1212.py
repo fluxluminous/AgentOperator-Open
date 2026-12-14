@@ -1,7 +1,5 @@
 """Quick to-dos in the round, the to-do purge, the return rule: bridge side (L-252, Dec 12, 2026).
 
-Casey's words, relayed by the to-do agent: [the owner's words, omitted]
-
 
 - A quick to-do he answered in a round is kept in todo-seen.json (POST /api/loops/answered, and the live
   round's POST /api/round/answered with his words) and leaves the page's items at once.

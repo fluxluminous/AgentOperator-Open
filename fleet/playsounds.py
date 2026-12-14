@@ -1,9 +1,6 @@
 """play_sounds, the fleet side (L-192, Dec 12, 2026): an agent plays the owner named app sounds, each after
 a spoken label in its own voice, so he can choose a sound hands-free.
 
-The owner, Dec 12, 2026 (driving), about the Lightning round end sound choices: [the owner's words, omitted]
-
-
 
 The voice bridge does the work (voice/bridge/app/playsounds.py, POST /api/play_sounds) and the page on
 his device plays it (voice/web/playsounds.js). Registered by fleet.py build_mcp(), like errandstools.py;

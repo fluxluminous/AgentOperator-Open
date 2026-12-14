@@ -1,6 +1,4 @@
 // promptannounce.js: a prompt that stands in his way announces itself (the owner, Dec 6, 10:32 AM:
-// [the owner's words, omitted]
-// ).
 //
 // What happened (client.log, Dec 6): the prompt came up in OperatorLab's terminal at 10:13 while
 // he was on another session; the blocked line (blockedvoice.js) was said once, with the page
@@ -33,8 +31,7 @@ export const FRESH_MS = 60000; // a line said for this session this recently cov
 export const SAME_BLOCK_MS = 60000; // another fingerprint this soon after the last one, unsettled, is the same block
 export const HELD_FRESH_MS = 2 * 60 * 1000; // a held message older than this when first seen here says nothing
 
-// The owner, Dec 12, 2026, 2:32 AM (driving, talking with The Surveyor): [the owner's words, omitted]
-// . client.log: a
+// client.log: a
 // dictation of his to FitBot from 28 hours before (dict:e9b24c91, ageMs 103240731) was still held
 // by FitBot's menu; every page load restored it from the outbox, this announcer started empty, and
 // its wait line was said again (2:29:36, 2:32:15, 2:32:53) and shown in The Surveyor's chat. A held
@@ -84,7 +81,6 @@ export class PromptAnnouncer {
     // the screen of the prompt just said is still moving (below).
     const kind = kindOf(key);
     if (![...d.keys].some((k) => kindOf(k) === kind)) return !(this.now() - d.at < FRESH_MS);
-    // The owner, Dec 12, 2026, 4:50 PM: [the owner's words, omitted]
     // client.log 16:45:40 to
     // 16:45:54: one menu in ZestStuff's terminal, never answered, gone by itself at 16:46:00, read
     // with four fingerprints in 14 s (choice, keys, choice, choice); each one was "a new prompt", so

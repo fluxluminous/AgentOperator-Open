@@ -1,11 +1,7 @@
 // loopdismiss.js: "No longer relevant" for a loop, and the open loops list's swipes (F-051, Dec 6).
 //
 // The owner, Dec 6, about 10:30 PM, in Lightning round, TideOS asked about the iPad he had already handed
-// to someone else that day: [the owner's words, omitted] Offered a "no
-// longer relevant" answer at any loop stop: [the owner's words, omitted] About 10:45 PM: [the owner's words, omitted]
-//
-//
-// 
+// Offered a "no
 //
 // The words are here, once: the control's label, the voice phrases (whole utterance only, so a longer
 // answer that merely contains them goes as a normal answer), the message the agent gets, the held

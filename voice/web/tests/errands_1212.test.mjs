@@ -1,4 +1,4 @@
-// The errands run by voice (L-254, Dec 12, 2026). Casey, Dec 10: [the owner's words, omitted]
+// The errands run by voice (L-254, Dec 12, 2026).
 // "Hey Command,
 // errands" starts the run, "Hey Command, errands off" ends it (the bridge keeps it, errands.py); only after
 // the command wake word, so "errands" said to an agent stays a message.

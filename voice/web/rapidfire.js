@@ -11,13 +11,6 @@
 // need him (H-023, 2026-12-05). Internal names (this file, the setting "rapidFire", the rapid-*
 // log events) keep the first name; everything he sees says Lightning round.
 //
-// The owner: [the owner's words, omitted]
-//
-//
-// And: [the owner's words, omitted]
-// Later the same day: [the owner's words, omitted]
-//
-// 
 //
 // The app runs the queue itself: no operator in the middle, no model call, no tokens. With the
 // mode on (setting "rapidFire", the lightning bolt in the header) the page puts him with the
@@ -39,8 +32,8 @@ export const SETTING = "rapidFire";
 /** His own switch (a tap, a row, a button, his voice, a back swipe ...) is his choice: the app does
  *  not take him away before he has sent a message there, or for this long with nothing happening
  *  (nothing playing, not talking, no unsent text, hands off the screen). Once he has sent, he goes
- *  on like from any agent (the owner, Dec 5 9:20 PM: [the owner's words, omitted]
- ); the agent's reply comes back to him in turn as unseen news, name first.
+ *  on like from any agent (the owner, Dec 5 9:20 PM)
+ *  the agent's reply comes back to him in turn as unseen news, name first.
  *  Retired Dec 6 about 5:40 PM (no stop is left by itself any more, idle included): kept for callers. */
 export const MANUAL_HOLD_MS = 2 * 60 * 1000;
 /** His finger on the screen this recently (or the agents list open) holds a move. */
@@ -75,9 +68,8 @@ export const REC_MS = 2 * 60 * 1000;
 // him needs him (replykind.js "needs": it asks him something, or says [needs you]) and he has not
 // answered. 3 ("unseen"): its last reply to him is news he has not seen, heard or answered: in the
 // rotation again, at the very bottom, after every agent that needs him (the owner, Dec 6, 12:10 AM:
-// [the owner's words, omitted]; from Dec 5,
-// 9:40 PM until then it was left out: [the owner's words, omitted]
-// ). It is presented, not owed: the bolt counts only the ones that need him. Heard to the
+// from Dec 5,
+// It is presented, not owed: the bolt counts only the ones that need him. Heard to the
 // end (or skipped) it is done. An acknowledgement ([ack], or a short reply with no question) is
 // never a reason and never rides.
 // "answer" (Dec 6, 3:10 AM, owedanswers.js): the reply to a message he sent, owed to his ears
@@ -93,8 +85,7 @@ const ROTATES = new Set(["prompt", "block", "ask", "verdict", "reply", "answer"]
 export function queueKind(texts = [], declared = null, name = "", quiet = false) {
   const k = replyKind({ texts, declared, quiet, name }).kind;
   // A [news] reply that only confirms (short, no question, no new fact: roundAck) is an
-  // acknowledgement for the round (the owner, Dec 6, 10:45 PM: [the owner's words, omitted]
-  // ).
+  // acknowledgement for the round (the owner, Dec 6, 10:45 PM)
   if (k === "news" && roundAck({ texts, declared, name }).ack) return null;
   return k === "needs" ? "reply" : k === "news" ? "unseen" : null;
 }
@@ -116,9 +107,8 @@ export function heldTurns(list = []) {
   return [...by.values()].sort((a, b) => a.at - b.at);
 }
 
-// ---- The backlog: what already waits for him (the owner, Dec 5, after trying it: [the owner's words, omitted]
-//
-// ). The bridge's receipts (GET api/sessions/{sid}/receipts: the last turns of
+// ---- The backlog: what already waits for him (the owner, Dec 5, after trying it)
+// The bridge's receipts (GET api/sessions/{sid}/receipts: the last turns of
 // every session the bridge follows, on any Mac, with what was heard and seen of each) say it.
 
 const msOf = (t) => {
@@ -197,9 +187,8 @@ export function questions(args = {}) {
   return openItems(args);
 }
 
-/** THE one answer to "what is still open for him", per session (Dec 5, 11:10 PM, the owner: [the owner's words, omitted]
-
- ). Both the notices at the top ("X has something")
+/** THE one answer to "what is still open for him", per session (Dec 5, 11:10 PM, the owner)
+ *  Both the notices at the top ("X has something")
  *  and the Lightning round queue (and the bolt's count) are read from it, so they cannot disagree:
  *  needs: true (it needs him: counted on the bolt) or false (news: a reply he has not heard or seen
  *  that asks nothing; presented last in the rotation, not counted). The queue is the whole list.
@@ -216,8 +205,8 @@ export function openItems({ rows = [], attention = [], held = {}, receipts = {},
   // An owed answer is never "done" by his answering the session (only heard, a summary, cut by his
   // send or skipped close it: owedanswers.js), so the offered keys do not drop it.
   // A reply a stop presented and he left by his own action (settled(sid, turn): his next, his send,
-  // his switch) is never a reason again (the owner, Dec 6, 10:36 PM: [the owner's words, omitted]
-  // ); only a new reply or question brings it back.
+  // his switch) is never a reason again (the owner, Dec 6, 10:36 PM)
+  // only a new reply or question brings it back.
   const add = (c) => c.sid && c.sid !== activeId && (c.kind === "answer" || !done.has(c.key)) && !(c.turn != null && settled(c.sid, c.turn)) && canGo(c.sid) && all.push({ ...c, rank: RANK[c.kind] });
   const rowOf = new Map((rows || []).filter((r) => r?.session_id).map((r) => [r.session_id, r]));
   const answeredAt = (sid) => Math.max(msOf(rowOf.get(sid)?.last_user_active) || 0, sentAt(sid) || 0);
@@ -270,8 +259,8 @@ export function openItems({ rows = [], attention = [], held = {}, receipts = {},
   // seen. His message, the roster's last_user_active, the receipts' seen flag and this device's read
   // record do not close them; being heard, seen or answered after hearing does (app.js closes the
   // entry). A newer reply does not supersede one that needs him. kept: {sid: [{turn, at, texts, declared}]}.
-  // Owed answers (owedanswers.js; Dec 6, 3:10 AM: [the owner's words, omitted]
-  // ): kept entries flagged owed, kind "answer" whatever
+  // Owed answers (owedanswers.js; Dec 6, 3:10 AM)
+  // kept entries flagged owed, kind "answer" whatever
   // their declared kind (quiet included), once something of them he has not heard has come; a
   // summary heard (summary_heard) or every sentence heard on any device ends them.
   const keptNeeds = new Map(); // sid -> [{turn, at, texts}] that need him, oldest first
@@ -376,11 +365,11 @@ export function openRun(rec = [], quiet = () => false, { now = Date.now(), maxAg
 }
 
 /** The fleet's turn-end verdict (roster state "blocked") counts only when it is a need of his
- *  (the owner, Dec 5, 8:58 PM: [the owner's words, omitted]):
+ *  (the owner, Dec 5, 8:58 PM):
  *  it says what is needed (need), the need is not another agent's (the classifier starts those with
  *  "agent:"), and it came after his last message there (answeredAt, ms: he has not answered it).
- *  The CLI's busy flag does not hide it (A7, the owner, Dec 5, 8:42 PM: [the owner's words, omitted]
- ; OperatorLab, PromoBot and
+ *  The CLI's busy flag does not hide it (A7, the owner, Dec 5, 8:42 PM)
+ *  OperatorLab, PromoBot and
  *  AntiChat said busy all evening because of their background sub-agents). The bridge's row is
  *  "blocked" only while the fleet hook's last word is that turn's Stop: a new turn of his (or of
  *  anyone) makes it "working". So busy beside "blocked" is background work, never his answer being
@@ -407,9 +396,8 @@ export function verdictAt(r) {
 /** A verdict's key: the session and the words of what it needs (the same words are the same need). */
 export const verdictKey = (r) => `verdict:${r?.session_id}:${String(r?.need || "").trim().slice(0, 120)}`;
 
-/** A verdict stops pulling him once he has been in its session for it (the owner, Dec 6, 1:12 AM: [the owner's words, omitted]
-
- ; the fleet's verdict stood for over an hour, and every
+/** A verdict stops pulling him once he has been in its session for it (the owner, Dec 6, 1:12 AM)
+ *  the fleet's verdict stood for over an hour, and every
  *  Lightning round pass and notice took him back to it). The fleet judges a session once per turn
  *  end and never again while it sits idle, so the same verdict can stand for hours after its
  *  subject moved on. One visit (by any route, or the verdict arriving while he is there) retires
@@ -426,14 +414,14 @@ export function verdictRetire(rows = [], sid, retired = [], { answeredAt = 0, ma
 const when = (c) => (c.at > 0 ? c.at : Number.MAX_SAFE_INTEGER); // an unknown time waits behind known ones
 const better = (a, b) => a.rank - b.rank || (b.urgent ? 1 : 0) - (a.urgent ? 1 : 0) || when(a) - when(b);
 
-/** Skip (the owner, Dec 5: [the owner's words, omitted]
- ). skipped: [{sid, keys, seq}] oldest
+/** Skip (the owner, Dec 5)
+ *  skipped: [{sid, keys, seq}] oldest
  *  skip first; seq: the move count when it was skipped. moveSeq: moves made so far. A skipped
  *  agent waits behind every other one (whatever their rank), in the order skipped, and only after
  *  he has been moved at least once since the skip (so the only one waiting is not offered right
  *  back). Anything new from it (a key it did not have when skipped) ends the skip.
- *  Forced (the owner, Dec 7, 2026: [the owner's words, omitted]
- ): his own skip of the agent (forced: true) holds
+ *  Forced (the owner, Dec 7, 2026)
+ *  his own skip of the agent (forced: true) holds
  *  for the whole agent, whatever it has or brings later (new replies, a prompt, a loop) and however
  *  the round re-sorts, until its turn comes round, he answers it, goes back to it himself, or the
  *  round starts again. Forced skips wait behind every other one, the bottom ones included. */
@@ -487,8 +475,8 @@ export const trailAdd = (trail = [], sid) => (!sid || trail[trail.length - 1] ==
  *  a hard block (the ask ledger's headline, written ahead and cut to 8 words). In a Lightning round
  *  none of them is ever said or shown as the stop (Dec 9, 2026, 9:03 PM: the round said
  *  "Approve or change the Omi order that keeps one unit.", the fleet's verdict on a quiet reply, in
- *  the agent's voice; his ruling the same evening: [the owner's words, omitted]
- ). They still order the round and say that an agent needs him; the stop
+ *  the agent's voice;
+ *  They still order the round and say that an agent needs him; the stop
  *  itself plays the agent's own reply (app.js rapidArrivePlanned, roundOwnWords). A tapped notice
  *  (outside the round) keeps its line. */
 export const FLEET_LINE_KINDS = new Set(["verdict", "ask", "block"]);
@@ -514,8 +502,8 @@ export function attnUnpresented(q0 = [], q = []) {
   return (q0 || []).filter((c) => c?.sid && (c.kind === "ask" || c.kind === "block") && !kept.has(c.key));
 }
 
-/** What he hears on arriving, after the agent's name (the owner, Dec 5: [the owner's words, omitted]
- ): never nothing. c: the queue entry. held: its unheard held
+/** What he hears on arriving, after the agent's name (the owner, Dec 5)
+ *  never nothing. c: the queue entry. held: its unheard held
  *  sentences of c.turn (items). Returns {how, ...}: "held" (those sentences), "reply" (c.texts,
  *  the unheard reply from the receipts), "prompt" (the app's blocked line), "text" (the ask's or
  *  the fleet's own words for what it needs, read in the agent's voice), or "none" when nothing at
@@ -564,8 +552,8 @@ export function arrivalReply(c = {}, latest = null, entry = null, answeredAt = 0
 
 /** The replies of a session older than `turn` (its receipt rows, by when each began): once the
  *  arrival has played `turn`, the newest reply for him, these are not played by themselves after
- *  it (the owner, Dec 5, 9:58 PM, FitBot: [the owner's words, omitted]
- : an older unheard reply on the same topic, played by the
+ *  it (the owner, Dec 5, 9:58 PM, FitBot)
+ *  an older unheard reply on the same topic, played by the
  *  unheard catch-up right after). app.js marks them announced: still unread and outlined, one
  *  Previous or a tap away. Unknown turn: none. */
 export function olderTurns(rows = [], turn) {
@@ -619,7 +607,7 @@ export function decide(f = {}) {
   if (!f.on) return { act: "stay", why: "off" };
   // Away (the page hidden): nobody moves him, except his own send made there while the shell's
   // background voice can follow him (bgFollow): he sent with the button, the phone in his pocket, and
-  // goes to the next ready question at once (the owner, Dec 12, 2026: [the owner's words, omitted]; before,
+  // goes to the next ready question at once (the owner, Dec 12, 2026; before,
   // the round stayed "hidden" until he came back and tapped).
   if (!f.visible && !(f.bgFollow && f.committed && !f.pressing)) return { act: "stay", why: "hidden" };
   if (!f.here) return { act: "stay", why: "elsewhere" };
@@ -638,16 +626,16 @@ export function decide(f = {}) {
   // open, one 0.8 s after a relaunch at 12:18 AM, Dec 6).
   if (f.firstAction) return { act: "stay", why: "first-action" };
   // His send here is committed (a release window said "send", a hold let go, Send typed): he goes
-  // now (the owner, Dec 5, 10:55 PM: [the owner's words, omitted]
-  // ). Nothing of this session holds
+  // now (the owner, Dec 5, 10:55 PM)
+  // Nothing of this session holds
   // him after that: not its upload, transcription or delivery (all pinned to it), not a stored
   // draft, not his touch, not a reply here (his press already stopped it), no grace for a quick
   // answer. Only a new press (pressing: the talk open again, a release window still deciding) waits.
   // (Dec 6, 9:47 AM to Dec 9, 9:05 PM one exception, "loop-answer": his answer to a loop still on its
   // way and that agent with another loop kept him for it. Removed, see below.)
   // A live stop (L-240, the agent's own opening, liveround.js): his send done, he is at the next
-  // prepared question at once (the purpose, at the top; Dec 9, 7:50 PM: [the owner's words, omitted]
-  // ). Nothing of this agent holds him: not
+  // prepared question at once (the purpose, at the top; Dec 9, 7:50 PM)
+  // Nothing of this agent holds him: not
   // its reply (it waits in that session; one that asks him back is a stop on a later pass), not his
   // words still on their way (pinned to this session), not another loop of its own. Only a new press
   // waits. With nobody else ready he stays. (Dec 9, about 4 PM to 7:50 PM: he stayed while the agent
@@ -671,9 +659,8 @@ export function decide(f = {}) {
   const q = f.queue || [];
   if (!q.length) return { act: "stay", why: "empty" };
   const v = f.visit || { by: "free" };
-  // Every stop waits for him, whatever its kind (the owner, Dec 6 about 5:40 PM: [the owner's words, omitted]
-  //
-  // ). Only his response leaves: his message there delivered (answeredAt), its
+  // Every stop waits for him, whatever its kind (the owner, Dec 6 about 5:40 PM)
+  // Only his response leaves: his message there delivered (answeredAt), its
   // prompt answered on the card (gone), or his own next/skip/switch (those move him directly, not
   // here). News heard (f.heard) no longer counts: on Dec 6, 5:36 to 5:39 PM, eight stops in a row
   // (news, and owed answers that ask nothing) left by themselves 6 s after their speech ended, and a
@@ -688,8 +675,8 @@ export function decide(f = {}) {
   // two-minute idle release (MANUAL_HOLD_MS) is gone with the rule above: idle is not a response.
   if (v.by === "manual" && !answered) return { act: "stay", why: "his-choice" };
   const to = q[0].sid;
-  // A reply he is listening to is never cut (the owner, Dec 5, 9:00 PM: [the owner's words, omitted]
-  // ): it plays to its end, whatever it
+  // A reply he is listening to is never cut (the owner, Dec 5, 9:00 PM)
+  // it plays to its end, whatever it
   // is (the agent's answer to him, a question being read, an app line). He can skip or stop it.
   if (f.playing) return { act: "stay", why: "playing" };
   // (Until Dec 5, 10:55 PM a 4 s grace after his answer reached the agent waited for a quick reply
@@ -702,9 +689,8 @@ export function decide(f = {}) {
   return { act: "move", to };
 }
 
-/** The round is complete now (the owner, Dec 5, 11:40 PM: [the owner's words, omitted]
-
- ): the queue had someone in it (needs or news) since the mode came on or since the last
+/** The round is complete now (the owner, Dec 5, 11:40 PM)
+ *  the queue had someone in it (needs or news) since the mode came on or since the last
  *  time this said so (armed), nobody waits now, and the one he is with is dealt with (his send
  *  committed, his answer delivered, the news heard, its prompt answered). Never over a reply he is
  *  listening to (a committed send already stopped it), a talk, or words on their way. f: decide's
@@ -713,18 +699,15 @@ export function roundComplete(f = {}, armed = false) {
   if (!f.on || !armed || (f.queue || []).length) return false;
   // Loops of the agent he is on held only while it is still on his message (thinkingHeld, at most
   // the talk hold's limit): not complete, he waits there with its thinking sound and is asked its
-  // next loop when the hold ends (the owner, Dec 9, about 12:45 PM: [the owner's words, omitted]
-  //
-  // ).
+  // next loop when the hold ends (the owner, Dec 9, about 12:45 PM)
   if (f.thinkingHeld) return false;
   // The live round (L-240): agents still preparing their openings (or the start on its way) keep it
   // open, he waits with the thinking sound; and a live stop he is talking at is never "complete".
   if (f.preparing) return false;
   // Stops the round still counts (left: the bolt's own number, the agent he is on included, e.g. an
   // agent's loops whose next opening is not asked or ready yet) keep it open: complete means nothing
-  // is left, not "nothing ready this second" (the owner, Dec 10, about 12:15 PM: [the owner's words, omitted]
-  //
-  // ; the bolt said 3 at that send).
+  // is left, not "nothing ready this second" (the owner, Dec 10, about 12:15 PM)
+  // the bolt said 3 at that send).
   if (f.left > 0) return false;
   if (f.liveStop && !f.liveDone) return false;
   if (!f.visible || !f.here || f.handoff || f.listRound || f.agentRound || f.tapWindow || f.quiet || f.firstAction || f.pressing) return false;
@@ -746,14 +729,14 @@ export const COMPLETE_LINE = "Lightning round complete.";
  *  they are not one of the app's own phrases (isApp: a command, leaving, a cancel, an end phrase
  *  alone). Otherwise the move waits for the transcript: a message there commits it (app.js, after
  *  outcome "sent"); a wake, a command, a cancel or nothing never does. Keeps the fast move of Dec 5,
- *  10:55 PM ([the owner's words, omitted]) whenever the live words show it.
+ *  10:55 PM whenever the live words show it.
  *  Returns {commit, why}: why "message" | "no-words" | "wake" | "command". */
 export function releaseCommits(live, { isApp = () => false } = {}) {
   const t = String(live || "").trim();
   if (!t) return { commit: false, why: "no-words" };
   if (/^[^A-Za-z0-9]*hey\b/i.test(t)) return { commit: false, why: "wake" };
   // "Go to FitBot" / "Show FitBot" (switch only, 2026-12-09) is his own switch too: a short
-  // one waits for the transcript ([the owner's words, omitted] then moves him once it is sent).
+  // one waits for the transcript then moves him once it is sent).
   if (/^[^A-Za-z0-9]*(?:go\s*to|show)\b/i.test(t) && t.split(/\s+/).length <= 6) return { commit: false, why: "wake" };
   if (isApp(t)) return { commit: false, why: "command" };
   return { commit: true, why: "message" };
@@ -763,8 +746,7 @@ export function releaseCommits(live, { isApp = () => false } = {}) {
  *  during a hold the detector opens a segment of the same speech (app.js onVadFrame overlappedHold),
  *  which ends only after the detector's pause, 0.03 to 1 s after his release, and is never sent. Until
  *  Dec 10, 2026 it held his committed send at the stop (33 of 72 round answers that day, a median 0.5 s
- *  and up to 1.5 s after the commit, then the next 0.5 s tick): the owner, Dec 10: [the owner's words, omitted]
- */
+ *  */
 export function newTalkSeg(seg) {
   return Boolean(seg && !seg.ended && !seg.overlappedHold);
 }
@@ -865,15 +847,14 @@ export function remember(list = [], keys = []) {
 /** The toggle's words (title and label): what it is and whether it is on. */
 export const toggleLabel = (on) => `Lightning round: ${on ? "on" : "off"}. Takes you to each agent that has something for you.`;
 /** The small count on the bolt: how many agents need him (the rotation: needs only, never news or
- *  an ack). Shown with the mode off too (the owner, Dec 5, 10:50 PM: [the owner's words, omitted]
-
- ); off, it only counts: nobody is moved, nothing is said. None: no count. */
+ *  an ack). Shown with the mode off too (the owner, Dec 5, 10:50 PM)
+ *  off, it only counts: nobody is moved, nothing is said. None: no count. */
 // The real number (Dec 6, 9:47 AM: the count is never capped; it is agents, about 19 at most, as
 // wide as the old "9+"); past 99 only, "99+".
 export const countLabel = (_on, n) => (n > 0 ? String(n > 99 ? "99+" : n) : "");
 
-/** May the bolt's number be shown yet (A6; the owner, Dec 5, 11:49 PM: [the owner's words, omitted]
- )? Only once every source of the one open list (openItems: the bolt and
+/** May the bolt's number be shown yet (A6; the owner, Dec 5, 11:49 PM)
+ *  Only once every source of the one open list (openItems: the bolt and
  *  the notices both read it) has been read since the page loaded: the roster, the receipts (the
  *  batched read, or the per-session reads of an older bridge), the attention list (or attention
  *  off), and the session he is on restored (the list leaves it out). Before that the number would
@@ -903,15 +884,14 @@ export function agentCount(needs = [], rows = []) {
   return keys.size;
 }
 
-/** Lightning round leaves the operator out (the owner, Dec 6, about 3:30 PM: [the owner's words, omitted]
- ). Its items
+/** Lightning round leaves the operator out (the owner, Dec 6, about 3:30 PM)
+ *  Its items
  *  restate other agents' needs, which are already in the queue under those agents: counting it
  *  double-counts and visiting it adds a detour. So it is never a stop, never the next agent and not
  *  in the bolt's number. Only the round and the count: its notices at the top, row badges, prompt
  *  card, owed answers, its loops in the open loops list and a round for one agent on it stay.
- *  Its own loops are out too (the owner, Dec 8, about 9:55 AM: [the owner's words, omitted]
-
- ); from 3 AM to then they were kept.
+ *  Its own loops are out too (the owner, Dec 8, about 9:55 AM)
+ *  from 3 AM to then they were kept.
  *  list: queue entries {sid} or the bolt's loop agents {sid, who: "<agent>@<mac>"}; rows: the
  *  roster; isOp(row): the operator (wake.js isOperator). Returns {list, skipped}. */
 export function withoutOperator(list = [], rows = [], isOp = () => false) {

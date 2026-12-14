@@ -30,19 +30,22 @@ conversation, so new Claude Code features keep working.
 
 ## Requirements
 
-One Mac and, to talk from anywhere, an iPhone. That is all.
+One Mac and, to talk from anywhere, an iPhone.
 
 - A Mac with Apple silicon, macOS 13 or later, with Homebrew.
 - Claude Code installed and signed in (`claude`, then log in). A Pro or Max plan is
   needed for Remote Control.
-- `tmux`, `git`, Python 3.12 and [`uv`](https://docs.astral.sh/uv/). The fleet alone runs
-  on Python 3.9+; the MCP server, the voice bridge and the speech service need newer.
+- `tmux`, `git`, Python 3.12 and [`uv`](https://docs.astral.sh/uv/):
+  `brew install tmux python@3.12 uv` (git comes with the Xcode command line tools). The fleet
+  alone runs on Python 3.9+; the MCP server, the voice bridge and the speech service need newer.
 - About 3 GB of disk for local speech models. The speech installer downloads some
   GPL-licensed parts (phonemizer-fork, espeak-ng); they are installed on your Mac, not
   shipped in this repository (see [`THIRD-PARTY-NOTICES`](THIRD-PARTY-NOTICES)).
 
-No Tailscale, no ssh, no GitHub account: the code is cloned over https and the iPhone
-connects through the built-in phone link.
+No Tailscale, no ssh and no GitHub account are needed on the Mac: the code is cloned over
+https and the iPhone connects through the built-in phone link. There is no ready-made iPhone app
+to download yet: you build it yourself (see "Build the iPhone app" below), which needs Xcode and
+a paid Apple Developer Program membership.
 
 ## Install
 
@@ -50,7 +53,7 @@ The full, checked steps (written for an agent to follow) are in
 [`docs/SETUP.md`](docs/SETUP.md). In short, with the repo at `~/code/AgentOperator`:
 
 ```bash
-mkdir -p ~/code && git clone <this repo's https URL> ~/code/AgentOperator
+mkdir -p ~/code && git clone https://github.com/fluxluminous/AgentOperator-Open.git ~/code/AgentOperator
 cd ~/code/AgentOperator
 
 # The fleet: hooks, MCP server, dashboard (http://127.0.0.1:8878), revive job
@@ -86,15 +89,42 @@ Recommended rules for every agent are in [`templates/session-rules.md`](template
 
 ## Connect your iPhone
 
-On the Mac, choose "Connect an iPhone" on the dashboard (or in the voice app's Settings),
-then scan the code with the Agent Operator app on the iPhone. The phone then reaches the
-Mac from anywhere, end to end encrypted, with no Tailscale. `bridge/install-launchd.sh`
-installs the link helper; `voice/link/install.sh` repairs or updates it.
+Once the voice bridge is up (`bridge/install-launchd.sh` above), the dashboard
+(http://127.0.0.1:8878) shows a "Connect your iPhone" card; choose "Connect an iPhone" there (or
+in the voice app's Settings), then scan the code with the Agent Operator app on the iPhone. The
+phone then reaches the Mac from anywhere, end to end encrypted, with no Tailscale.
+`bridge/install-launchd.sh` installs the link helper; `voice/link/install.sh` repairs or
+updates it.
 
-To build the iPhone app yourself (Xcode and an Apple developer account): set your Apple
-`team_id`, a `bundle_id` you own and your iPhone's name under `ios` in
-`voice/config/site.json` (copy `voice/config/site.example.json`), then run
-`voice/ios/scripts/ship.sh`. The committed project carries no team or real bundle id.
+## Build the iPhone app
+
+You need, on the Mac:
+
+- Xcode (from the App Store), opened once so it installs its components.
+- A paid Apple Developer Program membership, signed in to Xcode (Xcode, Settings, Accounts).
+  The app uses Push to Talk and Apple push, which a free personal team cannot sign. Automatic
+  signing registers your bundle id and its two extensions (`<bundle_id>.live`,
+  `<bundle_id>.watchkitapp`) the first time it builds.
+- Node.js with npm (`brew install node`) and CocoaPods (`brew install cocoapods`).
+- No GitHub account: the one git pod is public and fetched over https when there is no GitHub
+  SSH key.
+
+Then:
+
+```bash
+cp voice/config/site.example.json voice/config/site.json
+# edit voice/config/site.json: under "ios" set team_id (your 10-character Apple team id),
+# bundle_id (one you own) and device (your iPhone's name as Finder shows it).
+# Keep "bridge_url": "" so the app connects through the phone link.
+voice/ios/scripts/ship.sh --local
+```
+
+`ship.sh --local` builds the app and installs it on the iPhone connected by cable (trust the Mac
+on the phone and turn on Developer Mode the first time). Plain `ship.sh` (no `--local`) is for
+over-the-air updates and needs a bridge address with a real HTTPS certificate; skip it. A
+`bridge_url` is only for reaching your Mac at a fixed HTTPS address (for example over
+Tailscale, see [`docs/MULTI-MAC.md`](docs/MULTI-MAC.md)); leave it empty otherwise.
+
 For the iPhone Action button, build its Shortcut once with
 `python3 voice/ios/shortcuts/make_shortcut.py` (it embeds your team id, so it is not
 committed), then add it from the app's Settings, Action button. Details:

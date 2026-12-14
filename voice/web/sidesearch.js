@@ -1,7 +1,5 @@
 // sidesearch.js: find an agent from the Sessions list (V-152).
 //
-// The owner, 2026-12-08: [the owner's words, omitted]
-// . 2026-12-09: [the owner's words, omitted].
 //
 // A magnifier at the top of the list opens a field; each typed word must appear (case-insensitive,
 // anywhere) in the agent's name, a nickname, its Mac's name or its summary line. Best first: the

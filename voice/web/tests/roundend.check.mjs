@@ -1,7 +1,4 @@
-// Headless check: Lightning round caught up (H-046; Casey, Dec 8, 2026, about 2:40 AM: [the owner's words, omitted]
-//
-//
-// ).
+// Headless check: Lightning round caught up (H-046; Casey, Dec 8, 2026, about 2:40 AM)
 // The real app.js against the mock bridge, round on, one loop agent waiting:
 //  1. the next-agent button shows, the bolt is not green
 //  2. his press takes him there; nobody after: the button vacant, its place kept (no shift)

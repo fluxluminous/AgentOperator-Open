@@ -6,7 +6,7 @@
 //! sidecar reads the head of each request and refuses those paths before a byte reaches the
 //! bridge.
 //!
-//! To make [the owner's words, omitted] and "the request the bridge runs" the same thing, a link
+//! To make and "the request the bridge runs" the same thing, a link
 //! stream carries exactly ONE request:
 //!  - the head must be strictly formed (CRLF only, no folded lines, one Content-Length);
 //!  - a plain request is forwarded with `Connection: close` and at most Content-Length body

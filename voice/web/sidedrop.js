@@ -1,10 +1,6 @@
 // sidedrop.js: drop files onto a session's row in the sidebar (V-133). The session opens and the
 // files join its message box (the same tray, types, limits and upload as a drop on the open
 // thread, filedrop.js); nothing is sent until Send.
-// The owner, Dec 5, 2026: [the owner's words, omitted]
-//
-//
-// 
 //
 // While files are over the sidebar the row under the pointer takes the class "drop-over" (the
 // selected row's look, styles.css). The sidebar scrolls by itself while the pointer rests near its

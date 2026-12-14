@@ -1,11 +1,6 @@
 """Feedback notes (Dec 7, 2026): his note about what he just experienced with an agent, sent to the
 session that develops the app without leaving the one he is in.
 
-The owner, about 5:40 PM: [the owner's words, omitted]
-
-About 5:50 PM: [the owner's words, omitted]
-
-
 
 The page (voice/web/feedback.js) posts his words and what it showed at that moment:
 
@@ -18,16 +13,15 @@ The page (voice/web/feedback.js) posts his words and what it showed at that mome
 The recipient is the synced setting feedbackSession (a session's name or id; empty: off). `to` is
 the page's own row for it; its session id is used only when the row names that same session, else
 the bridge's roster row of that name (recipient). Pictures
-(the owner, about 6:15 PM: [the owner's words, omitted]
-) go up first through POST /api/upload under the recipient's session, as his attachments to a
+(the owner, about 6:15 PM)
+go up first through POST /api/upload under the recipient's session, as his attachments to a
 session do; only stored uploads are accepted (uploads.resolve_attachment), and the note carries the
 same "(... attached N files; read with the Read tool: <paths>)" line as his messages (uploads.attachment_line). Every note is
 appended first to config/feedback.jsonl (mode 600, the settings' folder), so nothing is lost when the
 send fails or the recipient is busy or mid-clear; the line gets the send's outcome after.
 
-IN HIS CHAT, AS HIS OWN MESSAGE (Dec 7, about 8:40 PM, after his first note: [the owner's words, omitted]
-
-). The note goes into the recipient session through the bridge's
+IN HIS CHAT, AS HIS OWN MESSAGE (Dec 7, about 8:40 PM, after his first note)
+The note goes into the recipient session through the bridge's
 ordinary send path (SessionManager.send, the same as /api/sessions/{sid}/send): it is queued and
 typed like any message he sends (never over unsent text, never into a busy pane; a session on
 another Mac through its relay), recorded in the delivery ledger like his messages (so a quote of

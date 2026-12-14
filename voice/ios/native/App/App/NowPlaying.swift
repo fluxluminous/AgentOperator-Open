@@ -1,7 +1,5 @@
 // NowPlaying.swift: system media controls for agent speech (2026-11-11).
 //
-// The owner: [the owner's words, omitted]
-// 
 //
 // While a reply speaks (or is paused mid-reply) the app publishes Now Playing info (title: the
 // agent's name, artist: "Agent Operator", the app art; never the reply's words) and takes the

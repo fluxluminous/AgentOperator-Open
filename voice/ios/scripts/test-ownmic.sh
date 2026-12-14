@@ -219,8 +219,7 @@ var php = OwnMicPress(mode: .always)
 _ = php.down(at: 0, replyHeld: true)
 check(php.decided(.ptt) == [.beginPTT], "handed to Push to Talk: no barge here (its tap gate barges only a hold)")
 
-// MARK: away, a hold over a reply that says nothing resumes it (2026-11-19: [the owner's words, omitted]
-// ;
+// MARK: away, a hold over a reply that says nothing resumes it (2026-11-19)
 // in the app an empty hold resumes it, 03ac9ab; away it was stopped for good at the release)
 typealias HA = HeldTalkWait.Act
 do {

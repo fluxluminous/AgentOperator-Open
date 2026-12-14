@@ -1,10 +1,5 @@
 """Loop timers (the owner, Dec 6): the ledger of how long his open loops really take him.
 
-The owner: [the owner's words, omitted]
-
-
-And: [the owner's words, omitted]
-
 
 The page (voice/web/looptimer.js) times each visit to a loop's agent: started when he picks the
 loop in the open loops list or Lightning round takes him to it, paused while the app is in the

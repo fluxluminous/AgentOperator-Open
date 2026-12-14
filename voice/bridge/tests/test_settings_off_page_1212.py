@@ -1,6 +1,6 @@
 """Settings rows that left the Settings page on Dec 12, 2026, with their settings kept (the owner:
 "Yeah, go ahead and delete the switch, but keep the setting something that you can control." and
-[the owner's words, omitted]). For each key: still in the bridge SCHEMA with the
+For each key: still in the bridge SCHEMA with the
 same default, still synced by the page (settings.js SYNCED), still read by the code that honours
 it, no longer a row in index.html, and settable over PUT /api/settings the way set_app_setting
 does it (by "agent:<sender>").

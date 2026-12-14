@@ -1,6 +1,5 @@
 """fleet.py join: open a terminal view on every agent in the fleet, read from the fleet at
-run time (the owner, 2026-12-10: [the owner's words, omitted]
-).
+run time (the owner, 2026-12-10)
 
 This module is the pure part: which agents, where, in what order, and the exact command each
 tab runs. fleet.py gathers the facts (each Mac's `fleet.py join-rows`) and does the opening.
@@ -35,8 +34,7 @@ def tmux_title(title: str) -> str:
 
 
 def titles_script(tmux: str, session: str, title: str) -> str:
-    """Make tmux itself keep the tab named (the owner, 2026-12-10: [the owner's words, omitted]
-    ).
+    """Make tmux itself keep the tab named (the owner, 2026-12-10)
 
     Claude Code sets the terminal title with escape sequences ("✳ <name>", the task); inside
     tmux those only set the pane's title and never reach iTerm or Terminal. What reaches them

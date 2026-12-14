@@ -1,6 +1,5 @@
 // Headless check: a prompt in his way announces itself (promptannounce.js; Casey, Dec 6, 10:32 AM:
-// [the owner's words, omitted]
-// ). The real app.js against the mock bridge in
+// The real app.js against the mock bridge in
 // delivery mode, the session's terminal faked (a choice prompt on /screen, answers taken):
 //  1. the 10:30 AM replay: he speaks to the session he is in while its terminal shows a menu; his
 //     message is held (code menu): logged send-held-by-prompt, the needs knock once (the send's own

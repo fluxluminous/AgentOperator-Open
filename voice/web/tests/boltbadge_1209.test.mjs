@@ -1,5 +1,4 @@
 // The bolt's badge, the same number in every state (Casey, Dec 9, 2026, about 8:10 PM). His question:
-// [the owner's words, omitted]
 // His ruling: "Now it
 // should always show the number of open loops."
 // The phone's log that evening (client.log, rapid-count): 7:48:08 PM off, 29 (8 needs and 21 open
@@ -32,8 +31,8 @@ const ITEMS = [
   loop("DeskBot", "biz", "L-59"), loop("DeskBot", "biz", "L-60"),
   loop("housekit", "home", "L-1", { ctx_held: true }), // a context he is not in: off the number since Dec 10
 ];
-// Dec 10, 2026 (Casey, about 12:30 PM: [the owner's words, omitted]
-// ): a loop held for where he is (ctx_held) is off the number, as it is off the
+// Dec 10, 2026 (Casey, about 12:30 PM)
+// a loop held for where he is (ctx_held) is off the number, as it is off the
 // round. From Dec 9, 8:10 PM to Dec 10 it was counted (each number below was one higher).
 
 /** A feed whose round and live view the test switches, as the bolt's press and the agents do. */

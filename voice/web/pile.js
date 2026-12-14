@@ -1,9 +1,6 @@
 // pile.js: the catch-up summary bubble of a pile of unseen replies (the owner, 2026-12-05). Pure
 // helpers (tests/pile.test.mjs); pileview.js puts them on the page.
 //
-// His words: [the owner's words, omitted]
-// The bubble: [the owner's words, omitted]
-//
 // Spoken on arrival with no lead-in ("It can just share
 // the digest"), only for a real pile ("if it's a single answer or maybe two short answers, then a
 // digest is probably not needed").
@@ -65,8 +62,8 @@ export function matchBubbles(bubbles = [], turns = []) {
 }
 
 
-// THE BUBBLE'S TEXT IS WHAT IS SAID (the summary overhaul, the owner, Dec 6, 2026, about 6:25 PM: [the owner's words, omitted]
-// ). Three forms, chosen by the bridge's pile alone, never a
+// THE BUBBLE'S TEXT IS WHAT IS SAID (the summary overhaul, the owner, Dec 6, 2026, about 6:25 PM)
+// Three forms, chosen by the bridge's pile alone, never a
 // wait: the ready summary; while a newer summary is made, the older summary (pile.prior) with one
 // headline per newer reply; else one headline per reply. Whatever asks him something comes last.
 /** The whole bubble at most about this many words (about 20 s spoken; design part 3). */
@@ -74,8 +71,8 @@ export const TOTAL_WORDS = 65;
 /** At most this many open questions are said, the most recent last. */
 export const SPOKEN_QUESTIONS = 2;
 
-// A PILE CONDENSES OR IT IS NOT A PILE (the owner, Dec 6, 6:17 PM, FitBot: [the owner's words, omitted]
-// ). The bridge's rules
+// A PILE CONDENSES OR IT IS NOT A PILE (the owner, Dec 6, 6:17 PM, FitBot)
+// The bridge's rules
 // (pilesum.py), the same here for replies the bridge's list does not have yet:
 /** A headline is a stand-in until the summary comes: at most about this many words. */
 export const HEADLINE_WORDS = 8;
@@ -169,8 +166,8 @@ export function keepShown(prev, next, { matched = 0, mineAfter = false } = {}) {
 /** The replies a pile covers, as one key ("" for none). */
 export const turnsKey = (pile) => (pile?.turns || []).map((t) => String(t.turn_id)).join("\x1f");
 
-// THE ARRIVAL'S PLAN OWNS THE BUBBLE (Dec 7, 8:55 PM, OPERATOR: [the owner's words, omitted]
-// ). The arrival planned a bubble of the one reply left after the replies
+// THE ARRIVAL'S PLAN OWNS THE BUBBLE (Dec 7, 8:55 PM, OPERATOR)
+// The arrival planned a bubble of the one reply left after the replies
 // settled at earlier stops; 0.1 s later the bridge's answer (its pile of six replies since his last
 // message, five of them settled here) replaced that bubble while its line was being said and folded
 // all six, so the line had no text and the screen showed only the "[fleet]" lines between them.

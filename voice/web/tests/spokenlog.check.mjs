@@ -1,5 +1,5 @@
 // Headless check: the spoken log in the real app (spokenlog.js; Casey, Dec 10 about 12:30 PM:
-// [the owner's words, omitted]). The real
+// The real
 // app.js, mock bridge, phone 390 px; the mock keeps the records on the page (window.__spoken).
 //  1. the quick acknowledgement and a reply: queued with the words and the path, started, finished;
 //  2. a line of the app's own (system voice): the same, kind system;

@@ -2,7 +2,6 @@
 
 Casey, 7:55 PM, with a screenshot of a list item read by the app at a stop headed by a helper
 session with no history: "Also, [an agent] is still showing canned messages. What is going on?" A few
-minutes later: [the owner's words, omitted]
 
 The bridge's half: a round stop carries the agent's list items (ids, short titles, kinds) to the
 prepare message; the opening belongs to the session that wrote it (re-keyed from a helper session the

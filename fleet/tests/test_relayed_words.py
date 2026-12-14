@@ -1,6 +1,6 @@
 """Relayed approval for scheduling, words sent mid-turn, talk length and the one-week weekly
-review move (Dec 8, 2026). The owner approved a day's agenda once, to one agent ([the owner's words, omitted]
-), covering talks in several agents' sessions; and words he sent while an agent was
+review move (Dec 8, 2026). The owner approved a day's agenda once, to one agent
+covering talks in several agents' sessions; and words he sent while an agent was
 working were refused although the voice app recorded sending them. Every clock is pinned
 (Tuesday, Dec 8, 2026, 4:00 PM local); transcripts and the voice app's record are fakes in a
 temp dir; nothing reaches a session, a phone, the network or another Mac."""

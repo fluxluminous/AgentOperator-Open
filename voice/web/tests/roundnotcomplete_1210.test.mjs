@@ -1,7 +1,4 @@
 // A send mid-round never plays a round sound (Dec 10, 2026).
-// Casey, about 12:15 PM: [the owner's words, omitted]
-//
-// 
 // The log (voice/bridge/logs/client.log, his iPhone): 12:13:37.573 rapid-sent at DemoBot (5cf21aea),
 // 12:13:37.587 rapid-complete and round-complete-sound h. The round's queue was empty (nothing ready),
 // nobody preparing (live-rounds.jsonl: every agent "nothing" since 12:13:17), but the bolt still

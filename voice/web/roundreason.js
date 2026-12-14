@@ -1,7 +1,5 @@
 // roundreason.js: the Lightning round never brings him to an agent for a reply that will not play
-// (the owner, Dec 6, 2026, 6:04 PM: [the owner's words, omitted]
-//
-// ).
+// (the owner, Dec 6, 2026, 6:04 PM)
 //
 // The audit (.agent/handoff/summary-overhaul-design-2026-12-06.md, groups G1 and G2): the round
 // chose as its reason a reply that a guard then refused at play time. A3 and A19 (OperatorLab): an
@@ -54,7 +52,6 @@ export function verdictBeforeSend(c = {}, cut = 0) {
 export function stopPresents(c = {}, replies = [], { mark = null, spoken = () => false, cut = 0, forwardExempt = () => false } = {}) {
   // A verdict is about the reply its turn ended with; when that turn ended before his latest message he
   // has written since: no stop (Dec 10, 2026, 12:17 PM, a verdict of 12:03 PM after his 12:13 and
-  // 12:15 PM messages: [the owner's words, omitted]).
   if (c?.kind === "verdict" && verdictBeforeSend(c, cut)) return { ok: false, why: "before-send", refused: { "before-send": 1 }, playable: [] };
   if (!REPLY_KINDS.has(c?.kind)) return { ok: true, why: "own-words", refused: {}, playable: [] };
   const refused = {};

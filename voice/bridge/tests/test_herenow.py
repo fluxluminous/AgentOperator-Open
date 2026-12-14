@@ -2,7 +2,6 @@
 places and the device he used last; the loop feed's and the list round's ctx_held marks; the
 setting contextFilter; the iPhone's watch report; the refresh request's contexts.
 
-Casey, Dec 8, about 12:10 AM, of the plan [the owner's words, omitted]: [the owner's words, omitted]
 """
 import json
 import logging
@@ -303,8 +302,6 @@ def test_list_round_loops_marked_not_removed(tmp_path):
 
 # ---------------------------------------------------------------- a place's own contexts (his word)
 # Casey, Dec 8, about 2:15 AM, asked whether an agent saving a place should also ask what he can do
-# there: [the owner's words, omitted]
-# 
 
 @pytest.mark.parametrize("places,here,want", [
     # his own contexts win over the name table

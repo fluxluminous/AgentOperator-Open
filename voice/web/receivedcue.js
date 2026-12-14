@@ -1,7 +1,6 @@
 // "Received." for a quiet send ("Quietly / Silently <agent>, ..."; V-021), said the moment the
 // bridge has his words, never after the reply that is speaking.
 //
-// The owner, 2026-12-09 (about 12:30 PM, by voice): [the owner's words, omitted]
 // and a moment later: "It should
 // delay you from speaking a little bit." So the cue comes first and the agent's speech waits for
 // it: a reply not started yet starts just after it; a reply already speaking pauses for it (the

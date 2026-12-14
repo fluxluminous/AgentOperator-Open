@@ -1,6 +1,5 @@
 // forwardgate.js: within a session, playback that starts on its own only ever moves forward in time
-// (the owner, Dec 6, about 2:55 PM: [the owner's words, omitted]
-// ).
+// (the owner, Dec 6, about 2:55 PM)
 //
 // The third "jumps back" of the day, and the general rule that closes the class: once a reply of a
 // session has been spoken here (fully or partly), nothing older than it starts by itself, whatever

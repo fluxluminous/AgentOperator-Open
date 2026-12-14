@@ -1,8 +1,8 @@
 """Only his answer closes an ask (asks.answers_ask, Dec 10, 2026).
 
 At 2:45 PM the ledger closed The Surveyor's open ask A-387 ("should the older one still play?")
-with his next message in that session, [the owner's words, omitted]
-, a question back about something else, and then refused the agent's repeat as "already
+with his next message in that session,
+a question back about something else, and then refused the agent's repeat as "already
 answered". The rule now is the loops' rule of the same day (loopfeed.holds_as_answer): words, not a
 question back or a request for context, and plausibly about the ask. Neutral names only."""
 import datetime as dt

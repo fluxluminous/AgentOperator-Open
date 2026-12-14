@@ -1,6 +1,5 @@
 // Headless check: a reply that is playing, or was played to its end, never starts again by itself
-// (Casey, Dec 6, about 11:40 AM: [the owner's words, omitted]
-// ).
+// (Casey, Dec 6, about 11:40 AM)
 // Today's 11:22 AM sequence (OperatorLab 5f690d79, turn e9a00e34744f) replayed on the real app.js
 // against the mock bridge:
 //   he sends a message (owed: answer-expected); its headline streams as sentences 0 to 2 and plays;

@@ -50,7 +50,7 @@
     const s1 = fv.state.sessions.filter((s) => s.attachable !== false)[0];
     if (fv.state.activeId !== s1.session_id) await fv.selectSession(s1.session_id);
 
-    // 1. His scan in the lab: suggestions and a [the owner's words, omitted] on the row; nothing connected.
+    // 1. His scan in the lab: suggestions and a on the row; nothing connected.
     const sc = await LAB.run({ op: "scan", args: { seconds: 1.5 }, agent: "the owner", source: "owner" });
     check(sc.ok && (sc.data.devices || []).some((d) => d.name === "PTT-M1A2B"), "lab scan finds PTT-M1A2B");
     const sug = await until(async () => { const s = await B.status(); return s.suggested.some((x) => x.id === PRYME) ? s : null; }, 4000);

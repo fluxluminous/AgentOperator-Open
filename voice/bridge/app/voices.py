@@ -14,7 +14,7 @@ from pathlib import Path
 
 DEFAULT_VOICE = "af_heart"
 DEFAULT_SPEED = 1.0
-# The saved speed a reply is heard at (the owner, 2026-11-12: [the owner's words, omitted]). Kokoro synthesizes at
+# The saved speed a reply is heard at (the owner, 2026-11-12). Kokoro synthesizes at
 # most SYNTH_MAX (it blurs words above about 1.25); the clients play the clip faster on top,
 # pitch kept: the page makes 4x at 1.25 and plays it at 3.2, the phone's AVAudioPlayer
 # speakers at 2 and 2 (voice/web/voicespeed.js, NativeSpeakerPure.speedSplit).

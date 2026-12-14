@@ -1,9 +1,5 @@
-"""Where each Mac is (the owner, Dec 10, 2026, about 12:15 PM, by voice): [the owner's words, omitted]
+"""
 
-
-
-
-His ruling the same day, about 1:35 PM: [the owner's words, omitted]
 So no Mac is
 tied to a place anywhere (no list, no default, no migration that writes one), and no place name means
 anything here: a place is only ever one of his saved places (places.py), and where a network is comes
@@ -250,7 +246,7 @@ class MacPlaces:
         b = d.get("bound")
         self.bound = {str(k): dict(v) for k, v in (b if isinstance(b, dict) else {}).items()
                       if isinstance(v, dict) and v.get("place")}
-        # The owner, Dec 10: [the owner's words, omitted]. The first build (6621af6d)
+        # The first build (6621af6d)
         # wrote a fixed list and bindings made from it; both are dropped here, once, and logged.
         pegs = [k for k, v in self.bound.items() if str(v.get("by") or "").startswith("fixed:")]
         for k in pegs:

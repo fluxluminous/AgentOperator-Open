@@ -1,6 +1,5 @@
 """Every agent's expected name (fleet/agentnames.py), kept on its registry entry by the revive
-pass (fleet.py _agent_titles) and used by account reconnect. Casey, Dec 9, 2026, 3:16 AM: [the owner's words, omitted]
-
+pass (fleet.py _agent_titles) and used by account reconnect.
 The cases are goldmac's sessions as they were at 3:40 AM that night."""
 import json
 import sys

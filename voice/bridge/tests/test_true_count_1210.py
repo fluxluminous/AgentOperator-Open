@@ -1,10 +1,6 @@
 """The number is true and the round is never stuck, bridge side (Dec 10, 2026; app/liveround.py).
 
 Casey, about 12:20 PM, the bolt at 3, all three loops of The Surveyor, which had said nothing because
-it was busy: [the owner's words, omitted]
-About 12:30 PM: [the owner's words, omitted]
-
-.
 
 - round_ready(nothing) is refused (409, code unsettled) while a loop the round named for that agent still
   counts by its own file (the fleet's "still"), unless its Context does not fit where he is now.

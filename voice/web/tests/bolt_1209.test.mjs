@@ -1,6 +1,5 @@
-// The bolt's press after 10 s (Casey, Dec 9, 2026, about 1:20 PM: [the owner's words, omitted]
-//
-// ). The rule: a press more than 10 s after the round
+// The bolt's press after 10 s (Casey, Dec 9, 2026, about 1:20 PM)
+// The rule: a press more than 10 s after the round
 // last changed mode by his own press (turned on, or stepped to the group) turns it off; within those
 // 10 s it steps on as before (off, everyone, the group, off). The 11 s cases fail on the code before
 // (boltTap took no time and stepped to the group at any time).

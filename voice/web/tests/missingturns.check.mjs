@@ -1,5 +1,4 @@
 // Headless check: no turn goes missing, and nothing old comes back as new (missing-turns-2026-11-11.md).
-// 2026-11-11, Casey: [the owner's words, omitted]
 // The reply was there, 18 minutes up: a reload had
 // found that message still in the outbox (its delete never landed while the page was hidden
 // behind the lock screen), drawn it again as his newest bubble and "sent" it again.

@@ -177,8 +177,6 @@ async function atest(name, fn) {
     api.sttText = keep;
   });
 
-  // Casey, 2026-12-05: [the owner's words, omitted]
-  // 
   await atest("a fresh install starts on the phone's Parakeet and downloads it; a device that ran before keeps the Mac", async () => {
     const { _setFresh, sttMode } = await import("../phonestt.js");
     const prepares = [];

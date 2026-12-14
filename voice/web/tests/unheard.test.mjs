@@ -63,7 +63,6 @@ assert.equal(d.tick([20], 9500, true), 20);
   assert.deepEqual(ids(leaveCutForNewer([R1, R2], cut("r1", "r2"))), ["r2"], "two cut: the newer one resumes");
   assert.deepEqual(leaveCutForNewer(null).items, []);
 }
-// Casey, Dec 5, 10:45 PM: [the owner's words, omitted]
 // A cut reply he comes back to plays from its first sentence, never from where it was cut.
 {
   const cutRest = [, "It has three steps in it.", "The last step is the deploy."]; // set aside from sentence 1

@@ -1,8 +1,7 @@
 """The state record of a feedback note (Dec 12, 2026; step 1 of
 .agent/handoff/feedback-in-every-app-design-2026-12-12.md).
 
-the owner, Dec 12: he wants apps built so [the owner's words, omitted]
-
+the owner, Dec 12: he wants apps built so
 His yes to the design: "That sounds perfect." (the state record is the main
 evidence; the automatic screenshot, step 2, the backup).
 

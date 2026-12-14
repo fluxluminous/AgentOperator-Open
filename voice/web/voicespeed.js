@@ -1,5 +1,4 @@
-// A reply's speed, pure (tests/voicespeed.test.mjs). The owner, 2026-11-12: [the owner's words, omitted]
-// 
+// A reply's speed, pure (tests/voicespeed.test.mjs).
 //
 // The saved speed (per session, the defaults) is what he hears: 0.5x to 4x. It is reached in
 // two parts:

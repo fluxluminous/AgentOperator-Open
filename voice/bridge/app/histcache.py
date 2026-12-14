@@ -1,7 +1,5 @@
 """History of a session on another Mac, kept here so a switch reads only what is new.
 
-The owner, 2026-11-19: [the owner's words, omitted]
-
 Before this, every switch to a session on another Mac read the last 3 MB of its transcript over
 ssh (TIDEOS: 2 MB, 11 to 14 s from bluemac) and parsed it again.
 

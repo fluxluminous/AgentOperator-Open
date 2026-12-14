@@ -1,7 +1,4 @@
-"""A seamless move (Casey, 2026-12-06, after 2DBot moved to bluemac): [the owner's words, omitted]
-
-
-
+"""
 
 The move end to end with the other Mac faked (FakeOps): the folder trust question on the new Mac
 becomes a start_wait mark (the phone's prompt card) and the move waits for his press, with no

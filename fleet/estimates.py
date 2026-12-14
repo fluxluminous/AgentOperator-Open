@@ -1,11 +1,6 @@
 """estimates: every time estimate an agent gives, caught in code, followed to its real finish, and
 kept as a record of estimated against actual time (Dec 10, 2026).
 
-The owner, 2026-12-10 about 2:20 PM: [the owner's words, omitted]
-Then: [the owner's words, omitted]
-
-
-
 
 So agents are trusted to remember nothing. Plain code only (patterns and parsing, never a model):
 

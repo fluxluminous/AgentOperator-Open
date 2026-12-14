@@ -1,5 +1,4 @@
 // Headless check: the answer to his own message is owed to his ears (Casey, Dec 6, about 3:10 AM:
-// [the owner's words, omitted]).
 // The 3:02 AM case from his phone's client.log, replayed on the real app.js against the mock bridge:
 //   he sends OperatorLab (A) a message; its headline plays; the Lightning round moves him to another
 //   agent (B) while A works; A's answer arrives there; a newer self-started turn of A (a task
@@ -174,7 +173,7 @@ check("5: a longer one is an answer: spoken", await waitFor(`fetch("/mock/tts-lo
 check("5: logged ack-overridden", (await logs("ack-overridden")).some((e) => e.turn === t5b && e.words > 12), JSON.stringify(await logs("ack-overridden")));
 check("5: heard, it closes", await waitFor(`(window.__clogData || []).some((e) => e.ev === "answer-closed" && e.turn === ${JSON.stringify(t5b)} && e.how === "heard")`, 10000), JSON.stringify(await logs("answer-closed")));
 
-// 6. Casey, Dec 6, 10:45 PM: [the owner's words, omitted]
+// 6.
 // His log 10:15 to 10:33 PM: 9 stops came for an [ack] answer (15 to 50
 // words) that arrived after the round had moved him on. Away, an acknowledgement answering his send
 // is never owed and never a stop; an unmarked one that only confirms is a guess (ack-guessed); a

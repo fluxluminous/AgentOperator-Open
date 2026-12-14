@@ -1,5 +1,5 @@
-// Headless check: "Getting audio" never sticks (2026-11-12, Casey: [the owner's words, omitted]
-// ; the
+// Headless check: "Getting audio" never sticks (2026-11-12, Casey)
+// the
 // Mac was overloaded and each clip took 7 to 60 s). The mock bridge holds /api/tts:
 //   1. 10 s for every clip (a slow Mac): every sentence is still spoken, in order.
 //   2. forever for one sentence: it is given up at the budget, stays unheard (its reply keeps the

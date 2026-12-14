@@ -22,8 +22,8 @@
 
 export const RETRY_MS = [1000, 2000, 4000, 8000, 15000];
 export const POLL_MS = 1000;
-// EVERY ATTEMPT HAS ITS OWN END (Dec 10, 2026; the owner: [the owner's words, omitted]
-// ): a post the bridge never answers (a dead socket, the Mac
+// EVERY ATTEMPT HAS ITS OWN END (Dec 10, 2026; the owner)
+// a post the bridge never answers (a dead socket, the Mac
 // gone from the network) gives up after SEND_TIMEOUT_MS, so the next attempt goes on a fresh
 // connection instead of one request holding the message (before: 20 s, and no end at all where the
 // WebView lacks AbortSignal.timeout). A message with attachments may wait on a copy to another Mac

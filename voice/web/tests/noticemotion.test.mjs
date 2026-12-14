@@ -1,6 +1,6 @@
 // noticemotion.test.mjs: the notices at the top, fresh on top for 20 s, then their priority place
-// (Casey, Dec 6, 3:05 PM: [the owner's words, omitted]
-// ), and the
+// (Casey, Dec 6, 3:05 PM)
+// and the
 // tap guard while they move.
 //   node web/tests/noticemotion.test.mjs
 import { test } from "node:test";

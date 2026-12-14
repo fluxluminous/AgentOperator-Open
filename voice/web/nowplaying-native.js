@@ -1,7 +1,5 @@
 // nowplaying-native.js: the shell's system media controls for agent speech (2026-11-11,
-// NowPlaying.swift). The owner: [the owner's words, omitted]
-//
-// 
+// NowPlaying.swift).
 //
 // The page tells the shell what its reply is doing (playing, paused, none) and the agent's
 // name; the shell shows that on the lock screen and in Control Center (never the words) and
@@ -55,8 +53,8 @@ export function navResumeHeld({ by, act, recording }) {
   return by === "nav" && act === "resume" && Boolean(recording);
 }
 
-/** A nav resume starts the interrupted sentence again (the owner, 2026-12-01: [the owner's words, omitted]
- ): each queue item is one sentence, so the paused
+/** A nav resume starts the interrupted sentence again (the owner, 2026-12-01)
+ * each queue item is one sentence, so the paused
  * clip goes back to its start. Every other resume goes on from the spot. */
 export function navRewinds({ by, act }) {
   return by === "nav" && act === "resume";

@@ -158,7 +158,7 @@ async def main():
         await asyncio.sleep(1)
         if await c.ev("!!__fv.state.dict"): await c.ev("__fv.state.dict && (__fv.state.dict.finishing='x', null); true")
 
-        # 7) opener: [the owner's words, omitted] becomes a conversation, nothing sent
+        # becomes a conversation, nothing sent
         await c.call("Page.reload"); await asyncio.sleep(3)
         for _ in range(40):
             if await c.ev("!!(window.__fv && __fv.cues)"): break

@@ -81,8 +81,7 @@ await test("app.js: every mute goes through one path that closes the mic, and li
     assert.match(line, /^(?:\/\/|trace\.action\("mic-press"|listRoundPress\(\);)/, `only harmless lines before the muted refusal: ${line}`);
 });
 
-// Mute keeps the reply's place (Casey, 2026-11-19: [the owner's words, omitted]
-// ).
+// Mute keeps the reply's place (Casey, 2026-11-19)
 await test("at mute: an agent's reply or a replay is held where it is; anything else stops", () => {
   assert.equal(muteAction({ turn_id: "T", index: 2, sid: "S" }), "hold");
   assert.equal(muteAction({ replay: true, turn_id: null }), "hold");

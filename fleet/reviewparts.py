@@ -1,11 +1,7 @@
 """reviewparts: parts of the weekly review that other agents run (Dec 8, 2026). Pure: no I/O, no
 clock (every function takes the time it needs); fleet.py keeps the store, the asks and the messages.
 
-Why (the owner, Dec 8, about 1 PM, by voice, about the Friday check-in): [the owner's words, omitted]
-
 On the proposal that the review becomes a session with parts, any agent may add
-a part, and the review hands him to that agent when its turn comes: [the owner's words, omitted]
-
 
 Nothing here names a particular agent or subject: any agent asks for a part (weekly_review_join),
 which files one ordinary quick ask through the ask ledger, so it reaches him like any other quick

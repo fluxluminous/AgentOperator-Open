@@ -1,9 +1,4 @@
 // Lightning round on or off has its own sound: a bolt or thunder, never the bell (Dec 10).
-// Casey, Dec 10, 2026, about 1:00 PM: [the owner's words, omitted]
-//
-//
-//
-// 
 //   node --test web/tests/roundtogglesounds_1210.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";

@@ -4,8 +4,6 @@
 // sent them (the words after a picture go on below it). The caption is shown under the
 // picture, a tap opens the viewer, a file that is not an image is a chip that opens it. The
 // caption is spoken, a path never. Phone (393x852). Mock mode, muted.
-// Casey (2026-12-07): [the owner's words, omitted]
-// 
 //   node web/tests/sentfiles.check.mjs   (SHOT_DIR=/dir saves sentfiles-phone.png)
 import { spawn } from "node:child_process";
 import { freePort, startMock, launchChrome } from "./harness.mjs";

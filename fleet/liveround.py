@@ -1,16 +1,12 @@
 """Live Lightning round (L-240, 2026-12-09): the agents prepare their own openings, the fleet MCP side.
 
 The owner, Dec 9, 2026, after the canned round (the app read each loop's stored Question: line itself,
-so the agent often did not know what he was answering): [the owner's words, omitted]
-And: [the owner's words, omitted]
-
-
-To [the owner's words, omitted]
-: "Yes, please."
+To
+"Yes, please."
 
 So when he turns Lightning round on, the voice bridge (voice/bridge/app/liveround.py) asks every
 agent with loops the round would offer, and every agent that owns items of his lists (OKRbot's
-to-dos, any agent's Kind: to-do loop, any list kind an extension adds), all at once, to prepare. The owner, Dec 9, 7:55 PM, of the round reading those list items itself: [the owner's words, omitted]
+to-dos, any agent's Kind: to-do loop, any list kind an extension adds), all at once, to prepare.
 So: `fleet.py round-prepare` sends
 each one PREPARE (below) through the same path the round's refresh used (fleet.py _loops_tell: the
 agent's inbox plus the safe automatic wake). The agent rechecks its loops, closes what is settled,
@@ -38,7 +34,6 @@ MAX_LOOPS_LISTED = 12
 MAX_TITLE = 90
 # A runaway guard only (the voice bridge's livehandoff.py MAX_OPENING): longer is refused, never cut.
 # Until Dec 10, 2026 the opening was cut to 320 characters with "..." (long openings lost their ends;
-# The owner, 11:08 AM: [the owner's words, omitted]).
 MAX_OPENING = 20000
 
 PREPARE = (
@@ -62,11 +57,7 @@ PREPARE = (
     "or round_ready(nothing=true) once none of your loops still counts; he gets it on a later pass."
 )
 # "Nothing" must be honest (the owner, Dec 10, 2026, about 12:20 PM, the bolt said 3, all three loops of
-# The Surveyor, which had answered nothing=true because it was busy: [the owner's words, omitted]
-#
-# At 12:30 PM: [the owner's words, omitted]
-# and, to "an agent cannot hold a loop on him and also say nothing": [the owner's words, omitted]
-# ). Every loop named counts on his number until its agent settles it; round_ready(nothing)
+# Every loop named counts on his number until its agent settles it; round_ready(nothing)
 # is refused (code unsettled) while one still counts, naming the loops left and the ways to settle them.
 COUNTS = (" Every loop named here counts on his Lightning round number, and he can be brought to you for "
           "it, until you settle it.")
@@ -88,8 +79,8 @@ REFUSED = (
     "later, use that time); give it Status: someday only if he said so; or fix its Waits on. Then call "
     "round_ready(nothing=true) again."
 )
-# Dec 9, 2026, 9:05 PM (the owner, in a round that had run dry with nine loops open on four agents: [the owner's words, omitted]
-# ): until then the last
+# Dec 9, 2026, 9:05 PM (the owner, in a round that had run dry with nine loops open on four agents)
+# until then the last
 # sentence said "you may call round_ready again", and no agent did, so after one pass nobody was
 # ready. His answer's app note (web liveround.js NEXT_ASK) asks for the next opening too.
 
@@ -233,10 +224,8 @@ def asks_text(asks: list) -> str:
     return "; ".join(parts)
 
 
-# Where he is now (the owner, Dec 10, 2026, about 10:35 AM, by voice in a Lightning round: [the owner's words, omitted]
-#
-#
-# ). The voice bridge words it (voice/bridge/app/herenow.py
+# Where he is now (the owner, Dec 10, 2026, about 10:35 AM, by voice in a Lightning round)
+# The voice bridge words it (voice/bridge/app/herenow.py
 # where: a coarse label, driving, at the shop, at home, at a saved place, out or unknown, and what he
 # can and cannot do there; never a place name or coordinate) and sends it with each target as "where":
 # {place, line}. Without it (an older bridge) the message is as before. FIT goes into step 2 unless the
@@ -359,7 +348,7 @@ def register(mcp, http, caller: Callable[[str], dict], user: Callable[[], str] =
         """Lightning round: give the opening you were asked to prepare (a fleet message starting
         "[lightning round: prepare]"). opening: one or two short spoken sentences in your own words,
         with no introduction and without your name (the app says your name first; the owner, Dec 10, 2026:
-        [the owner's words, omitted]), that he can answer cold, exactly as he should hear
+        that he can answer cold, exactly as he should hear
         it: the app speaks it in your voice and shows it in your chat when the round reaches you, whole
         (a draft you propose may follow in a ```copy block; nothing is cut).
         loop: the id of the loop (L-3), ask or hard block (A-12) or list item it is about.

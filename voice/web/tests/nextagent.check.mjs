@@ -1,6 +1,6 @@
 // Headless check: Lightning round's next-agent button shows whenever the round is on, and its press
-// goes where the bolt's number points (Casey, Dec 6, 2026, 6:25 PM: [the owner's words, omitted]
-// ). His log: the bolt said 15 (agents
+// goes where the bolt's number points (Casey, Dec 6, 2026, 6:25 PM)
+// His log: the bolt said 15 (agents
 // with open loops on him), the round's queue held 0 (every loop held back by the flood guard, its
 // batch done), so the button hid (tpFacts agentWaiting: on && queue.length) and his presses got
 // "nobody waiting". The real app.js against the mock bridge:

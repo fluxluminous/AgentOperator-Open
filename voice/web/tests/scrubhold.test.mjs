@@ -1,6 +1,4 @@
-// scrubhold.js: the sentence scrub as hold, buzz, slide (Casey, 2026-12-10 about 3:40 PM: [the owner's words, omitted]
-//
-// ).
+// scrubhold.js: the sentence scrub as hold, buzz, slide (Casey, 2026-12-10 about 3:40 PM)
 //   node web/tests/scrubhold.test.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -277,7 +275,6 @@ test("playback moved on during the hold: the scrub counts from the sentence play
 
 test("scrubHaptic strong (default): a HEAVY tap per sentence, a double HEAVY at a bubble edge, the ERROR pattern at the arm", () => {
   // Casey, after trying it: "it should vibrate once each time it jumps forward or back", then
-  // [the owner's words, omitted]
   const calls = [];
   const later = [];
   const H = {
@@ -340,9 +337,7 @@ test("a haptic that throws never breaks the gesture", () => {
   assert.equal(h.gesture.steps, 1);
 });
 
-// The hold as a setting (Casey, 2026-12-10 about 4:00 PM: [the owner's words, omitted]
-//
-// ).
+// The hold as a setting (Casey, 2026-12-10 about 4:00 PM)
 test("clampHoldMs: 0 to 600 in steps of 50; junk is the default", () => {
   assert.equal(clampHoldMs(0), 0);
   assert.equal(clampHoldMs(600), 600);

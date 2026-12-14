@@ -77,7 +77,7 @@ const FRAME_MS = 32; // Silero v5: 512 samples at 16 kHz
  * transcriber then wrote "operator" or "he operator" (2026-11-09). vad-web keeps this as a
  * ring buffer of recent frames (preSpeechPadMs); the web mic and the native mic feed the
  * same detector (native: processFrame in _enqueue), so one setting covers both.
- * 800 ms since 2026-11-10: with 450 ms, [the owner's words, omitted] (phone on the table,
+ * 800 ms since 2026-11-10: with 450 ms, (phone on the table,
  * speaker route) began inside "tell" (the stored clip opens at full speech level; with silence
  * prepended the transcriber hears "L fitbot"): a soft first word never reaches the 0.6
  * threshold, so the pad has to reach back past it. */

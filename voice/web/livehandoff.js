@@ -105,7 +105,7 @@ export function shouldResume({ resumable = null, active = null, sid = "", on = t
   if (!on || active || !resumable?.id || !sid) return false;
   // round: Lightning round brought him to this agent (its move or its skip), not his own hand.
   // His answer there is a round answer and he moves on at once; resuming the old handoff held
-  // the round on it (Dec 8, 1:48 PM, OperatorLab: [the owner's words, omitted]).
+  // the round on it (Dec 8, 1:48 PM, OperatorLab).
   if (round) return false;
   return resumable.to?.session_id === sid;
 }

@@ -1,8 +1,6 @@
 """OperatorLab shows as "The Surveyor" (L-212, F-129).
 
-Casey, Dec 9, 2026, about 4:52 AM: [the owner's words, omitted]
-
-and [the owner's words, omitted] then: "The Surveyor".
+and then: "The Surveyor".
 
 The Mac's name map ({"OperatorLab": "The Surveyor"}) puts the expected name on its registry
 entry with title_map; the app shows it at once, the name check renames it in Claude when idle

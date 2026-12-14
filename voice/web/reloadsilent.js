@@ -1,16 +1,15 @@
 // reloadsilent.js: after a reload, a crash relaunch or an update reload, a reply that had already
 // started playing on this device is never spoken again by itself. It stays silent, shown in the chat
 // as usual, and plays only when he presses play on it, from where it stopped.
-// The owner, Dec 10, 2026, asked [the owner's words, omitted]
-// : 9:00 AM "It should
-// not pick up after a crash", about 11:00 AM [the owner's words, omitted]
-// 
+// The owner, Dec 10, 2026, asked
+// 9:00 AM "It should
+// not pick up after a crash", about 11:00 AM
 //
 // What happened (his phone's client.log): Dec 9, 8:56:44 PM, operator d046ac89775f, heard 6 of 9,
 // the "Update now" reload said it again from its first sentence twice over (arrival-plan route
 // reload, then reload-replay "cut"); Dec 10, 7:51:19 AM and 7:54:07 AM, 5125cef1 ext-b0a8fb2771,
 // after two web view relaunches (crash-report-prev), the reload arrival said it again from sentence 0
-// each time (autoplay-start plan-reload). The Dec 6 rule said a cut reply is [the owner's words, omitted]
+// each time (autoplay-start plan-reload). The Dec 6 rule said a cut reply is
 // after a reload; his ruling replaces it.
 //
 // What survives a reload: the page's spoken record (localStorage fleetvoice.spoken: every reply
@@ -29,8 +28,8 @@
 //  - A reply never begun before the load is untouched: unheard replies are still owed once ("From
 //    earlier" stays).
 //  - His own switch to a session after the load (any route but the reload's own restore) hands that
-//    session back to the reopen rule (Dec 5, 10:45 PM: [the owner's words, omitted]
-//    ): a part-heard reply there plays from its first sentence
+//    session back to the reopen rule (Dec 5, 10:45 PM)
+//    a part-heard reply there plays from its first sentence
 //    as before. Only the reload itself is silent.
 //  - His press plays it from the sentence where it stopped, that sentence whole (the per-sentence
 //    resume rule of Dec 10); from the next one when that sentence was heard to its end; from its

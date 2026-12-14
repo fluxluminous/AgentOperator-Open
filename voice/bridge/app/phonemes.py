@@ -1,9 +1,5 @@
 """The Mac's word-to-sound step for the phone: phonemes inside each sentence event.
 
-The owner, 2026-11-18: [the owner's words, omitted]
-
-And: [the owner's words, omitted]
-
 
 So the audio stays on the phone, and only the word-to-sound step moves: every sentence event
 gets "ph", the phonemes misaki makes for it on the Mac (the same code the Mac's voice speaks

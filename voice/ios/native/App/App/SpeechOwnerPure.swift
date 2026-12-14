@@ -1,8 +1,8 @@
 // SpeechOwnerPure.swift: the one speech owner, decision logic only (2026-11-12). Compiled alone
 // by ios/scripts/test-speechowner.sh; SpeechOwner.swift is the live wrapper.
 //
-// The owner, 2026-11-11, four phone reports in one hour: two voices at once (pause [the owner's words, omitted]
-// , the reply after a lock screen talk in two voices, Previous on the lock screen).
+// The owner, 2026-11-11, four phone reports in one hour: two voices at once (pause
+// the reply after a lock screen talk in two voices, Previous on the lock screen).
 // "There should be just structural blocks to ensure that that is never even a possibility."
 //
 // The cause (his client.log): the page, kept awake in the background by the live microphone,

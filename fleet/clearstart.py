@@ -1,9 +1,5 @@
 """clearstart: one start message after every clear our tools make (fleet F-082).
 
-The owner, 2026-12-06, 6:10 PM: [the owner's words, omitted]
-
-
-
 
 How it works (the wiring lives in fleet.py, "clear start"):
 1. Every tool that types /clear first leaves a MARK on the session's own Mac (who asked,
@@ -26,8 +22,6 @@ the start message off (default on); the old handoff kick then runs for every cle
 
 from __future__ import annotations
 
-# The owner, 2026-12-07 (F-085): [the owner's words, omitted]
-#
 # Until then
 # this text ended in "reply [quiet] and stop", and agents answered every case with [quiet] (the
 # rule for fleet turns), so he heard nothing. The announcement is marked for him ([news] or

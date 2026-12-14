@@ -1,6 +1,4 @@
-"""One spoken statement per Lightning round answer (Casey, Dec 12, 2026, about 7:40 PM: [the owner's words, omitted]
-
-).
+"""One spoken statement per Lightning round answer (Casey, Dec 12, 2026, about 7:40 PM)
 
 The real case: DeskBot, 7:14 PM, his "Yes, file it." to the Hugo invoice: one turn wrote the
 headline "Filing the Hugo invoice.", then "Filed and confirmed. Next: the Wade Fern invoice." after the filing, then after

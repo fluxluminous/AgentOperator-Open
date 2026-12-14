@@ -305,7 +305,7 @@ test("a return (end of his hold, Jump) glides even when near; Reduce Motion goes
 });
 
 // WebKit (Safari, the iOS shell) stores scrollTop as an integer and truncates a write: 100.7
-// reads back 100 (measured in WebKit 18.2, 2026-11-17). Casey: [the owner's words, omitted]
+// reads back 100 (measured in WebKit 18.2, 2026-11-17).
 // The follower used to write
 // fractions, read the truncation as a layout shift and correct it, +1 -1 +1 every frame.
 test("WebKit truncates scrollTop: no up-and-down, whole-pixel writes, at rest inside the band", () => {

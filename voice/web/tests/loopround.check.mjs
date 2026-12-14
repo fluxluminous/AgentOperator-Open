@@ -75,7 +75,7 @@ await mockPost("/mock/session", { session_id: B, name: "DeskBot", machine: "redm
 await mockPost("/mock/loops", { on: true, excluded: { "to-do": 32, deferred: 2 }, by_agent: {}, items: [
   { ref: "DeskBot@redmac/L-3", id: "L-3", agent: "DeskBot", machine: "redmac", sid: B, line: LINE, source: "title", sig: "s3", due: "2026-12-07", since: "2026-12-01" },
   { ref: "DeskBot@redmac/L-4", id: "L-4", agent: "DeskBot", machine: "redmac", sid: B, line: LINE2, source: "title", sig: "s4", due: "", since: "2026-11-20" }] });
-// Nothing stored: the default, "all" (Casey, Dec 6, 9:47 AM; [the owner's words, omitted] from 2:08 AM until then).
+// Nothing stored: the default, "all" (Casey, Dec 6, 9:47 AM; from 2:08 AM until then).
 
 await cdp("Page.enable");
 await cdp("Runtime.enable");

@@ -60,10 +60,9 @@ assert.equal(nextAction(f()), null);
 assert.equal(transportView(f({ active: true, hasNext: true })).next.enabled, true);
 assert.equal(transportView(f({ active: true, hasReplies: true })).next.enabled, false);
 assert.equal(transportView(f({ active: true, hasReplies: true })).visible, true);
-// Lightning round (Casey, Dec 5, 11:55 PM: [the owner's words, omitted]
-// ): Next keeps its normal meaning and look always; a separate next-agent button
-// shows while the mode is on, whether or not anyone waits (Dec 6, 6:25 PM: [the owner's words, omitted]
-// ).
+// Lightning round (Casey, Dec 5, 11:55 PM)
+// Next keeps its normal meaning and look always; a separate next-agent button
+// shows while the mode is on, whether or not anyone waits (Dec 6, 6:25 PM)
 assert.equal(nextAction(f({ roundOn: true })), null);
 assert.deepEqual(transportView(f({ hasReplies: true, roundOn: true })).next, { enabled: false, label: "Next message" });
 assert.deepEqual(transportView(f({ hasReplies: true, hasNext: true, roundOn: true })).next, { enabled: true, label: "Next message" });
@@ -72,8 +71,7 @@ assert.deepEqual(transportView(f({ hasReplies: true })).agent, { shown: false, e
 // Round on, nothing to play here, nobody in the queue: the bar and the button still show.
 assert.equal(transportView(f({ roundOn: true })).visible, true);
 assert.deepEqual(transportView(f({ roundOn: true })).agent, { shown: true, enabled: true, vacant: false, label: "Next agent" });
-// Dec 8, 2:40 AM (H-046): [the owner's words, omitted]
-// . Nobody to go to (roundNext false): vacant, its place kept (shown, so nothing
+// Nobody to go to (roundNext false): vacant, its place kept (shown, so nothing
 // beside it moves), not pressable; somebody: as before; the round off: hidden as before.
 assert.deepEqual(transportView(f({ roundOn: true, roundNext: false })).agent, { shown: true, enabled: false, vacant: true, label: "Next agent" });
 assert.deepEqual(transportView(f({ roundOn: true, roundNext: true })).agent, { shown: true, enabled: true, vacant: false, label: "Next agent" });
@@ -93,7 +91,7 @@ assert.equal(v.prev.enabled, false);
 assert.equal(v.next.enabled, false);
 
 // Speeds: the standard steps, plus the stored one when it is between them.
-// Up to 4x (Casey, 2026-11-12: [the owner's words, omitted]).
+// Up to 4x (Casey, 2026-11-12).
 assert.deepEqual(speedOptions(1), [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4]);
 assert.deepEqual(speedOptions(1.1), [0.75, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4]);
 assert.deepEqual(speedOptions(0.5), [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4]);

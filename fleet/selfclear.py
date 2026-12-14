@@ -1,6 +1,5 @@
 """selfclear: a session asks the fleet to clear its own context, with the owner's permission.
 
-Why this exists (2026-11-28, the owner): [the owner's words, omitted]
 He typed /clear by
 hand into each agent's pane; a session cannot type /clear into itself, so the fleet does it.
 
@@ -20,7 +19,7 @@ Flow (fleet.py glue, this file holds the pure decisions):
      the same process does not count; Claude's record then says "shell"), nothing unread in
      its fleet inbox, an empty input box, the handoff still
      PENDING. Then the native /clear is typed into that pane through the one pane typist.
-     Background work is split by bgwork.classify (2026-12-07, the owner: [the owner's words, omitted]
+     Background work is split by bgwork.classify (2026-12-07, the owner)
      to "a clear waits for jobs that will finish, goes ahead past servers, and the
      handoff note lists what is still running"): a server does not hold the clear and is left
      running untouched; a job does, for at most the job wait (bgwork.JOB_WAIT_S, setting
@@ -220,8 +219,6 @@ def idle_final(f: dict) -> bool:
 
 
 # ------------------------------------------------------------ his spoken order (2026-12-08)
-# The owner, Dec 8: [the owner's words, omitted]
-#
 # The fleet grades the quote (fleet.py); this
 # decides only whether his words plainly order a clear, and of whom. Unsure: the card.
 CLEAR_VERBS = {"clear", "clears", "clearing", "reset", "resets", "resetting", "wipe", "wipes",
@@ -343,11 +340,6 @@ def operator_note(name: str, machine: str, reason: str, tokens, rid: str, runnin
 
 
 # ------------------------------------------------------- plain words for the owner (2026-12-09)
-# The owner, Dec 9, about 6:09 AM: [the owner's words, omitted]
-#
-# and about 6:17 AM: [the owner's words, omitted]
-#
-# 
 # So an approved clear that waits says once, in plain words, what it waits for and for how long;
 # the request keeps a "hold" (what it waits for, each ticked off as it ends, since when, gives up
 # when) that the app shows on the agent's row; and every way it ends is told to him once.

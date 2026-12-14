@@ -395,7 +395,7 @@ def test_every_request_expires_by_itself(client):  # noqa: F811
 
 
 def test_an_app_only_request_says_no_dialog_and_older_fleets_mean_one(client):  # noqa: F811
-    """2026-11-30: a self clear card said [the owner's words, omitted] though no dialog was open."""
+    """2026-11-30: a self clear card said though no dialog was open."""
     c, m = client
     reg(c, aid="appr-0101", screen=False)
     reg(c, aid="appr-0102")  # an older fleet sends no "screen": it did open a dialog

@@ -26,8 +26,7 @@ const LIVE_KEY = "fleetvoice.liveMinutes"; // native-engine.js reads it at load 
 
 // endTalk: how a talk started by a physical press (the Action button, the Lock Screen control, a
 // Bluetooth button's "Tap to start, tap to send") ends. "press" (the default since 2026-11-12,
-// The owner: [the owner's words, omitted]
-// ): it stays open and listening until the next press.
+// it stays open and listening until the next press.
 // "pause": it also sends by itself after about 2.5 s of quiet. Sent to the app as endTalk, and
 // as autoSendPress (true for "pause") for a shell that reads only that. Siri and "Start talking"
 // always end by themselves (nothing to press). autoSend (older pages) is kept in step.

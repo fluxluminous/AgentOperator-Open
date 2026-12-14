@@ -1,8 +1,5 @@
 """The errands context, fleet side (L-254, Dec 12, 2026).
 
-Casey, Dec 10: [the owner's words, omitted]
-[the owner's words, omitted]
-[the owner's words, omitted]
 
 - `Context: errands` is a fifth context (also "errand", and the older "errand: <place>"), with an optional
   `- Where:` line, both read and passed through the feed; ask_owner takes context errands.

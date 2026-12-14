@@ -1,16 +1,9 @@
 // agentround.js: a round for one agent (single-agent Lightning round, Dec 6 2026, H-034), pure.
 //
-// The owner, Dec 6 about 11:00 AM: [the owner's words, omitted]
-//
-//
-// . The design he engaged with: the app's queue
+// The design he engaged with: the app's queue
 // plays the asker (reads the agent's prepared questions, its loops' Question: lines, at once, no
 // model call), each answer goes to the agent in the background, and the agent's follow-ups join the
-// queue. His correction: [the owner's words, omitted]
-// 
-// About 11:15 AM, the way in: [the owner's words, omitted]
-//
-//
+// queue.
 // And: a loop whose Kind: is conversation is not asked as a quick question;
 // he takes it now (the round pauses, he talks normally, "next" resumes) or skips it.
 //
@@ -31,12 +24,11 @@ export const OFF = "off";
 export const SECOND_TAP_MS = 2000;
 /** A press on the bolt more than this long after the round last changed mode by his own press
  *  (turned on, or stepped to the group) turns the round off instead of stepping on (the owner, Dec 9,
- *  about 1:20 PM: [the owner's words, omitted]
- ). */
+ *  */
 export const BOLT_OFF_AFTER_MS = 10000;
 /** The pill under the bolt (the count keeps its top right): how many agents the round is for, the
  *  digits, a thin space and a robot emoji: "2 🤖", over 99 "99+ 🤖" (the owner, Dec 9 about 12:50 PM:
- *  [the owner's words, omitted]; from
+ *  from
  *  about 7:10 AM until then "2 agents", and the digit alone before that). The pill is aria-hidden:
  *  the bolt's label keeps the words ("Selected agents: 2.", badgeLabel). */
 export const BOT = "\u{1F916}";
@@ -53,11 +45,8 @@ export const badgeLabel = (name) => `One agent: ${String(name || "").trim() || "
  *  Until he says yes the line alone is said (his words: "speak the loop's own Question line"). */
 export const CONVERSATION_LINE_PROPOSED = "This one needs a conversation.";
 
-/** The bolt tapped. Three states in turn (the owner, Dec 8 about 5:40 PM: [the owner's words, omitted]
-
-
-
- ). on: Lightning round on; selected: the selected agents' round (a round for one agent
+/** The bolt tapped. Three states in turn (the owner, Dec 8 about 5:40 PM)
+ *  on: Lightning round on; selected: the selected agents' round (a round for one agent
  *  is one). Until Dec 8 the second tap had to come within 2 s of the first (H-034), later it turned
  *  the round off. sinceMs: how long since the round last changed mode by his press (Infinity when
  *  not by his press on this page: a reload, another device, an agent). Since Dec 9, about 1:20 PM,

@@ -1,11 +1,8 @@
 """account: move a Mac (or the fleet) to another Claude account and bring every session back
 on Remote Control under its proper name. `fleet.py account status|reconnect|switch|code`.
 
-The owner, Dec 6, 2026: [the owner's words, omitted]
-[the owner's words, omitted]
 "have it be the case that whoever initiates the switch and this skill has another agent
-trigger its own restart and connection to remote control". [the owner's words, omitted]
-
+trigger its own restart and connection to remote control".
 
 The lessons it is built on are in .claude/skills/account-switch/SKILL.md:
 - The sign-in is per Mac: one /login moves every session on that Mac.

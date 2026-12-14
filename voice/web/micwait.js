@@ -1,9 +1,5 @@
 // micwait.js: every mic "connecting" state ends (pure decisions, no DOM). 2026-12-06.
 //
-// The owner, Dec 5 2026, 4:58 PM: [the owner's words, omitted]
-// 
-// Dec 6, 2:20 AM: [the owner's words, omitted]
-// 
 //
 // The diagnosis (mic-connecting-and-old-reply-2026-12-05.md) found states with no exit:
 //  - "Mic paused..." (micHealth "recovering") and "Starting..." (micHealth "starting"): the

@@ -1,5 +1,4 @@
 // devmode.js: Developer mode, the one switch for what is too technical for most people (the owner,
-// 2026-12-08: [the owner's words, omitted]
 // V-150).
 //
 // How to mark a technical item: give its element the attribute data-dev. Nothing else. With

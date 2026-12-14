@@ -47,9 +47,7 @@ test("the night replayed in the live round: no batch holds anyone back; the agen
   assert.deepEqual(q.map((c) => [c.sid, c.loop.live]), [["op", true]]);
 });
 
-// Dec 8, about 9:55 AM, Casey: [the owner's words, omitted]
-//
-// . The operator's own loops are out of the round again, and now out before the batch
+// The operator's own loops are out of the round again, and now out before the batch
 // and every count (loopfeed.js skip, rapidfire.js operatorLoop): the bolt never holds a loop the round
 // will not offer, and a batch is never spent on them (Dec 7, 7:00 and 8:48 PM).
 const skipFeed = async () => {
@@ -73,8 +71,8 @@ test("the operator's own loops: not in the round, the batch or the bolt; the cou
   assert.equal(feed.state.items.filter((x) => x.agent === "operator").length, 9, "still in the feed's items: the open loops list and a round for one agent on the operator keep them");
 });
 
-// Until Dec 9, about 8:10 PM the bolt then read 0 with the round. Casey: [the owner's words, omitted]
-// : both are still open, so it reads 2 (and the round is not caught up).
+// Until Dec 9, about 8:10 PM the bolt then read 0 with the round.
+// both are still open, so it reads 2 (and the round is not caught up).
 test("the night replayed with the rule: once he passed both, the round is empty and the bolt still counts both open loops", async () => {
   const feed = await skipFeed();
   feed.newRound();

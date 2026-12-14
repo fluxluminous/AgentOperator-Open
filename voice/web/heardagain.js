@@ -1,6 +1,6 @@
 // heardagain.js: the app names every path that is about to say a reply sentence he already heard
-// (the owner, Dec 10, 8:32 AM, AntiChat: [the owner's words, omitted]
-// ). Until now a repeat showed in the log only as a second
+// (the owner, Dec 10, 8:32 AM, AntiChat)
+// Until now a repeat showed in the log only as a second
 // speech grant for the turn, with no sentence index and no word on which code path queued it.
 //
 // The rule (pure here; app.js speak() wires it right before a sentence is queued, log
@@ -21,9 +21,8 @@ export function heardBefore({ visit = false, owed = false, started = false } = {
   return null;
 }
 
-// THE CHOKE POINT (Dec 10, 12:37 PM, his feedback: [the owner's words, omitted]
-//
-// ). He heard sentences 0 to 3 from the round, scrubbed forward and
+// THE CHOKE POINT (Dec 10, 12:37 PM, his feedback)
+// He heard sentences 0 to 3 from the round, scrubbed forward and
 // heard 6 to 11 by his own press; when that replay ended the 1 s net (keptToOffer) offered all 12
 // again: 0 to 3 were stopped, 4 (cut by his scrub), 5 (scrubbed past) and 6 to 11 (heard by the
 // replay) went through. Every automatic speak of a reply sentence now passes heardRefusal in
@@ -31,8 +30,7 @@ export function heardBefore({ visit = false, owed = false, started = false } = {
 //  - "visit": heard to its end in this visit (his replays included): refused, always.
 //  - "owed": an owed answer's sentence recorded heard: refused, except on arriving at the session
 //    (reopen: the arrival plan or the round's arrival), where a part-heard reply plays from its first
-//    sentence (Dec 5, 10:45 PM: [the owner's words, omitted]
-//    ).
+//    sentence (Dec 5, 10:45 PM)
 //  - "passed": before the first sentence his own press played of that reply in this visit (a scrub
 //    forward, a tap further on): he chose to pass it, so it is not said by itself in this visit.
 /** Why an automatic speak of this sentence is refused ("visit" | "owed" | "passed"), or null. */

@@ -7,8 +7,8 @@
 # The restart waits until no connected page has had voice activity (talking, sending,
 # a reply playing) for 2 minutes, at most 15 minutes, so a deploy never cuts the owner off.
 # While a Lightning round is on (the bolt, setting rapidFire) the bridge waits instead for the
-# next 3 s gap with nothing spoken, recorded or sent and no turn in flight (the owner, Dec 7: [the owner's words, omitted]
-# ; sessions.py wait_round_gap); the drain line in deploys.log then says "round_gap":true.
+# next 3 s gap with nothing spoken, recorded or sent and no turn in flight (the owner, Dec 7)
+# sessions.py wait_round_gap); the drain line in deploys.log then says "round_gap":true.
 # It never restarts while he is recording or a reply is playing. If the 15 minutes pass
 # without a quiet spell, the deploy is DEFERRED: nothing restarts, deploys.log says so
 # and the script exits 3 (tell the coordinator; run it again later). --at-cap-gap
@@ -161,7 +161,7 @@ else
 fi
 # Stage the page before the drain: the drain tells every page the Mac is updating and holds his
 # sends, so a copy that cannot be made must stop the deploy here, before anything is announced
-# (Dec 6, 11:25 PM: the copy failed after the drain, the phone said [the owner's words, omitted], nothing shipped).
+# (Dec 6, 11:25 PM: the copy failed after the drain, the phone said , nothing shipped).
 echo "== stage the page"
 if ! err=$({ mkdir -p "$RELEASE" && rm -rf "$RELEASE/web.new" "$RELEASE/web.old" && stage_page; } 2>&1); then
   log "FAILED: the page copy failed before the drain; nothing announced, bridge not restarted ($REASON); ${err//$'\n'/ | }"

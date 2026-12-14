@@ -3,8 +3,7 @@
 The voice bridge writes it (voice/bridge/app/spokenlog.py: the pages' records, the bridge's own
 clips, the iPhone shell's speech) in ~/.agentoperator/voice/spoken/YYYY-MM-DD.jsonl on the bridge
 Mac, 15 days kept, local only. fleet.py's own macOS `say` lines (alerts, reminders) are written
-here too (note). The owner, 2026-12-10: [the owner's words, omitted]
-
+here too (note).
 
 `fleet.py spoken [-n 20] [--session X] [--kind K] [--stage S] [--since 10m] [--text T] [--all]
 [--json]` and the fleet tool spoken_log print short readable lines with 12-hour times:

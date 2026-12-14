@@ -1,13 +1,10 @@
 // roundsound.js: the sound that says Lightning round is complete (H-023).
 //
-// The owner, Dec 6, about 2:50 AM: [the owner's words, omitted]
-//
-// 
 //
 // Eight candidates, made in code the same way as the palette's cues (palette.js tone and noise,
 // set to the same ear-weighted loudness, the same peak cap), so he can pick one by ear with the
 // synced setting roundCompleteSound: a to h | off (default off: the owner, Dec 6, about
-// 3:00 AM, [the owner's words, omitted]; he stays on the
+// 3:00 AM, ; he stays on the
 // session and nothing is spoken). Longer than a cue (0.5 to
 // 1.4 s: a small "done" flourish, not a tick), so they live here, not in the palette (whose cues
 // stay under the speech detector's 400 ms). Played through the cue player (cues.js chime), so it
@@ -412,11 +409,6 @@ export function playRoundComplete({ cues, choice, facts = () => ({}), log = () =
 
 // ---------- the round turned on or off (the owner, Dec 10, 2026) ----------
 //
-// About 9:30 AM: [the owner's words, omitted]
-// About 1:00 PM: [the owner's words, omitted]
-//
-//
-// 
 //
 // So the switch has its own sound and its own setting, roundToggleSound: a bolt or a clap of thunder
 // with no bell, chime or note of any kind (h, crack, rumble and a bell ping, stays the round-cleared
@@ -427,9 +419,6 @@ export function playRoundComplete({ cues, choice, facts = () => ({}), log = () =
 // reply), past the wait-sounds switch, silent when talk-back is muted. One sound per event: when
 // the round for one agent ends and turns the mode off, the round-complete sound plays at that
 // moment, so this one does not.
-//
-// At once, every time (the owner, Dec 10, about 4:35 PM): [the owner's words, omitted]
-//
 //
 // Until then it waited for a gap when a reply was playing or he was talking (1.3 to
 // 7.3 s in the client log that day, played only when his next press paused the reply). Now it

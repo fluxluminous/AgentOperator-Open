@@ -115,8 +115,8 @@ export function planFrom(messages, from = 0, offset = 0) {
     sents.forEach((s, idx) => {
       if (k === from && s.end <= offset) return;
       const block = code.find(([a, b]) => s.start >= a && s.start < b);
-      // A copy block's words are read like any sentence (the owner, 2026-12-09: [the owner's words, omitted]
-      // ); its fences are not.
+      // A copy block's words are read like any sentence (the owner, 2026-12-09)
+      // its fences are not.
       if (block?.copy && /^\s*```/.test(s.text)) return;
       if (block && !block.copy) {
         // A code block is said as one marker (at its first sentence read), never read.
@@ -129,7 +129,6 @@ export function planFrom(messages, from = 0, offset = 0) {
       if (/^\d+[.)]$/.test(s.text)) return; // a numbered list's "2." (split off as its own sentence)
       if (s.text.startsWith("|")) {
         // A markdown table is not read: one line says it is there, once per table (the owner,
-        // 2026-12-05: [the owner's words, omitted]).
         let first = idx;
         while (isRow(first - 1)) first--;
         if (saidTable.has(first)) return;
@@ -409,8 +408,8 @@ export function findSpokenText(texts, sentence) {
 }
 
 /** The messages a hold on el's play button plays: el, then every later reply with text, heard or
- * not, in order (the owner, 2026-11-18: [the owner's words, omitted]
- ). It used to take only unplayed ones, so once he
+ * not, in order (the owner, 2026-11-18)
+ * It used to take only unplayed ones, so once he
  * had heard them (the usual case) a hold played just the one reply, the same as a tap. */
 export function runGroup(bubbles, el) {
   const i = bubbles.indexOf(el);

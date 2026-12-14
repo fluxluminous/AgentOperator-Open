@@ -169,8 +169,8 @@ def test_gates_are_marked_for_humans_only():
     assert view("prompt_bash")["cancel"] and view("prompt_trust")["cancel"]
 
 
-# ---- 2026-11-29: side panels, plain words, a card he can understand ([the owner's words, omitted]
-# ). Fixtures shaped on his CoinProjects phone
+# ---- 2026-11-29: side panels, plain words, a card he can understand
+# Fixtures shaped on his CoinProjects phone
 # screenshot and the live 2.1.332 pane with the /diff panel open (prompt_bash_side_panel), plus
 # 2.1.322-shaped dialogs (edit, three options, a wrapped long command, a narrow split).
 def test_side_panel_text_never_leaks_into_the_prompt():
@@ -509,7 +509,7 @@ def test_only_the_exact_sentence_right_above_the_options_is_cut():
 
 # ---- 2026-12-07: Claude Code selection menus on the phone. The account screen Casey met on
 # 1999 Core (Blue Mac) went to "needs you at the Mac" because one option said "login"
-# ([the owner's words, omitted]). Fixtures: the screen as the pane
+# Fixtures: the screen as the pane
 # showed it, in a 72-column pane, and its "Copy this session" confirmation.
 import menuscreens  # noqa: E402
 
@@ -627,13 +627,13 @@ def test_screen_help_comes_only_from_approved_words():
     assert menuscreens.help_for(None, ["Yes"]) is None
 
 
-# Casey approved the words block by block on 2026-12-07 (about 7:05 to 7:20 PM), [the owner's words, omitted] for each,
+# Casey approved the words block by block on 2026-12-07 (about 7:05 to 7:20 PM), for each,
 # with one change (switch_model). The exact text, per screen and per option.
 APPROVED = {
     "account_mismatch": ("This conversation was started under a different Claude account than the one this Mac is "
                          "signed in to now. Pick how to go on.", {
         # 2026-12-09: rewritten from Casey's own description after he pressed Copy by mistake; shortened
-        # 4:50 AM the same night from the coordinator's brief after [the owner's words, omitted] (the
+        # 4:50 AM the same night from the coordinator's brief after (the
         # mark "Usually this one" follows the last line). Pending his yes.
         "Exit Claude Code": "Stops this agent.",
         "Change login": "Signs this Mac in to a different account.",
@@ -680,8 +680,8 @@ def test_each_approved_screen_and_option_has_his_exact_words():
 
 
 def test_the_option_that_is_usually_right_is_marked_once():
-    """Casey, 2026-12-09, after pressing Copy several times on the account menu: [the owner's words, omitted]
-    ."""
+    """
+    """
     usual = lambda name: [o["label"] for o, u in zip(view(name)["options"], view(name)["help"]["usual"]) if u]  # noqa: E731
     assert usual("menu_account")[0].startswith("Continue, and don")
     assert usual("menu_copy_confirm") == ["Go Back"]
@@ -695,8 +695,6 @@ def test_the_option_that_is_usually_right_is_marked_once():
 
 
 def test_changing_the_model_says_only_that_it_uses_more_allowance():
-    # Casey, 2026-12-07: [the owner's words, omitted]
-    # 
     text = menuscreens.help_for("switch_model", [])["text"]
     assert text == "Changing the model uses more of your allowance, because it rereads the conversation."
     assert "slower" not in text
@@ -716,7 +714,7 @@ def test_the_real_screens_carry_their_approved_words():
 
 
 def test_what_a_sign_in_a_secret_or_an_unsure_menu_needs_in_plain_words():
-    # 2026-12-07 these said [the owner's words, omitted]; since 2026-12-09 each is answered from the phone.
+    # 2026-12-07 these said ; since 2026-12-09 each is answered from the phone.
     say = menuscreens.mac_say
     assert say("secret", "Change login") == "This signs in to an account."
     assert say("secret", "Select login method:") == "This signs in to an account."

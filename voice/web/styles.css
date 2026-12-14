@@ -98,16 +98,14 @@ body:not(.dev-mode) [data-dev] { display: none !important; }
    session menu. Off: an outline in the muted grey; on: filled in the warning amber, so it is plain
    at a glance that the app may move him. On with agents waiting: their number in a small dot on
    the bolt's corner (inside the button, so the header does not lose any width). Its top and right
-   edges are the button's own (the owner, Dec 9 about 7:11 AM: [the owner's words, omitted]
-   ; until then
+   edges are the button's own (the owner, Dec 9 about 7:11 AM)
+   until then
    top: 1px; right: 1px, inside the 1px border). Since Dec 12 (H-066) it is at the top left, below. */
 .btn.ghost.rapid-btn { width: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); position: relative; }
 .rapid-count { position: absolute; top: -1px; right: -1px; min-width: 15px; height: 15px; padding: 0 3px; box-sizing: border-box; border-radius: 8px; background: var(--warn); color: #1a1406; font-size: 10px; font-weight: 700; line-height: 15px; text-align: center; pointer-events: none; }
 .rapid-count[hidden] { display: none; }
-/* Two badges (H-066; the owner, Dec 12, 2026, about 9:05 PM: [the owner's words, omitted]
-
-
-   ). The total moved from the top right (Dec 9 to 12) to
+/* Two badges (H-066; the owner, Dec 12, 2026, about 9:05 PM)
+   The total moved from the top right (Dec 9 to 12) to
    the top left; its colours, size and number are unchanged. Both sit in one row along the button's
    top edge: each at its corner while they fit (two digits each), and when wider (99+) the row grows
    evenly past both sides, so they never overlap each other. The agent's badge is the app's own light
@@ -119,12 +117,11 @@ body:not(.dev-mode) [data-dev] { display: none !important; }
 body.roster-open .rapid-count.rapid-agent { display: none; }
 /* The selected agents' round (H-048, Dec 8; one agent only until then, agentround.js, Dec 6): how many
    agents are in, the badge's colours and font, as a pill under the bolt: "2 agents" (the owner, Dec 9
-   about 7:10 AM: [the owner's words, omitted]
-   ). Centred on the button
+   Centred on the button
    and hung below the bolt's tip, inside the header's bottom padding; until Dec 9 the digit alone at
    bottom: 1px; left: 1px, over the bolt's lower tip. Absolute: the button and the header never move.
-   The word became a robot emoji (the owner, Dec 9 about 12:50 PM: [the owner's words, omitted]
-   ): "2 🤖". The emoji is its own span with a
+   The word became a robot emoji (the owner, Dec 9 about 12:50 PM)
+   "2 🤖". The emoji is its own span with a
    line height of 1, so its taller glyph is centred on the digits and never grows the 15px pill. The
    pill is sized to its text: within the 36px button up to two digits, "99+ 🤖" a little wider but
    clear of the neighbours (tests/boltbadges.check.mjs; "2 agents" was about 50px). */
@@ -133,7 +130,7 @@ body.roster-open .rapid-count.rapid-agent { display: none; }
 .rapid-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
 .btn.ghost.rapid-btn[aria-pressed="true"] { color: var(--warn); border-color: #8a6420; background: #3a2f12; }
 .rapid-btn[aria-pressed="true"] svg { fill: currentColor; }
-/* Caught up (H-046; the owner, Dec 8: [the owner's words, omitted]): on, with
+/* Caught up (H-046; the owner, Dec 8): on, with
    nothing left, the bolt keeps its amber and gets a green outline; gone the moment something waits. */
 .btn.ghost.rapid-btn[aria-pressed="true"].caught-up { border-color: var(--round-caught-up); box-shadow: 0 0 0 1px var(--round-caught-up); }
 /* Mirror the iPhone (mirror.js, V-132; computer only): a hand mirror inside an iPhone outline. Off:
@@ -165,8 +162,8 @@ body.roster-open .rapid-count.rapid-agent { display: none; }
    only while the mode is on and another agent waits; the pill gives up the room (with-agent). */
 .tp-btn.tp-agent { color: var(--warn); }
 .tp-btn.tp-agent[hidden] { display: none; }
-/* Nobody to go to (H-046, Dec 8: [the owner's words, omitted]
-   ): gone from sight but its place kept, so nothing under his finger moves. */
+/* Nobody to go to (H-046, Dec 8)
+   gone from sight but its place kept, so nothing under his finger moves. */
 .tp-btn.tp-agent.vacant { visibility: hidden; pointer-events: none; }
 .status-row.with-transport.with-agent { padding-right: var(--tp-room, 286px); }
 .tp-btn:focus-visible, .tp-speed:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -525,6 +522,9 @@ html:not(.kb-open) .status-row[data-hand="left"].stack .transport { justify-cont
 html.kb-open, html.kb-open body { height: var(--app-h, 100%); }
 html.kb-open .controls { padding-bottom: 10px; } /* the home-bar inset is under the keyboard */
 html.kb-open .mic-row { display: none; }
+/* Except with the feedback box open (Dec 13): the talk button stays above the keyboard so a hold
+   dictates into the box (the box ends above it, app.js feedbackFit). */
+html.kb-open.fb-open .mic-row { display: flex; }
 /* Voice and speed lives in the session menu (the sheet scrolls, so the panel does not). */
 .voice-panel .voice-body { padding: 0 0 4px; }
 .voice-panel .voice-row select { min-height: 40px; font-size: 16px; }
@@ -1205,6 +1205,12 @@ body.pin-drag, body.pin-drag * { -webkit-user-select: none !important; user-sele
 .appr-mac-words summary { cursor: pointer; color: var(--muted); }
 .appr-mac-words .appr-meta { margin-top: 4px; overflow-wrap: anywhere; }
 .appr-actions { display: flex; gap: 12px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
+/* The answer buttons never need a scroll (the owner, Dec 13): a card taller than the strip keeps its
+   buttons pinned to the strip's bottom edge while its words scroll under them (the strip, .appr-stack,
+   is the scroller). Whichever card fills the strip, its buttons show at the bottom; the words fade
+   under them, so it reads as more text, not a cut. */
+.appr-stack .appr-actions { position: sticky; bottom: 0; z-index: 1; margin-top: 4px; padding: 8px 0 6px;
+  background: var(--panel); box-shadow: 0 -10px 10px -4px var(--panel); }
 .appr-actions .appr-btn { flex: 1; min-height: var(--tap); background: var(--panel-2); border-color: var(--line); color: var(--text); font-weight: 600; }
 .appr-actions .appr-deny { color: var(--bad); }
 .appr-actions .appr-allow { color: var(--ok); }
@@ -1383,7 +1389,7 @@ aside .new-session #addMacBtn { flex: 0 0 auto; }
 .am-need a.btn { display: flex; align-items: center; justify-content: center; text-decoration: none; }
 /* Needs you (needsyou.js): what an agent's terminal asks, answered here. No default button. */
 /* A float over the transcript (35, Stacking above): under the Sessions drawer, sheets and dialogs, so it
-   never blocks getting to another session (the owner, 2026-12-09: [the owner's words, omitted]; it was 80,
+   never blocks getting to another session (the owner, 2026-12-09; it was 80,
    over the drawer). */
 .ny-card { position: fixed; z-index: 35; left: 50%; transform: translateX(-50%); top: max(56px, calc(env(safe-area-inset-top) + 52px));
   width: min(520px, calc(100% - 24px)); max-height: min(70vh, 640px); overflow-y: auto; background: var(--panel);
@@ -1405,6 +1411,10 @@ aside .new-session #addMacBtn { flex: 0 0 auto; }
 .ny-head { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
 /* Minimize and Close always in view: the head sticks to the card's top edge while the card scrolls. */
 .ny-card > .ny-head { position: sticky; top: -12px; z-index: 1; background: var(--panel); margin: -12px 0 0; padding: 12px 0 4px; }
+/* Its answer buttons always in view too (the owner, Dec 13: no scrolling to hit accept or deny): they stick to
+   the card's bottom edge while long words scroll under them. */
+.ny-card > .ny-actions { position: sticky; bottom: -12px; z-index: 1; background: var(--panel); margin-bottom: -12px; padding: 8px 0 12px;
+  box-shadow: 0 -10px 10px -4px var(--panel); }
 .ny-head .ny-min, .ny-head .ny-close { flex: none; min-height: 36px; }
 /* The card made small: one line in the page's flow above the status line (like .ny-inline), so it covers
    nothing. Its text opens the card again; Close puts that prompt away. */
@@ -1423,6 +1433,7 @@ aside .new-session #addMacBtn { flex: 0 0 auto; }
   white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow-y: auto; }
 .ny-more summary { color: var(--muted); font-size: 13px; margin-bottom: 4px; }
 .ny-explain { margin: 0 0 6px; overflow-wrap: anywhere; }
+.ny-explain:not(.ny-help):not(.ny-explain-wait) { cursor: pointer; } /* a tap reads it aloud (Dec 13) */
 .ny-explain.ny-explain-wait { color: var(--muted); font-size: 14px; }
 .ny-hint { margin: 0 0 6px; font-size: 14px; color: var(--muted); }
 .ny-hint.ny-hint-change { color: var(--warn); }
@@ -1452,7 +1463,7 @@ aside .new-session #addMacBtn { flex: 0 0 auto; }
 /* The option that is usually right on a known screen: one quiet line on its button (2026-12-09).
    Words only: the button itself looks like the others, so no option is drawn as the default. */
 .ny-usual { display: block; font-size: 12px; font-weight: 600; color: var(--accent); margin-top: 2px; }
-/* Dec 9 ([the owner's words, omitted]): the usual option is the only one that stands out, by its
+/* Dec 9: the usual option is the only one that stands out, by its
    outline; on a known screen no other option is drawn in the warning colour. */
 .ny-actions .ny-btn.ny-usual-btn { border-color: var(--accent); }
 /* A setting switched with Space at the terminal: its name and its value, not a button. */
@@ -1517,8 +1528,8 @@ aside .new-session #addMacBtn { flex: 0 0 auto; }
 /* The cell's picker: the whole cell, invisible; a tap opens the system's list. */
 #buttonsSection .bgrid .bg-cell select { position: absolute; inset: -1px; width: calc(100% + 2px); height: calc(100% + 2px); min-height: 0; opacity: 0; padding: 0; border: 0; }
 .bgrid .bg-cell:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
-/* The catch-up summary of a pile of unseen replies (pileview.js; the owner, Dec 5: [the owner's words, omitted]
-   ): the usual
+/* The catch-up summary of a pile of unseen replies (pileview.js; the owner, Dec 5)
+   the usual
    reply bubble with a white outline, 2 px against the normal 1 px. It is an ordinary .msg.assistant
    (Dec 6: its play button, highlight, time and copy are the replies' own); only these rules are its
    own. Its text is selectable on every device (a touch long-press there is the system's selection,

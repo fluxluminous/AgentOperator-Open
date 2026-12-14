@@ -1,12 +1,12 @@
-// OwnMicPure.swift: the always-on mic (2026-11-19, the owner: [the owner's words, omitted]
-// ). Decision logic only,
+// OwnMicPure.swift: the always-on mic (2026-11-19, the owner)
+// Decision logic only,
 // compiled alone by ios/scripts/test-ownmic.sh; OwnMic.swift is the shell.
 //
 // Why: with Apple Push to Talk a press away from the app gets Apple's own chimes (not
 // replaceable), our sounds about 30 dB quieter on the speaker, a hand-over of 0.5 to 24 s
 // (median 1.8 s over 30 presses) and a life cycle with its own stuck states. Apple forbids
-// starting the mic from the background (DTS: [the owner's words, omitted]
-// ), so the only way to record a background press without Push to Talk is a mic
+// starting the mic from the background (DTS)
+// so the only way to record a background press without Push to Talk is a mic
 // that was opened in front and never closed. That is this file: once the app has been opened,
 // VoiceCore keeps its input running (the orange dot stays on), the frames are dropped on the
 // phone, and a press records from them at once, with 0.5 s from before the press.
@@ -92,8 +92,7 @@ enum OwnMicRoute {
             // The pendant's own microphone needs no input of ours: its frames, in front or not.
             if w.pendant { return .frames }
             if w.appActive { return .start } // in front: allowed (rare: the page is not alive)
-            // Apple (DTS, forum 812592): [the owner's words, omitted]
-            // ; a Bluetooth wake is no exception. Push to Talk is the fallback.
+            // a Bluetooth wake is no exception. Push to Talk is the fallback.
             return w.pttJoined ? .ptt : .refuse("the microphone is off until you open the app")
         }
     }
@@ -230,8 +229,8 @@ struct OwnMicPress: Equatable {
     /// A release that sends over a held reply (a hold, not a tap: a tap's capture is dropped and
     /// keeps it paused) does not decide it yet: the reply waits for the recording's fate, set up
     /// before the close (whose end event may come at once), as the page does in the app
-    /// (talkpause.js). The owner, 2026-11-19: [the owner's words, omitted]
-    /// : a hold that said nothing
+    /// (talkpause.js).
+    /// a hold that said nothing
     /// resumes the reply away as it does in the app; one whose words go out stops it.
     private mutating func close(_ o: Outcome) -> [Effect] {
         phase = .closed
@@ -590,9 +589,8 @@ enum PreRoll {
 
 // MARK: one audio owner (2026-11-19, build 18)
 
-/// One audio owner, one session configuration (the owner, 2026-11-19: [the owner's words, omitted]
-///
-/// ). VoiceCore (AgentAudio.swift) is the only thing in the app that captures or plays
+/// One audio owner, one session configuration (the owner, 2026-11-19)
+/// VoiceCore (AgentAudio.swift) is the only thing in the app that captures or plays
 /// while the shell can: the always-on capture and its ring, every cue, the thinking pad and speech.
 /// The session is configured once when the app is armed (opened, not muted) and then left alone:
 /// no flip between the call profile (HFP) and the music profile (A2DP) at a press, a release, a
@@ -600,8 +598,8 @@ enum PreRoll {
 /// call and voice app does this (research handoff background-mic-research-2026-11-19.md, sections 1
 /// and 4.3; Apple DTS: "once you go active, don't mess with your audio session").
 ///
-/// The one configuration is chosen by a device setting, audio_lock (the owner, 2026-11-19: [the owner's words, omitted]
-/// ). Each
+/// The one configuration is chosen by a device setting, audio_lock (the owner, 2026-11-19)
+/// Each
 /// option is a single steady configuration; picking another one is the only reconfiguration while
 /// armed (besides mute and unmute, and the Push to Talk fallback below).
 enum AudioLock: String, CaseIterable {

@@ -132,7 +132,7 @@ for event in ("SessionStart", "UserPromptSubmit", "Stop", "Notification", "Sessi
 
 # The sub-agent context rule (subagentctx.py): PostToolUse on every tool, so it is a tiny
 # standalone script run isolated (-I -S, about 25 ms), guarded so a missing checkout is a no-op.
-# Off by default (the owner, 2026-12-05: [the owner's words, omitted]; code kept): wired only
+# Off by default (the owner, 2026-12-05; code kept): wired only
 # with AO_SUBAGENT_CAP=1, and even then it stays silent until config.json enables it.
 sub = f'[ -f "{fleet_dir}/subagentctx.py" ] && python3 -I -S "{fleet_dir}/subagentctx.py" || true'
 entries = hooks.get("PostToolUse", [])
@@ -272,8 +272,8 @@ else
   echo "fleethelper: skipped, no $FH_REPO on this Mac (screen control for agents; see docs/SETUP.md step 8)"
 fi
 
-# This Mac's default permission mode for its agents (the owner, 2026-12-10: [the owner's words, omitted]
-# ). Asked once, in a Terminal only;
+# This Mac's default permission mode for its agents (the owner, 2026-12-10)
+# Asked once, in a Terminal only;
 # kept in fleet/config.json. Run by an agent or over ssh, the question is printed for the agent
 # to ask the person. Never answered: agents start in Claude's own default, as before.
 if [ "$DRY" = 1 ]; then

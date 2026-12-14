@@ -87,8 +87,8 @@ def test_field_char_cap_also_ends_on_a_sentence():
 
 
 def test_the_length_target_is_twice_what_it_was():
-    """Casey, Dec 9, 2026, about 11:00 AM: [the owner's words, omitted]
-    . It is the card's default text now; it was 60 words and 320 characters a field."""
+    """
+    It is the card's default text now; it was 60 words and 320 characters a field."""
     assert ex.MAX_WORDS == 120 and ex.FIELD_CHARS == 640
     two = "It wants to delete the old build files in its own project folder. " \
           "That frees some disk space and nothing else is touched."

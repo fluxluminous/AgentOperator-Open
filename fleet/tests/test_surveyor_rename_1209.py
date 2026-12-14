@@ -1,8 +1,6 @@
 """OperatorLab shows as "The Surveyor" and every name reaches it (L-212, F-129).
 
-Casey, Dec 9, 2026, about 4:52 AM: [the owner's words, omitted]
-
-and [the owner's words, omitted] then: "The Surveyor".
+and then: "The Surveyor".
 
 The persona name stays OperatorLab (its identity: messages, asks, loops, OPEN_LOOPS.md); the
 Mac's name map gives it the expected name "The Surveyor"; that name and its voice-app nicknames

@@ -1,8 +1,4 @@
 // noticeorder.js: the order of the notices at the top ("X has something", app.js renderHeldChips).
-// The owner, Dec 6, 11:30 PM (loop L-149): [the owner's words, omitted]
-//
-//
-// 
 //
 // Setting noticeOrder (synced, global; bridge settings.py): "recent" (the default) or "priority".
 //   recent: newest first by when each session's newest reply or question came, whatever its kind
@@ -21,9 +17,8 @@ export const RECENT_SHOWN = 1; // only the newest session's request pops up
 
 /** The setting's mode: anything else reads as the default. */
 // "+N more" shows every notice; the same control then reads FEWER_LABEL and folds them back to the
-// first ones, in the same order (the owner, Dec 8, 5:50 PM: [the owner's words, omitted]
-//
-// ). Folding dismisses nothing: the list is the
+// first ones, in the same order (the owner, Dec 8, 5:50 PM)
+// Folding dismisses nothing: the list is the
 // same, only how many are drawn changes.
 export const FEWER_LABEL = "Show fewer";
 

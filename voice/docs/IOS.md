@@ -1,9 +1,31 @@
 # Agent Operator on iPhone
 
 One codebase: the iPhone app is a Capacitor shell (WKWebView) around the same web
-client the bridge serves from `web/`. The shell loads
-the bridge's Tailscale URL (for example `https://redmac.tail-example.ts.net:8444`), so the web UX (mic button,
-hands-free, voice panel, receipts, wait sounds) is exactly the web one.
+client the bridge serves from `web/`. The shell loads the page from your Mac, through the phone
+link (no address needed) or from a fixed HTTPS bridge address if `bridge_url` in
+`voice/config/site.json` names one (for example a Tailscale name such as
+`https://yourmac.your-tailnet.ts.net:8444`), so the web UX (mic button, hands-free, voice panel,
+receipts, wait sounds) is exactly the web one.
+
+## Build it yourself (first time)
+
+Needs: Xcode (opened once), a paid Apple Developer Program membership signed in to Xcode
+(Push to Talk and Apple push cannot be signed by a free personal team), Node.js with npm and
+CocoaPods (`brew install node cocoapods`). No GitHub account: the one git pod (FluidAudio) is
+fetched over SSH when there is a GitHub key, otherwise anonymously over https.
+
+1. `cp voice/config/site.example.json voice/config/site.json`, then under `ios` set `team_id`
+   (your 10-character team id), `bundle_id` (one you own) and `device` (the iPhone's name).
+   Keep `"bridge_url": ""`: the app then starts at "Connect to your Mac" and reaches the Mac
+   over the phone link. An address there is only for a bridge with a real HTTPS certificate.
+2. Plug the iPhone in once, trust the Mac and turn on Developer Mode on the phone.
+3. `voice/ios/scripts/ship.sh --local` builds (`npm ci`, `npx cap sync ios`, `pod install`,
+   `xcodebuild`) and installs with devicectl. Automatic signing registers the bundle id and its
+   extensions (`<bundle_id>.live`, `<bundle_id>.watchkitapp`).
+4. On the Mac, choose "Connect an iPhone" on the dashboard and scan the code with the app.
+
+Plain `ship.sh` (over the air, below) needs a bridge address with a real certificate and the
+phone registered for ad hoc builds: for later updates, not the first install.
 
 ## Updating
 
@@ -14,15 +36,14 @@ hands-free, voice panel, receipts, wait sounds) is exactly the web one.
 
 There is no separate OTA bundle: the bridge already serves the current web
 client, with the versioned `/v/<hash>/` path and the reload-on-new-version hook, so every
-web deploy is over the air. (A sibling Capacitor app uses bundled files plus a self-hosted Capgo
-`latest.json` because it is hosted on Vercel; Agent Operator cannot work without the bridge
-anyway, so loading from it is the same pattern with one fewer moving part. See
-"Bundled mode" below if that ever changes.)
+web deploy is over the air. (Bundling the files in the app with a Capgo update feed would also
+work, but Agent Operator cannot work without the bridge anyway, so loading from it is the same
+pattern with one fewer moving part. See "Bundled mode" below if that ever changes.)
 
 ## Scripts (no Xcode window, ever)
 
 - `ios/scripts/ship.sh ["notes"]`: publish over the air (below), then also install
-  directly with devicectl if the phone happens to be reachable. This is the one to run.
+  directly with devicectl if the phone happens to be reachable. For updates once the app is installed (it needs a bridge address with a real certificate); the first install is `--local`.
   `ship.sh --local [--launch]` is the old build plus devicectl install with retries.
 - `ios/scripts/publish-ota.sh ["notes"]`: archive, export a signed .ipa and publish it to
   `voice/ios/ota/`, which the bridge serves at `<bridge URL>/native/` (see "Over-the-air
@@ -261,7 +282,7 @@ the simulator does not have), `voice/bridge/tests/test_ble.py`, `fleet/tests/tes
 - Press counts on a talk button (buttonmap.js talkPressAction, ButtonLinkCore.swift run end):
   n quick presses do what Settings sets, by default pinned agent n - 1. While a reply is
   playing (not paused) at the first press, a double press goes to the next message, whatever it
-  is set to (the owner, 2026-11-26: [the owner's words, omitted]); the device setting
+  is set to (the owner, 2026-11-26); the device setting
   `doublePressNext` (on by default, Settings next to the press counts) turns that off. The page
   decides when it is in front (the mic button's double tap too, same counts); the app decides
   when the page is frozen, from NowPlaying's reply state and setMap's `doublePressNext`.
@@ -307,7 +328,7 @@ Shells with `fvNative.capture.core` (version 3). The header of AgentAudio.swift 
   `voicecore-restart`, `voicecore-stall`, `voicecore-interruption` (began, ended with ms),
   `voicecore-engine-end` (how long an engine lived), `voicecore-config`,
   `voicecore-page-restart`. Page: `native-core`, `native-capture-stalled`.
-- Conversation live = call parity (2026-11-11, the owner: [the owner's words, omitted]):
+- Conversation live = call parity (2026-11-11, the owner):
   from a capture start (a press, Hey, hands-free) until Mic off is chosen (page
   `AgentAudio.conversation({live: false})`) or `fleetvoice.liveMinutes` (default 10, `off`)
   pass with no turn (capture start or stop, a reply starting or ending; a reply playing always
@@ -318,8 +339,8 @@ Shells with `fvNative.capture.core` (version 3). The header of AgentAudio.swift 
   automatic switching does not take (20 refused takeovers logged while the phone held HFP).
   Not live: the idle policy (no indicator). Page state `conversation {live}`, bridge
   `voicecore-conversation`.
-- Typing lets go of the mic (2026-11-11, the owner: [the owner's words, omitted]
-  ): the
+- Typing lets go of the mic (2026-11-11, the owner)
+  the
   message field focused on a phone stops the page's capture (wake listening and hands-free
   pause) and calls `AgentAudio.typing({on: true})` (shells with `fvNative.capture.typing`):
   the duplex engine stops (no input in the app), the session stays active in the same category,
@@ -543,7 +564,7 @@ the new app asks for the microphone again. `window.fvNative`, `FleetVoiceShell.s
 
 ## Bundled mode (not used)
 
-To ship `web/` inside the app with Capgo OTA like that sibling app, the web client would
+To ship `web/` inside the app with Capgo OTA, the web client would
 need an API base URL instead of relative `api/...` paths (and an absolute `wss://` URL),
 the bridge would need CORS for `capacitor://localhost`, and a POST-able
 `/updates/latest.json` plus bundle zips published by `scripts/deploy.sh`.

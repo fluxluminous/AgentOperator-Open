@@ -1,6 +1,5 @@
-// An honest wait stop (Dec 10, 2026, 3:34 and 3:35 PM, PromoBot): [the owner's words, omitted]
-// and [the owner's words, omitted]
-// . The only counted loop was PromoBot's; every prepare since the
+// and
+// The only counted loop was PromoBot's; every prepare since the
 // morning sat unread (its Mac's loop guard refused each wake), each timed out, and rule D still took him
 // there with 70 s of thinking sound. Now the round waits only for an agent that can be shown to prepare,
 // tries the next holder, and with none plays the round's soft end sound once (never the done sound).

@@ -1,6 +1,5 @@
 """shownnames: the bridge's door to fleet/displaynames.py, the one map from any name an agent has
-had to the name the owner sees (Dec 12, 2026, his words: [the owner's words, omitted]
-).
+had to the name the owner sees (Dec 12, 2026, his words)
 
 The table is built from the same records the fleet uses: this Mac's persona registry, the other
 Macs' registries (the roster probe's remote_cache) and the fleet's last view of them

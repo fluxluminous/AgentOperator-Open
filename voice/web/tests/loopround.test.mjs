@@ -38,8 +38,7 @@ test("exclusions: no session, he is on it, the agent is already in the round, an
   const items = [item("A", "L-1", null), item("B", "L-1", "b"), item("C", "L-1", "c"), item("D", "L-1", "d"), item("E", "L-1", "e"), item("F", "L-1", "f")];
   const pending = pendingAdd({}, items[4].ref, items[4].sig, now - 1000);
   // "He is on it" is the loop stop he is on (current). Since Dec 9 the agent's other loops are not
-  // left out: they are asked in place (Casey, 12:36 PM: [the owner's words, omitted]
-  // ).
+  // left out: they are asked in place (Casey, 12:36 PM)
   const { entries, excluded } = loopEntries(items, { activeId: "b", current: items[1].ref, queue: [{ sid: "c", needs: true }], canGo: (sid) => sid !== "d", pending, now });
   assert.deepEqual(entries.map((e) => e.sid), ["f"]);
   assert.deepEqual(excluded, { "no-session": 2, here: 1, "in-round": 1, "answered-pending": 1 });
@@ -272,8 +271,6 @@ test("one opening per agent: after his answer there its next stored loop never f
   assert.deepEqual(rotate(q, [], 1, ["b"]).map((c) => c.sid), ["a", "b"]);
 });
 
-// Casey, Dec 6, about 10:20 AM: [the owner's words, omitted]
-//
 // A due date means urgency only as it approaches (loopslist.js dueTier, dueSoonDays 7).
 test("a due date counts only as it approaches: a year out sorts below an old loop with none and waits in the batches", () => {
   const items = [

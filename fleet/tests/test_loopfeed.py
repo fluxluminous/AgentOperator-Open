@@ -126,7 +126,6 @@ def test_report_text_has_the_numbers():
 
 
 def test_order_overdue_due_then_priority_then_oldest():
-    # Casey, Dec 6, 9:47 AM: [the owner's words, omitted]
     # No due date: the loop's Priority line, then the oldest.
     rows = [row("A", "L-1", since="2026-11-01"), row("B", "L-2", since="2026-12-01", priority="1"),
             row("C", "L-3", since="2026-11-20", priority="P2"), row("D", "L-4", due="2026-12-09"),
@@ -145,7 +144,7 @@ def test_order_overdue_due_then_priority_then_oldest():
 
 
 def test_modes_all_is_the_default_and_due_keeps_only_dated_loops():
-    # Default all since Dec 6, 9:47 AM (was due from 2:08 AM: [the owner's words, omitted]).
+    # Default all since Dec 6, 9:47 AM (was due from 2:08 AM).
     assert F.DEFAULT_MODE == "all"
     assert [F.mode_of(v) for v in (True, False, None, "", "all", "due", "off", "x")] == \
         ["all", "off", "all", "all", "all", "due", "off", "all"]
@@ -207,9 +206,6 @@ def test_estimate_line_is_parsed_in_minutes_or_none():
     assert got == {"L-1": 15, "L-2": None, "L-3": None}
 
 
-# Casey, Dec 6, about 10:20 AM: [the owner's words, omitted]
-#
-# 
 def test_a_due_date_counts_only_as_it_approaches():
     rows = [row("Far", "L-1", due="2027-12-06", since="2026-12-05"),
             row("Old", "L-2", since="2026-10-01"),
@@ -261,8 +257,7 @@ def test_unreadable_due_is_no_date_and_flagged_for_the_log():
 
 
 # Casey, Dec 9, 2026, about 1:15 PM (CoinBot L-14 read at a list stop; CoinBot answered his
-# "Which iPhone? The test iPhone?" with [the owner's words, omitted]): [the owner's words, omitted]
-#
+# "Which iPhone?
 # The loop's latest note rides with each item (never read aloud: the line is unchanged), and
 # a question back has one rule here and in the page (voice/web/loopround.js isQuestionBack).
 QBACK_CASES = [  # the same table as voice/web/tests/loopcontext_1209.test.mjs

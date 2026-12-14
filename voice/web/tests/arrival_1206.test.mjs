@@ -3,8 +3,8 @@
 // to Casey: "However you arrive at an agent, it does the same thing. Nothing new: it says nothing
 // after the name. One or two new replies: it plays them in full, oldest first. Three or more: they
 // fold into one summary bubble, and it says exactly what the bubble shows, with any question for
-// you last. It never waits for the summary." His decisions (about 6:25 PM): [the owner's words, omitted]
-// and [the owner's words, omitted] Later the
+// you last.
+// and Later the
 // same evening: nothing from before his latest message (6:12 PM) and a pile that condenses or is no
 // pile (6:17 PM, FitBot).
 //

@@ -1,5 +1,4 @@
-"""Loops enforced in code, first slice (A22, 2026-12-06). Casey, Dec 5, 5:35 PM: [the owner's words, omitted]
-; 5:38 PM to the design: [the owner's words, omitted]
+"""Loops enforced in code, first slice (A22, 2026-12-06).
 
 1. The turn-end gate: a reply that asks the owner, in a turn he did not start, is refused its end
    once unless the turn registered it (ask_owner, blocked_on_owner, request_clear, or a write to

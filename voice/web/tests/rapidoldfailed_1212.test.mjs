@@ -1,9 +1,7 @@
 // rapidoldfailed_1212.test.mjs: a failed send never holds him at a Lightning round stop.
-// Casey, Dec 12, about 5:19 PM: [the owner's words, omitted]
 // client.log: delivery 44a5cd1b to DeskBot
 // (5cf21aea) failed about 1:58 PM during its move between Macs and was never dismissed; at 5:17:32 PM
 // his round send there was delivered, yet rapid-decide said {stay, sending} (5:17:33, 5:18:38, 5:18:46).
-// Then, about 5:24 PM: [the owner's words, omitted]
 // The facts are read from app.js rapidFacts itself (its committed and
 // sending lines), so the test fails on the code before the fix (where both read `failed`).
 import test from "node:test";

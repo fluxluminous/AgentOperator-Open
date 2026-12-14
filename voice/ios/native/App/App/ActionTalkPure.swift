@@ -178,7 +178,6 @@ enum ActionEndPolicy {
 }
 
 /// The page's three state sounds, played natively while the page is away (the owner, 2026-11-11:
-/// [the owner's words, omitted]).
 /// One loop at a time, as the page's arbiter (statesound.js): listening > sending > thinking;
 /// nothing over a spoken reply, with talk-back muted, or with the app in front (the page plays
 /// its own). Listening has its own off switch (fleetvoice.listenSound); sending and thinking
@@ -207,8 +206,8 @@ struct ActionSoundState: Equatable {
     static func chimeAt(_ i: Int) -> Double { i == 0 ? 0.4 : 4.9 + 8 * Double(i - 1) }
 }
 
-/// The target's name said at the start (the owner: [the owner's words, omitted]
-/// ). Capture starts at once (no delay for his first word). Through headphones or
+/// The target's name said at the start (the owner)
+/// Capture starts at once (no delay for his first word). Through headphones or
 /// AirPods the name cannot reach the microphone: nothing is muted, his first word is kept even
 /// over the name. On the phone's speaker the recording is muted (zeros, not cut) for the clip
 /// plus a short tail, so the name never lands in his message and never counts as speech for
@@ -240,8 +239,6 @@ enum ActionPageSend {
 
 // MARK: - a message's status sounds while the page is away (StatusCues, ActionTalk.swift)
 
-/// The owner (2026-11-18 to 19): [the owner's words, omitted]
-///
 /// The page's sound is the
 /// canonical one. Away from the page the app plays the same file (ios/www/cues, rendered from the
 /// page's own code: make-action-sounds.mjs, soundmeaning.test.mjs) under the page's own rules:
@@ -513,9 +510,8 @@ enum ActionGuard {
 struct ActionSettings: Equatable {
     var windowMs: Double = 1500
     // A talk started by a press (the Action button, the Lock Screen control) stays open and
-    // listening until the next press (default since 2026-11-12, the owner: [the owner's words, omitted]
-    //
-    // ). Settings > Action button > "Sends by itself after a pause" turns autoSend on:
+    // listening until the next press (default since 2026-11-12, the owner)
+    // Settings > Action button > "Sends by itself after a pause" turns autoSend on:
     // it then also ends at the end of speech (pressSilenceMs of quiet). The page sends endTalk
     // ("press" | "pause"), and autoSendPress for older shells.
     var autoSend = false

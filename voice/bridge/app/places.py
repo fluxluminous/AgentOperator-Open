@@ -1,5 +1,5 @@
 """Places: named spots (the shop, home) the iPhone watches, so agents hear when the owner arrives
-or leaves (2026-11-22, [the owner's words, omitted]).
+or leaves (2026-11-22, ).
 
 The phone does region monitoring (voice/ios/native/App/App/Places.swift, CLCircularRegion):
 iOS wakes the app when he crosses a place's edge, even with the app in the background or
@@ -23,14 +23,14 @@ phone sends only "entered shop" or "left shop", plus how rough its last fix was.
                                       and Location permission (web/places.js, on each sync), so the
                                       bridge knows whether "inside" can be trusted (herenow.py)
 
-Who may know where he is (the owner, 2026-11-23: [the owner's words, omitted]
-): the allow list in places.json, chosen by the owner in the app
+Who may know where he is (the owner, 2026-11-23)
+the allow list in places.json, chosen by the owner in the app
 (Settings > Places, one switch per agent). Nobody is on it by default, the operator included.
 It is written only by a request carrying a paired device's token (devices.py, "Authorization:
 Device <token>") and never with an agent sender, so no agent can allow itself or another.
 
-"All agents" (the owner, 2026-12-07: [the owner's words, omitted]
-): one more choice on the same list, off by default, kept as all_agents in
+"All agents" (the owner, 2026-12-07)
+one more choice on the same list, off by default, kept as all_agents in
 places.json and written only through the same route and check. While it is on, every agent
 counts as allowed (it may read places and subscribe, and its subscriptions are live), but an
 agent allowed only through it hears only what it subscribed to itself: no default arrivals, so
@@ -46,16 +46,14 @@ once it subscribes to something (a place or "*", enter or exit), exactly its sub
 apply. A subscription of an agent that is not allowed is kept but dormant: it starts working
 when the owner allows that agent.
 
-What agents should know here (the owner, 2026-12-08: [the owner's words, omitted]
-):
+What agents should know here (the owner, 2026-12-08)
 one short plain-text note per place (at most 500 characters), his own words about what he can
 and cannot do there. Kept with the place in places.json, written only through the same
 paired-device check as the allow list, kept when an agent moves or resizes the place, shown
 to every allowed agent and added to arrival and departure messages. Never interpreted; the
 change log records only its length.
 
-A note on his word (the owner, 2026-12-08: [the owner's words, omitted]
-):
+A note on his word (the owner, 2026-12-08)
 the one agent route to a note, used by the fleet's save_place_note after its owner-quote check
 graded his words "confirmed". This route checks again on its own record, never on the caller's
 say: `whole` (his whole message) must be in the delivery ledger (delivery.py, what the app sent)
@@ -69,8 +67,7 @@ names only this place and never has coordinates. Each attempt goes to places_log
 (outcome, why, mode, chars; no words, no coordinates).
 
 What he can do at a place (the owner, 2026-12-08, asked whether an agent saving a place should also
-ask what he can do there: [the owner's words, omitted]
-): each place may carry its own
+each place may carry its own
 contexts, a list from desk and shop (an empty list: neither), kept beside the note and kept on a
 move or resize. Not set: herenow.py's name table applies as before. Written only on his word,
 on the same route and record as the note: the words name the place and say what he can do there
@@ -79,11 +76,9 @@ without them (ask_contexts, within ASKED_KEEP_S, sent after it). Different conte
 kept follow the note's conflict rule (replace, or append: joined). Agents allowed to read places
 see each place's contexts (what it adds beyond voice and screen) and whether he said them.
 
-Kinds of work (the owner, 2026-12-08, about 10 AM, by voice, to [the owner's words, omitted]
-
-
-: "Yes, please."; earlier the same turn: [the owner's words, omitted]
-): the list
+Kinds of work (the owner, 2026-12-08, about 10 AM, by voice, to
+"Yes, please.";
+the list
 lives here, places.json "kinds" [{id, name}] in his order, absent = the seed: desk "Computer
 work", shop "Hands-on work" (the ids every place and loop already used, so nothing migrates). An
 id never changes on a rename; a new kind's id comes from its name. A place's own contexts are ids

@@ -1,8 +1,5 @@
 // shellsilence.js: one "silence everything" path for the app's own voices (2026-12-07).
 //
-// The owner, 2026-12-07 8:32 PM: [the owner's words, omitted]
-//
-// 
 //
 // The cause (his phone's log, 8:31:24 to 8:32:23 PM): a single press of his Bluetooth button with
 // the app in the background made the shell read that agent's latest reply (ButtonLink sayReply ->

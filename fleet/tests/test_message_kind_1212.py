@@ -1,4 +1,4 @@
-"""Request or note (the owner, Dec 12, 2026: [the owner's words, omitted],
+"""Request or note (the owner, Dec 12, 2026,
 "when in doubt, wake"). A request (the default) wakes as before; a note goes in the inbox, is
 never woken for, and arrives with the recipient's next real turn, batched with other notes; a
 note held over 12 hours is woken for; priority 3 always wakes. Fake panes and temp folders."""

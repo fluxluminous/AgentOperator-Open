@@ -1,12 +1,11 @@
-// Dec 9, 2026, 3:12 PM (TideOS L-37; Casey: [the owner's words, omitted]
-//
-// ). At 3:11:06 he told TideOS in plain chat "Yes, go ahead and send
+// Dec 9, 2026, 3:12 PM (TideOS L-37; Casey)
+// At 3:11:06 he told TideOS in plain chat "Yes, go ahead and send
 // all three" (one of the three answered L-37). The 60 s talk hold ended at 3:12:06; at 3:12:07 his
 // send at OperatorLab's L-195 moved him on, and the round's first stop was TideOS again (its loops
 // were refreshed, so they sort first): L-37 was read to him a second time, ten other agents waiting.
 // TideOS rewrote L-37 only at 3:13:33. Now an agent he talked to in plain chat waits behind every other
 // agent's loops for TALK_BEHIND_S; with nobody else waiting its thinking time is still all he waits
-// (12:45 PM: [the owner's words, omitted]). Clock pinned.
+// (12:45 PM). Clock pinned.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

@@ -212,6 +212,33 @@ check(runner("d0 u90 d200 u280 d400 u480 d600 u690", ctx: swapPlaying, slots: sw
 let hisRaw: [String: Any] = ["2": "swap", "3": "pin1", "4": "pin2", "5": "pin3", "6": "pin4", "7": "pin5", "8": "pin6", "9": "pin7", "10": "pin8"]
 check(ButtonSlots.counts(hisRaw) == [2: "swap", 3: "pin1", 4: "pin2", 5: "pin3", 6: "pin4", 7: "pin5", 8: "pin6", 9: "pin7", 10: "pin8"], "his personal map (swap, then pinned agents 1 to 8) reads whole")
 check(runner("d0 u100 d250 u330", ctx: frontSpeaking).last == "page-presses:2", "app in front: the page decides it (buttonmap.js runPress)")
+// Lightning round away from the app (the owner, 2026-12-13: a double press on the home screen took
+// him to the operator, his own double press). The page sends the round's counts while it is on
+// (buttonmap.js roundPresses): 2 the round's next agent ("agent:<sid>", null with nobody ready),
+// 3 "rapidFire"; doublePressNext off. This shell as built acts on them, no new build.
+func readSlots(_ presses: [String: Any]) -> ButtonSlots {
+    ButtonMapRead.slots(["devices": ["d": ["buttons": ["ptt": ["hold": "talk", "presses": presses]]]]], device: "d", key: "ptt", keys: ["ptt"], main: "ptt")
+}
+let hisOperator = readSlots(["2": "operator", "3": "pin2"])
+let roundNext = readSlots(["2": "agent:nx", "3": "rapidFire"])
+let roundNobody = readSlots(["2": NSNull(), "3": "rapidFire"])
+var roundLocked = locked; roundLocked.knownAgents = ["nx"]; roundLocked.roles = ["operator"]; roundLocked.doublePressNext = false
+// Background (home screen) and locked are the same context to the runner (pageAlive false): the
+// page is not in front. Lock screen talk on in both, as on his phone.
+var roundBg = locked; roundBg.knownAgents = ["nx"]; roundBg.roles = ["operator"]; roundBg.doublePressNext = false
+var roundBgSpeaking = roundBg; roundBgSpeaking.speech = .playing
+var roundFront = front; roundFront.knownAgents = ["nx"]; roundFront.roles = ["operator"]
+var roundOffLocked = locked; roundOffLocked.roles = ["operator"]
+check(runner("d0 u100 d250 u330", ctx: roundOffLocked, slots: hisOperator).last == "role:operator", "round off, locked: his double press (the operator), unchanged")
+check(runner("d0 u100 d250 u330", ctx: roundLocked, slots: roundNext).last == "agent:agent:nx:say", "round on, locked: a double press goes to the round's next agent, its name said")
+check(runner("d0 u100 d250 u330", ctx: roundBg, slots: roundNext).last == "agent:agent:nx:say", "round on, background: the round's next agent, never the operator")
+check(runner("d0 u100 d250 u330", ctx: roundBgSpeaking, slots: roundNext).suffix(2) == ["park", "agent:agent:nx:say"], "round on, a reply playing away: still the round's next agent (not the next message)")
+check(runner("d0 u100 d250 u330", ctx: roundFront, slots: roundNext).last == "page-presses:2", "round on, in front: the page decides (its rapidNext)")
+check(!runner("d0 u100 d250 u330", ctx: roundBg, slots: roundNobody).contains { $0.hasPrefix("role:") || $0.hasPrefix("select:") || $0.hasPrefix("agent:") }, "round on, nobody ready, away: nobody is picked (no operator, no pin)")
+check(runner("d0 u100 d250 u330", ctx: roundBgSpeaking, slots: roundNobody).last == "resume", "round on, nobody ready, a reply playing away: it goes on")
+check(runner("d0 u100 d250 u330 d450 u520", ctx: roundLocked, slots: roundNext).last == "fail", "round on, locked, triple press: the failure thud, never his pinned agent 2")
+check(runner("d0 u100 d250 u330 d450 u520", ctx: roundFront, slots: roundNext).last == "page-presses:3", "round on, in front, triple press: the page leaves the round")
+check(runner("d0 u1500", ctx: roundBg, slots: roundNext) == ["begin", "stop", "end"], "round on, background: a hold talks to the current target, as off")
 // Rule F: switching away parks; anything else that is not an agent still stops the reply.
 check(runner("d0 u100 d250 u330 d450 u520", ctx: pausedCtx).suffix(2) == ["park", "select:1:say"], "paused, triple press: the paused reply is parked")
 check(runner("d0 u100 d250 u330 d450 u1500", ctx: speaking).contains("park") && !runner("d0 u100 d250 u330 d450 u1500", ctx: speaking).contains("stop"),
@@ -255,7 +282,7 @@ _ = topRunner.down("dev|ptt", t: 0, slots: talk, ctx: topCtx); _ = topRunner.up(
 while let dl = topRunner.deadline("dev|ptt") { _ = topRunner.tick("dev|ptt", t: dl, ctx: topCtx) }
 check(topEnds == ["1:false"] && PressSoundRule.acts(.playTop), "the top reply plays: no thud, it acts (\(topEnds))")
 
-// Rule A since 2026-11-30 (Casey: [the owner's words, omitted]): what
+// Rule A since 2026-11-30 (Casey): what
 // that single press says (ReplyRecord.latest): the page's latest message (setMap top: two unheard
 // replies in order, latest_from where the newest starts), or the app's own newer reply away.
 let pageTop = ReplyRecord(page: ["sid": "a", "turn_id": "latest-unheard-t9", "texts": ["Old one.", "Older two.", "New one.", "New two."], "latest_from": 2, "voice": "v"], at: 1000)
@@ -269,7 +296,7 @@ let heardOld = ReplyRecord(sid: "a", turn: "t8", lines: [.init(index: 0, text: "
 let heardOther = ReplyRecord(sid: "b", turn: "t11", lines: [.init(index: 0, text: "Another agent.")], at: 3000)
 check(ReplyRecord.latest(page: pageTop, heard: heardNew, current: "a", saidBefore: false)?.turn == "t10", "a reply the app said away after the page's word: it is the latest")
 check(ReplyRecord.latest(page: pageTop, heard: heardOld, current: "a", saidBefore: false)?.turn == pageTop?.turn, "one from before the page's word: the page's")
-// 2026-12-01 (Casey: [the owner's words, omitted]):
+// 2026-12-01 (Casey):
 // a press says the latest reply of the session he switched to, never another session's.
 check(ReplyRecord.latest(page: pageTop, heard: heardOther, current: "b", saidBefore: false)?.turn == "t11", "page's record of a, app's own of b, current b: b's reply (not the page's session's)")
 check(ReplyRecord.latest(page: pageTop, heard: nil, current: "b", saidBefore: false) == nil, "page's record of a, current b, nothing of b: nil (the thud), never a's")
@@ -284,7 +311,6 @@ check(ReplyRecord.latest(page: nil, heard: heardOther, current: "b", saidBefore:
 check(ReplyRecord.latest(page: nil, heard: heardOther, current: "a", saidBefore: false) == nil, "no page record, the app's own is another session's: nothing (the thud)")
 check(ReplyRecord.latest(page: nil, heard: nil, current: "a", saidBefore: false) == nil, "nothing at all: nil (the thud)")
 
-// Casey, 2026-12-03: [the owner's words, omitted]
 // (locked, or in another app). Away from the page (OldReplies, the page's
 // mayPlayGeneral): a record from before his newest message to its session is old; the page's word
 // without a top ("nothing newer than his message", setMap topSid) beats a reply the app heard before it.
@@ -333,8 +359,7 @@ check(runner("d0 u100 d250 u330", ctx: musicCtx).last == "select:0:say", "a doub
 check(runner("d0 u1500", ctx: musicCtx) == ["begin", "stop", "end"], "a hold with music playing: talks as always")
 var heyMusic = musicCtx; heyMusic.pageListening = true
 check(runner("d0 u120", ctx: heyMusic).last == "page-action:cancel", "the page taking words: the tap only cancels that")
-// The owner, 2026-12-12: [the owner's words, omitted]
-// . Every run's first down, the switch on, page in front or not; last,
+// Every run's first down, the switch on, page in front or not; last,
 // after the press's own effects (its talk starts first); once per run; never with the switch off.
 check(runner("d0 u1500", ctx: musicCtx, keepDown: true) == ["begin", "pause-others-down", "stop", "end"], "a hold: pauses at its down, after the talk began")
 check(runner("d0 u100 d250 u330", ctx: musicCtx, keepDown: true).filter { $0 == "pause-others-down" }.count == 1, "a double press: one pause, at the first down")
@@ -357,7 +382,6 @@ _ = musicRunner.down("dev|ptt", t: 0, slots: talk, ctx: musicCtx); _ = musicRunn
 while let dl = musicRunner.deadline("dev|ptt") { _ = musicRunner.tick("dev|ptt", t: dl, ctx: musicCtx) }
 check(musicEnds == ["1:false"] && PressSoundRule.acts(.pauseOtherMedia), "pausing other media acts: no thud (\(musicEnds))")
 
-// Casey, 2026-11-22: [the owner's words, omitted]
 // The page taking words (setMap listening),
 // the app deciding the press (background, locked): a single press cancels it on the page, only.
 var heyCtx = topCtx; heyCtx.pageListening = true

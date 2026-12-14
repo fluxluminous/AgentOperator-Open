@@ -1,6 +1,6 @@
 """The quick acknowledgement: one short spoken line the moment he sends (S-004 stage 2).
 
-The owner, 2026-12-06 about 1:20 AM, after hearing the cost: [the owner's words, omitted] His
+His
 terms (binding): one small fast model kept warm on the Mac, a standing process started once and
 reused, never a timer and never a loop that starts `claude` again and again; the fastest small
 model found at run time; it ONLY acknowledges (one line under about 10 words: he was heard and
@@ -48,8 +48,8 @@ headline is shown but not spoken (relay.py), and the first spoken sentence of ea
 blocks loses a stock opener or the quick line's repeated opening (drop_opener). Shown text is
 never changed.
 
-THE FLOOR (the owner, Dec 6 about 2:35 AM, after hearing it live at 0.7 to 1.3 s: [the owner's words, omitted]
-). The model call starts at once, so the
+THE FLOOR (the owner, Dec 6 about 2:35 AM, after hearing it live at 0.7 to 1.3 s)
+The model call starts at once, so the
 line is ready; the line is then held until floor_ms after his send (the formula lives in
 floor_ms only; setting fastAckDelayMs, default 1500, 0 is the old immediate behaviour). Every
 drop rule above is checked when the line is ready and again when the hold ends; a dropped line is
@@ -256,8 +256,6 @@ def validate(line: Any, his_text: str, agent: str = "") -> tuple[str | None, str
 
 
 # -- the agent's reply after a quick line he heard: no echo (pure) -----------------------------
-# The owner, Dec 6 about 3:25 AM: [the owner's words, omitted]
-#
 # So when the
 # quick line was spoken for a turn, the first spoken sentence of each of the agent's text blocks
 # in that turn loses a stock opener ("Got it.", "Okay,") or the words that repeat the quick line's

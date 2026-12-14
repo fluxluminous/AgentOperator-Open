@@ -1,6 +1,6 @@
 // twins_1209.test.mjs: one reply is spoken and shown once, even when the bridge sends it twice.
 // Casey, Dec 9, 2026, 6:26 AM, in PromoBot during a Lightning round (feedback
-// fb-20261209-062648-b703): [the owner's words, omitted]. A minute later
+// A minute later
 // (fb-20261209-062754-0093) a screenshot: his message twice (his bubble and "You · terminal") and
 // the reply twice ("PromoBot" and "reply · terminal"). After a clear, two bridge relays followed
 // one transcript: the reply came as ext-4f09c6746f and ext-cbdb5e6646, 0.11 s apart, the same four

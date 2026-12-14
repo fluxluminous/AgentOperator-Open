@@ -1,8 +1,6 @@
 """namebook: the fleet's list of unique names, for dictation (Dec 8, 2026).
 
-The owner, Dec 8: [the owner's words, omitted]
-
-. A transcriber that is told the names to expect spells them
+A transcriber that is told the names to expect spells them
 right more often, so the fleet keeps one list of names spelled exactly as they are written.
 
 An entry is a name and a kind only: never contact details (no email, no phone number, no

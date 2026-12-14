@@ -1,6 +1,4 @@
-// Headless check: dictation in the button (dictcard.js). Casey, 2026-11-24: [the owner's words, omitted]
-//
-// 
+// Headless check: dictation in the button (dictcard.js).
 // On the real app.js in mock mode, iPhone 16 Pro Max size (440 x 956), touch:
 //  - holding: the live words show in a card joined to the top of the talk button (same width,
 //    same border colour), above the finger; the grey transcript line is hidden meanwhile

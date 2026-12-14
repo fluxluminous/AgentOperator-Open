@@ -1,7 +1,6 @@
 // Headless check: swiping left and right through a reply while it is spoken never damages its
-// formatting. Casey, 2026-11-24: [the owner's words, omitted]
-//
-// . A reply with a heading, bold words, a table, a list and a code
+// formatting.
+// A reply with a heading, bold words, a table, a list and a code
 // block is played; several scrubs go ahead and back (across the table, and a quick back and
 // forth in one gesture). After each, during playback and when the reply ends, the rendered
 // message must be exactly what it was before playing, apart from the highlight marks.

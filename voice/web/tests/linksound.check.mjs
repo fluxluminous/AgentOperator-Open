@@ -1,5 +1,5 @@
 // Headless check: a dropped link to the Mac sounds like a soft pulse, never a voice
-// (Casey, 2026-11-11: [the owner's words, omitted]).
+// (Casey, 2026-11-11).
 //  1  a 1 s blip: no sound at all, nothing spoken
 //  2  a 5 s drop while idle: silent; a long drop while busy: lost once, connected once, nothing spoken
 //  3  a send's ticks already running: no retry pulse over them (one sound at a time)

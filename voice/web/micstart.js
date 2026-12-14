@@ -317,8 +317,8 @@ export class TwoFingerTap {
   }
 }
 
-// Right-click on the mic button: the mouse's two-finger tap (the owner, 2026-12-03: [the owner's words, omitted]
-// ). A mouse's
+// Right-click on the mic button: the mouse's two-finger tap (the owner, 2026-12-03)
+// A mouse's
 // second button, a trackpad's two-finger click and ctrl-click on a Mac all raise contextmenu.
 // Only a mouse or trackpad acts: a touch long-press raises contextmenu too and stays nothing.
 

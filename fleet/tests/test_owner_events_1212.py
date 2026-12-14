@@ -1,5 +1,4 @@
-"""Owner events, part A (Dec 12, 2026): [the owner's words, omitted]. Casey, about 6:15 PM: [the owner's words, omitted]
-
+"""
 
 The Clara Hale case (.agent/handoff/cross-agent-settled-by-owner-prep-2026-12-12.md): he replied
 to Clara on a chat himself; DeskBot closed its item, and the Taskmaster's to-do on her

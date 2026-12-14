@@ -5,8 +5,8 @@ When a paired device reads a permission prompt (GET /api/sessions/{id}/screen), 
 reads the end of the session's transcript once for that prompt (explain.transcript_tail, on
 this Mac or over ssh), and the ends of its newest sub-agent transcripts
 (<session>/subagents/agent-*.jsonl: a helper agent's command asks in the session's own pane,
-and its tool call is written only there; 2026-12-07, an agent's card said [the owner's words, omitted]
-), finds the one pending tool call that matches the pane (fleet/permsummary.py)
+and its tool call is written only there; 2026-12-07, an agent's card said
+finds the one pending tool call that matches the pane (fleet/permsummary.py)
 and puts "summary" on the view: {state: ready, said, source, tool, warning, risk, hint, none}.
 A fast read is there on the first answer; a slow one (another Mac) answers "pending" at once
 and a pane_prompt event ("summarized") tells the page to look again.

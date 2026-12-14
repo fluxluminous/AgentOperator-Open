@@ -2,7 +2,7 @@
 // terminal): the bridge's receipts show them as "ext-" turns of origin "him". Until Dec 5 such a
 // reply counted as read there, and nothing before it counted either (rapidfire.js latestForHim,
 // catchup.js awayReplies). But he often writes to an agent from the Mac and walks away: Dec 5,
-// 10:37 PM OperatorLab asked [the owner's words, omitted] in a Mac-started turn, and
+// 10:37 PM OperatorLab asked in a Mac-started turn, and
 // Lightning round never offered it; it sat unanswered for 42 minutes.
 //
 // The rule now (pure; the page's hooks are described in the Dec 5 handoff): such a reply counts
@@ -11,7 +11,7 @@
 // WAIT_MS has passed with no activity of his in that session (his messages, on any device) it is
 // still taken as being read where he wrote it. After that it is like any other unread reply: a
 // "needs" reply enters the Lightning round rotation and the notices.
-// WAIT_MS was 60 s; three minutes since Dec 6, 2026 (the owner, about 1:20 AM: [the owner's words, omitted]).
+// WAIT_MS was 60 s; three minutes since Dec 6, 2026 (the owner, about 1:20 AM).
 
 export const WAIT_MS = 3 * 60 * 1000;
 

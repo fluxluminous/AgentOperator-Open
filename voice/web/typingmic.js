@@ -1,5 +1,4 @@
-// Typing lets go of the microphone (2026-11-11, the owner: [the owner's words, omitted]
-// ).
+// Typing lets go of the microphone (2026-11-11, the owner)
 //
 // While the message field has focus on a phone, the page stops its own capture (wake listening
 // and hands-free pause, nothing is sent) and, on shells that can, tells the shell "typing" so its

@@ -1,6 +1,5 @@
 // Headless check: a send he left behind finishes in the background (Casey, Dec 6, 2:05 AM:
-// [the owner's words, omitted]
-// ). The real
+// The real
 // app.js against the mock bridge in delivery mode (dev/mock_server.py POST /mock/delivery):
 //  1. late delivery after a move: a send held by the terminal, then he is on another agent that is
 //     talking; released, it is delivered with no sound (no sending ticks, no needs-you bell, no

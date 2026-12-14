@@ -10,10 +10,7 @@
 // liveround.js: the live Lightning round (L-240, the owner, Dec 9, 2026). Every agent with loops on him
 // prepares its own opening when he turns the round on, and he is brought only to agents that are ready.
 //
-// The owner, Dec 9: [the owner's words, omitted]
-// and [the owner's words, omitted]
-//
-//
+// and
 // To building it and retiring the canned lines: "Yes, please."
 //
 // The stored loops stay as they are (the bridge's loop feed, its order, the freshness gate): they tell
@@ -42,8 +39,8 @@
 //                (a reply, the fleet's verdict, an ask, news) give way to the opening, which comes
 //                first; a prompt or hard block stays. Their own prepare reply and its verdict never
 //                come back as a stop.
-// There is no canned round any more (the owner, Dec 9, 7:05 PM: [the owner's words, omitted]
-// ): the stored Question line is never a
+// There is no canned round any more (the owner, Dec 9, 7:05 PM)
+// the stored Question line is never a
 // round stop, in any mode. A bridge that cannot start the round (restarting, or older) leaves the
 // round waiting calmly; it tries again (RETRY_MS). Until Dec 9, 7:05 PM a rollback setting
 // (roundCanned) and a 404 fell back to the stored lines.
@@ -79,7 +76,7 @@ export const MORE_MS = 15000;
 /** A start still on its way holds the round's end signal at most this long. */
 export const START_HOLD_MS = 10000;
 /** The round runs dry no more (the owner, Dec 9, 9:05 PM, nine open loops on four agents and nobody
- *  ready: [the owner's words, omitted]). With
+ *  With
  *  fewer than REFILL_BELOW stops ready ahead of him (any agent but the one he is at), the agents that
  *  still have loops for the round and no stop waiting are posted to the bridge again (refill); the
  *  bridge asks only those its rule allows (liveround.py start: never one already asked or ready, one
@@ -93,8 +90,8 @@ export const OPENING_TAG = "Lightning round";
 /** The bridge's runaway guard (livehandoff.py MAX_OPENING): a longer opening is refused there, never
  *  cut. The page never cuts one either: shown whole, said whole (its sentences as the bridge split them,
  *  "say"), copy blocks kept. Until Dec 10, 2026 it was 320 and an opening came cut with "..." (an
- *  agent's long opening; the owner, 11:08 AM: [the owner's words, omitted]
- ). */
+ *  agent's long opening;
+ *  */
 export const OPENING_MAX = 20000;
 /** How much of an opening the app note on his answer quotes back to its agent: whole up to this, else
  *  its start, cut at a word and marked (the agent has its own opening in its chat). */
@@ -138,7 +135,7 @@ function listTitle(feed, it) {
 }
 
 /** The agents that own items of his lists (the owner, Dec 9, 7:55 PM, of the list items the round read
- *  itself: [the owner's words, omitted]): they are asked
+ *  they are asked
  *  to prepare like an agent with loops, never read by the app. data: GET api/listround; feeds: the
  *  sections on (listround.js feedsOf); items: listround.js feedItems with skipHeld (not before its
  *  time, not held for where he is); a section whose own not_before is ahead ("he may start it
@@ -311,8 +308,8 @@ export function ownPrepare(c, a) {
 
 /** The round's queue with the live round on (see the header). queue: openItems' entries; sids: the
  *  agents with a live entry the round may offer now; agents: the live state by session. Returns
- *  {queue, dropped: [{sid, kind}]}. The owner, Dec 9, 7:03 PM, of one agent: [the owner's words, omitted]
- : its ready opening had been left out ("in-round") because
+ *  {queue, dropped: [{sid, kind}]}.
+ *  its ready opening had been left out ("in-round") because
  *  its own prepare reply and the fleet's verdict on it held its place. */
 export function liveOwn(queue = [], sids = new Set(), agents = {}) {
   const dropped = [];
@@ -351,10 +348,8 @@ export function sameAsOpening(texts, opening) {
 const quietText = (texts) => /^\s*\[quiet\]/i.test(String((Array.isArray(texts) ? texts.find((t) => t && String(t).trim()) : texts) || ""));
 
 /** A live stop's arrival: the agent's unheard replies since his latest message there, oldest first, then
- *  its opening (the owner, Dec 10, 2026, about 12:05 PM: [the owner's words, omitted]
-
-
- ). The replies are the arrival plan's (arrival.js planArrival: after his latest
+ *  its opening (the owner, Dec 10, 2026, about 12:05 PM)
+ *  The replies are the arrival plan's (arrival.js planArrival: after his latest
  *  message, never heard to their end here, forward only, never begun before a reload), the same set an
  *  arrival by hand plays. Never twice the same words (Dec 9, 7:48 PM, SproutBot: "Session repeated itself
  *  twice over voice"): a reply that says what the opening says (sameAsOpening) is not said, the opening
@@ -404,8 +399,8 @@ export const openingTurn = (rid, sid, n) => `round-${String(rid || "r").replace(
 /** His answer at a live stop, to the agent: his words, then one agent-only line (hidden from his
  *  bubble like every app note, receipts.js APP_NOTE_RE): what he is answering, in its own words, and
  *  the ask for its next opening (NEXT_ASK). Since Dec 9, 7:50 PM his send moves him on at once, so he
- *  is no longer "with you live" (the note's words until 9:05 PM); and since 9:05 PM ([the owner's words, omitted]
- : nine loops open, no agent ready, because nothing asked an agent for
+ *  is no longer "with you live" (the note's words until 9:05 PM); and since 9:05 PM
+ *  nine loops open, no agent ready, because nothing asked an agent for
  *  its next opening after its first was answered) his answer itself asks for the next one: no second
  *  message, nothing queued behind the agent's turn on his answer. The bridge counts the agent as
  *  preparing from his answer (liveround.py answered), so the round waits for it calmly. */
@@ -416,9 +411,8 @@ export const NEXT_ASK = "He moves on to the next agent as soon as he has sent th
  *  owner_answered is the operator's tool only (fleet.py), so the agent is not told to call it. */
 export const ASK_ID_RE = /^A-\d+$/i;
 export const ASK_ANSWER = "The fleet records his words here as the answer to that ask itself, and his message clears a hard block: call unblocked() only if you can work again, blocked_on_owner again if you are still fully stopped, and ask_owner with a reason only if his answer leaves it open.";
-/** Where he is now, for the next opening (the owner, Dec 10, 2026, about 10:35 AM: [the owner's words, omitted]
-
- ): the bridge's line
+/** Where he is now, for the next opening (the owner, Dec 10, 2026, about 10:35 AM)
+ *  the bridge's line
  *  (loop feed "where", herenow.py where: a coarse label and what he can do there, never a place name),
  *  then WHERE_ASK, unless the place is unknown. A line not in the bridge's shape is left out. */
 export const WHERE_RE = /^Where he is now: [^"\n]{1,590}$/; // 290 until Dec 10: the Macs sentence (macplaces.py) rides on it
@@ -443,12 +437,6 @@ export function liveAnswerText(text, note = "") {
 
 // ---------- the number is true, and never stuck (the owner, Dec 10, 2026) ----------
 // About 12:20 PM the bolt said 3, all three loops of The Surveyor, which had answered nothing because it
-// was busy, and the round had nowhere to go: [the owner's words, omitted]
-// About 12:30 PM: [the owner's words, omitted]
-//
-//
-//
-// 
 
 /** How long the loops an agent's honest "nothing" settled stay off the count while the loop feed catches
  *  up (the bridge names them SETTLED_KEEP_S, liveround.py). */
@@ -495,8 +483,8 @@ export function waitReadyStop({ sid = "", agents = {}, items = [], queue = [] } 
 }
 
 // ---------- an honest wait (the owner, Dec 10, 2026, 3:34 and 3:35 PM) ----------
-// [the owner's words, omitted] and [the owner's words, omitted]
-// . PromoBot held the
+// and
+// PromoBot held the
 // only counted loop (L-33); every prepare message since 10:08 AM sat in its inbox unread (its Mac's
 // automatic-wake loop guard refused each wake), so each prepare timed out. Rule D still took him there
 // and the thinking sound ran 70 s for an agent that was doing nothing. Now the round waits only for an
@@ -544,11 +532,10 @@ export function waitTarget(holders = [], here = "", { leaveHere = false } = {}) 
 }
 
 // ---------- nothing pre-written is ever read to him in a round (the owner, Dec 9, 2026; again Dec 10, 1:11 PM) ----------
-// Dec 10, 1:11 PM, The Surveyor's L-247 stop showed and said its stored Question line ([the owner's words, omitted]
-// ) while its
+// Dec 10, 1:11 PM, The Surveyor's L-247 stop showed and said its stored Question line
+// while its
 // prepared opening was another question: the page built the stop's words from the loop's feed item merged
 // over the live entry, and the feed item's line (the stored Question) won (app.js, from 11:19 AM, e7f920ba).
-// The owner: [the owner's words, omitted]
 // The only words a round stop may present are the agent's own
 // prepared opening (liveOpening) and its own replies; and a guard (cannedHit) refuses any opening text that
 // is a stored loop line, title or Question of the feed and is not the agent's own prepared opening.

@@ -1,7 +1,6 @@
 """Feedback notes (feedback.py, Dec 7, 2026): a hold on the agent's name in the header opens a box;
 his words go to the session in the setting feedbackSession as HIS OWN MESSAGE (Dec 7 evening:
-[the owner's words, omitted]
-): through the bridge's ordinary send path (SessionManager.send), kept first in
+through the bridge's ordinary send path (SessionManager.send), kept first in
 config/feedback.jsonl, with the app's context as an agent-only block after his words. Nothing
 asserts trust: the ordinary ledger entry and his turn in the transcript are the record. Off (409)
 while the setting is empty."""

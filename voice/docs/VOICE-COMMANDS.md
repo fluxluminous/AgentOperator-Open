@@ -133,8 +133,8 @@ target and score); `GET /api/admin/wake-misses` (local only) lists the last 50 a
 `scripts/app-events.sh` shows them by default. In Waiting for Hey nothing is ever sent: one plausible
 session wakes, several get the chip (no speech), the rest is only logged.
 
-How a message ends (2026-11-10, the owner: [the owner's words, omitted]
-): after "Hey X", everything he says is one message to X until a real
+How a message ends (2026-11-10, the owner)
+after "Hey X", everything he says is one message to X until a real
 pause. 2.5 s of silence (`SEND_PAUSE_MS` in `web/voicemode.js`, Settings "Send after a
 pause of", 1.5 to 6 s) sends it whole with a soft tick (the "received" sound, played even
 with wait sounds off). Pauses shorter than that never split it: the parts are joined and

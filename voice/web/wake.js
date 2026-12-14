@@ -131,15 +131,15 @@ export function wakeTargets(sessions = [], { localMachine = null } = {}) {
  * test_wake_words_match_the_page reads this line as JSON and fails if the two differ, so keep
  * it one line of JSON). quiet: the message is sent confirm only (its reply shown, not spoken),
  * a soft cue instead of the wake tone and greeting, and the agent says RECEIVED_LINE in its own
- * voice once it is delivered. brief (the owner, 2026-12-03: [the owner's words, omitted]
- ): the message carries BRIEF_NOTE (the bridge adds it), its own cue (palette.js
+ * voice once it is delivered. brief (the owner, 2026-12-03)
+ * the message carries BRIEF_NOTE (the bridge adds it), its own cue (palette.js
  * "brief"), no greeting, and the agent's one-line answer is spoken (only its first sentence).
- * "Quickly" is the same as "Briefly" (the owner, 2026-12-08: [the owner's words, omitted]
- ). Neither quiet nor brief switches him to that agent (wakeSwitches). Only the first word of an
+ * "Quickly" is the same as "Briefly" (the owner, 2026-12-08)
+ * Neither quiet nor brief switches him to that agent (wakeSwitches). Only the first word of an
  * utterance wakes. */
 export const WAKE_WORDS = {"hey": {"quiet": false}, "quietly": {"quiet": true}, "silently": {"quiet": true}, "briefly": {"brief": true}, "quickly": {"brief": true}};
-/** Switch-only wake phrases (the owner, 2026-12-09: [the owner's words, omitted]
- ; [the owner's words, omitted]). "Go to FitBot" or
+/** Switch-only wake phrases (the owner, 2026-12-09)
+ * "Go to FitBot" or
  * "Show FitBot" as the whole utterance switches to that agent and does nothing else: the switch
  * sound, no message, no greeting, no listening turn (app.js gotoWake). Matched on the bridge
  * (wake.py GOTO_WORDS, whose keys test_goto_words_match_the_page checks against this line: keep it
@@ -178,7 +178,7 @@ export function wakeKind(m) {
 
 /** Does this wake switch him to the agent it names? "Hey <name>" and "Go to / Show <name>" do.
  * "Quietly", "Silently" and "Briefly" send to that agent and leave him where he was (the owner,
- * 2026-12-03, asked 'Should [the owner's words, omitted] and [the owner's words, omitted] both send without switching you over?': [the owner's words, omitted]). */
+ * */
 export function wakeSwitches(m) {
   const k = wakeKind(m);
   return k === "hey" || k === "goto";
@@ -390,8 +390,8 @@ function fillerLength(words) {
 
 /**
  * The words after a wake phrase: a conversation opener first? {after} with what followed
- * the opener ([the owner's words, omitted] -> {after: [the owner's words, omitted]}), else null.
- * Fuzzy (edit distance on the squashed words), filler tolerated ([the owner's words, omitted]).
+ * }), else null.
+ * Fuzzy (edit distance on the squashed words), filler tolerated.
  */
 export function parseOpener(rest, openers = WAKE_CONFIG.openers) {
   const raw = String(rest || "");
@@ -467,8 +467,8 @@ export function wakePayload(rest) {
 }
 
 // "Hey X" and then a pause: the agent says its name (or its greeting). "Hey X" and he keeps
-// talking: nothing is said, the wake tone alone confirms the switch (the owner, 2026-11-12: [the owner's words, omitted]
-// ). Decided from what he does, not
+// talking: nothing is said, the wake tone alone confirms the switch (the owner, 2026-11-12)
+// Decided from what he does, not
 // guessed: speech after the name within the pause means he is talking.
 // The pause (setting wakeNamePauseSec) defaults to 1.0 s: the time the app already takes as the
 // end of a wake phrase (standbyRedemptionMs), above a comma pause, and well under the 3 s he

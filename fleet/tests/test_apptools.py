@@ -210,7 +210,7 @@ def test_list_rename_live_and_refusal(app, tools, tmp_path):
 
 
 def test_visible_session_needs_his_confirmed_spoken_yes(app, tools, tmp_path):
-    """Casey, 2026-12-05: [the owner's words, omitted]. No quote, a
+    """ No quote, a
     quote the fleet cannot find, or one only typed at the Mac: refused, nothing created."""
     before = set(app.meta)
     for quote, grade in (("", "none"), ("I never said this", "not_found"),
@@ -520,7 +520,7 @@ def test_button_tools_read_and_set_through_the_bridge(app, tools, tmp_path):
     ids = {c["id"]: c for c in got["choices"]}
     assert ids["talk"]["hold"] and not ids["talk"]["press"] and "locked_note" in ids["handsfree"] and "locked_note" not in ids["cancel"]
     assert call(tools, "set_button_action", button="ch_up", slot="press", action="stop", sender="operator")["code"] == "no_button"
-    # The phone pushed its map (the defaults for the SMART), as the page does after [the owner's words, omitted].
+    # The phone pushed its map (the defaults for the SMART), as the page does after .
     bid = "00000000-0000-0000-0000-0000000B0771"
     pmap = {"target": "screen", "gapMs": 400, "devices": {bid: {"name": "PTT-M1A2B", "buttons": {
         "ptt": {"press": None, "hold": "talk"}, "ch_up": {"press": "cancel", "hold": None}, "ch_down": {"press": "sendQuiet", "hold": None}}}}}
@@ -808,8 +808,7 @@ def test_switch_app_session_puts_him_on_the_line(app, tools, tmp_path):
     assert ev["by"] == "agent:operator"
     row = acts(tmp_path)[-1]
     assert row["outcome"] == "applied" and row["target"] == SID and row["sender"] == "operator"
-    # he landed: SproutBot was told at once (Casey, 2026-12-10: [the owner's words, omitted]
-    # )
+    # he landed: SproutBot was told at once (Casey, 2026-12-10)
     assert out["told"] == "told" and row["told"] == "told"
     assert woke[-1][:2] == ["wake", SID] and woke[-1][2].startswith("[live handoff] ")
     # a named device, no page open: queued for a page that wakes within the minute
@@ -849,7 +848,7 @@ def test_switch_app_session_says_when_the_target_was_not_reached(app, tools, tmp
 
 
 def test_open_needs_you_opens_the_card_on_his_phone(app, tools, tmp_path):
-    """A18 (F-048; Casey, Dec 5: [the owner's words, omitted]): when the operator tells him an agent needs him, its
+    """A18 (F-048; Casey, Dec 5): when the operator tells him an agent needs him, its
     Needs you card opens on his phone: the switch command with open "needs", logged."""
     from app import appswitch, main
     main._wire_ble(main.app)
@@ -1047,7 +1046,7 @@ def save(s, **kw):
 
 
 def test_save_place_note_on_his_confirmed_word(app, said, tmp_path):
-    """Casey: [the owner's words, omitted]
+    """
     SproutBot is not on his Places list: it may still save on his word, and learns nothing else."""
     ask = "I'm at the garage. Please save this context: no soldering iron, laptop only."
     said["sent"]("I'm at the garage. Please save this context", ask, ago=40)
@@ -1142,7 +1141,7 @@ def test_save_place_note_without_a_check_is_refused(app, tmp_path):
 
 
 def test_save_place_note_contexts_on_his_word(app, said, tmp_path):
-    """Casey, 2026-12-08: [the owner's words, omitted]
+    """
     A new place without contexts tells
     the agent to ask; his answer sets them; different ones kept are a conflict like the note."""
     s, casey = said, said["owner"]
@@ -1198,7 +1197,7 @@ def test_save_place_note_contexts_on_his_word(app, said, tmp_path):
 
 
 def test_update_now_releases_a_waiting_deploy_only_on_his_word(app, tools, tmp_path, monkeypatch):
-    """Casey, Dec 9, 2026: [the owner's words, omitted]. An agent
+    """ An agent
     told "update now" in words releases the deploy's quiet wait the way his press does; only with
     his confirmed words and the bridge agent key; nothing waiting is said plainly."""
     import asyncio
@@ -1272,8 +1271,8 @@ def test_update_now_tool_without_the_mcp_package(tmp_path, monkeypatch):
 
 
 def test_app_machines_carries_each_macs_place_without_the_bridge():
-    """Where each Mac is (Dec 10, Casey: [the owner's words, omitted]
-    ): the tool passes the bridge's place words and nothing else."""
+    """Where each Mac is (Dec 10, Casey)
+    the tool passes the bridge's place words and nothing else."""
     class Collect:
         def __init__(self):
             self.fns = {}

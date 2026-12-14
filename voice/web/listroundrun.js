@@ -432,8 +432,8 @@ export function createListRound({ fetcher = (...a) => fetch(...a), say = () => f
   }
 
   function unclear(text = "") {
-    // Words the list cannot place are never dropped (Dec 8, 1:55 PM, in Lightning round: [the owner's words, omitted]
-    // , and the same line was read again). At
+    // Words the list cannot place are never dropped (Dec 8, 1:55 PM, in Lightning round)
+    // and the same line was read again). At
     // a list stop (one item, in the owner's own conversation since Dec 8): the stop ends and his
     // words go on to that conversation as his message about the item (passText, takePass), and the
     // round goes on. In the list round on its own: a feed with postSaid sends them to its agent.
@@ -461,8 +461,7 @@ export function createListRound({ fetcher = (...a) => fetch(...a), say = () => f
     } else if (s.one) {
       // One item inside Lightning round: a second answer it cannot place ends the stop, the item
       // left as it is (nothing posted), and the round goes on. Until Dec 8 it waited in silence for
-      // a third answer and held the whole round (12:14 PM, [the owner's words, omitted]
-      // ).
+      // a third answer and held the whole round (12:14 PM,
       finishOne("unclear");
     } else set("answer");
     return true;

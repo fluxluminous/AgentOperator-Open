@@ -1,5 +1,4 @@
 // Quick to-dos and the to-do purge, page side (L-252, Dec 12, 2026). Casey's words, relayed by the to-do
-// agent: [the owner's words, omitted]
 // His answer at a live stop now carries his words to the bridge
 // (api/round/answered text), so a to-do he answered keeps its return rule and the agents that track the
 // loop get his words; nothing else about the post changes.

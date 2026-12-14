@@ -1,5 +1,4 @@
-"""Old names never reach the owner (Casey, Dec 12, 2026, 7:34 PM, from the app's feedback box: [the owner's words, omitted]
-).
+"""Old names never reach the owner (Casey, Dec 12, 2026, 7:34 PM, from the app's feedback box)
 
 The banner read "The Planner: Waiting on you: PlanBot (12m): ..." the day PlanBot became The
 Planner: _owner_wait_escalate wrote the persona name (the agent's identity) into his line.

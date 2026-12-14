@@ -13,7 +13,7 @@ space-separated values, like --channels; it is hidden from `claude --help` in 2.
 not in those two forms never reaches the shell.
 
 The warning screen (Claude Code 2.1.337, DevChannelsDialog): title "WARNING: Loading development
-channels", a numbered menu [the owner's words, omitted] (highlighted) / "2. Exit",
+channels", a numbered menu (highlighted) / "2. Exit",
 Esc exits. One Enter accepts it. The fleet NEVER answers it (the owner's rule: never answer a
 permission or trust prompt for him): after a launch it only looks for the screen, and when it is
 up the persona is marked waiting (personas.json "dev_channels_wait") and the owner is told. He

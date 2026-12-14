@@ -455,7 +455,7 @@ def _round(m, on: bool) -> None:
 
 
 def test_round_deploy_takes_the_next_3s_gap(client):
-    """Casey, Dec 7, 2026 ([the owner's words, omitted]): in a Lightning round a ready fix goes at the next 3 s
+    """Casey, Dec 7, 2026: in a Lightning round a ready fix goes at the next 3 s
     gap, not after 2 quiet minutes he never gives there. Waiting for a reply (the page's full
     hold for 2 min after each send) is no hold in a round; the turn in flight is."""
     import time as _t

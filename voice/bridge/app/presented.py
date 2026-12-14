@@ -1,8 +1,6 @@
 """The item the app last put in front of him per session, for the phone's own presses (Dec 9, 2026).
 
-The owner, Dec 9, 1:53 PM (an agent asked [the owner's words, omitted] after his words about a list item the app
-had just read him): [the owner's words, omitted]
-
+The owner, Dec 9, 1:53 PM (an agent asked after his words about a list item the app
 
 The page attaches the item to his words itself (web/presented.js, app.js presentedNote). A press the
 phone sends on its own (Push to Talk from the Lock Screen or in the background: PushToTalkLink.swift
@@ -85,8 +83,8 @@ def is_question_back(text: str) -> bool:
 
 def note_quote(v, mx: int, more: str = QUOTE_CUT) -> str:
     """web/loopround.js noteQuote: one line, whole when it fits, else cut at the last whole word that
-    fits and marked (more), never mid-word and never bare dots (the owner, Dec 10, 2026, 11:08 AM: [the owner's words, omitted]
-    )."""
+    fits and marked (more), never mid-word and never bare dots (the owner, Dec 10, 2026, 11:08 AM)
+    """
     s = " ".join(str(v or "").split())
     if len(s) <= mx:
         return s

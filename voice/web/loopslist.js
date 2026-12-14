@@ -6,8 +6,6 @@
 // all of your open loops, which includes the agent it's associated with, and then a one-liner of
 // the open loop, and then you can select, and then it will bring it to that agent." Then: "Yes,
 // absolutely" (the list round's feeds as sections under the loops) and
-// [the owner's words, omitted]
-// 
 //
 // Rows: {agent, id, line, due, overdue, since, estimate_min, priority, kind, sid}. Here: the due rule
 // (dueTier: a due date means urgency only as it approaches, Dec 6), the three orders (sortRows), and
@@ -46,9 +44,8 @@ const prio = (p) => {
 };
 const est = (r) => (Number.isFinite(+r?.estimate_min) && +r.estimate_min > 0 ? +r.estimate_min : null);
 
-// A due date means urgency only as it approaches (the owner, Dec 6, about 10:20 AM: [the owner's words, omitted]
-//
-// ). The one rule on the page, used by
+// A due date means urgency only as it approaches (the owner, Dec 6, about 10:20 AM)
+// The one rule on the page, used by
 // the list's Priority sort, its labels and Lightning round (loopround.js); the fleet's copy is
 // fleet/loopfeed.py due_tier. The window is the synced setting dueSoonDays (default 7).
 export const DUE_SOON_SETTING = "dueSoonDays";
@@ -89,9 +86,8 @@ export function dueTier(due, { now = Date.now(), soon } = {}) {
 /** Overdue, today, tomorrow or within the window: "due" for Lightning round. */
 export const dueNear = (due, o = {}) => dueTier(due, o).tier < LATER;
 
-/** Old things get wrapped up (the owner, Dec 10, 2026, about 12:30 PM: [the owner's words, omitted]
-
- ). A loop open
+/** Old things get wrapped up (the owner, Dec 10, 2026, about 12:30 PM)
+ *  A loop open
  *  longer than BOOST_DAYS ranks one importance step higher; one open OLD_DAYS or more is marked old.
  *  The fleet's copy: fleet/loopfeed.py BOOST_DAYS, OLD_DAYS, importance_step. */
 export const BOOST_DAYS = 14;

@@ -1,8 +1,5 @@
 // owedanswers.test.mjs: every reply that answers a message he sent is owed to his ears until heard,
 // a summary covering it is heard, his send cuts it, or he skips it (Casey, Dec 6, about 3:10 AM:
-// [the owner's words, omitted]
-//
-// ).
 // The case from his phone's client.log (Dec 6), OperatorLab (56e90419) and 1b1dad0f:
 //   3:01:22 his message to OperatorLab (turn c194ce85b698 delivered 3:01:23);
 //   3:02:29 the Lightning round moves him to 1b1dad0f while OperatorLab works ("watch-away turns 2

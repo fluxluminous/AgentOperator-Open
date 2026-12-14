@@ -297,7 +297,7 @@ test("wakeContext: Briefly <name> for every target too, after the Hey ones, befo
   assert.deepEqual(wakeContext(t).slice(0, 4), ["Hey Operator", "Hey FitBot", "Briefly Operator", "Briefly FitBot"]);
 });
 test("a parsed Briefly wake: the words after the name are the message, no switch", () => {
-  // The bridge's match for [the owner's words, omitted] (bridge test_brief.py).
+  // The bridge's match for (bridge test_brief.py).
   const m = addressWake({ id: "hb", name: "FitBot", rest: "I just had two eggs", via: "word", word: "briefly", quiet: false, brief: true }, { activeId: "op" });
   assert.equal(wakePayload(m.rest), "I just had two eggs");
   assert.equal(wakeKind(m), "brief");
@@ -341,7 +341,7 @@ test("Silently: named, nameless to the session on screen, and mid-sentence no wa
   assert.equal(addressWake(mid && mid.quiet ? mid : null, { activeId: "op" }), null);
 });
 
-// Casey, 2026-11-12: [the owner's words, omitted] and on talking, no name said (the wake tone alone); [the owner's words, omitted] and a
+// and on talking, no name said (the wake tone alone); "Hey X" and a
 // pause, the name.
 test("name after a pause: talking, announce or wait, decided from what he does", () => {
   const P = 1000;

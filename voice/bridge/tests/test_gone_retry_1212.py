@@ -1,6 +1,5 @@
 """Background retry of his message to a session that was not there (Casey, Dec 12, about 5:24 PM:
-[the owner's words, omitted]
-). Only class (a), proven never typed ("gone" before typing) is tried again, under the
+Only class (a), proven never typed ("gone" before typing) is tried again, under the
 same id and turn; class (b) (typed) and (c) (maybe in the box: not_seen, not_taken, cleared) fail
 as before; it gives up GONE_RETRY_FOR_S after he sent it."""
 

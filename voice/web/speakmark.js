@@ -2,7 +2,7 @@
 // The spoken sentence is a DOM Range that may cross element edges: a bold word, the cells and
 // rows of a table, list items. Range.extractContents across such edges clones the partly
 // covered elements, so unwrapping the <mark> later left split cells and extra empty ones behind
-// (the owner, 2026-11-24: swiping through a reply with a table [the owner's words, omitted]). Here only
+// (the owner, 2026-11-24: swiping through a reply with a table ). Here only
 // text, and inline elements wholly inside the range, are wrapped, in one <mark> per run of
 // siblings; blocks (a cell, a row, a list item, a code block) are entered, never wrapped or
 // cut. A sentence inside one paragraph is one <mark>, as before; one across cells is a <mark>

@@ -1,9 +1,6 @@
 // SpeakerGatePure.swift: the one speaker gate on the phone, decision logic only (2026-11-30).
 // Compiled alone by ios/scripts/test-speakergate.sh; SpeakerGate.swift is the live wrapper.
 //
-// The owner, 2026-11-30 8:40 AM: [the owner's words, omitted]
-//
-// 
 // His client.log: AirPods gone 8:34:28 (device gone), the page held, "Play on this phone" never
 // pressed; a swipe home at 8:35:08 released the shell's own unplug hold, whose _release posted
 // routeOK, and VoiceCore took that as "speaker chosen". BgVoice then said a held reply (8:35:13)
@@ -96,9 +93,6 @@ enum SpeakerPaths {
 }
 
 // MARK: - the listening and thinking loops by route and driving mode (2026-11-30)
-//
-// The owner, by voice while driving: [the owner's words, omitted]
-//
 //
 // The page's twin is web/cueplan.js: same ports, same table, same numbers.
 //

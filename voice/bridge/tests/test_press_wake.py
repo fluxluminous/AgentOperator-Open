@@ -1,4 +1,4 @@
-"""Wakes in press-started talks (Casey, 2026-11-12): [the owner's words, omitted] at the very start of a held
+""" at the very start of a held
 button, a held mic, or the phone's own Push to Talk is the same wake as in Waiting for Hey; later
 in the words it is plain text. Open listening keeps the guarded rule for "A"/"Hang"."""
 

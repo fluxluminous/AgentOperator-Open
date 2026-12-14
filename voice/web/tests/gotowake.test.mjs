@@ -1,6 +1,5 @@
 // Run: node web/tests/gotowake.test.mjs
-// "Go to <agent>" and "Show <agent>" switch only (Casey, 2026-12-09: [the owner's words, omitted]
-// ; [the owner's words, omitted]).
+// "Go to <agent>" and "Show <agent>" switch only (Casey, 2026-12-09)
 // The page's pure parts: the kind of a goto match, the control phrase for the echo filter, the early
 // check, the Lightning round release rule, and the leave and command boundaries.
 import assert from "node:assert/strict";

@@ -150,7 +150,7 @@ test("a tap answers with that choice and the prompt's fingerprint, through the e
   assert.equal(a[0].method, "POST");
   assert.match(a[0].url, /api\/sessions\/BOT\/answer$/);
   assert.deepEqual(a[0].body, { fingerprint: "fp-bot-1", choice: 1 });
-  // One press (Casey, Dec 6): the pop-up is gone at the tap; no [the owner's words, omitted] card to close.
+  // One press (Casey, Dec 6): the pop-up is gone at the tap; no card to close.
   assert.equal(shown(), null);
   await new Promise((r) => setTimeout(r, 0));
   assert.equal(shown(), null);
@@ -289,7 +289,7 @@ test("nothing is answered while the page is hidden", async () => {
   document.visibilityState = "visible";
 });
 
-// ---------- the self-blocking countdown (2026-12-04, Sketch2CNC: [the owner's words, omitted]) ----------
+// ---------- the self-blocking countdown (2026-12-04, Sketch2CNC) ----------
 // Claude Code counts down in an unattended session's permission prompt. The bridge leaves the
 // countdown out of the prompt's fingerprint and gives it apart (paneprompt.py), so the card is one
 // card for the whole wait: its line ticks in place, Close holds, and an answer is sent.

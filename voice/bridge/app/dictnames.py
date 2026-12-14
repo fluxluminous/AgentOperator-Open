@@ -1,7 +1,6 @@
 """Names for dictation: the fleet's names list, for the phone's transcriber (Dec 8, 2026).
 
-The owner, Dec 8: [the owner's words, omitted]
-. The fleet keeps the list
+The fleet keeps the list
 (fleet/namebook.py, ~/.agentoperator/fleet/names.json on this Mac); the page fetches it now and
 then and adds it after the words it already gives the phone's transcriber (the wake targets and
 its usual words come first and are never displaced; the transcriber keeps the first 100).

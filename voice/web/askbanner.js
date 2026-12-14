@@ -1,7 +1,4 @@
 // askbanner.js: a "Waiting on you" alert lands on the question it is about (the owner, Dec 10, 2026,
-// about 2:45 PM: [the owner's words, omitted]
-//
-// ).
 //
 // What went wrong: The Surveyor ended a reply at 2:33 PM with a question for him. At 2:45 PM the
 // fleet's escalation (fleet.py _owner_wait_escalate) raised the red banner "Waiting on you:

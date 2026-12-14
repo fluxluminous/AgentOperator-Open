@@ -2,10 +2,6 @@
 (Dec 8, 2026). Pure rules and texts; the store, the signals and the tools are in fleet.py
 ("Appointments").
 
-The owner, Dec 8, 2026: [the owner's words, omitted]
-Asked what helps: [the owner's words, omitted]
-
-
 
 Every session he scheduled with an agent is an appointment: each schedule_talk (kind "talk"), each
 weekly review (kind "review", with the operator) and each accepted weekly review part (kind

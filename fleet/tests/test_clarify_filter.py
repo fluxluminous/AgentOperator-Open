@@ -2,7 +2,7 @@
 answer's closing line, follow-up logging, and the someday link between the ask ledger and loops.
 
 Spec items 3, 7 and 9 (~/code/TempBot/.agent/handoff/gtd-spec-for-operatorlab.md, every
-decision Casey's). Approved Dec 8, about 12:10 AM: [the owner's words, omitted]
+decision Casey's).
 Every test runs on temp files with fake wakes and a recorder for agent messages; nothing reaches
 a session, a phone or another Mac."""
 import json

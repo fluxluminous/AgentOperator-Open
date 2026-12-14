@@ -721,7 +721,6 @@ await test("triple press while speaking: paused at once, not stopped when the ag
   assert.deepEqual(r.speechCalls(), ["pause", "stop"]);
   assert.ok(r.calls.some((x) => x[0] === "end"), "the hold is sent");
 });
-// Casey, 2026-11-26: [the owner's words, omitted],
 // and that afternoon: "Paused should count as not speaking" (a double press while paused did
 // nothing: it ran msgNext, which had no message after the newest reply he had paused, and a
 // paused reply is not resumed, so nothing happened at all).
@@ -807,8 +806,7 @@ for (const [label, status, app] of [["page counts", OLD, false], ["app counts (g
     assert.ok(r.calls.some((x) => x[0] === "select" && x[1].sid === "op"));
     assert.ok(!r.calls.some((x) => x[0] === "msgNext"));
   });
-  // Casey, Dec 3: [the owner's words, omitted]
-  // . Off by default since 2026-12-06 (B-053).
+  // Off by default since 2026-12-06 (B-053).
   await test(`by default, nothing set (${label}): a double press while a reply plays does what it is set to`, async () => {
     const r = await tapRig(status, [{ sid: "op", name: "Operator" }, { sid: "b", name: "B" }]);
     r.speech = "playing";
@@ -882,7 +880,7 @@ await test("new shell (grammar 2): the app's run end decides the tap; a hold sto
   assert.deepEqual(r.sounds.heard.at(-1), ["nothing", "single press"], "nothing speaking: the thud");
 });
 
-// 2026-11-18 (Casey: [the owner's words, omitted]): with the page's
+// 2026-11-18 (Casey): with the page's
 // talkOver, a hold over a playing reply pauses it for the talk instead of stopping it (the talk's
 // outcome decides, talkpause.js); one he had paused before the press still stops.
 for (const [label, status] of [["page counts", OLD], ["app counts (grammar 2)", { multipress: { gapMs: 450, grammar: 2 } }]]) {
@@ -1413,10 +1411,6 @@ await test("press defaults: a stored map from before is migrated at load, saved,
   assert.equal(JSON.parse(localStorage._["fleetvoice.buttonMap"]).devices.d1.buttons.ptt.presses["2"], "swap");
 });
 
-// Casey, Dec 5, 11:15 PM: [the owner's words, omitted]
-//
-// 
-// Dec 10, about 9:30 AM: [the owner's words, omitted]
 // The triple press leaves the round (was its back).
 await test("Lightning round on: a double press is its skip, a triple press leaves it, whatever is set; off: as set", () => {
   assert.equal(talkPressAction({ 2: "swap", 3: "stop" }, 2, "none", { rapid: true }), "rapidNext");
@@ -1704,7 +1698,6 @@ await test("single press, nothing speaking: the topmost reply on screen plays; n
   assert.deepEqual(r.speechCalls().at(-1), "resume");
 });
 
-// Casey, 2026-11-22 4:40 PM: [the owner's words, omitted]
 // client.log 16:34:50: wake
 // (FitBot) -> b1 down/up (talk-begin, talk-cancel: dictation-cancel "cancel button") ->
 // button-multipress n 1 by app -> button-tap nothing -> play-top. A press that ends listening is
@@ -1793,7 +1786,6 @@ await test("the app gets the reply topmost on screen (top), for a single press a
   assert.ok(!("top" in P.sent.at(-1)), "none: not sent");
 });
 
-// Casey, 2026-12-03: [the owner's words, omitted]
 // The page's word is sent with no top too (topSid), so the app's own older reply never wins away.
 await test("topSid: the session the word is about goes with every push, with a top or without", async () => {
   localStorage._ = {};
@@ -1869,7 +1861,7 @@ await test("parked replies from the app: taken from status() and events, then th
   assert.deepEqual(gone.map((p) => p.sid), ["b"]);
 });
 
-// --- B-022 (Casey, Dec 5, 4:25 PM: [the owner's words, omitted]):
+// --- B-022 (Casey, Dec 5, 4:25 PM):
 // the talk button's single press is his to set; only press and hold stays fixed. ---
 await test("single press: stored as presses[\"1\"] on a talk button only; Nothing kept; default not stored", async () => {
   const m0 = normalizeMap({ target: "screen", devices: { d1: { name: "", buttons: { ptt: { press: null, hold: "talk" }, ch_up: { press: "prev", hold: null } } } } });
@@ -1908,6 +1900,49 @@ await test("single press set: the button runs it (as a press count), the mic tap
   assert.deepEqual(r3.speechCalls(), ["resume"], "unset: the built-in rule");
 });
 
+await test("Lightning round away from the app: the app's map carries the round's presses (Dec 13: a double press on the home screen went to the operator)", async () => {
+  localStorage._ = { "fleetvoice.buttonMap": JSON.stringify({ target: "screen", gapMs: 450, devices: { d1: { name: "", buttons: { ptt: { press: null, hold: "talk", presses: { 2: "operator", 3: "pin2" } } } } } }) };
+  const P = fakePlugin({ supported: true, multipress: { gapMs: 450, grammar: 2, plan: 1 }, devices: [{ id: "d1", name: "SMART", connected: true, confidence: "guessed", buttons: SMART }] });
+  P.pinsSent = [];
+  P.setPins = async (o) => P.pinsSent.push(o);
+  let on = false;
+  let next = "c";
+  const calls = [];
+  const base = mpCtx(calls, [{ sid: "op", name: "Operator" }]);
+  const ctx = { ...base, rapidOn: () => on, rapidNextSid: () => next, doublePressNext: () => true, roleAgent: (r) => (r === "operator" ? { sid: "op", name: "Operator" } : null),
+    sounds: { nothing: (why) => calls.push(["nothing", why]) },
+    actions: { ...base.actions, rapidNext: () => (calls.push(["rapidNext"]), true), rapidExit: () => (calls.push(["rapidExit"]), true) } };
+  const bm = mountButtonMap(ctx, P, { now: () => 1000, timer: () => {} });
+  await bm.refresh();
+  const ptt = () => P.sent.at(-1).map.devices.d1.buttons.ptt.presses;
+  assert.equal(ptt()["2"], "operator", "round off: his double press (the operator), unchanged");
+  assert.equal(ptt()["3"], "pin2", "round off: his triple press, unchanged");
+  assert.equal(P.sent.at(-1).doublePressNext, true, "round off: his Next message switch, unchanged");
+  on = true;
+  const n = P.sent.length;
+  bm.roundChanged();
+  assert.equal(P.sent.length, n + 1, "the round on: the app's copy is sent at once");
+  assert.equal(ptt()["2"], "agent:c", "round on (background, locked): a double press picks the round's next agent");
+  assert.equal(ptt()["3"], "rapidFire", "round on: a triple press is the round's (the app's failure thud away), never pinned agent 2");
+  assert.equal(P.sent.at(-1).doublePressNext, false, "round on: a double press over a reply is the round's skip, as in front");
+  assert.ok(P.pinsSent.at(-1).agents.some((a) => a.sid === "c"), "the round's next agent is one the app may pick");
+  bm.roundChanged();
+  assert.equal(P.sent.length, n + 1, "unchanged: not sent again");
+  next = "";
+  bm.roundChanged();
+  assert.equal(ptt()["2"], null, "nobody ready: Nothing (never the operator)");
+  next = "c";
+  bm.roundChanged();
+  // In front the page decides the run (the app hands it over): the round's own skip and exit.
+  P.listeners.presses({ device: "d1", button: "ptt", n: 2 });
+  P.listeners.presses({ device: "d1", button: "ptt", n: 3 });
+  assert.deepEqual(calls.filter((c) => c[0] === "rapidNext" || c[0] === "rapidExit" || c[0] === "select"), [["rapidNext"], ["rapidExit"]], "round on, in front: skip, then leave; no operator");
+  on = false;
+  bm.roundChanged();
+  assert.equal(ptt()["2"], "operator", "round off again: his double press back");
+  assert.equal(ptt()["3"], "pin2");
+  assert.equal(P.sent.at(-1).doublePressNext, true);
+});
 if (failed) {
   console.log(`\n${failed} failed`);
   process.exit(1);

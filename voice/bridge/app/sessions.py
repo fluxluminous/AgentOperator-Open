@@ -1123,8 +1123,8 @@ class SessionManager:
         # this long. It was 3 s, and a 2026-11-11 restart came 3.1 s after a reply ended while
         # his reply-end to next-press gaps that hour were 0.9, 3.9 and 6.7 s.
         self.gap_settle_s = 20.0
-        # Lightning round (the owner, Dec 7, 2026: [the owner's words, omitted] to [the owner's words, omitted]
-        # ): while the round is on, a deploy
+        # Lightning round (the owner, Dec 7, 2026 to
+        # while the round is on, a deploy
         # goes at the next gap this long in which no page speaks, records or sends and no turn is
         # in flight, instead of the 2 quiet minutes he never gives in a round (wait_round_gap).
         self.round_gap_s = 3.0
@@ -1824,6 +1824,7 @@ class SessionManager:
         s.remote_target = info["target"]
         s.remote_home = info.get("home") or ""
         self.sessions[sid] = s
+        self._unlink_revived(sid)  # a relay on this id: it is live, never an alias of another
         self._place(sid, info)
         s.start()
         log.info("remote relay %s on %s pane %s", sid, info["machine"], info["pane"])
@@ -2037,8 +2038,30 @@ class SessionManager:
     def resolve(self, sid: str) -> str:
         seen = 0
         while sid in self.aliases and seen < 10:
+            if self._live_id(sid):  # its own id runs again: the saved link is stale (dropped
+                break  # when a relay starts on it, _unlink_revived; never here: callers iterate aliases)
             sid, seen = self.aliases[sid], seen + 1
         return sid
+
+    def _live_id(self, sid: str) -> bool:
+        """sid runs now: a live session on another Mac (remote_index holds live ones only) or a
+        relay here that is running."""
+        if sid in self.remote_index:
+            return True
+        s = self.sessions.get(sid)
+        return bool(s and s.task and not s.task.done() and not s.stop.is_set())
+
+    def _unlink_revived(self, sid: str) -> None:
+        """An old id that was followed to a newer one (/clear, compaction) and now runs again
+        (a Mac restored from a backup resumed the older conversation): its saved link goes, so
+        his sends reach the live session instead of the dead newer id (ZESTFX, 2026-12-13,
+        9:30 AM: 88397b1e ran again on bluemac after the Dec 12 restore, but the link from Dec 8
+        sent every message to 8b0351a6, gone: "unknown session", his words not sent)."""
+        new = self.aliases.pop(sid, None)
+        if new is None:
+            return
+        log.info("dropped link %s -> %s: %s runs again", sid, new, sid)
+        self._save_followed()
 
     async def find_successor(self, s: Any, agents: list[dict]) -> dict | None:
         """The live agent that replaced session `s` (anything with session_id, pane, cwd):
@@ -2403,6 +2426,7 @@ class SessionManager:
                          busy_wait=self.policy.relay_busy_wait,
                          file_finder=self.relay_file_finder)
         self.sessions[sid] = s
+        self._unlink_revived(sid)  # a relay on this id: it is live, never an alias of another
         self._remember(sid, pane, s.cwd)
         s.start()
         return s
@@ -2848,8 +2872,7 @@ class SessionManager:
     RESUME_MAX_CRASHES = 6  # a bridge-owned (SDK) session that keeps failing to start
 
     # Background retry of his message to a session that was not there (the owner, Dec 12, about 5:24
-    # PM: [the owner's words, omitted]
-    # ). Only class (a), proven never typed: a "gone" failure (the session or its
+    # Only class (a), proven never typed: a "gone" failure (the session or its
     # pane was gone before typing began, or its queue was dropped with it, or the bridge could
     # not reach or start it) of an entry with no typed_at and no entered_at. Never "not_taken",
     # "cleared", "not_seen" (its words may sit in the agent's box) or "expired". The same id and
@@ -3272,8 +3295,6 @@ class SessionManager:
                 if t and now - self.client_activity.get(c, (False, 0.0, 0.0))[1] < 10 and c not in stuck]
 
     # -- "Update now": a deploy waiting for his quiet gap, released by his press (the owner, Dec 9, 2026,
-    # about 2:24 PM: [the owner's words, omitted]
-    # )
     def deploy_wait_event(self) -> dict:
         """The deploy_waiting event for a page: waiting, with the build's short id and why, or not."""
         w = self.deploy_wait
@@ -3446,7 +3467,7 @@ class SessionManager:
         deferred too.
 
         While a Lightning round runs (round_on) the quiet spell is the round's short gap instead
-        (wait_round_gap, the owner, Dec 7), and from then on [the owner's words, omitted] means speaking, recording or
+        (wait_round_gap, the owner, Dec 7), and from then on means speaking, recording or
         sending (voice_clients): a page waiting for a reply holds nothing, its turn in flight does
         (busy_sessions). The result then says "round_gap": true. --now (quiet=0) is unchanged."""
         by_gap = False

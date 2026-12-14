@@ -1,12 +1,10 @@
 """Lightning round loops (2026-12-06): the fleet's open loops that wait on him, for the page.
 
-The owner: [the owner's words, omitted]
 Every
 loop waiting on him, from any agent on any Mac, becomes a Lightning round item stated as one
 line he can answer cold; never his life to-dos or messages ("Lightning Round is meant for things
 that can be actioned immediately"). The synced setting rapidLoops: off, due (only loops with a
-Due date: the default from his [the owner's words, omitted] of Dec 6, 2:08 AM until 9:47 AM) or all (the
-default since: [the owner's words, omitted]).
+Due date: the default from his of Dec 6, 2:08 AM until 9:47 AM) or all (the
 
 Source: the fleet's own collection, `fleet.py loop-feed --json` (the roll-up of every Mac's
 OPEN_LOOPS.md, waiting on the owner, classified by fleet/loopfeed.py against the ask ledger and
@@ -317,7 +315,7 @@ def session_for(rows: list, agent: str, machine: str) -> str | None:
 
 
 # His plain message to an agent holds its loop stops at most this long (talk_sids), and only while
-# the agent may still be on it. Dec 9, 2026: 60 s (was 600). The owner, about 12:36 PM: [the owner's words, omitted]
+# the agent may still be on it. Dec 9, 2026: 60 s (was 600).
 # OperatorLab's turns run for
 # minutes, so the old 10 minutes kept its loops out of the round almost all the time. 0: no hold at
 # all. The page takes this value from the answer (talk_hold_s) for its own mark after a send.
@@ -1027,8 +1025,8 @@ async def _refresh_run(st: "Feed", targets: list, why: str, contexts: list | Non
 
 @router.post("/api/loops/refresh")
 async def post_refresh(request: Request, body: RefreshReq):
-    """He turned Lightning round on (H-039, the owner, Dec 7, 2026: [the owner's words, omitted]
-    ): the agents of the page's stops are asked to
+    """He turned Lightning round on (H-039, the owner, Dec 7, 2026)
+    the agents of the page's stops are asked to
     refresh them, in the background (the round never waits); the fleet's own rules decide who is
     asked (once per agent per window). Answers at once: {ok, agents, skipped}."""
     st = _state(request)

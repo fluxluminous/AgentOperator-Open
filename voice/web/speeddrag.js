@@ -1,7 +1,4 @@
-// The transport's Speed button, pure. The owner, 2026-11-11: [the owner's words, omitted]
-//
-//
-// 
+// The transport's Speed button, pure.
 
 import { SPEED_MIN, SPEED_MAX } from "./voicespeed.js"; // 0.5 to 4 (2026-11-12)
 export { SPEED_MIN, SPEED_MAX };

@@ -1,8 +1,4 @@
-"""The F-051 subject rule (Dec 9, OKRbot's report at about 3:00 PM): [the owner's words, omitted]
-
-
-
-
+"""
 
 Since commit 163bdc4e (Dec 9) list loops (to-dos) pass the freshness gate, so the rule that
 had only produced unused facts for them began to hold them. The fixture has the shape of

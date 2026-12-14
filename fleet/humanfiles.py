@@ -538,8 +538,6 @@ def publish(src, agent: str, title: str, description: str = "", draft: bool = Fa
 #
 # One home for published files: a folder on one Mac (bluemac's iCloud Drive "Agent Outputs",
 # so it is on bluemac at once and iCloud carries it to his other devices). The owner, 2026-12-06:
-# [the owner's words, omitted]
-# .
 # Every publish still lands in this Mac's store first (the fallback), then is delivered to
 # the hub: on the hub by a child process, from any other Mac over the existing ssh
 # (BatchMode, the file on stdin, `humanfiles.py receive` there doing the same publish into

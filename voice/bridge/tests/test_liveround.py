@@ -317,8 +317,6 @@ def test_http_round(wired):
 
 
 # Casey, Dec 10, 2026, 11:08 AM, after an agent's long opening came cut at 320 characters ("...
-# at the beginn" and dots, said that way too): [the owner's words, omitted]
-# 
 THEO = ("Here's the shop note in your words:\n```copy\nHey team, sorry for the delay! I had a post go viral and "
          "I've been completely flooded with messages and orders. I'm in the middle of a new production run that "
          "adds touch interactivity, expected to land at the end of the month, so your now upgraded unit will "

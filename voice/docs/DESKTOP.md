@@ -203,7 +203,7 @@ a hotkey hold through `fvNative._hotkey` (Escape cancels it, so nothing is sent)
   hands-free, like Space).
 - Offline: with `FLEETVOICE_URL=https://127.0.0.1:9/` the offline page showed "Retrying every
   10 s (tried 1 times)".
-- bluemac (macOS 15.5): `install-bluemac.sh` installed /Applications/Agent Operator.app, `open -a "Agent Operator"` over ssh launched it, and the self-test over ssh (no mic) booted the page with
+- bluemac (macOS 15.5): a one-off remote install script (since replaced by `voice/desktop/install.sh`) installed /Applications/Agent Operator.app, `open -a "Agent Operator"` over ssh launched it, and the self-test over ssh (no mic) booted the page with
   38 roster rows and "voice ok". PASS. bluemac has not been asked for the microphone yet: the
   first hold or hands-free there shows the macOS prompt.
 - Dictation (redmac): the helper, run from a terminal that has Accessibility, pasted

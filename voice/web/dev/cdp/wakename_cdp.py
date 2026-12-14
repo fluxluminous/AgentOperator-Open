@@ -1,7 +1,5 @@
-"""The agent's name after "Hey <agent>" (Casey, 2026-11-12): [the owner's words, omitted]
-
-and [the owner's words, omitted]
-
+"""
+and
 
   1. keep talking, one breath with a comma pause: the wake tone while he talks, no name said, every
      word after the name sent

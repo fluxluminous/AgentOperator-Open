@@ -51,7 +51,7 @@ adds hooks, an MCP server, a CLI (`fleet/fleet.py`), a dashboard and voice.
 | operator | The attention persona (default name `operator`) on one chosen machine, in `~/.agentoperator/operator/`. |
 | triage heartbeat | Every 60 s the operator host diffs the fleet. Only on a real change (a session becomes blocked, needs_attention or done, appears or vanishes) it starts a fresh Sonnet agent with `fleet/triage-rules.md` that decides quiet, alert, or escalate to the operator persona. |
 | nagger | The fallback when no operator is configured: an escalating poke ladder per waiting session (notification, sound, voice). |
-| router | A watcher that reads new check-in blocks written by one bot and sends short digests to sibling bots (`fleet/routing-rules.md`). |
+| router | A watcher that reads new check-in blocks written by one bot and sends short digests to sibling bots (rules in `fleet/routing-rules.md`, which you write; none ship). |
 | relay mode | How the voice app talks to a bot that lives in tmux: it types into the pane and tails the transcript, never taking over the process. |
 
 ## 3. Prerequisites
@@ -258,11 +258,11 @@ fleet.py router watcher on
 ```
 
 `pull` writes the digest to `wiki/routed/<bot>/DATE.md` for the bot to read at
-its next job. The rules live in `fleet/routing-rules.md`. The source bot's name, its
+its next job. The rules live in `fleet/routing-rules.md`, which you write (the public copy has
+none). The source bot's name, its
 check-in folder, the target bots and the privacy terms live in
 `fleet/config.json` (gitignored): copy `fleet/config.example.json` and edit it.
-With no config the router stays off. The routing rules themselves still
-describe the original owner's bots, so edit `routing-rules.md` too. The router can
+With no config the router stays off. The router can
 escalate to the operator when it cannot tell which bot owns something.
 
 ## 10. Voice app (Agent Operator voice)
@@ -288,7 +288,7 @@ scripts/deploy.sh                    # later updates: tests, drain, restart brid
 
 The install scripts write the plists with this checkout's path and your
 `$HOME`. Scratch sessions and uploads go to `voice/scratch/` and
-`voice/uploads/` (gitignored). More in `voice/docs/STATUS.md`.
+`voice/uploads/` (gitignored).
 
 **Phone access** goes over Tailscale. The Mac App Store Tailscale has no
 `tailscale` on PATH, so call it by path. Never use Funnel, and avoid 443 and

@@ -87,7 +87,7 @@ const geo = `(() => {
     bodyH: Math.round(document.body.getBoundingClientRect().height), scrollY };
 })()`;
 
-// The dictionary pop-up (V-166, Casey 2026-12-12 [the owner's words, omitted]): it sits just above
+// The dictionary pop-up (V-166, Casey 2026-12-12 ): it sits just above
 // the message row, its bottom edge above the field, covering neither the field, + nor Send, and
 // inside the visible screen (above the keyboard line when one is up).
 async function offerAt(label, visibleH) {

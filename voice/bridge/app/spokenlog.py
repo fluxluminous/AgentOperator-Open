@@ -1,8 +1,5 @@
 """The spoken log: one JSON line for every piece of text the app turns into speech, on every device,
-whatever its source (the owner, 2026-12-10 about 12:30 PM, asked whether the logs show [the owner's words, omitted]
-: [the owner's words, omitted]
-
-).
+whatever its source (the owner, 2026-12-10 about 12:30 PM, asked whether the logs show
 
 client.log says that speech happened (turn ids, character counts) and must stay free of his words;
 this file holds the words, so it lives apart and is kept like the transcripts: local to this Mac

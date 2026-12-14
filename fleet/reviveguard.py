@@ -5,8 +5,7 @@ Why this exists (bluemac, 2026-12-10 to 2026-12-12): bluemac booted with its clo
 and Claude Code's cleanup of old conversations (cleanupPeriodDays, default 30 days) deleted
 them on Dec 11 at 11:26 AM once the clock was right. Revive then ran `claude --resume` on the
 missing conversations every 5 minutes, 880 times over 31 hours, and nobody was told: it only
-repeated a line in the roll call. The owner's principle (Dec 12): [the owner's words, omitted]
-
+repeated a line in the roll call.
 
 This file holds the decisions; fleet.py holds the thin glue (files, ssh, alerts):
 

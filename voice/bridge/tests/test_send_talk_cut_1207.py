@@ -1,9 +1,5 @@
 """The send cut starts when his talk for his latest message began (Dec 7, 2026).
 
-Casey, Dec 7, about 5:35 PM: [the owner's words, omitted]
-
-
-
 
 DeskBot (cdb52da8), Dec 7: his talk began 4:00:53.4 PM, he let go at 4:00:56.1 and the round moved him
 on at 4:00:57.1; ext-5d2aeddc3b ([needs you], "type your 6-digit library card PIN") started 4:00:56.8;

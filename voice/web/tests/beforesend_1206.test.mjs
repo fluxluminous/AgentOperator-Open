@@ -1,6 +1,6 @@
 // beforesend_1206.test.mjs: nothing from before his latest message in a session is ever spoken by
-// itself (Casey, Dec 6, 2026, about 6:12 PM, 2DBot: [the owner's words, omitted]
-// ). The one exception, "From earlier" then "To your latest" for a
+// itself (Casey, Dec 6, 2026, about 6:12 PM, 2DBot)
+// The one exception, "From earlier" then "To your latest" for a
 // reply that came while he was recording, is untouched (heldreplay.test.mjs and preface.test.mjs pin
 // it unchanged; the last test here pins the exemption).
 //

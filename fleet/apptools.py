@@ -10,7 +10,7 @@ fingerprint guard as the app's card; permission, trust and plan prompts and the 
 stay his (the bridge refuses them with human_only).
 
 Deliberately not here (human only): answering approvals, pairing devices, permission modes,
-the Bluetooth write allow list, choosing a Bluetooth talk button ([the owner's words, omitted]). See docs
+the Bluetooth write allow list, choosing a Bluetooth talk button. See docs
 in the handoff "mcp-parity". What an existing button does is here (app_buttons, set_button_action).
 """
 
@@ -157,10 +157,8 @@ def view(r: dict, pins: list = None) -> dict:
     return out
 
 
-# A visible session needs the owner's spoken yes (the owner, 2026-12-05: [the owner's words, omitted]
-#
-#
-# ). create_scratch_session takes his exact words (owner_quote) and the fleet's own
+# A visible session needs the owner's spoken yes (the owner, 2026-12-05)
+# create_scratch_session takes his exact words (owner_quote) and the fleet's own
 # owner-quote check (message_session's) must grade them "confirmed": the voice app's record
 # shows he sent them. Anything else is refused with the reason.
 NEEDS_OWNER_YES = ("A new visible session needs the owner's explicit spoken yes. Pass "
@@ -944,8 +942,8 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
     def app_machines() -> str:
         """The fleet's Macs as the app names them: machine (its real name), display (the
         name the app shows), emoji, and which one runs the bridge (local). Also where each Mac
-        is now (the owner, Dec 10, 2026: [the owner's words, omitted]
-        ): place is shop, home, place (another of his saved
+        is now (the owner, Dec 10, 2026)
+        place is shop, home, place (another of his saved
         places) or unknown, learned from his phone's GPS place, never pegged (no Mac is tied to a
         place); last_seen true means not confirmed for 30 days (say "last seen at", not as fact);
         with_him is true, false, or null when not known; checked_s_ago is the reading's age.
@@ -1256,7 +1254,7 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
     def switch_app_session(session: str, sender: str, machine: str = "", device: str = "", topic: str = "") -> str:
         """Put the owner on the line with another agent: his app switches the session it shows and
         talks to, as if he had switched himself. Use it when he asks to talk to someone ("put
-        Zest Effects on", [the owner's words, omitted]). session: a name, nickname or id, on any Mac
+        Zest Effects on", ). session: a name, nickname or id, on any Mac
         (machine if two Macs share the name). device: a name or id from app_devices; empty
         means the device he is using now. topic: a few words on why he is coming (his ask, or
         what it is about); the agent hears it. The app says the agent's name so he knows who he
@@ -1335,8 +1333,8 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
         """Open an agent's Needs you card on the owner's phone: the card that shows what its terminal
         is asking (a permission or a choice), with its buttons. Call it whenever you tell him an
         agent needs him because its terminal asks something, so the card is in front of him
-        instead of him having to find it (the owner, Dec 5: [the owner's words, omitted] to [the owner's words, omitted]
-        ). He stays in
+        instead of him having to find it (the owner, Dec 5 to
+        He stays in
         the session he is in; nothing is answered for him. session: a name, nickname or id, on
         any Mac (machine if two Macs share the name). device: a name or id from app_devices;
         empty means the device he is using now. Delivered like switch_app_session: it waits
@@ -1507,9 +1505,8 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
             res["fix_accuracy_m"] = out["accuracy_m"]
         return dump(res)
 
-    # A place's note on the owner's own word (the owner, 2026-12-08: [the owner's words, omitted]
-    #
-    # ). The only agent route to a note: his words must be graded "confirmed"
+    # A place's note on the owner's own word (the owner, 2026-12-08)
+    # The only agent route to a note: his words must be graded "confirmed"
     # (the voice app's own record) and said to this session in the last WORDS_FRESH_S; the bridge
     # then checks them again on its own delivery record (places.py post_note_said), checks they
     # ask for it, and never overwrites a note without his answer.
@@ -1539,9 +1536,7 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
                          "work), shop (hands-on work with tools or installations), or another kind from his list "
                          "(agent_loops owner_contexts.kinds); never voice or screen. An empty list means none."),
     }
-    # The owner, 2026-12-08, asked [the owner's words, omitted]
-    # : [the owner's words, omitted]
-    # 
+    # The owner, 2026-12-08, asked
     ASK_CONTEXTS = (" Then ask him one short question, in your own words, about what he can do there: light "
                     "computer work, and hands-on work with tools or installations. Call again with his answer as "
                     "owner_words and contexts: desk for computer work, shop for hands-on work, both, or an empty "
@@ -1561,8 +1556,8 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
     def save_place_note(place: str, note: str, sender: str, owner_words: str = "", mode: str = "",
                         contexts: Optional[List[str]] = None) -> str:
         """Save what the owner says is true at one of his places (the note "What agents should know
-        here"), when he tells you where he is and asks you to save it, like [the owner's words, omitted]
-        . place: the name ("shop"); if he gave none,
+        here"), when he tells you where he is and asks you to save it, like
+        place: the name ("shop"); if he gave none,
         ask him what to call it and pass his answer as owner_words. note: what is true there in
         his terms, plain text, at most 500 characters. owner_words: his exact words from this
         conversation asking for it; the fleet saves only when the voice app's own record
@@ -1744,7 +1739,7 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
     # ---------------------------------------------------------------- hardware buttons
     # What each Bluetooth button does lives on the phone (Settings > Bluetooth buttons) and on
     # the bridge as the per-device setting buttonMap, checked there against the one button
-    # catalogue (voice/web/buttonactions.js). Choosing a device ([the owner's words, omitted]) and the
+    # catalogue (voice/web/buttonactions.js). Choosing a device and the
     # Bluetooth write allow list stay human only: these tools change only what an existing
     # button of an existing device does.
     BUTTON_ALIASES = {"main": "ptt", "big": "ptt", "bigbutton": "ptt", "talk": "ptt", "talkbutton": "ptt", "ptt": "ptt",

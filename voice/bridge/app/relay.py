@@ -60,10 +60,8 @@ POLL = 0.25              # seconds between JSONL polls
 # asked for this soon after Claude Code writes it (0.25 s was 125 ms of wait on average, 2026-11-28).
 FOLLOW_POLL = 0.1
 HEADLINE_WORDS = 12     # a first block this short, after the quick line was heard, is a headline (no double line)
-# ONE SPOKEN STATEMENT PER ROUND ANSWER (the owner, Dec 12, 2026, about 7:40 PM, after hearing [the owner's words, omitted] three
-# times at one agent at 7:14 PM: [the owner's words, omitted]
-#
-# ). The cause: in a Lightning round answer he has already moved on, so the Speak-first
+# ONE SPOKEN STATEMENT PER ROUND ANSWER (the owner, Dec 12, 2026, about 7:40 PM, after hearing three
+# The cause: in a Lightning round answer he has already moved on, so the Speak-first
 # headline is never heard live, and the agent's reply after round_ready (which tells it to write only
 # "[quiet] Opening ready.") restated its earlier words. On a turn his round answer started (the page's
 # app note, liveround.js liveNote): the headline is held and spoken only when it is the turn's only

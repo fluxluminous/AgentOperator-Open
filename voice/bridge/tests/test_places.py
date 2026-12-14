@@ -746,8 +746,6 @@ def test_http_a_new_place_on_his_word_needs_a_fresh_fix(client, monkeypatch):  #
 
 # ---------------------------------------------------------------- what he can do at a place (his word)
 # Casey, 2026-12-08, asked whether an agent saving a place by voice should also ask what he can do
-# there: [the owner's words, omitted]
-# 
 
 def test_contexts_are_cleaned_and_his_words_must_say_them():
     from app.places import clean_contexts, contexts_asked_for

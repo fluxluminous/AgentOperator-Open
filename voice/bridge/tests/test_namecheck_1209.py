@@ -1,7 +1,5 @@
 """The name check (app/namecheck.py) and the voice that follows an agent (VoiceStore.follow).
 
-Casey, Dec 9, 2026, 3:16 AM: [the owner's words, omitted]
-
 That night copies made
 by Claude's account menu came back titled with the fleet's nudge plus "(Branch)", on the
 default voice."""

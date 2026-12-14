@@ -1,6 +1,5 @@
 // Headless check: a reply with a table, bold words and a list stays drawn (a real table, bold
 // text, list items) through every way it is played, and never shows its raw markdown. Casey,
-// 2026-12-04: [the owner's words, omitted]
 // (his screenshot: "Audio paused", the reply as "| Gross pay | ... |",
 // "|---|---|---|" and "**Her side**"). A tap on the text (pause, resume, play from here) and a
 // long-press read-from-here redrew the reply as raw text to find the tapped word, and it stayed

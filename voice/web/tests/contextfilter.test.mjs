@@ -1,8 +1,7 @@
 // GTD pass 1b (Dec 8 2026): Lightning round and the list round bring only the loop questions he can
 // deal with where he is (the bridge's ctx_held mark, bridge herenow.py, setting contextFilter).
-// Casey, Dec 8, about 12:10 AM, of the plan [the owner's words, omitted]: [the owner's words, omitted]
-// Counts never change (Dec 7: [the owner's words, omitted]
-// ); the stop he is on is never pulled; the setting off is today exactly.
+// Counts never change (Dec 7)
+// the stop he is on is never pulled; the setting off is today exactly.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { loopEntries, loopAgents, batchPick, refreshPick, ctxHeld, ctxHeldRefs } from "../loopround.js";
@@ -27,7 +26,6 @@ test("held stops do not come; untagged and fitting ones do; the count is what th
   assert.deepEqual(entries.map((e) => e.loop.ref), ["A@redmac/L-2", "B@redmac/L-3"]);
   assert.equal(excluded.context, 2);
   // Until Dec 9 the count kept held loops (H-043 "Counts never change": 2, 1, 1). Casey, Dec 9, 12:36
-  // PM: [the owner's words, omitted]
   assert.deepEqual(loopAgents(items, { now: DEC8 }).map((a) => [a.sid, a.n]), [["a", 1], ["b", 1]]);
 });
 

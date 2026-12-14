@@ -1,6 +1,6 @@
 // Run: node web/tests/copyblock.test.mjs  (no DOM library: a tiny fake document)
-// A fenced block tagged `copy` is text to hear and copy (Casey, 2026-12-09: [the owner's words, omitted]
-// ): shown as a card with the
+// A fenced block tagged `copy` is text to hear and copy (Casey, 2026-12-09)
+// shown as a card with the
 // text as written, read aloud in place and in order, once, also while it is still streaming; a
 // plain code block stays a marker, never read.
 import assert from "node:assert/strict";

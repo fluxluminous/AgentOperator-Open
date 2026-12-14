@@ -1,6 +1,5 @@
 // Headless check: while a talk is open on this device, no reply or message from any session
-// starts to play (Casey, 2026-11-28: [the owner's words, omitted]
-// ).
+// starts to play (Casey, 2026-11-28)
 // 2026-11-28 7:24:43 PM: a Bluetooth hold begun locked (the app's own recording); 6 s in, an
 // agent's reply to the operator arrived and the hidden page started it, then handed it to the
 // app's background voice, which spoke over his dictation; opened, the page went on with it.

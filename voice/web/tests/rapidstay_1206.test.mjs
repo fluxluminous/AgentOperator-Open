@@ -1,7 +1,5 @@
 // rapidstay_1206.test.mjs: Lightning round never leaves a stop by itself (Casey, Dec 6 about 5:40 PM:
-// [the owner's words, omitted], then [the owner's words, omitted]
-//
-// ).
+// then
 //
 // The stops below are replayed from client.log (phone, web f12e74658d, Dec 6): from 5:36:54 to
 // 5:39:43 PM eight stops in a row left by rapid-news-heard with no action of his (four unseen, two of

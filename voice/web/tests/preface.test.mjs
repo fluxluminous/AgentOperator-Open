@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { prefacePlan, PREFACE_TEXT } from "../unheard.js";
 
-// Casey, 2026-11-11: [the owner's words, omitted] only before replies produced before his last message;
+// only before replies produced before his last message;
 // "To your latest" only after a "From earlier" in the same playback, once.
 const r = (at) => ({ at });
 const SENT = 1000;

@@ -1,8 +1,7 @@
 """Dec 6, 2026: a pile's summary must cover every reply he never heard, and a late message says
 when he said it.
 
-B, CoinBot (dc83b964), Lightning round, 2:20:08 PM: [the owner's words, omitted]
-. The pile the
+The pile the
 bridge found had 6 turns (client.log pile-summary kinds {"answer": 1, "quiet": 5}): b3682a4f1437 and
 five quiet replies. Four spoken background results (2:50, 2:59, 3:02, 3:07 AM, never heard) and four
 quiet ones (6:00 to 6:06 AM) were not in it: receipts.json held only nine rows for the session, the

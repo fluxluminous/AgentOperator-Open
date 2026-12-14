@@ -1,5 +1,5 @@
-"""The round's refresh (H-039, Casey, Dec 7, 2026, about 4:30 PM: [the owner's words, omitted]
-). fleet.py
+"""The round's refresh (H-039, Casey, Dec 7, 2026, about 4:30 PM)
+fleet.py
 loop-refresh asks the agents of the round's stops (once per agent per window) through the inbox
 and the safe wake, as a fleet service note (never his words); the bridge's feed reads mark a loop
 its agent changed since as refreshed and log what each agent did.
@@ -268,7 +268,7 @@ def test_old_requests_drop_out_of_the_index():
 # ------------------------------------------------------------------ where he is (GTD pass 1b)
 
 def test_the_request_says_where_he_is_only_when_something_is_held(fl):
-    """Casey, Dec 8, about 12:10 AM, of the plan [the owner's words, omitted]:
+    """Casey, Dec 8, about 12:10 AM, of the plan :
     "Yes, go ahead and build it all, please." The bridge sends his contexts (herenow.py) so a
     refreshed question fits where he is; with none, or all four, the request is word for word."""
     plain = F.refresh_text(["L-1"], "Casey")

@@ -1,8 +1,4 @@
-// The bolt's two badges (H-066). The owner, Dec 12, 2026, about 9:05 PM, by voice: [the owner's words, omitted]
-//
-//
-//
-// 
+// The bolt's two badges (H-066).
 // The agent's number is its row's share of the total (roundcounts.js agentCount), so it is always a
 // part of the total. Neutral names only.
 //   node --test voice/web/tests/boltagent_1212.test.mjs

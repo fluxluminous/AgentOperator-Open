@@ -1,6 +1,4 @@
 // A loop's question is shown where he is looking when the app says it (loopbubble.js; Casey, Dec 6,
-// about 3:49 PM, CoinBot L-69: [the owner's words, omitted]
-// ).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -99,7 +97,7 @@ test("app.js: both rounds show it through the one mechanism, as it is said, high
   assert.ok(body.indexOf("loopQuestion(sid,") < body.indexOf("speak(plan.text"), "shown before it is said");
   assert.match(body, /speak\(plan\.text, sid, \{ rapidText: true, \.\.\.lq, \.\.\.convLeadOf\(li\) \}\)/); // "Conversation." preface (convlead.js, L-175)
   // the round for one agent: since Dec 9, 7:05 PM its agent's own opening (sayRoundOpening), never the
-  // stored line ([the owner's words, omitted]); a loop stop with no live
+  // stored line; a loop stop with no live
   // opening says nothing at either path
   assert.ok(!/\.\.\.loopQuestion\(sid, c\.item, line, "agent"\)/.test(app));
   assert.match(body, /if \(c\.kind === "loop"\) return void storedLineRefused\(sid, c, "receipt"\);/);

@@ -2,7 +2,6 @@
 // same tray and upload as the "+" button); the view shows "Drop to attach" while files hover;
 // nothing is sent until Send, and Send carries the uploaded path. Text drags and drops outside
 // the conversation do nothing; Cmd-V of an image attaches too. Desktop (1280x800) and phone.
-// Casey (2026-11-16): [the owner's words, omitted].
 // Needs Chrome and node 22; starts the mock server itself. Mock mode, muted.
 //   node web/tests/filedrop.check.mjs   (SHOT_DIR=/dir saves filedrop-over.png and filedrop-tray.png)
 import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";

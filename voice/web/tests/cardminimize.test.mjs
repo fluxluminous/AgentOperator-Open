@@ -1,7 +1,6 @@
 // Run: node web/tests/cardminimize.test.mjs
-// The needs-you card never blocks the app (Casey, 2026-12-09, 4:43 AM: [the owner's words, omitted]
-//
-// ). Minimize and Close always in view; small, it is one line
+// The needs-you card never blocks the app (Casey, 2026-12-09, 4:43 AM)
+// Minimize and Close always in view; small, it is one line
 // in the page's flow ("Otters needs an answer") that one press opens; another agent's card opens
 // small; Close still puts that prompt away on the first press; under the Sessions drawer.
 // A tiny fake page (no Chrome).

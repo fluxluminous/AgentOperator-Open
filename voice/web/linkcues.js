@@ -1,11 +1,11 @@
 // linkcues.js: what a dropped link to the Mac sounds like. No voice for link state, ever
-// (the owner, 2026-11-11). Sounds (palette.js): [the owner's words, omitted] (link_down) and [the owner's words, omitted]
-// (link_failed, a short buzz). Coming back is silent (the owner, 2026-12-05: [the owner's words, omitted]
-// ): the "connected" sound
+// (the owner, 2026-11-11). (link_down) and
+// (link_failed, a short buzz). Coming back is silent (the owner, 2026-12-05)
+// the "connected" sound
 // (link_up) is no longer played; the screen simply looks normal again.
 //
-// Link sounds play only when they carry meaning (the owner, 2026-11-12: [the owner's words, omitted]
-// ; every blip and every deploy
+// Link sounds play only when they carry meaning (the owner, 2026-11-12)
+// every blip and every deploy
 // restart beeped):
 //   lost        once per drop, only after the link has been down for lostAfterMs (default
 //               10 s, a setting), and only while he is in an active interaction (recording, a

@@ -1,6 +1,5 @@
 // filedrop.js: drag files from Finder (or a browser) onto the conversation and they join the
 // draft's attachments, the same tray the "+" button fills. Nothing is sent until Send.
-// The owner (2026-11-16): [the owner's words, omitted].
 // Only file drags count: dragged text or links keep their usual behavior. A file dropped
 // anywhere else on the page is swallowed, so the page never navigates away to the file.
 

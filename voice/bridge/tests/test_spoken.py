@@ -108,7 +108,7 @@ def test_pronounce_route_serves_the_dictionary():
     assert b"TideKit = tide kit" in r.body
 
 
-# -- session and machine names (Casey, 2026-11-22: [the owner's words, omitted]) ----
+# -- session and machine names (Casey, 2026-11-22) ----
 NAMES = ["travelmac", "studiomac", "workmac", "kitchenmac", "sparemac", "spareMac", "BAKERY-WORKMAC",
          "tidekit-travelmac", "DevBot", "FitBot", "OKRbot", "CoinBot", "ProShop",
          "AntiFog", "Sketch-to-CNC", "robot", "photos", "voice"]

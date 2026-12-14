@@ -1,7 +1,7 @@
 """gates: named "not until <something happens>" records, held by the fleet clock (Dec 8, 2026).
 
-Why (the owner, 2026-12-08, on the proposal [the owner's words, omitted]
-): "Yeah, that sounds awesome." Code,
+Why (the owner, 2026-12-08, on the proposal
+"Yeah, that sounds awesome." Code,
 not an agent, decides when a gated item comes back: an agent hands the fleet a gate and the loops
 or asks that wait on it, and the fleet releases them when the gate opens.
 

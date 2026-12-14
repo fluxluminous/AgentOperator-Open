@@ -105,7 +105,7 @@ assert.equal(backOnlineLine({ sent: 1 }), "Back online, 1 message sent.");
 assert.equal(backOnlineLine({ replies: 3, others: ["FitBot", "CoinProjects"] }), "Back online, 3 replies, FitBot replied, CoinProjects replied.");
 assert.equal(backOnlineLine({ others: ["A", "B", "C", "D", "E"] }), "Back online, A replied, B replied, C replied, 2 other sessions replied.");
 
-// 4b. awayReplies (2026-12-05, missed notices): CoinBot said [the owner's words, omitted] at 5:10 PM,
+// 4b. awayReplies (2026-12-05, missed notices): CoinBot said at 5:10 PM,
 // he moved to OperatorLab at 5:15, and the real answer came at 5:20 in a turn a background task
 // started (ext-, origin "result"). No watch was open (his own turn had ended), so no notice showed.
 {
@@ -156,7 +156,6 @@ assert.equal(outageEngaged({ live: true }), true);
 assert.equal(outageEngaged({ activeDuring: true }), true);
 
 // "Back online" is off by default and a device that had it on is turned off once (Casey,
-// 2026-12-05: [the owner's words, omitted]).
 {
   const mem = (init = {}) => {
     const m = new Map(Object.entries(init));
@@ -177,8 +176,7 @@ assert.equal(outageEngaged({ activeDuring: true }), true);
 }
 
 // A message kept through an outage lands quietly on the way back (Casey, Dec 6, about 2:55 AM:
-// [the owner's words, omitted]
-// ). Its delivered tick is skipped; an ordinary send keeps it.
+// Its delivered tick is skipped; an ordinary send keeps it.
 {
   const { heldByOutage, QUIET_AFTER_MS } = await import("../catchup.js");
   const at = 1_000_000, end = at + 600_000;

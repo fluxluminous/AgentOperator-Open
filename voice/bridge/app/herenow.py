@@ -1,9 +1,7 @@
 """Where he is now (GTD pass 1b, 2026-12-08): his current contexts, computed in ONE place.
 
-The owner, Dec 8, about 12:10 AM, after hearing the plan ([the owner's words, omitted]
-
-): "Yes, go ahead and build it all, please." Earlier in the
-same talk: [the owner's words, omitted]
+The owner, Dec 8, about 12:10 AM, after hearing the plan
+"Yes, go ahead and build it all, please." Earlier in the
 The spec (TempBot, item 2): "Lightning round
 filters to matching items: driving means voice only; phone in hand means voice and screen; at
 home means voice, screen and desk; at the shop means all four."
@@ -12,9 +10,8 @@ The set, from these signals only (never a calendar, never a place's note):
   - driving mode on (the setting drivingMode): voice, nothing else, whatever the rest says.
   - otherwise voice and screen (the phone in his hand),
   - plus what the place he is inside adds: its own contexts when he said them (places.json
-    "contexts", desk and, or, shop; an empty list adds none; the owner, Dec 8: [the owner's words, omitted]
-
-    ), else by its name: desk and shop inside the place named shop, desk inside the
+    "contexts", desk and, or, shop; an empty list adds none;
+    else by its name: desk and shop inside the place named shop, desk inside the
     one named home (PLACE_CONTEXTS, case folded; one small table),
   - plus desk when the device he used last is a Mac (the page's POST /api/device/active kind).
   - His location is unknown when no saved place maps to a context, or no iPhone reports that it
@@ -31,10 +28,8 @@ allowed, already names the place and its note).
 The global setting contextFilter (default on, no Settings control) switches all of it off: then
 nothing is marked and nothing is added anywhere, exactly as before.
 
-Kinds of work (the owner, Dec 8, about 10 AM, by voice, to [the owner's words, omitted]
-
-
-: "Yes, please."): desk and shop are no longer fixed. Beyond voice and screen (built in: they
+Kinds of work (the owner, Dec 8, about 10 AM, by voice, to
+"Yes, please."): desk and shop are no longer fixed. Beyond voice and screen (built in: they
 depend on driving and the phone, not the place) the contexts are his list of kinds of work
 (places.json "kinds", places.py), each {id, name}; seeded with desk ("Computer work") and shop
 ("Hands-on work"), so every tag and place from before reads as it did. A loop's tag may be a
@@ -76,8 +71,8 @@ DESK_KINDS = ("mac", "desktop")   # the active device's kind (web/mirror.js devi
 WATCH_AUTH = ("always",)          # an iPhone watching places with this Location permission is trusted
 SETTING = "contextFilter"
 WHY = ("driving", "location-unknown", "known", "errands")
-# Errands (L-254; the owner, Dec 10, 2026: [the owner's words, omitted]
-# ): a fifth context that fits ONLY while an errands run is on
+# Errands (L-254; the owner, Dec 10, 2026)
+# a fifth context that fits ONLY while an errands run is on
 # (errands.py: started by his voice command or an agent's errands_start, ended by errands_end, his phone
 # arriving at the shop or home, or the 6-hour cap). Never part of all_contexts(): an unknown location does
 # not let errands loops in. With a run on, the set is voice, screen and errands (driving: voice and
@@ -317,10 +312,6 @@ def public(v: dict | None) -> dict:
 
 
 # ----------------------------------------------------------------------------- where he is, in words
-# The owner, Dec 10, 2026, about 10:35 AM, by voice in a Lightning round: [the owner's words, omitted]
-#
-#
-# 
 # So the round's prepare message (fleet/liveround.py) and the app note on his answer (web liveround.js
 # liveNote) carry one plain line: where he is now, as a coarse label only (driving, at the shop, at home,
 # at one of his saved places, out, unknown), never a place's own name beyond shop and home, never a
@@ -380,8 +371,8 @@ def where(v: dict | None, watch_age_s: float | None, kinds=None, macs: dict | No
     """{place, line}: the coarse label and the one line an agent gets, such as "Where he is now: at
     home. He can talk, look at and tap his phone and do computer work at a Mac; he cannot do hands-on
     work at the shop (hardware, the shop Macs)." No place name beyond shop and home, no coordinate.
-    macs: macplaces.now_view's answer (Dec 10, [the owner's words, omitted]
-    ): one more sentence, which Macs are with him and where the
+    macs: macplaces.now_view's answer (Dec 10,
+    one more sentence, which Macs are with him and where the
     rest are (macplaces.sentence); left out when no Mac's place is known."""
     p = place_of(v, watch_age_s)
     tail = _macs_tail(macs)

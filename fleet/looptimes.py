@@ -1,11 +1,6 @@
 """looptimes: how long the owner's open loops really take him (the loop timers, the owner, Dec 6).
 
-The owner (Dec 6): [the owner's words, omitted]
-
-
 And:
-[the owner's words, omitted]
-
 
 The voice app measures, never asks: a timer runs while he is in the agent's session for a loop
 (opened from the open loops list or reached in Lightning round), paused while the app is in the

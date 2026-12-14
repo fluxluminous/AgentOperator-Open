@@ -94,9 +94,6 @@ test("Priority sort: no due date, then the loop's Priority line (number, P2 or a
   assert.deepEqual(sortRows(rows, "priority", { now }).map((r) => r.id), ["L-5", "L-1", "L-3", "L-4", "L-2"]);
 });
 
-// Casey, Dec 6, about 10:20 AM: [the owner's words, omitted]
-//
-// 
 test("a due date is urgent only as it approaches: tiers, a year out below an old loop with none, the window", () => {
   const rows = [
     r("Far", "L-1", { due: "2027-12-06", since: "2026-12-05" }),

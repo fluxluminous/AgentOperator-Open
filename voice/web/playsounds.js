@@ -1,8 +1,6 @@
 // playsounds.js: an agent plays him named app sounds by voice, so a sound can be chosen hands-free
 // (L-192, the fleet tool play_sounds, bridge app/playsounds.py).
 //
-// The owner, Dec 12, 2026 (driving), asked to hear the Lightning round end sound choices: [the owner's words, omitted]
-//
 // Until now only the Settings sound list
 // could play a sound, by touch.
 //

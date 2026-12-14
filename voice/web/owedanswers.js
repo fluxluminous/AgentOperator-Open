@@ -1,10 +1,5 @@
 // owedanswers.js: every reply that answers a message he sent is owed to his ears (the owner, Dec 6,
-// about 3:10 AM: [the owner's words, omitted]
-//
-//
 // Earlier the same
-// night: [the owner's words, omitted]
-// )
 //
 // What happened (his phone's client.log, Dec 6): he sent OperatorLab (5f690d79) a message at
 // 3:01:22; at 3:02:29 the Lightning round moved him to 787c2c0a while OperatorLab was still working
@@ -145,8 +140,8 @@ export function macOwed(r, { now = Date.now(), answeredAt = 0, read = () => fals
   if (now - end > maxAgeMs) return "old";
   if (r.summary_heard) return "summary";
   if (why) return why;
-  // An acknowledgement is never owed (the owner, Dec 6, 10:45 PM: [the owner's words, omitted]
-  // ): declared [ack] of any length, or one
+  // An acknowledgement is never owed (the owner, Dec 6, 10:45 PM)
+  // declared [ack] of any length, or one
   // that only confirms (replykind.js roundAck).
   if (roundAck({ texts: (r.texts || []).filter(Boolean), declared: r.declared, name }).ack) return "ack";
   return "owe";

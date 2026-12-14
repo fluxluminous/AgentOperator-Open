@@ -79,13 +79,11 @@ SCHEMA: dict[str, dict] = {
                  "label": "Hands-free: seconds of silence that end an utterance"},
     "viewReturnSec": {"scope": "global", "type": "number", "min": 3, "max": 120, "default": 20,
                       "label": "Reading along: seconds after his own scroll before the view returns to the spoken words"},
-    # The owner, 2026-12-10 about 4:00 PM: [the owner's words, omitted]
     # (web/scrubhold.js; Settings > Listening)
     "scrubHoldMs": {"scope": "device", "type": "number", "min": 0, "max": 600, "step": 50, "default": 250,
                     "label": "Hold before sliding between sentences: milliseconds a still finger on the playing "
                              "reply holds before the sentence scrub arms (a tick); 0: no hold, a clear sideways "
                              "swipe of about 48 px scrubs at once (web/scrubhold.js)"},
-    # The owner, 2026-12-10: [the owner's words, omitted]
     # (web/scrubhold.js SCRUB_TICKS; Settings > Listening)
     "scrubBuzz": {"scope": "device", "type": "enum", "values": ["light", "medium", "strong"], "default": "strong",
                   "label": "Buzz per sentence while sliding between sentences: strong (a heavy tap per sentence, a "
@@ -175,7 +173,6 @@ SCHEMA: dict[str, dict] = {
                     "label": "Agents can pass me to other agents on their own (live handoff). Off by default: an agent "
                              "puts me through to another agent only when I ask for it or say yes to its offer "
                              "(livehandoff.py ask_refusal, web Settings > Agents)"},
-    # The owner, 2026-12-12: [the owner's words, omitted]
     # (fleet/reviewlists.py; Settings > Agents and you)
     "somedayReview": {"scope": "global", "type": "enum", "values": ["monthly", "weekly", "never"],
                       "default": "monthly", "fleet": True,  # read by the fleet only (fleet.py _weekly_lists)
@@ -351,8 +348,8 @@ SCHEMA: dict[str, dict] = {
                              "only priority 3; priority 2 waits until 8 AM (phonealerts.py)"},
     "pressSounds": {"scope": "device", "type": "bool", "default": True,
                     "label": "Remote buttons (Bluetooth, Flic): a short sound when a press and its release are taken, a soft thud when nothing came of it"},
-    # Off by default since 2026-12-06 (the owner, Dec 3: [the owner's words, omitted]
-    # ; his Nov 30 choice, B-053).
+    # Off by default since 2026-12-06 (the owner, Dec 3)
+    # his Nov 30 choice, B-053).
     "doublePressNext": {"scope": "device", "type": "bool", "default": False,
                         "label": "Bluetooth talk button and on-screen mic: while an agent is speaking (playing, not paused), "
                                  "a double press goes to the next message, whatever the double press is set to; paused or "
@@ -459,15 +456,15 @@ SCHEMA: dict[str, dict] = {
     "thinkListenNoise": {"scope": "device", "type": "bool", "default": False,
                          "label": "Louder in noisy places: the thinking and listening sounds rise with the background "
                                   "noise heard in his own recent talks (the mic is never opened for it); off by default"},
-    # Off by default since 2026-12-05 (the owner: [the owner's words, omitted]
-    # ); a device that had it on is turned off once
+    # Off by default since 2026-12-05 (the owner)
+    # a device that had it on is turned off once
     # (SettingsStore.migrate_back_online_off, and the page's catchup.js migrateBackOnlineOff).
     "backOnlineSay": {"scope": "device", "type": "bool", "default": False,
                       "label": "After the Mac was out of reach, one short spoken line if something was waiting (off by default)"},
     "linkLostSec": {"scope": "device", "type": "number", "min": 5, "max": 60, "step": 5, "default": 10,
                     "label": "Connection lost sound: seconds out of reach before it plays"},
     # Speech detection: this device's own (localStorage only) until 2026-12-12, when their sliders left
-    # the Settings page (the owner: [the owner's words, omitted]); synced from then
+    # the Settings page (the owner); synced from then
     # so agents can still read and set them. A device's own earlier value is pushed on its next sync.
     "speechThreshold": {"scope": "device", "type": "number", "min": 0.4, "max": 0.9, "step": 0.05, "default": 0.6,
                         "label": "Speech detection threshold: how sure the detector must be that it hears speech "

@@ -792,8 +792,7 @@ final class ActionRing {
 
 // MARK: - barge: a recording starts, every voice stops
 
-/// The owner, 2026-11-11: [the owner's words, omitted]
-/// . Every start of a recording (Action
+/// Every start of a recording (Action
 /// button, Start talking, Siri, the Lock Screen control, Push to Talk and Bluetooth buttons)
 /// stops what is being said at once: VoiceCore's players pause where they are (the page's clips
 /// and BgVoice's, replayable, never resumed by this), BgVoice's plan ends, the Action button's and

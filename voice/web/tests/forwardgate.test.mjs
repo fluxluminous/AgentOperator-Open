@@ -1,7 +1,6 @@
 // Run: node voice/web/tests/forwardgate.test.mjs
-// Playback on its own only moves forward in time (forwardgate.js; Casey, Dec 6, about 2:55 PM: [the owner's words, omitted]
-//
-// ). Fails on the old code: forwardgate.js does not
+// Playback on its own only moves forward in time (forwardgate.js; Casey, Dec 6, about 2:55 PM)
+// Fails on the old code: forwardgate.js does not
 // exist there, app.js has no gate in the queue's shouldPlay, and checkUnheard appends held replies
 // after the receipts' unheard ones without ordering them.
 import assert from "node:assert/strict";

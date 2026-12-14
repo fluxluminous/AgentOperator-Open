@@ -1,5 +1,4 @@
 // A quiet send's "Received." at once, the reply waits for it (receivedcue.js; V-021).
-// Casey, 2026-12-09 (about 12:30 PM): [the owner's words, omitted]
 // and "It should delay you from speaking a
 // little bit." On his phone the line waited 4.9 s for the delivery, then 17.9 s behind a reply
 // of OperatorLab that began meanwhile (client.log 12:29:01.6 his words ended, 12:29:24.8 said).

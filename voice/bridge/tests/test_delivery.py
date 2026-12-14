@@ -174,8 +174,8 @@ async def test_http_send_reports_state_and_repeat(tmp_path, monkeypatch):
 
 
 async def test_retry_while_the_first_post_is_still_handled_is_never_handled_twice(tmp_path, monkeypatch):
-    """Dec 10, 2026 (Casey: [the owner's words, omitted]
-    ): the phone now gives up on a post after 8 s and posts again, same id. A
+    """Dec 10, 2026 (Casey)
+    the phone now gives up on a post after 8 s and posts again, same id. A
     retry that arrives while the first post is still being handled (here: a slow copy of its
     attachments to another Mac, before the ledger has it) is answered from it: one copy, one
     message typed, and a later retry gets the ledger's answer as before."""

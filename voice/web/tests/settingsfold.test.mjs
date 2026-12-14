@@ -1,5 +1,5 @@
-// settingsfold.js: Settings regrouped into closed sections (the owner, 2026-12-12: [the owner's words, omitted]
-// ). Pure regrouping: every control
+// settingsfold.js: Settings regrouped into closed sections (the owner, 2026-12-12)
+// Pure regrouping: every control
 // that was on the page keeps its id, exactly once; runtime sections go into their section, in
 // order; a deep link opens the sections around its target; open or closed stays on this device.
 import { test } from "node:test";

@@ -2,8 +2,6 @@
 // (2026-11-11, system media controls for agent speech). Decision logic only (no MediaPlayer,
 // no audio), compiled alone by ios/scripts/test-nowplaying.sh.
 //
-// The owner: [the owner's words, omitted]
-// 
 //
 // Rules:
 //  - Shown only while a reply is speaking or paused mid-reply. Status sounds (thinking,
@@ -52,8 +50,7 @@ struct NowPlayingModel {
     var nativeSkips: [String: SpeechSkips] = [:]
     var interrupted = false
     /// The reply shown now began before a message he sent through this app (the owner, 2026-12-03:
-    /// [the owner's words, omitted]
-    /// ). Set by sent() while a reply is shown (speaking, paused or held by an
+    /// Set by sent() while a reply is shown (speaking, paused or held by an
     /// interruption); it may still be paused, never resumed by any general control (the lock
     /// screen, CarPlay, a headset, a talk button's tap, the navigation pause's own resume): Play
     /// ends it instead. Cleared once nothing is shown, the owner changes, or it plays again.

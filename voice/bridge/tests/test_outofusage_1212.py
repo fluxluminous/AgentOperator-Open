@@ -1,5 +1,5 @@
 """An agent that cannot work now (outofusage.py). The owner, Dec 12, 2026, 8:46 PM, in Lightning round:
-[the owner's words, omitted]. One Mac's account had used its
+One Mac's account had used its
 week: three agents there ended every turn with the harness's limit line, the four counted loops were
 all one agent's, and the round held him there. Names here are neutral."""
 

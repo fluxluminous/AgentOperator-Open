@@ -1,6 +1,5 @@
 // loopbubble.js: a loop's question, shown where he is looking when the app says it (the owner, Dec 6,
-// about 3:49 PM: [the owner's words, omitted]
-// ). The log (client.log, 15:49:00): Lightning round
+// The log (client.log, 15:49:00): Lightning round
 // moved him to CoinBot for kind "loop" (rapid-moved), loop-arrival coinbot@redmac/L-69 source
 // question, pile-summary "no pile", rapid-question how text kind loop: the loop's prepared Question
 // line from its OPEN_LOOPS.md, said in CoinBot's voice, which is not a message of the session, so
@@ -56,7 +55,6 @@ export function loopHeader(item = {}, line = "", now = Date.now()) {
 export const ROUND_LINE = "line";
 export const isRoundLine = (el) => el?.dataset?.loopQ === ROUND_LINE;
 
-// The owner, Dec 7, 2026, about 7:22 PM: [the owner's words, omitted]
 // The log (client.log,
 // 19:20:37): Lightning round moved him to CoinBot for kind "verdict"; arrival-plan said "nothing new"
 // (its 7:11 PM [quiet] reply was the collapsed "Background: 1 update" row), so the round said its own
@@ -72,8 +70,6 @@ export function roundLineItem(c = {}, text = "") {
   return { ref: `${c?.kind || "line"}:${t}`, id: "", kind: c?.kind || "line" };
 }
 
-// The owner, Dec 7, 2026, about 9:34 PM (the third report that night of speech with no text): [the owner's words, omitted]
-//
 // The app's own lines with words of
 // their own were said in the system voice with nothing to light, by design until now: the blocked
 // line ("X is blocked and needs you."), the operator's attention line ("X would like to talk
@@ -83,8 +79,8 @@ export function roundLineItem(c = {}, text = "") {
 export const SHOWN_SYSTEM_LINES = Object.freeze(["blocked", "attention", "listround"]);
 /** May a system line of kind, about the agent(s) `about` (a session id, a list of them, or null for
  *  a line about no one agent), be shown in the conversation on screen (activeId)? A blocked line is
- *  about its agent: shown only in that agent's own chat (the owner, Dec 12, 2026, 2:32 AM: [the owner's words, omitted]
- : FitBot's held-message line, shown in The
+ *  about its agent: shown only in that agent's own chat (the owner, Dec 12, 2026, 2:32 AM)
+ *  FitBot's held-message line, shown in The
  *  Surveyor's chat under the app's name with a play button). The other kinds keep their place. */
 export function lineShownHere(kind, about, activeId) {
   if (kind !== "blocked" || about == null) return true;

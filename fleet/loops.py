@@ -516,15 +516,14 @@ def _kind(raw: str) -> str:
 # reads as Shape quick and Kind conversation as Shape conversation (shape_from "kind"); Kind keeps
 # its list meanings (to-do, an extension's kind) and its own value is never changed.
 STATES = ("open", "closed", "someday")
-# errands (L-254, the owner, Dec 10, 2026: [the owner's words, omitted]
-#
-# ): held out of every round unless an errands run is on (voice bridge
+# errands (L-254, the owner, Dec 10, 2026)
+# held out of every round unless an errands run is on (voice bridge
 # herenow.py, errands.py). A `- Where:` line names the stop (a saved place or a kind of place);
 # "errand: <place>" (the older tagged form) reads as errands with that Where.
 CONTEXTS = ("voice", "screen", "desk", "shop", "errands")
 CONTEXT_TAGGED = ("agenda",)  # "agenda: <person>"
 WHERE_MAX = 80
-# His kinds of work (the owner, Dec 8, about 10 AM: [the owner's words, omitted] to a list he edits in Settings,
+# His kinds of work (the owner, Dec 8, about 10 AM to a list he edits in Settings,
 # seeded "Computer work" and "Hands-on work", agents tagging from his current list): the voice
 # bridge keeps the list (GET /api/workkinds); fleet.py hands it here (set_work_kinds) and keeps
 # the last copy in work_kinds.json. A Context line may name a kind by id or name; the four above
@@ -590,8 +589,8 @@ _GTD_FIELD = re.compile(r"^\s*[-*+]\s+[*_`]*\s*(next(?:\s+(?:action|step))?|cont
 # A bare (unbulleted) "Context: shop" among a loop's fields, before its Notes, is its Context line too.
 # Dec 10, 2026: TeamClip's L-7 carried "Context: shop" without the bullet, the GTD fields above need
 # one, so the loop read as untagged, was never held for where he is, and its shop-only question reached
-# The owner at home ([the owner's words, omitted]
-# ). Only Context, and only outside Notes: a bare "Next:" sentence or a bare
+# The owner at home
+# Only Context, and only outside Notes: a bare "Next:" sentence or a bare
 # "Reviewed:" header keep their old meaning (tests/test_gtd_loops.py test_bare_lines_keep_their_old_meaning).
 _BARE_CONTEXT = re.compile(r"^\s*[*_`]*\s*context\s*[*_`]*\s*:\s*[*_`]*\s*(.*?)\s*$", re.I)
 
@@ -791,8 +790,8 @@ def _gtd_finish(lp: dict) -> None:
 # and with what) when the step is the owner's own, because the hard part for him is starting. An outcome may
 # hold several live next actions when they do not depend on each other ("the outcome can have
 # multiple actions that are not dependent on each other, then absolutely"); dependent steps are
-# linked internally, no chart ([the owner's words, omitted]
-# ): a `Blocked by:` line naming another loop (L-n, or
+# linked internally, no chart
+# a `Blocked by:` line naming another loop (L-n, or
 # <agent>/L-n) holds the step until that loop closes, then releases it.
 # Each loop is one next action; the loops of one outcome share its Outcome line. All the lines are
 # optional and read only as bullets; nothing here refuses anything: a next action that breaks the
@@ -1521,8 +1520,7 @@ def _set_line(text: str, loop_id: str, field: str, label: str, value, after_keys
     return "".join(lines[:at] + [f"{pre}{label}: {value}{nl}"] + lines[at:])
 
 
-# ---- loop freshness (F-051, the owner, Dec 6, 10:30 PM: [the owner's words, omitted]
-# )
+# ---- loop freshness (F-051, the owner, Dec 6, 10:30 PM)
 # The real failure: TideOS L-10 (the iPad, waits on him since Nov 19, no notes) was read to him while
 # the same agent's L-20 got five dated notes that day about the same iPad, ending in an Asana task for
 # someone else. These are the facts the gate needs, read on the Mac that holds the file; the gate

@@ -1,6 +1,5 @@
 """A bare wake on a press the phone sends itself (locked or in the background) switches him.
 
-Casey, 2026-12-09: [the owner's words, omitted]
 The phone records and sends such a press to the agent it was set to; the bridge
 (proxy.ptt_bare_wake) sends nothing, queues the switch for his phone's page (appswitch wake
 "phone"), sends his next presses from the phone to the new agent until the page has applied it

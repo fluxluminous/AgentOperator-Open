@@ -1,6 +1,5 @@
-// Headless check: handedness (Dec 6, 2026; Casey: [the owner's words, omitted]
-//
-// ). Left (the default): speed, playback buttons, pill at the right; right: today's order. At
+// Headless check: handedness (Dec 6, 2026; Casey)
+// Left (the default): speed, playback buttons, pill at the right; right: today's order. At
 // 360, 375, 390, 393 and 430 px, Lightning round on and off, the largest text size and the Mac window:
 // the pill on the same line as the controls (Dec 6, 11:20 AM, "they should be on the same line"),
 // shortened with an ellipsis, its own line only at 360 px with the next-agent button; the setting

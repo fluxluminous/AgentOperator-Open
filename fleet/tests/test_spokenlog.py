@@ -1,6 +1,6 @@
 """The spoken log's reader (fleet/spokenlog.py, `fleet.py spoken`, the fleet tool spoken_log) and
-fleet.py's own `say` lines (Casey, 2026-12-10: [the owner's words, omitted]
-)."""
+fleet.py's own `say` lines (Casey, 2026-12-10)
+"""
 
 import json
 import time

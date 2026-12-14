@@ -16,7 +16,7 @@ export function showStop({ pill, working = false, offline = false, hasSession = 
 
 /** A confirmed stop ends the page's own wait for the reply (the pill's "Thinking", with the stop
  *  button), unless a new turn showed up while the stop was on its way (his queued message going
- *  in, a new send): turnSeq counts those. 2026-11-12, the owner: after [the owner's words, omitted] the pill said
+ *  in, a new send): turnSeq counts those. 2026-11-12, the owner: after the pill said
  *  "Thinking" again with the stop beside it, the thinking sound off; the wait was never ended. */
 export function stopEndsWait(stopped, seqAtTap, seqNow) {
   return Boolean(stopped) && seqAtTap === seqNow;

@@ -1,4 +1,4 @@
-"""The live round ran dry (Dec 9, 2026, 9:03 to 9:06 PM, round 263d7f73). Casey, 9:05 PM: [the owner's words, omitted]
+"""The live round ran dry (Dec 9, 2026, 9:03 to 9:06 PM, round 263d7f73).
 Every opening of the 8:57 PM start
 had been presented and answered (live-rounds.jsonl: round-landed, round-answered for TideOS,
 COMETS-BLUEMAC, DeskBot, okrbot, ProChat, one more agent, sketch2cnc) and stayed "used": nothing asked an

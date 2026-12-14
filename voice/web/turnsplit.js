@@ -1,7 +1,7 @@
 // turnsplit.js: a reply that is still running when he sends a message goes on BELOW his message.
 //
 // The page draws one bubble per turn. A turn that keeps writing after his message was added
-// (he sent while it ran: HouseKit, 2026-11-11, [the owner's words, omitted])
+// (he sent while it ran: HouseKit, 2026-11-11, )
 // used to keep growing the old bubble above his message, so the conversation read out of
 // order and one bubble became a stack of replies. Now the text that comes after his message
 // starts a new bubble of the same turn (same data-turn-id) under it. The bridge's turn_end

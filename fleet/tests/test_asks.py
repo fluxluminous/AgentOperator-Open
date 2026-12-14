@@ -198,8 +198,8 @@ def test_real_asks_and_prompts_are_not_status_notices(text):
 
 
 # The 13 asks the fleet detected during the Lightning round of Dec 6 to 7 (asks.jsonl,
-# "recorded" with source "detected", 10:30 PM to 12:12 AM). Casey, Dec 7: [the owner's words, omitted]
-# . The 8 questions stay
+# "recorded" with source "detected", 10:30 PM to 12:12 AM).
+# The 8 questions stay
 # asks; the 5 statements are not asks, so they never become "Unanswered" loops.
 NIGHT_QUESTIONS = [
     "Do you want that?",                                                              # A-144
@@ -226,7 +226,7 @@ NIGHT_STATEMENTS = [
 @pytest.mark.parametrize("text", NIGHT_QUESTIONS)
 def test_the_nights_real_questions_are_still_asks(text):
     assert asks.a_question(text) and not asks.not_an_ask(text)
-    # a loop still needs min_words distinctive words, as before ([the owner's words, omitted] is too bare)
+    # a loop still needs min_words distinctive words, as before is too bare)
     assert asks.needs_loop(rec(text), LATER, C_ON) is (len(asks.words(text)) >= C_ON["min_words"])
 
 
@@ -338,7 +338,6 @@ def test_prior_quotes_his_words_and_when():
 
 
 # ---------------------------------------------------------------- unanswered asks become loops (A19)
-# Casey, Dec 5, 6:46 PM: [the owner's words, omitted].
 
 Q = "Ship the 40 boards now or wait for the new stencil?"
 LATER = T0 + 121 * 60

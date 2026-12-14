@@ -22,15 +22,13 @@ export const SIGHTED = ["tap", "row", "chip", "banner", "swipe", "pin", "create"
 
 /** Touch arrivals that say the name in the trial (TOUCH_SETTING): he moved by hand, and an
  *  accidental touch (a brush on a notice, an edge swipe in a car mount) moved him without his
- *  knowing. The owner, 2026-12-12: [the owner's words, omitted]
-
- create and restore are the app's own. */
+ *  knowing.
+ *  create and restore are the app's own. */
 export const TOUCH = ["tap", "row", "chip", "banner", "swipe", "pin"];
 export const TOUCH_SETTING = "touchSwitchName"; // global, on by default (settings.js, bridge settings.py)
 
 /** An agent's name as an announcement says it: a leading "The" is dropped ("The Operator" is said
- *  "Operator"). The owner, 2026-12-12: [the owner's words, omitted]
- 
+ *  "Operator").
  *  Case-insensitive; only a leading "The " followed by more text. The shown name does not change. */
 export const spokenName = (name) => {
   const n = String(name ?? "").trim();
@@ -39,7 +37,7 @@ export const spokenName = (name) => {
 };
 
 /** What is said, in the agent's own voice. One place, so the wording is one edit.
- *  The owner, 2026-11-19: just the name ([the owner's words, omitted]), no [the owner's words, omitted]: the name alone identifies it.
+ *  The owner, 2026-11-19: just the name, no : the name alone identifies it.
  *  The period gives the voice a finished, falling sentence; a name that already ends in
  *  . ! or ? keeps its own. */
 export const NAME_LINE = "{name}.";
@@ -74,9 +72,8 @@ export function nameCause({ by = "tap", hidden = false, words = false, silent = 
 }
 
 /** Arriving in an agent plays the replies that waited for him there (its chip, its unheard
- *  replies), except after "Hey X" (by "wake"). The owner, 2026-11-25: [the owner's words, omitted]
-
- That switch only listens; the waiting reply stays unread with
+ *  replies), except after "Hey X" (by "wake").
+ *  That switch only listens; the waiting reply stays unread with
  *  its place kept, for a play press or a replay. Every other way of switching is unchanged. */
 export const arrivalPlaysHeld = (by = "tap") => by !== "wake" && by !== "agent";
 // 2026-11-27: an agent's switch (by "agent") is the same: he hears the name, not old replies.

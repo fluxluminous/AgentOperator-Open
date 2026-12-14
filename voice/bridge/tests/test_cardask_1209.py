@@ -1,6 +1,5 @@
-"""Ask about a prompt card (cardask.py, L-211, Casey, Dec 9, 2026, 4:48 AM: [the owner's words, omitted]
-
-). A question goes to the operator as an ordinary fleet message with the card's whole
+"""Ask about a prompt card (cardask.py, L-211, Casey, Dec 9, 2026, 4:48 AM)
+A question goes to the operator as an ordinary fleet message with the card's whole
 context and a firm instruction; its tagged [quiet] reply is taken from the event taps and lands on
 the card only (GET /api/cardask/{id}): never his turn, never spoken, never a Lightning round hold."""
 import asyncio

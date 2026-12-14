@@ -2,7 +2,8 @@
 # screen (no Keychain, no password, no askpass). See LESSONS 2026-11-30 prompt-free pods.
 #   - git never asks: no terminal prompt, no askpass, no credential helper (the empty value
 #     clears Xcode's system osxkeychain helper), ssh in BatchMode (fails instead of prompting).
-#   - Every `:git =>` pod in the Podfile is fetched by us over SSH (the existing key) into a bare
+#   - Every `:git =>` pod in the Podfile is fetched by us over SSH (the existing key; without one,
+#     anonymously over https, which a public repo never answers with a sign-in) into a bare
 #     mirror under ios/build/pod-mirrors, and git rewrites that pod's https URL to the mirror,
 #     so CocoaPods clones from disk. Any other https git URL is rewritten to a path that does not
 #     exist, so git can never reach a server over https (where a credential lookup could happen).
@@ -27,7 +28,14 @@ ao_pod_mirrors() {   # $1 = ios dir
         if ! git --git-dir="$dir" rev-parse -q --verify "refs/tags/$tag" >/dev/null 2>&1; then
             echo "noprompt: fetching $name $tag over SSH"
             rm -rf "$dir"
-            GIT_CONFIG_COUNT=1 git clone -q --bare --depth 1 --branch "$tag" "git@github.com:$repo.git" "$dir"
+            if ! GIT_CONFIG_COUNT=1 git clone -q --bare --depth 1 --branch "$tag" "git@github.com:$repo.git" "$dir"; then
+                # No GitHub SSH key (a newcomer's Mac): the pod is public, so fetch it over https
+                # anonymously. Still no dialog: the credential helper is cleared (GIT_CONFIG_KEY_0),
+                # terminal prompts and askpass are off, and a public clone never asks for one.
+                echo "noprompt: SSH failed, fetching $name $tag over https (public, no sign-in)"
+                rm -rf "$dir"
+                GIT_CONFIG_COUNT=1 git clone -q --bare --depth 1 --branch "$tag" "$url" "$dir"
+            fi
         fi
         eval "export GIT_CONFIG_KEY_$n=url.file://$dir.insteadOf GIT_CONFIG_VALUE_$n=$url"
         n=$((n + 1))

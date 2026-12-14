@@ -1,13 +1,6 @@
 // roundcounts.js: Lightning round's numbers (H-041, Dec 7, 2026), pure.
 //
-// The owner, about 5:15 PM, after seeing it built: [the owner's words, omitted]
-//
-//
-//
-// Then: [the owner's words, omitted]
-// About 6:00 PM, asked what a loop is: [the owner's words, omitted]
 // Then, asked whether both numbers count
-// everything waiting on him so they always add up: [the owner's words, omitted]
 //
 // One definition for both numbers: everything waiting on him, each a stop: an open loop of an agent
 // is one, and each reply, prompt, verdict, ask or owed answer that needs him is one. Each stop belongs
@@ -73,8 +66,8 @@ export function rowOf(c, { rows = [], listed = null } = {}) {
   return rowFor(c, all, new Set(shown.map((r) => r.session_id)), firstOf);
 }
 
-/** The open agent's own number (Dec 12, 2026, the owner about 9:05 PM: [the owner's words, omitted]
- ): the
+/** The open agent's own number (Dec 12, 2026, the owner about 9:05 PM)
+ *  the
  *  share of the row its session belongs to, as the Sessions list shows it, so it is always a part of
  *  the bolt's total and the two never disagree. 0 with no session open. */
 export function agentCount({ items = [], rows = [], listed = null, sid = "" } = {}) {

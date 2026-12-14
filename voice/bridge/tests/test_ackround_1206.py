@@ -1,5 +1,5 @@
-"""Acknowledgements are never unheard (Casey, Dec 6, 2026, about 10:45 PM: [the owner's words, omitted]
-). His log: a stop at 10:30 PM
+"""Acknowledgements are never unheard (Casey, Dec 6, 2026, about 10:45 PM)
+His log: a stop at 10:30 PM
 said a skipped [ack] answer again because the bridge's unheard set (U) held it. pilesum.is_ack, the
 page's replykind.js roundAck test.
     cd voice/bridge && python -m pytest tests/test_ackround_1206.py -q

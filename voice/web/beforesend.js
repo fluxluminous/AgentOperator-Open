@@ -1,12 +1,5 @@
 // beforesend.js: nothing from before his latest message in a session is ever spoken by itself
-// (the owner, Dec 6, 2026, about 6:12 PM, 2DBot in the Lightning round: [the owner's words, omitted]
-//
-//
-//
-//
-//
-//
-// ).
+// (the owner, Dec 6, 2026, about 6:12 PM, 2DBot in the Lightning round)
 //
 // What played (client.log, 2DBot 787c2c0a): 5:29:14 PM the owed answer 4076d4bc305a (3:58 PM, 90
 // minutes old, older than his messages there) by keptToOffer and sayKeptFirst("enter") (A2); 5:38:05

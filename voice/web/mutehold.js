@@ -1,7 +1,5 @@
-// mutehold.js: the talk-back button needs a held press, both ways (the owner, 2026-11-18: [the owner's words, omitted]
-//
-//
-// ; then "Hold on both.").
+// mutehold.js: the talk-back button needs a held press, both ways (the owner, 2026-11-18)
+// then "Hold on both.").
 //
 //   press and hold 1.0 s   a bar grows across the button; full at 1.0 s, the toggle happens
 //                          at once (no waiting for the release); the phone pulses all the
@@ -22,15 +20,13 @@
 // The bar is CSS: data-holding="on" runs a linear transform transition over --hold-ms, so the
 // fill is drawn by the compositor and never moves layout. No per-frame JS.
 //
-// Felt as well as seen (the owner, 2026-11-19: [the owner's words, omitted]
-// ): from the touch until
+// Felt as well as seen (the owner, 2026-11-19)
+// from the touch until
 // the release or the full hold the phone pulses steadily, so an accidental touch is felt at once,
 // then one stronger tap as the state changes (holdFeel below). Same both ways.
 //
-// Muted, one surface that unmutes and talks (the owner, 2026-11-23: [the owner's words, omitted]
-//
-//
-// ). While muted the mic button is not shown and this button is
+// Muted, one surface that unmutes and talks (the owner, 2026-11-23)
+// While muted the mic button is not shown and this button is
 // the whole row (CSS, .mic-row[data-muted]). The hold to unmute is the same 1.0 s hold. Then:
 //
 //   let go within MUTE_TALK_GRACE_MS   only unmuted
@@ -290,9 +286,8 @@ export function bindMuteHold(btn, opts = {}) {
 
   return {
     cancel: () => end(true, "cancel"),
-    // Muted, a Bluetooth button's hold is this button's hold (the owner, 2026-12-07: [the owner's words, omitted]
-    //
-    // ; buttonmap.js onButton). The same press: the same
+    // Muted, a Bluetooth button's hold is this button's hold (the owner, 2026-12-07)
+    // buttonmap.js onButton). The same press: the same
     // bar, pulses, 1.0 s and strong tap, the same drain and hint when let go early. It only
     // unmutes: held on past the unmute it does not talk (no stuck button guard covers that talk);
     // let go and hold again to talk. id: that press's own. down: true when the hold began.

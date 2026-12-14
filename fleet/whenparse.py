@@ -1,7 +1,5 @@
 """whenparse: one plain-code reader for "when" (the fleet clock, Dec 8, 2026). No model, no guess.
 
-Why (the owner, 2026-12-08): [the owner's words, omitted]
-
 So every tool that takes a "when" passes the agent's words through
 resolve(), which turns them into one absolute local time with its zone at the moment of the call,
 or refuses with a plain reason and examples. The agent reads the resolved words back to the owner
@@ -476,7 +474,7 @@ _CLOCK_OR_DATE = re.compile(r"(?i)\d\s*(?:a\.?m|p\.?m)|noon|\d{4}-\d{2}-\d{2}|"
 
 
 def explicit_in(said: str, now: float = None, tz=None, day_start=DAY_START_OWNER):
-    """The one explicit time in free words ([the owner's words, omitted]): a weekday, a date or
+    """The one explicit time in free words: a weekday, a date or
     a clock time he named, resolved; None when there is none, when its parts disagree, or when it
     cannot be read without a guess. "tomorrow" alone, "later", "next week" are not explicit (the
     vague-words cap keeps applying to them)."""

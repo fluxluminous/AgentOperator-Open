@@ -6,7 +6,7 @@ any text. The voice bridge speaks every text block as soon as Claude Code writes
 transcript (voice/bridge/app/relay.py Follower.feed), so a short line written before the first
 tool call is heard within seconds. The operator ran this as a trial from Dec 1 (its own
 CLAUDE.md, "Speak first (OperatorLab trial ...)"): delivered to first text went from 8.6 s to
-5.5 s median. The owner approved it for every agent on Dec 5, about 11:58 PM: [the owner's words, omitted]
+5.5 s median.
 (.agent/handoff/fast-voice-design-2026-12-05.md, stage 1; feature S-004).
 
 The headline carries no reply-kind marker: the bridge takes a turn's kind from its first text

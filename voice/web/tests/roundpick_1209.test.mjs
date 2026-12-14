@@ -1,5 +1,5 @@
 // Lightning round on a picked group (L-217, Dec 9, 2026, 6:21 to 6:30 AM). Casey, about 6:29 AM:
-// [the owner's words, omitted] His rule,
+// His rule,
 // about 6:58 AM: "the whole point of the lightning round is that the second you send the question,
 // you get jumped over to the next agent, so you never have to wait around."
 // Each test fails on the code before it:

@@ -156,7 +156,7 @@ test("openExternal: the Mac shell's opener answering false (or failing) falls ba
   assert.deepEqual(failed, ["https://a.com/no", "mailto:x@y.com"]);
 });
 
-// ---- Dec 8, 2026: [the owner's words, omitted] (links-2026-12-08) ----
+// (links-2026-12-08) ----
 test("a markdown link whose label is its own address shows it once", () => {
   assert.equal(md("[example.com](https://example.com)"), '<p><a href="https://example.com/">example.com</a></p>');
   assert.equal(md("[https://a.com/x](https://a.com/x)"), '<p><a href="https://a.com/x">https://a.com/x</a></p>');

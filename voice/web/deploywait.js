@@ -1,6 +1,4 @@
 // deploywait.js: a bridge deploy waiting for his quiet gap, and his one press that releases it.
-// The owner, Dec 9, 2026, about 2:24 PM: [the owner's words, omitted]
-// 
 //
 // The bridge says when a deploy starts and stops waiting (deploy_waiting events, sessions.py
 // drain; a page that connects during the wait gets it at once). While one waits the header's

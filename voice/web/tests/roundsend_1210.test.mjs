@@ -1,8 +1,4 @@
 // Dec 10, 2026: in a Lightning round his answer finishes in the background; the move never waits for it.
-// Casey's words: [the owner's words, omitted]
-//
-//
-// 
 // Measured that day (client.log, 72 round answers): the move came a median 0.57 s after the button came
 // up (0.5 s of it his own hold-back window), 90th percentile 1.3 s, worst 2.1 s; the extra wait was the
 // hold's own detector segment still open after the release (33 answers) or the mic coming back after

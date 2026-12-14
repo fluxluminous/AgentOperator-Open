@@ -1,6 +1,4 @@
 // His next in a cleared Lightning round plays the round done sound (Casey, Dec 10, 2026, about
-// 4:30 PM: [the owner's words, omitted]
-// ).
 //   node --test web/tests/donesoundnext_1210.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";

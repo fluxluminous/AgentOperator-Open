@@ -1,6 +1,3 @@
-// Dec 10, 2026, 12:17 PM, an agent (5cf21aea), Lightning round, feedback box: [the owner's words, omitted]
-//
-// .
 // client.log (phone, web c37f4b72cf): 12:16:54 PM rapid-moved to 5cf21aea kind verdict (verdict#d49f36dd,
 // age 809 s: the fleet's verdict on the 12:03 PM turn); 12:16:55 arrival-plan round "nothing new";
 // landing how verdict fromEnd 19; round-own-words how reply n 1; readFrom played "Printing it

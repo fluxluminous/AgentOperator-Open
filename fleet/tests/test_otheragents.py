@@ -1,7 +1,6 @@
 """Working with other agents (fleet standard, Dec 10, 2026): the CLAUDE.md block, its place in
 standard-rules, and the Tracks loop line it names (loops.parse, loopfeed.classify).
 
-Casey, about 4:10 PM, after one subject reached him from three agents in one Lightning round: [the owner's words, omitted]
 To the three
 rules: "Those all sound correct. Please have all of the related agents save this to their Claude MD
 files."

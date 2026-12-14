@@ -1,10 +1,10 @@
 // sttguard.js: guards around a clip's transcription. Pure.
 //
-// Why (2026-11-12): on-phone Parakeet turned "go ahead" into [the owner's words, omitted]
+// Why (2026-11-12): on-phone Parakeet turned "go ahead" into
 // The hold had stopped a reply that was playing in his AirPods; the clip opened with 1.5 s
 // before he spoke. Replayed on the Mac's Parakeet (same weights), a reply leaking into the
 // head of a clip at 30 dB below his voice still comes out as words in front of his
-// ([the owner's words, omitted]); silence, noise or a cue there does not. Of 945 kept
+// silence, noise or a cue there does not. Of 945 kept
 // clips, the head alone (before his first loud speech) became words in 68.
 //
 //  - headTrim: a hold drops what comes before his first voiced frame, keeping a margin

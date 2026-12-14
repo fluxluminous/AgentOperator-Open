@@ -1,8 +1,6 @@
 // scrubend.js: how a scrub (a sideways drag on the transcript while a reply plays) ends, and
 // the words on its floating label. Pure, no DOM.
 //
-// The owner, 2026-12-10 11:22 AM: [the owner's words, omitted]
-// Then: [the owner's words, omitted]
 // His screen recording and the phone's log: at 11:16:04 a resting finger on the
 // transcript drifted 26 px left and 22 px down, which started a scrub ("back 1"). iOS then
 // dropped both the pointerup and the pointercancel of that finger (trace.js logged the gesture

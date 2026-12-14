@@ -184,7 +184,7 @@ def test_a_long_description_is_clipped_at_a_word():
     assert psm.clip("short", 10) == "short"
 
 
-# ---- 2026-12-07, 9:28 PM: DemoBot's card said only [the owner's words, omitted] The command was
+# ---- 2026-12-07, 9:28 PM: DemoBot's card said only The command was
 # a sub-agent's (a background helper), so its tool call was in
 # <session>/subagents/agent-<id>.jsonl, never in the session's own transcript. The pane fixture
 # is shaped on the screenshot (the end of a long JavaScript heredoc, then Claude Code's reason

@@ -3,8 +3,7 @@
 FleetVoiceShell.pauseOtherMedia read `wanted` while it held shapeLock; `wanted` reads `role`, whose
 parts (muted, pttFallback) took shapeLock again. NSLock is not recursive, so the audio queue waited
 on itself forever and the main thread then blocked on the same lock (front = true) when he came back
-to the app. The owner: [the owner's words, omitted]
-
+to the app.
 This lint keeps any locked section of shapeLock free of a property that locks or an audio
 server call, and keeps muted, pttFallback and front off shapeLock.
 """

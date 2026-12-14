@@ -159,7 +159,7 @@ check("2: idle Off: hand-off to WebKit, no keep", (await ev("__fake.count('setOw
 await backInFront();
 
 // 3. A Bluetooth button holds to talk and he switches apps mid-sentence (2026-11-22 ~2:35 PM,
-//    [the owner's words, omitted]): the button
+//    the button
 //    still holds, so the recording goes on (kept capture) and its release sends it whole.
 await fetch(`${BASE}/mock/stt`, { method: "POST", body: JSON.stringify({ text: "it is currently on version three" }) });
 await ev("(__fv.buttonTalkBegin(), true)");

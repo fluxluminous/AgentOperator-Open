@@ -4,9 +4,8 @@ until someone stops it) or a JOB (will finish by itself).
 Why this exists (2026-12-07): 2DBot's approved self clear was never typed, because a dev server
 it had started the day before (`npm run alley`) counted as "background work still running" and
 the fleet waited for it to end, which a server never does. A native /clear leaves such a server
-running (it outlived the owner's manual clear). The owner, 2026-12-07 about 6:25 PM, to [the owner's words, omitted]
-
-: "Yeah, that sounds fine."
+running (it outlived the owner's manual clear). The owner, 2026-12-07 about 6:25 PM, to
+"Yeah, that sounds fine."
 
 How a server is told from a job (classify, first match wins; when unsure it is a JOB, so the
 clear waits instead of stranding work):

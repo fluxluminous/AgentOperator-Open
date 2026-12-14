@@ -1,5 +1,5 @@
-// Headless check: a dictated (or typed) message is never lost (Casey, 2026-11-12: [the owner's words, omitted]
-// ). The real app.js in mock mode, the iPhone shell faked
+// Headless check: a dictated (or typed) message is never lost (Casey, 2026-11-12)
+// The real app.js in mock mode, the iPhone shell faked
 // (AgentAudio, AgentSTT as NativeTranscriber.swift), the network and IndexedDB faked per test:
 //  1. the 13:25 incident: his message accepted, the Mac stalls, the page reconnects in the
 //     background and redraws the history (fetched before the terminal had the message), the

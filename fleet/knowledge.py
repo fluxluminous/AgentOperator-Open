@@ -8,7 +8,7 @@ later ("That sounds like a good move."), so a record is one flat, exportable dic
 keeper agent keeps it clean while every agent reads and proposes ("Yes, please."), so a keeper
 is a configured name, never one written in code; privacy is open across the fleet by default
 with walls first only around secrets and credentials and the raw text of private messages,
-reads are logged so more walls can be drawn from evidence ([the owner's words, omitted]).
+reads are logged so more walls can be drawn from evidence.
 
 Who may do what:
   set      an entry you own (the owner is you); the operator and a keeper may set any entry,

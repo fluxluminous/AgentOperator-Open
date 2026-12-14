@@ -1,7 +1,5 @@
 // looptimer.js: loop timers (the owner, Dec 6). How long an open loop really takes him, measured, never
-// asked: [the owner's words, omitted]
-// , and [the owner's words, omitted]
-// 
+// and
 //
 // A timer starts when he picks a loop in the open loops list (open) or Lightning round takes him to
 // one (the "arrive" signal from loopfeed.js). Only time on that agent's session with the app in

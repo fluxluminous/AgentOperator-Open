@@ -1,6 +1,6 @@
 // Headless check: a reply for him in a session he left shows in its notice even when no watch is
-// open (2026-12-05, Casey: [the owner's words, omitted]
-// ). CoinBot answered "on it, back in a few minutes", his turn ended, he moved
+// open (2026-12-05, Casey)
+// CoinBot answered "on it, back in a few minutes", his turn ended, he moved
 // on; the real answer came minutes later in a turn a background task started (origin "result"),
 // and the page never heard of it. Now the roster round asks the receipts of the sessions he wrote
 // to lately (app.js sweepAway, catchup.js awayReplies):

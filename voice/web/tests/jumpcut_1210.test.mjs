@@ -1,6 +1,4 @@
 // jumpcut_1210.test.mjs: a reply cut by his own jump to another session is not finished.
-// The owner, Dec 10, 2026, 3:29 PM: [the owner's words, omitted]
-//
 // His ruling, about 4:05 PM, on a return: "It should start over."
 // The two logged cases (his phone, client.log and the spoken log; neutral names):
 //   TideOS ext-b5e225746e (2 sentences, news): the round moved him there 3:27:39 PM; sentence 0 began

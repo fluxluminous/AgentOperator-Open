@@ -1,6 +1,5 @@
 // recentagents.js: the agents the owner has been talking to, newest first, for "Swap to the previous
-// agent" (a button's double press by default; the owner, 2026-11-19: [the owner's words, omitted]
-// ).
+// agent" (a button's double press by default; the owner, 2026-11-19)
 //
 // "Talking to" means he sent that agent a message (voice or text) or deliberately selected it
 // (a tap on its row, a swipe, a spoken switch, a button pick). Receiving a reply, the app
@@ -70,8 +69,8 @@ export function switchCue({ muted = false, name = "" } = {}) {
  *  own name line heard back by the mic (said by the page or by the app), not as "Hey X". */
 export const SWITCH_ECHO_MS = 6000;
 
-/** A button switch selects the agent and says its name, nothing else (the owner, 2026-11-19: [the owner's words, omitted]
- ). At
+/** A button switch selects the agent and says its name, nothing else (the owner, 2026-11-19)
+ *  At
  *  12:11 PM that day the app said "OperatorLab" on the speaker, the Waiting for Hey mic heard
  *  it, and it opened a message to OperatorLab with the wake tone. last: {sid, at} of the last
  *  button switch; wakeId: the agent a wake matched. True: drop that wake. */

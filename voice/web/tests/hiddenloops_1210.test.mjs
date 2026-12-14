@@ -1,6 +1,6 @@
 // Only an answer holds a loop (Dec 10, 2026). His rulings that day: the number reflects what truly needs
 // him; "the issue of not actually seeing all of the truly open rounds is definitely important". An empty
-// reply, a question back or a request for context ([the owner's words, omitted], "what are you referring to")
+// reply, a question back or a request for context, "what are you referring to")
 // never holds a loop out of his round and his number; the fleet's loopfeed.py has the same rule
 // (asked_back, context_ask, holds_as_answer). Neutral names only.
 //   node --test voice/web/tests/hiddenloops_1210.test.mjs

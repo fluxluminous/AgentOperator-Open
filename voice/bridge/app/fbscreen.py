@@ -1,8 +1,8 @@
 """The automatic screenshot of a feedback note and the customer's copy to the makers (Dec 12, 2026,
 step 2 of .agent/handoff/feedback-in-every-app-design-2026-12-12.md).
 
-the owner's answers (Lightning round, Dec 12): screenshots kept 30 days ([the owner's words, omitted]
-); the thumbnail with an x ([the owner's words, omitted]); a customer's
+the owner's answers (Lightning round, Dec 12): screenshots kept 30 days
+the thumbnail with an x; a customer's
 note to the makers off unless chosen each time, words and app state only ("Yes, please.").
 
 THE SCREENSHOT. The page (web/fbsnap.js) sends `screen: {html, w, h, at}`: a copy of its own page

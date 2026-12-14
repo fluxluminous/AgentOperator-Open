@@ -83,7 +83,7 @@ export class MockStream {
       at(t + 100, { type: "turn_end", turn_id, text: String(sc.text), ...dec });
       return;
     }
-    // [the owner's words, omitted]: the agent writes, sends a picture with a caption (bridge relay.py
+    // the agent writes, sends a picture with a caption (bridge relay.py
     // "sent_files", spoken as a sentence), sends a PDF, then writes on.
     if (/send me the mockup/i.test(text)) {
       const base = `api/sessions/${sid}/images/`;
@@ -144,7 +144,7 @@ export class MockStream {
       }
     });
     at(t + 100, { type: "turn_end", turn_id, text: full });
-    // [the owner's words, omitted]: the bridge follows the turn with the images it made (images.py)
+    // the bridge follows the turn with the images it made (images.py)
     if (/show me the frames/i.test(text)) {
       const base = `api/sessions/${sid}/images/`;
       const images = Array.from({ length: 14 }, (_, i) => {

@@ -1,11 +1,5 @@
 """namecheck: every fleet agent keeps the name it is expected to have, and its voice follows it.
 
-The owner, Dec 9, 2026, 3:16 AM: [the owner's words, omitted]
-
-
-Later: [the owner's words, omitted]
-
-
 
 That night a Claude account change made copies of sessions under new ids. Claude titled each
 copy "<first prompt> (Branch)", and the first prompt was the fleet's wake nudge; the copies also

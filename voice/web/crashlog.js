@@ -11,9 +11,8 @@
 // events (state: visible, hidden, pageshow, pagehide; awayMs on visible), and
 // wsClosedExtra() for the "ws-closed" event (code, reason, wasClean, last 3 events).
 //
-// Who restarted the app (2026-12-06, voice/scripts/restarts.py). The owner: [the owner's words, omitted]
-//
-// . The ring also keeps, beat by beat, the page's visibility and link state and a small
+// Who restarted the app (2026-12-06, voice/scripts/restarts.py).
+// The ring also keeps, beat by beat, the page's visibility and link state and a small
 // summary of what it was doing (st: mic, playback, a hold, sends not yet landed, thinking, the
 // last error, a stuck mic label, a prompt card, lightning round, the session, an update waiting,
 // and the reason of the last deliberate reload, his or the app's). Every boot then sends

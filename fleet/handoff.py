@@ -28,7 +28,7 @@ from pathlib import Path
 FILE = "HANDOFF.md"
 STALE_DAYS = 7
 RULE_HEADING = "## Session handoff (fleet standard)"
-# (2026-12-07, F-085) the middle bullet: the owner, [the owner's words, omitted]
+# (2026-12-07, F-085) the middle bullet: the owner,
 # Keep each
 # bullet's opening words: update_block recognizes an older copy by them.
 # {owner} is replaced by the owner's name from settings ("the owner" when none is set).

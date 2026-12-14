@@ -113,7 +113,7 @@ test("never over his words: held to talk or dictating, or a prompt holding his m
 });
 
 test("with the round off a loop is never a stop for the button: no stored line (Dec 9, 7:05 PM)", async () => {
-  // Casey, Dec 9, 7:05 PM: [the owner's words, omitted] Until then the
+  // Until then the
   // button's next agent with the round off could be a loop stop that read its stored Question line.
   const fetcher = async () => ({ ok: true, json: async () => ({ on: true, items: [loop("Biz", "L-3", "b", { due: "2026-12-06" })] }) });
   const logs = [];

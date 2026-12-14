@@ -1,6 +1,5 @@
 // firstrun.js: where speech and dictation start on a new install of the iPhone app.
 //
-// The owner, 2026-12-05: [the owner's words, omitted]
 // A fresh install (no device id stored yet when the page loads, so
 // the app never ran here) with the phone engines in its shell starts both on the phone, and the
 // downloads start as if he had picked them in Settings; until they are ready the usual fallback

@@ -1,10 +1,8 @@
 // Run: node --test web/tests/fleetfold_1207.test.mjs
-// A wall of fleet prompt lines (Dec 7, 2026, 8:55 PM, OPERATOR, feedback box): [the owner's words, omitted]
 // The bottom of the
 // operator's chat was seven lines in a row, "[fleet] You have N unread fleet inbox message(s); they
 // arrive with this prompt. Please read and act on them.", because its quiet replies to them had no
-// text and a background run needed a quiet reply with text. Casey, Nov 26: [the owner's words, omitted]
-// 
+// text and a background run needed a quiet reply with text.
 //
 // The rule (background.js bgRuns, bgCount): two or more fleet prompts in a row, with nothing between
 // them but quiet replies with no text, fold into the existing "Background: N updates · time" line.

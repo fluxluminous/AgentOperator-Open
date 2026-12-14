@@ -1,0 +1,21 @@
+# The chat mailbox (F-172). Not deployed by default: deploying it needs the owner's own
+# Cloudflare account (wrangler deploy from this folder).
+name = "ao-chat-mailbox"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[[durable_objects.bindings]]
+name = "MAILBOX"
+class_name = "ChatMailbox"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ChatMailbox"]
+
+[vars]
+# Anthropic's published outbound ranges for MCP calls, comma separated; empty = OAuth lock alone.
+ALLOWED_CIDRS = ""
+OWNER_TZ = ""
+# Secret, set at deploy (never in this file): MAC_KEY_SHA256, the sha256 of the Mac key
+# (fleet.py chat setup prints it).

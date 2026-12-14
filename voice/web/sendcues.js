@@ -1,9 +1,8 @@
-// sendcues.js: what a send sounds like until the terminal has it (the owner, 2026-11-10: [the owner's words, omitted]
-// ). Never a
-// voice (the owner, 2026-11-11: [the owner's words, omitted]): the chime is
+// sendcues.js: what a send sounds like until the terminal has it (the owner, 2026-11-10)
+// Never a
+// voice (the owner, 2026-11-11): the chime is
 // the whole message, and why it waits is plain text under the bubble. The chime is the soft
-// "ting-ting" (the owner, 2026-11-11: [the owner's words, omitted]
-// ).
+// "ting-ting" (the owner, 2026-11-11)
 //
 // From release, or the end of a hands-free utterance (or Send), until delivered:
 //   under 400 ms        nothing (a typed send that lands at once feels instant)
@@ -16,8 +15,8 @@
 // A wait that needs him (his terminal shows a menu, or has unsent text that is not this
 // message) plays one "needs you" cue, once, from 5 s on (a reason that clears sooner was never
 // his to fix). His own words typed but not taken yet are still sending: the bridge presses
-// Enter again itself, so they never ring the bell (the owner, 2026-11-19: [the owner's words, omitted]
-// ). When the wait is the link, linkcues.js has the link's own
+// Enter again itself, so they never ring the bell (the owner, 2026-11-19)
+// When the wait is the link, linkcues.js has the link's own
 // sound. Several sends in a row share one timeline (the oldest one's). Delivered, failed and
 // thinking sounds are the page's (app.js); this is only the "still sending" part. ("tick"
 // below is one ting-ting.) Whether a due tick may sound is statesound.js's (one loop at a time:

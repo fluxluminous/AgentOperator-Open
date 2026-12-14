@@ -1,7 +1,7 @@
 """The shared knowledge index (Dec 8, 2026): a catalog of knowledge stores, pointers only. The owner
 on Dec 8: a fleet JSON ledger now ("That sounds like a good move."), a keeper agent ("Yes,
 please."), open by default with walls around secrets and raw private messages and reads logged
-([the owner's words, omitted]). Fictional stores and agents only; every clock pinned."""
+Fictional stores and agents only; every clock pinned."""
 import json
 from datetime import datetime
 

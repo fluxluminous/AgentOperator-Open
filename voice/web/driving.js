@@ -65,7 +65,7 @@ const WHOLE = new RegExp(`^(?:${PHRASES.join("|")})[\\s.,;:!?]*$`, "i");
 const HARD = /^\s*(?:[.,;:!?]|$)/;
 const DIST_ONLY = new RegExp(`^${DIST}$`, "i");
 // At the end of a dictation with no punctuation before it, only a phrase that starts with a
-// sure sign is taken ("...the build in 500 feet turn right"); [the owner's words, omitted]
+// sure sign is taken ("...the build in 500 feet turn right");
 // is his.
 const SURE_START = new RegExp(`^(?:${DIST}|${CONTINUE}|${ARRIVE})`, "i");
 
@@ -137,8 +137,8 @@ export function removedNote(removed) {
   return list ? `Left out as navigation audio: ${list}` : "";
 }
 
-/** The audio mode driving mode uses (the owner, 2026-11-21: [the owner's words, omitted]
- ): callPlain, no voice processing, so Maps can speak. */
+/** The audio mode driving mode uses (the owner, 2026-11-21)
+ *  callPlain, no voice processing, so Maps can speak. */
 export const DRIVING_LOCK = "callPlain";
 
 /** Driving mode and this device's audio mode (audioLock), as a step on plain values.

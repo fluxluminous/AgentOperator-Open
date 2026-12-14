@@ -1,6 +1,5 @@
 // Headless check: the transport bar beside the status pill (Previous, Play/Pause, Stop, Next,
-// Speed). Casey 2026-11-11: [the owner's words, omitted]
-//
+// Speed).
 // Mock mode, muted, phone 393x852 and
 // 320x640, desktop 1280x800: the bar shows with something to play and collapses without; Play
 // plays the newest unheard reply; Pause holds the position and Resume goes on from it; Previous
@@ -356,8 +355,8 @@ check("Speed persists across a reload", s.speed === "1.5", s.speed);
 await pickSpeed("1");
 await sleep(700);
 
-// Up to 4x (Casey, 2026-11-12: [the owner's words, omitted]
-// ). 4x is a clip made at 1.25 (voicespeed.js) played at 3.2, pitch kept; a replay of a long
+// Up to 4x (Casey, 2026-11-12)
+// 4x is a clip made at 1.25 (voicespeed.js) played at 3.2, pitch kept; a replay of a long
 // reply keeps the highlight on the sentence sounding, and a sentence takes about a quarter of
 // its 1x time. Muted (--mute-audio): nothing is heard on the Mac.
 const opts = await ev(`[...document.querySelectorAll('#voiceSpeed option')].map((o) => o.value).join()`);

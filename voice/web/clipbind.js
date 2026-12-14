@@ -62,8 +62,8 @@ export function isNeeded(meta = {}) {
  *  "covered" (under the folded bubble: not said, and the bubble does not open for it), "expand" (his
  *  own press on a covered reply: his hand opens it, then it plays lit), "play-unbound" (no element:
  *  logged, said because it is needed) or "drop-unbound" (no element: logged, not said).
- *  Since the summary overhaul (Dec 6, about 6:25 PM: [the owner's words, omitted]
- ) the bubble never opens by itself: "expand because no summary yet" is gone; arrival.js
+ *  Since the summary overhaul (Dec 6, about 6:25 PM)
+ *  the bubble never opens by itself: "expand because no summary yet" is gone; arrival.js
  *  never plans a covered reply, so "covered" is an assertion that logs arrival-plan-vetoed.
  *  found (Dec 10, 2026, 2:21 PM, OKRbot: "the text that OKRbot was speaking was very similar to but
  *  different than the text that was being displayed and it was not highlighting"): the bubble is

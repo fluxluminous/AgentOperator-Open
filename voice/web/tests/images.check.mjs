@@ -3,7 +3,6 @@
 // placeholder for one on an unreachable Mac; a tap opens the full-screen viewer, which zooms
 // (wheel and pinch), swipes between the reply's images and closes on a swipe down. Reduce
 // Motion turns the zoom animation off. Phone (393x852) and desktop. Mock mode, muted.
-// Casey (2026-11-11): [the owner's words, omitted]
 // Needs Chrome and node 22 (global WebSocket); starts the mock server itself.
 //   node web/tests/images.check.mjs   (SHOT_DIR=/dir saves images-phone.png and images-desktop.png)
 import { spawn } from "node:child_process";

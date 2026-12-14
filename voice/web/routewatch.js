@@ -32,8 +32,8 @@
 //     "Your headphones switched away. Speech is paused so it does not play out loud." with "Play on this phone".
 //  2. The headset route comes back: the hold ends and what waited plays in order.
 //  3. "Play on this phone": the hold ends and the speaker is fine until a headset returns.
-//  3b. (2026-11-25, the owner: [the owner's words, omitted]
-//     ) A dictated message said
+//  3b. (2026-11-25, the owner)
+//     A dictated message said
 //     after the hold began and accepted for sending ends it as "Play on this phone" does, on
 //     whatever route is current (no headset: the speaker; he spoke, so he is ready to listen).
 //     A press, a cancelled, empty or failed dictation, one moved to the text field, typed text,

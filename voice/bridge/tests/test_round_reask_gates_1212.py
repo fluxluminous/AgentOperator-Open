@@ -322,7 +322,7 @@ def test_reader_lists_todays_rows(tmp_path):
 
 
 # ---------------------------------------------------------------- a draft he already heard is not spoken again
-# Casey, Dec 12, 6:55 PM, feedback box at The Taskmaster: [the owner's words, omitted]. Opening
+# Opening
 # n 5 at 6:54 PM read his KAT reply back as a draft; the app heard "Standard"; n 6 at 6:55 PM rightly asked
 # again (a send needs his clear yes) and the same draft was read to him a second time.
 KAT_DRAFT = ("Excellent! I had heard about the party, but had not received the invite until now. I will see you "

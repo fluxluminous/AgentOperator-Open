@@ -1,7 +1,6 @@
 // Run: node web/tests/mutetalk.test.mjs
-// Muted, the mute button is the one surface (mutehold.js; Casey 2026-11-23: [the owner's words, omitted]
-//
-// ). bindMuteHold on a fake button, short times (the real ones are
+// Muted, the mute button is the one surface (mutehold.js; Casey 2026-11-23)
+// bindMuteHold on a fake button, short times (the real ones are
 // MUTE_HOLD_MS and MUTE_TALK_GRACE_MS): a hold shorter than the threshold does nothing; a hold to
 // the threshold let go within the grace only unmutes; held on past the grace it talks (talk.begin),
 // its moves are the talk's and its release ends the talk; a hold that mutes never talks.

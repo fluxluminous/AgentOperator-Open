@@ -1,7 +1,7 @@
 """A nudge that says N messages wait must bring them, or say plainly why not (Dec 7, 2026).
 
-ZestFX on bluemac, twice on Dec 6 (the 10:05 and 23:50 batches): its prompt said [the owner's words, omitted]
-, no message text came with the turn, and it
+ZestFX on bluemac, twice on Dec 6 (the 10:05 and 23:50 batches): its prompt said
+no message text came with the turn, and it
 read ~/.agentoperator/fleet/inbox/<session>.jsonl itself. bluemac cannot be read from here. On
 redmac the same day: 13 inbox files named by an 8-character session id or by a name with no session
 here ("56e90419.jsonl", "TideOS.jsonl"), written when another Mac's fleet addressed a session that

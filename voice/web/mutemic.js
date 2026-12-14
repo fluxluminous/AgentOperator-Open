@@ -1,5 +1,5 @@
-// mutemic.js: mute mutes both the microphone and speech (the owner, 2026-11-19: [the owner's words, omitted]
-// ). Pure (node tested); app.js acts on it.
+// mutemic.js: mute mutes both the microphone and speech (the owner, 2026-11-19)
+// Pure (node tested); app.js acts on it.
 //
 // Muted: nothing is spoken (the b2a3ea5 gate, talkback.js) AND the mic is closed: wake word and
 // hands-free off (Mic off), the iPhone's always-on mic stopped and its 2 s ring dropped, the
@@ -40,9 +40,8 @@ export function restoreTarget(saved) {
   return saved === "handsfree" ? "handsfree" : "standby";
 }
 
-// Mute keeps the reply's place (the owner, 2026-11-19: [the owner's words, omitted]
-//
-// ). Before, mute flushed the queue:
+// Mute keeps the reply's place (the owner, 2026-11-19)
+// Before, mute flushed the queue:
 // the reply was gone and the next Play went to the newest unheard reply from its start. Now mute
 // pauses an agent's reply where it is (the clip keeps its position, the rest stays queued) and
 // silences it; unmute leaves it paused (nothing speaks by itself, as before); Play, a single

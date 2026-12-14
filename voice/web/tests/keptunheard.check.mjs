@@ -1,6 +1,5 @@
 // Headless check: a reply that came during his hold is not closed by his send (Casey, Dec 6, 2:07
-// AM: [the owner's words, omitted]
-// ). The Dec 6 case (study weird-things-study-2026-12-06.md,
+// The Dec 6 case (study weird-things-study-2026-12-06.md,
 // finding 3), replayed on the real app.js against the mock bridge:
 //   a hold opens in session A; a news reply (4 sentences) and then a [needs you] reply (the loops
 //   feed, 3 sentences) arrive under it; he sends; "From earlier" begins; after its first sentence he

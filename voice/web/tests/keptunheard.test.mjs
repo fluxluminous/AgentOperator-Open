@@ -1,7 +1,6 @@
 // keptunheard.test.mjs: a reply that came while he was holding to talk (or typing) and that he
-// neither heard nor saw is not closed by his send (Casey, Dec 6, 2:07 AM: [the owner's words, omitted]
-//
-// ). The Dec 6 case from his phone's client.log, OperatorLab (56e90419):
+// neither heard nor saw is not closed by his send (Casey, Dec 6, 2:07 AM)
+// The Dec 6 case from his phone's client.log, OperatorLab (56e90419):
 //   1:59:07 hold begins; 1:59:27 news reply dcdce21f79f1 (9 sentences) arrives during it;
 //   1:59:45 [needs you] reply ext-afcc37eb8d (11 sentences, the loops feed) arrives during it;
 //   1:59:58 his send: "reply-read ext-afcc37eb8d replied", the marker moves past both;

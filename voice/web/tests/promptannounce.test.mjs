@@ -1,7 +1,6 @@
 // Run: node web/tests/promptannounce.test.mjs
-// A prompt in his way announces itself (promptannounce.js; Casey, Dec 6, 10:32 AM: [the owner's words, omitted]
-//
-// ). The pure rules, and the 10:30 AM sequence from client.log.
+// A prompt in his way announces itself (promptannounce.js; Casey, Dec 6, 10:32 AM)
+// The pure rules, and the 10:30 AM sequence from client.log.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { PromptAnnouncer, announcePlan, heldWords, FRESH_MS, KNOCK_GAP_MS, heldSpeaks, HELD_FRESH_MS, SAME_BLOCK_MS } from "../promptannounce.js";
@@ -63,7 +62,6 @@ t("once per prompt; the other kind of key counts only for FRESH_MS; alias joins 
   assert.equal(r.due("s", "at:8"), true, "a new ask after the reload");
 });
 
-// The owner, Dec 12, 2026, 4:50 PM: [the owner's words, omitted]
 // client.log: one menu in ZestStuff's
 // terminal, never answered, read as fp fedbc0a55562 (16:45:40, his held message), cc5228f576c8
 // (16:45:48), 35e567cbc80f (16:45:51), 52a2497ee8ba (16:45:54); the blocked line was said 4 times.

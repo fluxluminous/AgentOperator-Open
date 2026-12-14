@@ -1,7 +1,4 @@
-// Acknowledgements are never circled back to (Casey, Dec 6, 2026, about 10:45 PM: [the owner's words, omitted]
-//
-//
-// ).
+// Acknowledgements are never circled back to (Casey, Dec 6, 2026, about 10:45 PM)
 // His phone's log, 10:15 to 10:33 PM (build be0b4b8822): 9 round stops came for a reply the agent had
 // marked [ack] (15 to 50 words, no question), each the answer to his own send while the round had
 // moved him on: owed (owedanswers.js rule 5: an [ack] over 12 words "is an answer"), so a stop of

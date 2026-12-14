@@ -6,7 +6,7 @@
 // said fair, the first word, and then stopped.")
 //
 // What happened (his phone's client.log, Dec 6, OperatorLab 5f690d79, turn e9a00e34744f): the
-// headline [the owner's words, omitted] played as sentences 0 to 2 of the answer to his
+// headline played as sentences 0 to 2 of the answer to his
 // message; the final reply came as sentences 3 to 5 and the turn ended while sentence 1 was playing.
 // The once-a-second safety net (releaseHeld) then offered the owed answer again "from its first
 // sentence" (keptToOffer, fromStart): sentences 1 to 5 were still queued (speak-dup-skipped), but
@@ -24,15 +24,13 @@
 //    it is not started again by itself.
 //  - "heard-here": this sentence was heard to its end in this visit (since he came to the session;
 //    app.js arrivalHeard, cleared at a switch). Within one visit a reply he paused or that was cut
-//    goes on from where it stopped, never from its start (the owner, Nov 19: [the owner's words, omitted]
-//    ; Dec 10, 8:32 AM, AntiChat: [the owner's words, omitted]
-//    ). What happened: the arrival said sentence 0 of the owed answer 2dc3fda2ed00 and paused
+//    goes on from where it stopped, never from its start (the owner, Nov 19)
+//    What happened: the arrival said sentence 0 of the owed answer 2dc3fda2ed00 and paused
 //    at his press 11.8 s into sentence 1; he played another bubble; when that ended, the 1 s safety
 //    net (keptToOffer) offered the owed answer again from its first sentence, nothing of it was
 //    queued any more, so sentence 0 was said a second time and sentence 1 from its start.
 //  - Otherwise (a reply he heard part of and comes back to after a switch, or after a reload) it
-//    still plays from its first sentence (Dec 5, 10:45 PM: [the owner's words, omitted]
-//    ).
+//    still plays from its first sentence (Dec 5, 10:45 PM)
 
 /** Why this sentence must not be said again now ("playing" | "heard-here" | "heard-to-end"), or null.
  *  meta: the speak meta ({turn_id, index, fromStart, force, replay, system}); spoken(turn, index):

@@ -1,5 +1,5 @@
 // workclock.js: how long the open agent has been working, and a sign when it looks stalled or
-// Anthropic seems to be having trouble (A17, 2026-12-06). The owner, Dec 5, 5:18 PM: [the owner's words, omitted]
+// Anthropic seems to be having trouble (A17, 2026-12-06).
 // The bridge puts "clock" on each working roster row (bridge app/turnstate.py clock):
 //   {since: epoch s of the turn's start, quiet_s: seconds with no transcript write at the
 //    roster read, trouble: "stalled" | "anthropic" (absent: fine), shared: how many stalled}

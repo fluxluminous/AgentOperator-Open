@@ -1,5 +1,5 @@
-"""F-054, Dec 8: his own spoken order clears with no card (Casey: [the owner's words, omitted]
-). Injected clock, fake
+"""F-054, Dec 8: his own spoken order clears with no card (Casey)
+Injected clock, fake
 verifier records; the real owner-quote check is covered in its own tests."""
 
 import json

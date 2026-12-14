@@ -14,8 +14,8 @@ import Foundation
 /// One episode climbs once through: restart the input node of the same engine (with the input
 /// route selected again), then rebuild the engine (once, and not again within `rebuildGap`).
 /// On the phone's own mic it then gives up and says so. On a headset it never goes to the
-/// phone's mic (the owner, 2026-11-21: [the owner's words, omitted]
-/// ; 2026-12-05: "Yes, don't auto switch to the phone mic"): the headset mic
+/// phone's mic (the owner, 2026-11-21)
+/// 2026-12-05: "Yes, don't auto switch to the phone mic"): the headset mic
 /// is lost (the failure cue once per outage, the page gets no frames: no silence is recorded)
 /// and the headset is tried again with a backoff, for as long as the capture is wanted.
 /// Sound coming back (or a press) ends the episode; only the mic's own sound ends the outage.

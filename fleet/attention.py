@@ -1,12 +1,5 @@
 """attention: spoken attention requests, the pure decisions (no I/O).
 
-Why this exists (the owner, 2026-12-03, L-125): [the owner's words, omitted]
-
-
-And on urgency: [the owner's words, omitted]
-
-
-
 
 Plan: .agent/handoff/attention-requests-plan-2026-12-04.md. In short:
 

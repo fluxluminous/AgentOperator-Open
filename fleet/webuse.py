@@ -2,7 +2,7 @@
 """Report-only log of every agent's web use (L-260, stage 1, 2026-12-13).
 
 The owner decided on 2026-12-12 that outside reading is siloed in one agent, the Web Researcher,
-but twice said he is not sure how far that should reach ([the owner's words, omitted]). So before
+but twice said he is not sure how far that should reach. So before
 anything is taken from any agent, this counts what agents actually read from the web, so a
 decision can rest on real numbers.
 

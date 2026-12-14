@@ -1,5 +1,5 @@
-"""Replies meant for him are never folded into "Background" (2026-11-30, the owner: [the owner's words, omitted]
-): a reply that asks
+"""Replies meant for him are never folded into "Background" (2026-11-30, the owner)
+a reply that asks
 him something or needs him (quietmode.needs_him), and a background task he started reporting
 back (transcript.TaskChain, origin "result"). Examples are from three days of six busy sessions."""
 

@@ -1,6 +1,5 @@
 // Headless check: after his response at a stop, Lightning round's own move goes where his next goes:
-// the round's queue, else the loops the bolt counts (Casey, Dec 6, 2026, 10:25 PM: [the owner's words, omitted]
-// ).
+// the round's queue, else the loops the bolt counts (Casey, Dec 6, 2026, 10:25 PM)
 // His log: the bolt said 15 (agents with open loops on him), the round's queue held 0 (every loop
 // held by the flood guard), so after his send and the agent's answer the move said "empty" and he
 // pressed next himself; e8bbf5fb had fixed only the button and his own next (rapidNextQueue).

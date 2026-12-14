@@ -3,7 +3,7 @@
 // button (ios/scripts/test-buttonlink.sh). ButtonLink.swift adds the plugin, Apple Push to Talk,
 // the page and the failure cue.
 //
-//  - ButtonStore: the buttons the owner chose on this phone ([the owner's words, omitted], then Allow in the
+//  - ButtonStore: the buttons the owner chose on this phone, then Allow in the
 //    on-phone dialog), each with a learned profile when it has one, and the page's button map.
 //    Kept apart from the lab's agent write allow list: agents get no rights from it.
 //  - ButtonRunner: a button going down or up, plus where things stand (page awake, lock screen
@@ -218,7 +218,7 @@ struct ReplyRecord: Codable, Equatable {
     /// The same words (said before?): the turn, the lines.
     var sameKey: String { "\(sid)|\(turn)|\(lines.count)|\(lines.first?.text ?? "")" }
 
-    /// Rule A since 2026-11-30 (the owner: [the owner's words, omitted]):
+    /// Rule A since 2026-11-30 (the owner):
     /// what a single press away says with nothing speaking or paused. page: the page's latest
     /// message (setMap top, at: when the page sent it); heard: the newest reply this app itself
     /// got away (BgVoice said it, a reply pushed to the locked phone; at: when). The app's own
@@ -226,11 +226,11 @@ struct ReplyRecord: Codable, Equatable {
     /// current one). The page's: the first press says its whole run (unheard replies in order,
     /// ending on the newest), a press after that (saidBefore: these words were said already)
     /// only the newest reply. nil: nothing to say (the thud).
-    /// Since 2026-12-01 (the owner: [the owner's words, omitted]
-    /// ): with a current session known, a record of any other session is dropped first,
+    /// Since 2026-12-01 (the owner)
+    /// with a current session known, a record of any other session is dropped first,
     /// so a press says only the latest reply of the session he switched to (nil: the thud).
-    /// Since 2026-12-03 (the owner: [the owner's words, omitted]
-    /// ), the page's readstate.js mayPlayGeneral away from
+    /// Since 2026-12-03 (the owner)
+    /// the page's readstate.js mayPlayGeneral away from
     /// the page (OldReplies.fresh): a record from before his newest message to its session is
     /// old and never said. judged: the page's last word on a session's latest message, with or
     /// without a top (an app's own reply heard before it is not newer than the page's word, so
@@ -264,7 +264,6 @@ struct PageJudged: Equatable {
     var at: Double
 }
 
-/// Old replies away from the page (the owner, 2026-12-03): [the owner's words, omitted]
 /// The page's readstate.js
 /// mayPlayGeneral, for what the app keeps itself (ReplyRecord.latest). A reply's own play button,
 /// "repeat that" and Previous/Next are his asks and never come through here. The one exception
@@ -793,8 +792,7 @@ final class ButtonRunner {
         }
         // The page taking words (a "Hey" message): the press is about that, the reply is left alone.
         let pause: [ButtonEffect] = prior == 0 && !page && !after && !listening && ctx.speech == .playing ? [.pauseSpeaking] : []
-        // The owner, 2026-12-12: [the owner's words, omitted]
-        // . Every run's first down (a hold, a double press,
+        // Every run's first down (a hold, a double press,
         // a single press, the page in front or not), the switch on: another app's media pauses.
         // Last, after the press's own effects, so its talk starts first; the host checks on the
         // audio queue whether anything plays (nothing: nothing changes) and only ever pauses.
@@ -905,8 +903,7 @@ final class ButtonRunner {
                 }
             }
             onRunEnd?(key, n, false)
-            // The owner, 2026-11-26: [the owner's words, omitted]
-            // , and "Paused should count as not speaking." A reply playing at the
+            // and "Paused should count as not speaking." A reply playing at the
             // run's first down (this app's own speech or the page's, NowPlaying), the setting on:
             // Next message, whatever the double press is set to (buttonmap.js talkPressAction).
             // Paused or nothing speaking: what the double press is set to, below.
@@ -1160,7 +1157,7 @@ final class ButtonLinkEngine: BLETransportDelegate {
 
     // MARK: the owner's choices (the page, after his tap)
 
-    /// [the owner's words, omitted]: blocked devices never; otherwise his Allow on the phone first.
+    /// blocked devices never; otherwise his Allow on the phone first.
     func use(id: String, name: String?, done: @escaping (Result<[String: Any], BLEFail>) -> Void) {
         let adv = labKnown(id)
         let n = String((name.flatMap { $0.isEmpty ? nil : $0 } ?? adv?.displayName ?? "").prefix(40))

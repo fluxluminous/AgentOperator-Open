@@ -1,9 +1,7 @@
 """newsessions: the fleet standard for new visible sessions and helpers (2026-12-06).
 
 Why this exists: on 2026-11-24 an agent started a helper as its own visible session and the
-owner asked [the owner's words, omitted]. On 2026-12-05 he
-settled it: [the owner's words, omitted]
-
+owner asked . On 2026-12-05 he
 (R-056). The fleet enforces it: create_scratch_session
 (fleet/apptools.py) is refused unless his exact words pass the owner-quote check as
 "confirmed"; create_persona already needs his approval press.

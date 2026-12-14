@@ -2,15 +2,6 @@
 // green outline while nothing is left, the next-agent button steps aside while there is nobody to
 // go to, and his next there answers with a short soft "nothing further" sound.
 //
-// The owner, Dec 8, 2026, about 2:40 AM: [the owner's words, omitted]
-//
-//
-//
-//
-//
-//
-//
-// 
 //
 // The sound is new and his to choose: three candidates, made in code the same way as the palette's
 // cues and the round-complete candidates (palette.js tone and noise), set to the cues' loudness
@@ -24,8 +15,7 @@
 // (tests/roundend.test.mjs).
 
 // Since Dec 10, 2026 (about 4:30 PM) his next in a round that is truly cleared plays the round
-// cleared sound instead (roundCompleteSound, his "h"; nextPressPlan, playNextPress below): [the owner's words, omitted]
-//
+// cleared sound instead (roundCompleteSound, his "h";
 // This soft sound stays for a next
 // with stops still counted and nobody he can be taken to at that instant.
 

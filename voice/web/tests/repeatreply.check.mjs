@@ -1,6 +1,4 @@
 // Headless check: a reply is never played twice from its start by itself (Casey, Dec 6, 2026,
-// 6:24 PM: [the owner's words, omitted]
-// ).
 // His log (session 88397b1e, reply 0da7f5325f5b), replayed on the real app.js against the mock bridge:
 //   a round arrival queues the reply twice: once by releaseHeld (kept-offered, held-replies-play),
 //   once by autoplay-start (rapid-held). A 1-second press is open, so the second copy goes to

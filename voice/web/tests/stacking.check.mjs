@@ -1,5 +1,5 @@
 // Headless check: nothing in the page sits above a modal surface (styles.css "Stacking").
-// Casey, 2026-11-11: the [the owner's words, omitted] notices drew over Settings. With notices showing,
+// Casey, 2026-11-11: the notices drew over Settings. With notices showing,
 // at phone size (393 x 852), every point of every notice must be covered by: Settings, Plan
 // usage, the session menu, the Sessions drawer, the speed dialog and the image viewer (an
 // approval card is in the page's flow since 25ab761 and covers nothing). Also: the alert banner, "Jump to current" and the link-down banner stay
@@ -161,8 +161,8 @@ for (const [name, cls] of [["The speed dialog", "speed-dialog"], ["The image vie
   await covered(name, "#stackProbe", PAGE);
   await ev("(document.getElementById('stackProbe').remove(), true)");
 }
-// An approval card is no longer a layer over the page (25ab761, Casey 2026-11-11: [the owner's words, omitted]
-// ): it is a strip in the page's flow, so nothing to cover.
+// An approval card is no longer a layer over the page (25ab761, Casey 2026-11-11)
+// it is a strip in the page's flow, so nothing to cover.
 {
   const pos = await ev(`(() => { const d = document.createElement("div"); d.className = "appr-layer"; document.body.appendChild(d); const p = getComputedStyle(d).position; d.remove(); return p; })()`);
   check("an approval card sits in the page's flow (it covers nothing)", pos === "static" || pos === "relative", pos);

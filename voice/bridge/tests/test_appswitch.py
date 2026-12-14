@@ -35,7 +35,7 @@ def test_queues_for_the_active_device_and_broadcasts_at_once():
 
 
 def test_open_needs_you_card_instead_of_a_switch():
-    """A18 (F-048; Casey, Dec 5: [the owner's words, omitted]): the operator's [the owner's words, omitted] opens that
+    """A18 (F-048; Casey, Dec 5): the operator's opens that
     session's Needs you card on his phone; the same command, delivered and claimed the same way."""
     b, sent, _ = book()
     code, out = b.post(sid="s-skt", by="agent:operator", name="Sketch2CNC", open="needs")
@@ -125,9 +125,6 @@ def test_http_no_page_stays_pending_for_a_waking_page(client):  # noqa: F811
 
 
 # ----------------------------------------------------------------------------- arrival note
-# Casey, 2026-12-10, by voice: [the owner's words, omitted]
-#
-# 
 import pytest  # noqa: E402
 
 from app import appswitch, livehandoff  # noqa: E402

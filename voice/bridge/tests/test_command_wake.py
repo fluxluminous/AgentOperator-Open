@@ -1,4 +1,4 @@
-"""The command wake word (Casey 2026-11-22): only [the owner's words, omitted] is a command. It is never a
+"""The command wake word (Casey 2026-11-22): only is a command. It is never a
 "hey <agent>" wake or a near miss, "tell X ..." relays only after it, and a native Push to Talk
 recording that starts with it is never typed to an agent."""
 

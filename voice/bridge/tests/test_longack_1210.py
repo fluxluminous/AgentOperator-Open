@@ -1,4 +1,4 @@
-"""A long [ack] is news (trial, Dec 10, 2026): [the owner's words, omitted]
+"""
 (quietmode.long_ack, setting
 longAckIsNews). Run: nice -n 19 python3 -m pytest tests/test_longack_1210.py -q (from voice/bridge)."""
 

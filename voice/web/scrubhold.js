@@ -2,10 +2,6 @@
 // timers and the haptics are handed in.
 //
 // The owner, 2026-12-10 about 3:40 PM, asked whether the skip should need a clearly longer swipe:
-// [the owner's words, omitted]
-//
-//
-// 
 //
 // Before this a sideways drift of 10 px started a scrub at once and paused playback: at 11:16 AM
 // a resting finger drifting 26 px did it by accident (scrubend.js). Now:
@@ -22,8 +18,6 @@
 //      open ("stale") and the system taking the touch for text selection ("select") never move
 //      playback (scrubend.js scrubRelease). An armed press that then moves mostly up or down is
 //      his scroll after all ("scroll"): it ends untouched and the page scrolls.
-//
-// The owner, 2026-12-10 about 4:00 PM: [the owner's words, omitted]
 //
 // The hold is the device setting scrubHoldMs (0 to 600 ms in
 // steps of 50, default ARM_MS). Below ARM_MS a quick swipe also scrubs, but only a clear one:
@@ -51,7 +45,7 @@ export function clampHoldMs(v) {
 
 /** How far a quick swipe must go to scrub, for a hold setting holdMs and a finger that rested
  * restedMs before it moved. Infinity: no swipe scrubs (the hold is ARM_MS or longer, his first
- * ruling: [the owner's words, omitted]). */
+ * */
 export function swipeNeedPx(holdMs, restedMs = 0, slopPx = ARM_SLOP_PX) {
   if (holdMs >= ARM_MS) return Infinity;
   if (holdMs <= 0) return SWIPE_PX;
@@ -234,11 +228,7 @@ export function createScrubHold({ timers = globalThis, now = () => Date.now(), h
  * packageClassList), else vibrate (a browser's navigator.vibrate; none on iOS), else nothing (the
  * Mac app, desktop browsers): the gesture works the same.
  *
- * The owner, 2026-12-10, after trying the first version on his phone: [the owner's words, omitted]
-
- Then: [the owner's words, omitted]
-
- The first version ticked each step with selectionChanged (UISelectionFeedbackGenerator,
+ * The first version ticked each step with selectionChanged (UISelectionFeedbackGenerator,
  * a picker's click) and the reply edge with a light impact. Now the strength is the device setting
  * scrubBuzz (light, medium, strong; default strong). Strong: each sentence one HEAVY impact (the
  * strongest single tap the plugin has; one per sentence in both directions), a step into another

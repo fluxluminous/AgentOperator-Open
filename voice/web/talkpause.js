@@ -1,8 +1,5 @@
 // talkpause.js: a talk press pauses the reply; a press that says nothing gives it back
-// (the owner, 2026-11-18: [the owner's words, omitted]
-//
-//
-// ).
+// (the owner, 2026-11-18)
 //
 // Before: once he took the mic by holding (2026-11-11), the reply it cut stayed stopped
 // whichever way the hold ended, and a Bluetooth button's hold also ran Stop on top of it
@@ -39,8 +36,6 @@ export function talkRevoke(by) {
 
 // A reply paused at (or before) the press that started the talk: the Bluetooth button's single
 // tap pauses it at its down, and with the app away that same down opens the always-on mic.
-// The owner, 2026-11-19 (locked): [the owner's words, omitted]
-//
 // client.log 13:53:23: the press paused the reply (remote-command
 // pause), the mic's barge took the floor ("ownmic", not known here then), the reply was
 // stopped for good (barge-stop), and the second press found nothing paused, so its Play went to

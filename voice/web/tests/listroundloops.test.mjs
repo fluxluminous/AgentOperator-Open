@@ -1,5 +1,5 @@
 // Every other agent's loop of a list kind in the list round (Dec 7, 2026): `Kind: to-do` loops in the
-// to-dos section. Casey: [the owner's words, omitted] The
+// to-dos section. The
 // bridge puts each such loop in its section (listround.py loop items, id "loop:<ref>", loop {ref, sig,
 // id, agent, machine, sid}); here: the section's rows and count, the round reading it like the
 // others, and his answer going to that agent as "[loop L-n] ..." (never the to-do agent's fixed answers).

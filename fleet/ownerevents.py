@@ -1,11 +1,5 @@
 """ownerevents: owner events, reported by an agent, acted on by code (Dec 12, 2026).
 
-Why (the owner, Dec 12, about 6:15 PM): [the owner's words, omitted]
-
-
-And about 6:25 PM: [the owner's words, omitted]
-
-
 
 The model is the fleet clock: an agent hands the fleet what happened, code does the rest.
 
@@ -25,7 +19,7 @@ Fields (no message text, privacy first): person (a name), channel (channels()), 
 epoch; empty is now), item (the reporter's own item or thread id), about (at most ABOUT_WORDS
 words: the subject, never message text), reporter (fleet-verified, never typed). quote: a short
 quote of his own reply on settled_by_owner (one line, at most QUOTE_MAX characters, cut at a
-word), carried into the note and the message. His yes, Dec 12, about 6:45 PM: [the owner's words, omitted]
+word), carried into the note and the message.
 On by default; fleet/config.json "owner_events": {"allow_quote":
 false} turns it off. A received event never carries the other person's words (quote dropped).
 

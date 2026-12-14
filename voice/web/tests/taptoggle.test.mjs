@@ -29,8 +29,8 @@ for (const k of ["isQuickTap", "isSecondTap", "textTapAction", "NOT_A_TEXT_TAP"]
   assert.equal(r.indices.length, UNHEARD_RUN_MAX, "capped");
   assert.equal(r.indices.at(-1), many.length - 1, "the newest ones, ending on the latest");
   assert.equal(r.skipped, 3, "the cap says how many it left out");
-  // A cut reply (begun, not heard to the end) with a newer one after it (Casey, Dec 5: [the owner's words, omitted]
-  // ): the newer plays, the cut one is left (Previous, a tap).
+  // A cut reply (begun, not heard to the end) with a newer one after it (Casey, Dec 5)
+  // the newer plays, the cut one is left (Previous, a tap).
   const cut = { unheard: true, started: true, turn: "r1" };
   const r2 = { unheard: true, turn: "r2" };
   assert.deepEqual(plan([me, cut, r2]), { kind: "unheard", indices: [2], skipped: 0 }, "cut R1 and new R2: R2");

@@ -1,8 +1,7 @@
 // restartguard.test.mjs: a reply playing now or heard to its end is never started again on its own
-// (Casey, Dec 6, about 11:40 AM: [the owner's words, omitted]
-// ).
+// (Casey, Dec 6, about 11:40 AM)
 // The sequences from his phone's client.log, Dec 6 (OperatorLab 56e90419):
-//   11:21:53 headline of turn e9a00e34744f: 0 "Fair." 1 [the owner's words, omitted] 2 "Making new ones ..."
+//   11:21:53 headline of turn e9a00e34744f: 0 "Fair." 1 2 "Making new ones ..."
 //   11:22:00 sentence 0 plays; 11:22:02 the final reply (3, 4, 5) is queued and the turn ends;
 //   11:22:02.325 kept-offered (by send, 6 sentences) + held-replies-play: speak-dup-skipped 1..5,
 //            but 0 (said, no longer queued) went through on fromStart, to the end of the queue;
@@ -118,7 +117,6 @@ test("unknown texts never block a reply that is not playing", () => {
 });
 
 // ---------- Dec 10, 8:30 to 8:33 AM, AntiChat b98b29a6, owed answer 2dc3fda2ed00 (4 sentences) ----------
-// Casey, 8:32 AM: [the owner's words, omitted]
 //   8:30:48 the Lightning round arrival (plan-round) says sentence 0, heard to its end; sentence 1 starts;
 //   8:31:01 his press pauses it 11.8 s into sentence 1; 8:31:51 he plays another bubble (msg:114, 6
 //   sentences), which drops the paused clip from the queue; 8:31:52 the 1 s safety net (keptToOffer)

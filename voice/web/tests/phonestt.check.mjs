@@ -377,7 +377,7 @@ await ev(`(localStorage.removeItem("fleetvoice.sttCompare"), true)`);
 check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 await sleep(1500);
 
-// 12. Guards (sttguard.js, Nov 12: "go ahead" arrived as [the owner's words, omitted]).
+// 12. Guards (sttguard.js, Nov 12: "go ahead" arrived as ).
 const dbgLog = async () => (await fetch(`${BASE}/mock/stt-debug-log`)).json();
 const guards = () => clogs("stt-guard");
 // 12a. The go-ahead hold: 1.5 s before he speaks, then 0.6 s of speech. The head goes (less

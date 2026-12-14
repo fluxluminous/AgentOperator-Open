@@ -1,7 +1,5 @@
 """asks: the fleet's ledger of every ask on its way to the owner (pure decisions, no I/O).
 
-Why this exists (the owner, 2026-12-02): [the owner's words, omitted]
-
 Rules in memory failed, so the fleet itself keeps the record and
 code acts on it. Plan: .agent/handoff/enforced-loops-plan-2026-12-02.md (Job 1 built here).
 
@@ -192,9 +190,9 @@ def status_notice(text) -> bool:
 
 
 # Only real questions become asks (2026-12-07). Of the 13 asks the fleet detected in the night's
-# Lightning round, 5 were statements ([the owner's words, omitted]
-# ), each turned into an "Unanswered" loop read to him. The owner, Dec 7: [the owner's words, omitted]
-# . So a
+# Lightning round, 5 were statements
+# each turned into an "Unanswered" loop read to him.
+# So a
 # DETECTED ask must hold a sentence of the agent's own that ends in a question mark: words in
 # quotes are someone else's and do not count. A text cut short ("...", or no closing stop) may have
 # lost its question mark: it counts when the sentence it was cut in opens like a question ("Do you want
@@ -532,8 +530,8 @@ def since_of(rec: dict) -> float:
 
 
 # Only his answer closes an ask (Dec 10, 2026, 2:45 PM). The Surveyor's A-387 ("should the older
-# one still play?") was closed as answered by his next message in that session, [the owner's words, omitted]
-# , a question back about something else; the
+# one still play?") was closed as answered by his next message in that session,
+# a question back about something else; the
 # agent's repeat of the question was then refused as "already answered". The same standard as
 # the loops' answered hold (loopfeed.holds_as_answer, the same day): a message answers an open ask
 # only when it has words, is not a question back (it ends in a question mark, or it asks for
@@ -730,8 +728,8 @@ def dropped_note(rid: str, reason: str) -> str:
     return f"(fleet: dropped {rid}, {reason})"
 
 
-# Unanswered asks become needs-him loops (A19, 2026-12-06). The owner, Dec 5, 6:46 PM: [the owner's words, omitted]
-# . An ask he has not answered
+# Unanswered asks become needs-him loops (A19, 2026-12-06).
+# An ask he has not answered
 # (still open, or withdrawn only because its agent stopped waiting) for loop_after_min, with no
 # loop of its own, is written into its agent's OPEN_LOOPS.md (Waits on: the owner, Question:
 # the ask), so it lives where every loop tool and the Lightning round already look.
@@ -748,7 +746,7 @@ def unanswered(rec: dict) -> bool:
 def needs_loop(rec: dict, now: float, c: dict = None) -> bool:
     """This ask should become a loop now (see above): a question or approval from an agent
     (detected at its turn end or sent with ask_owner), unanswered loop_after_min, with no loop
-    yet, at least min_words distinctive words (a bare [the owner's words, omitted] is not a loop), and
+    yet, at least min_words distinctive words (a bare is not a loop), and
     not tried in the last loop_retry_h."""
     c = c or DEFAULTS
     if c.get("auto_loops", "off") == "off" or not isinstance(rec, dict):
@@ -858,8 +856,8 @@ def prune(ledger: dict, now: float, c: dict = None) -> list:
 
 # ---- The clarify filter (GTD pass 2, Dec 8, 2026). Spec items 7 and 9, every decision the owner's
 # (~/code/TempBot/.agent/handoff/gtd-spec-for-operatorlab.md); his words at the Beth meeting,
-# Dec 7: the filter is "super helpful", ON from the start, and [the owner's words, omitted]
-# . Approved Dec 8, about 12:10 AM: "Yes, go ahead and
+# Dec 7: the filter is "super helpful", ON from the start, and
+# Approved Dec 8, about 12:10 AM: "Yes, go ahead and
 # build it all, please." GTD's clarify step: nothing reaches him unclarified.
 #
 # Mechanical checks, in the fleet, no model (fleet.py _ask_owner_local): an ask_owner ask goes back

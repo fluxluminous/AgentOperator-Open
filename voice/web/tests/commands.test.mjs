@@ -163,7 +163,7 @@ test("every switch phrasing, with filler, reaches the same session", () => {
   assert.equal(parseSwitchCommand("put the report on the line items"), null);
 });
 
-// The command wake word (Casey 2026-11-22): a command only after [the owner's words, omitted].
+// The command wake word (Casey 2026-11-22): a command only after .
 test("command wake word: the phrase and its transcription variants, only at the start", () => {
   assert.equal(DEFAULT_COMMAND_WAKE, "Hey Command");
   for (const [t, rest] of [["Hey Command, mute", "mute"], ["hey command switch to FitBot", "switch to FitBot"],

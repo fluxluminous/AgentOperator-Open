@@ -43,7 +43,7 @@ async def main():
             await asyncio.sleep(0.5)
             if len(tts()) - n0 >= 4 and not await c.ev("__fv.queue.isActive"): break
         got = tts()[n0:]
-        # Casey, 2026-11-11: nothing of his since these replies, so none is [the owner's words, omitted]: no preface.
+        # Casey, 2026-11-11: nothing of his since these replies, so none is : no preface.
         check("unheard autoplay chains all 3 in order with no preface, no tap", got == ["First unheard.", "Second unheard.", "Third unheard."], got)
         def ttsv(): return [json.loads(e["params"]["request"].get("postData") or "{}") for e in c.events
                             if e["method"] == "Network.requestWillBeSent" and e["params"]["request"]["url"].endswith("/api/tts")]

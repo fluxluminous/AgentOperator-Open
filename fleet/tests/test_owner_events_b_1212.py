@@ -1,6 +1,4 @@
-"""Owner events, part B (Dec 12, 2026): [the owner's words, omitted]. Casey, about 6:25 PM:
-[the owner's words, omitted]
-
+""" Casey, about 6:25 PM:
 
 A received event opens every fleet gate whose condition names it (kind event), with the real time
 through the existing gate wake, and tells the agent of each loop waiting on `external: <person>`

@@ -1,4 +1,3 @@
-// A long [ack] is news (trial, Dec 10, 2026): [the owner's words, omitted]
 // The bridge decides it
 // (quietmode.long_ack) and sends such a reply on declared "news"; the page's unmarked guess counts
 // sentences the same way (replykind.js sentenceCount): code left out, each list item one sentence.

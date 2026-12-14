@@ -4,8 +4,8 @@
 // Bluetooth buttons can feed the same cycle later. The page's half is voice/web/actionslots.js
 // (the same kinds, limits and defaults: the tests fail when the two differ).
 //
-// The cycle (the owner, 2026-11-11: [the owner's words, omitted]
-// , "select a couple different slots in settings"):
+// The cycle (the owner, 2026-11-11)
+// "select a couple different slots in settings"):
 //   presses BEFORE he speaks choose; a press AFTER he has spoken sends.
 //   press 1                      -> slot 1: its name is said; an agent slot listens at once
 //   press again, nothing said    -> the next slot (the open recording is dropped quietly),

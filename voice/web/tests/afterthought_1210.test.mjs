@@ -1,7 +1,7 @@
 // Dec 10, 2026: an afterthought for the agent Sam just answered went to the next agent of the round.
 // The logged case (phone, 2:20 PM by the Mac's clock): release to builder at 25.010, the round moved
 // him to planner at 25.531, planner's name started at 25.659, he pressed again at 26.132 and his words
-// went to planner. Ruling: [the owner's words, omitted]
+// went to planner.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

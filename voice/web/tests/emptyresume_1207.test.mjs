@@ -1,5 +1,5 @@
-// A press that says nothing gives the paused reply back (talkpause.js; Casey, 2026-11-18: [the owner's words, omitted]
-// ), also under the Dec 6 rule that nothing
+// A press that says nothing gives the paused reply back (talkpause.js; Casey, 2026-11-18)
+// also under the Dec 6 rule that nothing
 // from before his latest message plays by itself (beforesend.js, 311e1a24).
 // Found by the Dec 7 regression audit: emptypress.check.mjs part 1 failed on main. The recording's
 // "transcribing" bubble (paintOnePendingVoice) went through addMessage("user"), which set the

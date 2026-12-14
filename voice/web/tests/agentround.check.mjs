@@ -223,8 +223,6 @@ check("C: it asks the loop", await waitFor(said("Pick the box size."), 15000), J
 await tapBolt();
 check("C: a tap turns it off: badge gone", await waitFor(`(() => { const e = document.getElementById("rapidOne"); return e && e.hidden; })()`, 4000));
 // D. The bolt more than 10 s after the round last changed mode by his press: off (Casey, Dec 9,
-// about 1:20 PM: [the owner's words, omitted]
-// ).
 await feed([loop("DeskBot", B, "L-6", "Pick the label colour."), loop("DeskBot", B, "L-7", "Pick the font."), loop("Flex", F, "L-9", Q9, { due: "2026-12-06" })]);
 await ev(`__fv.selectSession(${JSON.stringify(B)}).then(() => true)`);
 await sleep(500);

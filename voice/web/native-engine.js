@@ -151,8 +151,8 @@ export function setNativeBgTurnWhen(fn) {
 //    Hey or hands-free until Mic off is chosen or this long with no turn; while live the shell
 //    holds the voice-chat I/O like a call (foreground, background, locked; the mic indicator is
 //    on, as in a call), and a hidden page keeps native audio instead of handing off to WebKit,
-//    so another device cannot take the headset (2026-11-11, the owner: [the owner's words, omitted]
-//    ). "off": the mic goes off between turns as before.
+//    so another device cannot take the headset (2026-11-11, the owner)
+//    "off": the mic goes off between turns as before.
 //  - "fleetvoice.headsetHold" = minutes (default off) | "off" | "always": keep the headset link
 //    busy between turns with silence from the output engine (no mic, no orange dot), always in
 //    the foreground and this long in the background, so a Mac's automatic switching cannot take

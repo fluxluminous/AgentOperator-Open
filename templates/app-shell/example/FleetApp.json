@@ -1,0 +1,34 @@
+{
+  "slug": "example",
+  "name": "Example",
+  "bundle_id": "com.example.app",
+  "team": "ABCDE12345",
+  "ios_min": "17.0",
+  "device_family": "iphone",
+  "orientations": ["portrait"],
+  "icon": "icon-1024.png",
+  "capacitor": {
+    "server": {"url": "https://example.invalid/app/", "errorPath": "offline.html"},
+    "ios": {"contentInset": "never", "allowsLinkPreview": false}
+  },
+  "native": {
+    "files": ["native/ExampleSync.swift"],
+    "resources": [
+      {"from": "web/offline.html", "to": "public/offline.html"},
+      "native/example-defaults.json"
+    ],
+    "launch_hooks": ["ExampleSync"],
+    "entitlements": {
+      "com.apple.developer.usernotifications.time-sensitive": true
+    },
+    "info_plist": {
+      "UIBackgroundModes": ["fetch", "processing"],
+      "BGTaskSchedulerPermittedIdentifiers": ["com.example.app.refresh"],
+      "NSPhotoLibraryAddUsageDescription": "Example saves the photos you take to your library."
+    },
+    "quick_actions": [
+      {"type": "new-photo", "title": "Take a photo", "icon": "camera", "route": "#/new?mode=camera"},
+      {"type": "today", "title": "Today", "subtitle": "Open today's page", "icon": "calendar", "route": "#/today"}
+    ]
+  }
+}

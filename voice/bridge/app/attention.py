@@ -1,7 +1,5 @@
 """Spoken attention requests (2026-12-04, L-125): an agent that needs him is announced by voice.
 
-The owner: [the owner's words, omitted]
-
 Plan: .agent/handoff/attention-requests-plan-2026-12-04.md.
 
 What is announced is the fleet's own ask ledger (~/.agentoperator/fleet/asks.json on the operator

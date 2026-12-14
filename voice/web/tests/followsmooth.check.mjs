@@ -15,8 +15,8 @@
 //  5. after the return time (Settings > Reading along, set to 3 s here) the view glides back
 //     (eased, several frames), and follows again
 //  6. "Back to speaking" returns at once
-//  7. a sideways scrub across a long reply (Casey, 2026-11-12: [the owner's words, omitted]
-//     ): forward
+//  7. a sideways scrub across a long reply (Casey, 2026-11-12)
+//     forward
 //     and back, the highlighted sentence stays on screen every frame and settles in the band,
 //     no frame moves more than MAX_STEP px, the scrub is not his scroll (no hold, no "Back to
 //     speaking"), and at the lift speech goes on from that sentence with no jump

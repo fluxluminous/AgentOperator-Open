@@ -1,8 +1,5 @@
 // dictlearn.js: offer a word he fixed by hand for the dictionary (Dec 12, 2026).
 //
-// The owner, Dec 12: [the owner's words, omitted]
-//
-//
 // And how: "Maybe if it looks like you clearly have changed the spelling of one word
 // or the mishearing of one word or even like two words ... Maybe there's a small pop-up that says
 // add the dictionary that you can select yes on within a few seconds."
@@ -15,14 +12,9 @@
 // alone are not asked about (each logged with its reason). Pure; node tested:
 // tests/dictlearn.test.mjs.
 //
-// The owner, Dec 12, later: [the owner's words, omitted]
-//
-//
 // So the strongest signal is how he edits: one or two whole words
 // selected and typed over (selectionEdit, from the field's beforeinput), offered whether or not
-// the new word looks like a name. And on changes of mind: [the owner's words, omitted]
-// [the owner's words, omitted]
-//
+// the new word looks like a name.
 // So
 // size is the main test: one or two words for one or two, not much longer, is offered in the body
 // of the text; at its end only when alike (likeness: spelled or sounds like what was heard,

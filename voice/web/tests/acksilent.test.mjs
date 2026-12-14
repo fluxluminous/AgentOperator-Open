@@ -1,4 +1,4 @@
-// Acknowledgements are shown, never spoken (Dec 6, 2026; Casey: [the owner's words, omitted]).
+// Acknowledgements are shown, never spoken (Dec 6, 2026; Casey).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { toHisMessage, ackSilence, AckGate } from "../acksilent.js";

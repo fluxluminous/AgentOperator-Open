@@ -1,7 +1,6 @@
 """Receipts for every session (A9, 2026-12-06).
 
-The owner, Dec 5 2026, 8:42 PM: [the owner's words, omitted]
-. The page's notices and Lightning round read the bridge's receipts
+The page's notices and Lightning round read the bridge's receipts
 (receipts.py), and receipts were recorded only for sessions the bridge streamed: a relay starts
 when a page opens a session and lasts until the bridge restarts. So the replies of sessions he had
 not opened since the last deploy (four agents that day) never reached them.

@@ -1,6 +1,6 @@
 // Headless check: the notices at the top and the Lightning round queue come from one list of what
-// is still open for him (rapidfire.js openItems; Casey, Dec 5, 11:10 PM: [the owner's words, omitted]
-// ; at 11:09 PM 9 notices showed
+// is still open for him (rapidfire.js openItems; Casey, Dec 5, 11:10 PM)
+// at 11:09 PM 9 notices showed
 // while the bolt said 3).
 //  1. a question (needs) and news (held after he left) each have a notice, needs first; the needs
 //     notices are exactly the queue and the bolt's count

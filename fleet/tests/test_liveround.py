@@ -55,8 +55,8 @@ def test_prepare_text_carries_the_whole_instruction():
 
 
 def test_prepare_text_asks_for_the_next_opening_after_his_answer():
-    # Dec 9, 9:05 PM (Casey: [the owner's words, omitted]
-    # ): the round ran dry with nine loops open because the message only said "you may call
+    # Dec 9, 9:05 PM (Casey)
+    # the round ran dry with nine loops open because the message only said "you may call
     # round_ready again" and no agent did. Now it is part of the instruction, in that same turn.
     t = liveround.prepare_text("Casey", "DeskBot", [{"id": "L-59", "title": "Booth"}])
     assert "you may call" not in t
@@ -109,8 +109,7 @@ def test_round_ready_posts_the_opening_with_the_callers_voice():
                     "voice": "am_eric", "speed": 1.5}
 
 
-# Casey, Dec 10, 2026, 11:08 AM (an agent's long opening ended [the owner's words, omitted] in the app):
-# [the owner's words, omitted]
+# Casey, Dec 10, 2026, 11:08 AM (an agent's long opening ended in the app):
 # The opening was cut to 320 characters with "..." here, before the bridge saw it.
 NOTICE = ("Here's the bakery's winter notice in your words:\n```copy\nDear customers, thank you for your patience! "
          "The new oven arrived late and we have been baking around the clock to catch up on every order. The rye "
@@ -194,7 +193,6 @@ def test_round_prepare_cli_is_the_bridges_only(monkeypatch, capsys):
     assert json.loads(capsys.readouterr().out) == {"ok": True, "asked": [], "n": 1, "rid": "r9"}
 
 
-# Casey, Dec 9, 2026, 7:55 PM, of the list items the round read itself: [the owner's words, omitted]
 # The agents that own them are asked to prepare.
 ITEMS = [{"id": "book-dentist", "title": "Book the dentist", "kind": "to-do"},
          {"id": "clara-reply", "title": "Reply to Clara", "kind": "to-do"}]
@@ -280,8 +278,8 @@ HOME = {"place": "home", "line": "Where he is now: at home. He can talk, look at
 
 
 def test_prepare_text_says_where_he_is_and_to_fit_it():
-    """Dec 10 (Casey: [the owner's words, omitted]
-    ): the bridge's line is said, and step 2 asks for what fits there."""
+    """Dec 10 (Casey)
+    the bridge's line is said, and step 2 asks for what fits there."""
     t = liveround.prepare_text("Casey", "TeamClip", [{"id": "L-7", "title": "Finish migration"}], where=HOME)
     assert HOME["line"] in t and t.index(HOME["line"]) < t.index("Do this now")
     assert "thing you still need from him that he can settle where he is now. Never ask for anything that needs " \
@@ -291,8 +289,8 @@ def test_prepare_text_says_where_he_is_and_to_fit_it():
 
 
 def test_prepare_text_keeps_the_macs_sentence_whole():
-    """Dec 10 (Casey: [the owner's words, omitted]
-    ): the bridge adds which Macs are with him to the same line; it is kept whole, not cut."""
+    """Dec 10 (Casey)
+    the bridge adds which Macs are with him to the same line; it is kept whole, not cut."""
     macs = (" Macs with him: bluemac and graymac. Not with him: redmac, goldmac and greenmac (at the shop); "
             "silvermac (somewhere else); studiomac and spare-mini (where unknown).")
     w = dict(HOME, line=HOME["line"] + macs)
@@ -333,8 +331,7 @@ def test_round_ready_takes_an_ask_id():
 
 # ---------- the number is true: "nothing" must be honest (Casey, Dec 10, 2026) ----------
 # 12:20 PM: the bolt said 3, all three loops of The Surveyor, which had said nothing because it was
-# busy, and the round had nowhere to go. 12:30 PM: [the owner's words, omitted]
-# 
+# busy, and the round had nowhere to go.
 
 def world_still(still_rows, ready_out):
     calls = []
@@ -431,7 +428,7 @@ def test_round_still_reads_the_callers_own_file(tmp_path, monkeypatch):
     assert fleet._round_still({"name": "Nobody"}) is None
 
 
-# The re-ask gates (Dec 12, 2026; bridge app/roundgates.py). Casey, about 7:05 PM: [the owner's words, omitted]
+# The re-ask gates (Dec 12, 2026; bridge app/roundgates.py).
 # The bridge refuses a repeat of an
 # answered opening or of the agent's own reply; the tool passes the refusal on with his answer, takes
 # new_because after two refusals, and passes on the bridge's cross-agent warning.

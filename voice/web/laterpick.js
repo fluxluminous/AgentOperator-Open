@@ -1,6 +1,4 @@
-// laterpick.js: the Later picker for a swipe right on an open loop (the owner, Dec 6, about 10:50 PM: [the owner's words, omitted]
-//
-// ).
+// laterpick.js: the Later picker for a swipe right on an open loop (the owner, Dec 6, about 10:50 PM)
 //
 // The choices, their rules and wording follow a Later picker he already liked (read, never imported).
 // Five blocks, each shown only when it makes sense, local time, every step built from wall-clock parts

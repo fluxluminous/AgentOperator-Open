@@ -12,7 +12,7 @@ Rules (PLAN.md Contract B):
 Extras for speech: common abbreviations ("e.g.", "Dr.", "vs.") do not split and
 light markdown markers are stripped. Nothing is left out silently (the owner, 2026-11-12:
 "it leaves out valuable information"): every list item is read, a table is said in one line
-(TABLE_LINE, the owner 2026-12-05: [the owner's words, omitted]),
+(TABLE_LINE, the owner 2026-12-05),
 and what is unpleasant aloud is said short: a fenced code block becomes "A python code
 block, 12 lines, is in the message." (a block tagged `copy` is read like any text, copyblock.py), a URL "link to example.com", a path its last part,
 a long hex id its first four characters. What is only noise when heard (2026-11-18) gets a
@@ -33,7 +33,7 @@ from .spoken import spell_for_speech
 log = logging.getLogger("bridge.chunker")
 
 # What is said in place of a markdown table, once per table; the table is still shown (the owner,
-# 2026-12-05: [the owner's words, omitted]). The page's
+# The page's
 # replay (web/replay.js TABLE_LINE) says the same.
 TABLE_LINE = "There is a table in the chat."
 

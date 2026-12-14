@@ -1,6 +1,4 @@
 """Loop freshness enforced in code (F-051) and "No longer relevant" (Casey, Dec 6, 2026, about 10:30 PM:
-[the owner's words, omitted]
-).
 
 The real failure is the fixture: TideOS L-10 (the iPad, waits on him since Nov 19, no notes) was read
 to him while its L-20 got five dated notes that day about the same iPad (its title here shares

@@ -1,10 +1,7 @@
-// waitlog.js: how long each wait the owner sees on screen lasted (2026-12-06). One [the owner's words, omitted] event in the
+// waitlog.js: how long each wait the owner sees on screen lasted (2026-12-06). One event in the
 // client log when a waiting state ends: {what, ms, to, hidden}. Read by the daily report
 // (voice/scripts/startups.py) next to the events that say why.
 //
-// The owner, Dec 6 2026: [the owner's words, omitted]
-//
-// 
 //
 // The waits, by the words on screen:
 //   status pill  "Reconnecting" (reconnecting), "Getting audio" (audio-wait), "Speech is slow"

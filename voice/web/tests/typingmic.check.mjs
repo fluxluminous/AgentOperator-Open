@@ -1,6 +1,5 @@
-// Headless check: typing lets go of the mic (typingmic.js, 2026-11-11, Casey: [the owner's words, omitted]
-//
-// ). On the real app.js in mock mode, phone-sized, with the iPhone shell
+// Headless check: typing lets go of the mic (typingmic.js, 2026-11-11, Casey)
+// On the real app.js in mock mode, phone-sized, with the iPhone shell
 // faked (VoiceCore with AgentAudio.typing; then an older VoiceCore shell without it):
 //  1. Waiting for Hey: focus -> typing sent once, the page's capture stops, wake listening off,
 //     the button says so; blur -> typing off sent, capture back, Waiting for Hey again

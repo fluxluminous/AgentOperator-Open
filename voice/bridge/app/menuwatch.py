@@ -1,8 +1,6 @@
 """menuwatch: a session stopped at a terminal menu that fires no hook still shows as needing him.
 
-The owner, 2026-12-09, 3:17 AM: [the owner's words, omitted]
-
-. That night five sessions on goldmac sat at Claude Code's "This
+That night five sessions on goldmac sat at Claude Code's "This
 session belongs to another account" menu. That menu fires no Notification hook, so their rows
 said idle: the app never looked at their panes and no card came up for any of them.
 

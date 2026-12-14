@@ -9,7 +9,7 @@
 //      (chased, see CHASE_TAU_MS).
 //   2. Else he is dictating or just sent: his words at the bottom are in view.
 //   3. Else the view sat at the bottom: it stays at the bottom as content grows. Anywhere else
-//      it does not move (the owner, 2026-11-12: [the owner's words, omitted]).
+//      it does not move (the owner, 2026-11-12).
 //   4. Only exception: he scrolled by hand. His place is held for the return time (a setting,
 //      20 s by default) from his last manual scroll; then, if a reply is being spoken, the view
 //      glides back to its sentence. A text selection or an open sheet or image viewer extends
@@ -104,8 +104,7 @@ export function scrollTarget(go, g) {
 }
 
 // ---------- the spoken sentence, kept in a band ----------
-// The owner, 2026-11-12: following the spoken words [the owner's words, omitted]
-//
+// The owner, 2026-11-12: following the spoken words
 // (It replaces "kept in the centre", 2026-11-11, which moved on every sentence.)
 // The spoken sentence is kept inside a band of the visible area (BAND_TOP to BAND_BOTTOM of its
 // height). Inside the band nothing moves. When it leaves the band the view moves by the
@@ -123,8 +122,8 @@ export const BAND_BOTTOM = 0.6;
 export const FOLLOW_STEP_PX = 32;
 /** A move longer than this many visible heights is a glide (one eased move, not a crawl). */
 export const FAR_SCREENS = 1;
-/** While he scrubs (the owner, 2026-11-12: [the owner's words, omitted]
- ), the view chases the scrubbed-to sentence: each frame it closes part of the gap
+/** While he scrubs (the owner, 2026-11-12)
+ * the view chases the scrubbed-to sentence: each frame it closes part of the gap
  * (time constant CHASE_TAU_MS, so it eases in toward a sentence that stopped moving), never more
  * than FOLLOW_STEP_PX in one frame, and never more than FAR_SCREENS visible heights behind. */
 export const CHASE_TAU_MS = 90;
@@ -184,8 +183,8 @@ export function bandFollower({ step = FOLLOW_STEP_PX, far = FAR_SCREENS, band = 
     },
     frame(g) {
       const s = g.scrollTop;
-      // Whole pixels only, in and out (2026-11-17, the owner: [the owner's words, omitted]
-      // ). WebKit stores scrollTop as an integer
+      // Whole pixels only, in and out (2026-11-17, the owner)
+      // WebKit stores scrollTop as an integer
       // and truncates a write (100.7 reads back 100). A fractional write therefore never lands
       // where we said, the gap looked like a layout shift, and the loop corrected it: +1, -1,
       // +1 ... every frame while the sentence sat in the band. Every engine stores a whole

@@ -18,7 +18,7 @@ Runs on every tool call of every session, so it is kept tiny: standalone (stdlib
 `python3 -I -S`), no network, no Keychain, no model calls, reads only the transcript's tail,
 writes only when a note is given. Any error means silence and exit 0 (fail open).
 
-OFF BY DEFAULT since 2026-12-06 (the owner, Dec 5: [the owner's words, omitted]; the code is
+OFF BY DEFAULT since 2026-12-06 (the owner, Dec 5; the code is
 kept so it can be turned back on). It runs only when config.json says "enabled": true (globally
 or for one session), and install.sh wires the hook only with AO_SUBAGENT_CAP=1.
 
@@ -111,7 +111,7 @@ def config(event: dict = None) -> dict:
                 pass
         return default
     off = str(os.environ.get("FLEET_SUBAGENT_CONTEXT", "")).lower() in ("0", "off", "false", "no")
-    # Off unless config.json turns it on (the owner, 2026-12-05: [the owner's words, omitted]).
+    # Off unless config.json turns it on (the owner, 2026-12-05).
     on = s["enabled"] if isinstance(s.get("enabled"), bool) else c.get("enabled", False)
     tokens = num("FLEET_SUBAGENT_CONTEXT_TOKENS", "tokens", TOKENS)
     firm = num("FLEET_SUBAGENT_CONTEXT_FIRM_TOKENS", "firm_tokens", FIRM_TOKENS)

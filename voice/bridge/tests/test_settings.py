@@ -251,7 +251,7 @@ def test_button_map_press_counts(tmp_path):
 
 
 def test_talk_button_single_press_is_settable(tmp_path):
-    """B-022 (Casey, Dec 5: [the owner's words, omitted]): a talk
+    """B-022 (Casey, Dec 5): a talk
     button's "1" is stored as chosen (Nothing included); "default" is the built-in rule (not
     stored); a side button has no "1" count (its single press is its press slot)."""
     s = store(tmp_path)
@@ -409,14 +409,14 @@ def test_audio_lock_music_is_gone_and_a_saved_one_comes_up_as_call(tmp_path):
 
 
 def test_double_press_next_is_off_by_default():
-    """Casey, Dec 3: [the owner's words, omitted]
+    """
     (his Nov 30 choice, B-053): off for a device that never set it."""
     assert st.SCHEMA["doublePressNext"]["default"] is False
     assert st.SettingsStore(Path("/nonexistent/settings.json")).value("doublePressNext", "device:new") in (False, None)
 
 
 def test_back_online_is_off_by_default_and_a_saved_on_goes_off_once(tmp_path):
-    """Casey, 2026-12-05: [the owner's words, omitted]
+    """
     Off by default; a device saved on before goes off once; on again later stays."""
     assert st.SCHEMA["backOnlineSay"]["default"] is False
     p = tmp_path / "settings.json"
@@ -613,8 +613,7 @@ def test_thinking_and_listening_volume_round_trip(tmp_path):
 
 
 def test_developer_mode_is_off_for_a_new_install_and_written_once(tmp_path):
-    """Casey, 2026-12-08: [the owner's words, omitted]
-    
+    """
     A fresh install (no settings, no devices) comes up off, and the decision is kept."""
     assert st.SCHEMA["developerMode"] == {**st.SCHEMA["developerMode"], "scope": "global", "type": "bool", "default": False}
     p = tmp_path / "settings.json"
@@ -664,8 +663,8 @@ def test_round_pick_values():
 
 
 def test_scrub_hold_matches_the_page():
-    """scrubHoldMs (Casey, 2026-12-10 about 4:00 PM: [the owner's words, omitted]
-    ): per device, 0 to 600 ms in steps of 50, default 250, the same as web/scrubhold.js
+    """scrubHoldMs (Casey, 2026-12-10 about 4:00 PM)
+    per device, 0 to 600 ms in steps of 50, default 250, the same as web/scrubhold.js
     and the Settings slider; an agent can set it, out of range is refused."""
     spec = st.SCHEMA["scrubHoldMs"]
     assert (spec["scope"], spec["type"], spec["min"], spec["max"], spec["step"], spec["default"]) == ("device", "number", 0, 600, 50, 250)
@@ -682,8 +681,8 @@ def test_scrub_hold_matches_the_page():
 
 
 def test_scrub_buzz_matches_the_page():
-    """scrubBuzz (Casey, 2026-12-10: [the owner's words, omitted]
-    ): per device, light, medium, strong, default strong, as web/scrubhold.js and
+    """scrubBuzz (Casey, 2026-12-10)
+    per device, light, medium, strong, default strong, as web/scrubhold.js and
     the Settings menu."""
     spec = st.SCHEMA["scrubBuzz"]
     assert (spec["scope"], spec["type"], spec["values"], spec["default"]) == ("device", "enum", ["light", "medium", "strong"], "strong")

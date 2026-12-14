@@ -324,8 +324,8 @@ def test_relay_missing_note_and_ambiguous():
 
 
 # A name first, then a written break, then the message: "tell" or "hey" lost at the start of
-# the clip (2026-11-10, [the owner's words, omitted] heard as [the owner's words, omitted]
-# ). via="name": the page relays it in hands-free and ignores it mid-message.
+# the clip (2026-11-10, heard as
+# via="name": the page relays it in hands-free and ignores it mid-message.
 @pytest.mark.parametrize("said,want,rest", [
     ("Fit Bot. I just had spinach.", "hb", "I just had spinach."),
     ("FitBot, I just had spinach.", "hb", "I just had spinach."),

@@ -172,8 +172,8 @@ await ev(`(__fv.rapidSet(false, "tap"), true)`);
 check("off after a tap", await ev(`document.getElementById("rapidFireBtn").getAttribute("aria-pressed") === "false" && !__fv.rapidNow().on`));
 check("entered and left are logged", (await logs("rapid-entered")).length === 1 && (await logs("rapid-left")).length === 1);
 
-// 9. The backlog (Casey, Dec 5: [the owner's words, omitted]
-// ). Three agents he
+// 9. The backlog (Casey, Dec 5)
+// Three agents he
 // never wrote to, known only by their receipts (one on another Mac): nothing held on the page.
 await ev(`(__fv.state.sessionHeld = {}, __fv.renderHeldChips(), __fv.rapidNow().done = [...__fv.rapidNow().done, ...__fv.rapidQueue().flatMap((c) => c.keys)], true)`);
 const PB = "66666666-aaaa-4bbb-8ccc-000000000006", CB = "77777777-aaaa-4bbb-8ccc-000000000007", GB = "88888888-aaaa-4bbb-8ccc-000000000008", MB = "99999999-aaaa-4bbb-8ccc-000000000009";
@@ -241,8 +241,8 @@ check("10: the back is logged", (await logs("rapid-back")).some((e) => e.to === 
 await sleep(1500);
 check("10: back is his choice: not taken away at once", (await active()) === CB && (await ev("__fv.rapidNow().visit?.by")) === "manual", JSON.stringify(await ev("__fv.rapidNow().last")));
 
-// 11. The next-agent button (Casey, Dec 5, 11:55 PM: [the owner's words, omitted]
-// ): shown in amber with another agent waiting, a press
+// 11. The next-agent button (Casey, Dec 5, 11:55 PM)
+// shown in amber with another agent waiting, a press
 // takes him there; Next keeps its normal look and meaning (grey: no further reply here).
 check("11: SproutBot waits (at the bottom after the back swipe)", JSON.stringify(await ev("__fv.rapidQueue().map((c) => c.sid)")) === JSON.stringify([GB]), JSON.stringify(await ev("__fv.rapidQueue().map((c) => c.sid)")));
 await ev(`(__fv.renderTransport(), true)`);
@@ -275,8 +275,8 @@ if (process.env.SHOTS) {
 }
 await ev(`(__fv.rapidSet(true, "tap"), true)`);
 
-// 12. Reply kinds (Casey, Dec 5, 9:40 PM: [the owner's words, omitted]
-// ). Nobody waiting to start.
+// 12. Reply kinds (Casey, Dec 5, 9:40 PM)
+// Nobody waiting to start.
 await ev(`(__fv.rapidNow().done = [...__fv.rapidNow().done, ...__fv.rapidQueue().flatMap((c) => c.keys)], __fv.rapidNow().skipped = [], true)`);
 const here = await active();
 const other = here === CB ? GB : CB;
@@ -304,7 +304,6 @@ await holdIn(other, "k-away-news", NEWS, "news");
 await sleep(3000);
 check("12: its news does not cut in while he is here", (await active()) === here, String(await active()));
 check("12: it waits in that session's notice, unheard", await ev(`(__fv.state.sessionHeld[${JSON.stringify(other)}] || []).some((x) => x.meta.turn_id === "k-away-news" && !x.heard)`));
-// Dec 6, 12:10 AM: [the owner's words, omitted]
 check("12: and is in the rotation as news, last, not counted on the bolt", await ev(`(() => { const q = __fv.rapidQueue(); const i = q.findIndex((c) => c.sid === ${JSON.stringify(other)}); return i >= 0 && q[i].kind === "unseen" && q.slice(i).every((c) => c.kind === "unseen") && !q.filter((c) => c.kind !== "unseen").some((c) => c.sid === ${JSON.stringify(other)}); })()`), JSON.stringify(await ev("__fv.rapidQueue().map((c) => c.sid + ':' + c.kind)")));
 await holdIn(other, "k-away-ack", "Noted, will do.", null);
 await ev(`(__fv.rapidAckHeld(${JSON.stringify(other)}, "k-away-ack"), true)`);
@@ -388,7 +387,7 @@ const r1cls = await ev(`document.querySelector('#transcript .msg.assistant[data-
 check("15: R1 was cut (not heard to its end)", /\bunheard\b/.test(r1cls), r1cls);
 const plan15a = await ev(`(() => { const p = __fv.latestPlan(); return p ? p.kind + ":" + p.els.map((e) => e.dataset.turnId).join(",") : null; })()`);
 check("15: cut R1 alone: a press plays it", plan15a === "unheard:cut-r1", String(plan15a));
-// 15b. Casey, Dec 5, 10:45 PM: [the owner's words, omitted]
+// 15b.
 // Cut R1 alone, set aside with its place (a switch away: sentences 1 and 2 kept),
 // plays from its FIRST sentence on his return, the one said before included; never mid-reply.
 await ev(`(__fv.state.sessionHeld[${JSON.stringify(OP)}] = [1, 2].map((i) => ({ text: ${JSON.stringify(R1)}[i], sid: ${JSON.stringify(OP)}, heard: false, meta: { turn_id: "cut-r1", index: i, sid: ${JSON.stringify(OP)}, at: Date.now() } })), true)`);
@@ -412,8 +411,8 @@ const plan15 = await ev(`(() => { const p = __fv.latestPlan(); return p ? p.kind
 check("15: cut R1 and new R2: a press plays R2 only", plan15 === "unheard:cut-r2", String(plan15) + " " + await ev(`document.querySelector('#transcript .msg.assistant[data-turn-id="cut-r2"]')?.className`) + " " + JSON.stringify((await ttsLog()).slice(-4)));
 check("15: R1 keeps its unheard outline", await ev(`document.querySelector('#transcript .msg.assistant[data-turn-id="cut-r1"]').classList.contains("unheard")`));
 
-// 16. Off, the bolt still counts the agents that need him (Casey, Dec 5, 10:50 PM: [the owner's words, omitted]
-// ): grey bolt, the
+// 16. Off, the bolt still counts the agents that need him (Casey, Dec 5, 10:50 PM)
+// grey bolt, the
 // count, nobody moved, nothing said.
 await ev(`(__fv.rapidSet(false, "tap"), __fv.rapidNow().done = [...__fv.rapidNow().done, ...__fv.rapidQueue().flatMap((c) => c.keys)], true)`);
 const now16 = Date.now();
@@ -472,7 +471,6 @@ let n17 = (await ttsLog()).length;
 check("17: brought to CoinBot for its verdict", await waitFor(`__fv.state.activeId === ${JSON.stringify(PB17)}`, 15000), JSON.stringify(await ev("__fv.rapidQueue().map((c) => c.sid + ':' + c.kind)")));
 await waitFor(`fetch("/mock/tts-log").then((r) => r.json()).then((l) => l.slice(${n17}).some((x) => /Looked at mark/.test(x.text)))`, 10000);
 const said17 = (await ttsLog()).slice(n17);
-// Dec 6 (his words win over the Dec 5 wish that the verdict replays its reply): [the owner's words, omitted]
 // (6:12 PM); "it thinks that it's playing
 // it, but it's not playing it". The reply was heard to its end, so a verdict stop presents its own
 // question (the triage line, said whole) and never that reply again (feature V-143, History).
@@ -495,7 +493,7 @@ check("17b: the summary said as a whole sentence", (await ttsLog()).slice(n17).i
 check("17b: never in the status pill", !/shipping weights/.test(await ev(`document.getElementById("statusFlash")?.textContent || ""`)), await ev(`document.getElementById("statusFlash")?.textContent || ""`));
 await ev(`(__fv.queue.flush(), true)`);
 
-// 18. Casey, Dec 5, 10:55 PM: [the owner's words, omitted]
+// 18.
 // The move goes at his send, not after its
 // delivery, its transcription or a grace; his words stay with the session he spoke in.
 const FA = "f2f2f2f2-aaaa-4bbb-8ccc-000000000012", FB = "f3f3f3f3-aaaa-4bbb-8ccc-000000000013", FC = "f4f4f4f4-aaaa-4bbb-8ccc-000000000014";
@@ -537,12 +535,12 @@ console.log("rapid-latency (hold):", JSON.stringify(lat18b));
 await waitFor(`fetch("/mock/sends").then((r) => r.json()).then((l) => l.some((x) => x.text === "Blue for the header."))`, 8000);
 check("18: the held words went to the session he spoke in (pinned at the press)", (await (await fetch(`${BASE}/mock/sends`)).json()).some((x) => x.text === "Blue for the header." && x.sid === second18), JSON.stringify(await (await fetch(`${BASE}/mock/sends`)).json()));
 await mockPost("/mock/stt", { text: null, wakeDelayMs: 0 });
-// Back down to zero (Casey, Dec 5, 11:40 PM: [the owner's words, omitted]
-// ): after
+// Back down to zero (Casey, Dec 5, 11:40 PM)
+// after
 // the third send he stays where he is and nothing is spoken (Dec 6, about 3:00 AM: "it not playing
 // that voice and not leaving the current agent is ideal"; until then the operator and the line).
-// The round-complete sound (roundsound.js, setting roundCompleteSound) is off by default ([the owner's words, omitted]
-// ); here it is set to a, and it
+// The round-complete sound (roundsound.js, setting roundCompleteSound) is off by default
+// here it is set to a, and it
 // waits for the question still being read there to end.
 await waitFor(`__fv.rapidNow().visit?.said === true`, 10000);
 const third18 = await active();

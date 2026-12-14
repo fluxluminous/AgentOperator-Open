@@ -1,5 +1,5 @@
-// spokenlog.test.mjs: the spoken log (spokenlog.js; Casey, Dec 10 about 12:30 PM: [the owner's words, omitted]
-// ). The records, the batcher, the
+// spokenlog.test.mjs: the spoken log (spokenlog.js; Casey, Dec 10 about 12:30 PM)
+// The records, the batcher, the
 // queue's events (queued, started, finished, cut, dropped), and a lint: a new way to make speech that
 // does not go through the logged paths fails here.
 //   node --test voice/web/tests/spokenlog.test.mjs

@@ -1,7 +1,5 @@
 """The cross-agent duplicate guard and the tracker notice (Dec 12, 2026).
 
-Casey, Dec 10, relayed by the to-do agent: [the owner's words, omitted]
-
 The to-do agent asked for (1) a guard: another agent's loop with `- List item: <slug>` covers
 the to-do loop with the same slug, so only the other agent's loop reaches him; (2) when he answers a loop
 with a List item line, or one another agent's loop Tracks, the fleet tells each tracking agent his words.

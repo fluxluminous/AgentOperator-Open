@@ -1,6 +1,4 @@
 // background.js: replies to turns he did not start stay quiet and tucked away (2026-11-25).
-// The owner, to the operator: [the owner's words, omitted]
-// 
 //
 // The bridge decides (bridge app/quietmode.py) and marks every event of a quiet turn `quiet: true`;
 // its sentences go out as "quiet_sentence", never "sentence", so no speech path (this page, the
@@ -73,8 +71,8 @@ export function isFleetPrompt(text) {
  * with text (`bg`), fleet prompts (`prompt`) or quiet replies with no text (`empty`: passed over,
  * never counted, never at a run's ends), holding at least one quiet reply, or two or more prompts.
  * A run of one quiet reply is a run; a single prompt alone is not (it stays a small line).
- * Dec 7, 8:55 PM, OPERATOR (the owner: [the owner's words, omitted]
- ): seven prompts in a row whose quiet replies had no text
+ * Dec 7, 8:55 PM, OPERATOR (the owner)
+ * seven prompts in a row whose quiet replies had no text
  * stood loose, since a run needed a quiet reply with text. Anything else (a real reply, his own
  * message, a card) ends a run and is never folded. */
 export function bgRuns(items) {
@@ -117,8 +115,8 @@ export function bgLabel(n, when = "", preview = "") {
   return [`Background: ${n} update${n === 1 ? "" : "s"}`, when, preview].filter(Boolean).join(" · ");
 }
 
-/** What the folded line hints at (2026-11-30, the owner: [the owner's words, omitted]
- ): the first sentence of the newest reply in the run
+/** What the folded line hints at (2026-11-30, the owner)
+ * the first sentence of the newest reply in the run
  * he has not read that is more than a no-op ("silent", "no change"), at most PREVIEW_CHARS; "" when
  * every reply is read or noise, so the line stays a plain count. replies: [{text, read}], oldest
  * first. Pure. */

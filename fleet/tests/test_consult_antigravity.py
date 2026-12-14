@@ -1,6 +1,6 @@
 """Consult Google's Antigravity CLI (`agy`) on Casey's Google account (F-081, Dec 6, 2026).
 
-Casey: [the owner's words, omitted] Then, on the API key route: "Absolutely
+Then, on the API key route: "Absolutely
 not." And on installing Antigravity: "Yes, go ahead and install."
 
 A fake `agy` in a temp dir stands in; the real one is never started here."""

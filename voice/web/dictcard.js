@@ -1,6 +1,4 @@
 // dictcard.js: the words being dictated, shown in the talk button's own frame (the owner,
-// 2026-11-24: [the owner's words, omitted]
-// ).
 // While a hold talks (a finger on the mic, or a Bluetooth button), the button grows upward into
 // a card that holds the live words, and the whole frame follows the finger for the hold's
 // gestures. The gestures themselves are unchanged (micstart.js swipeGesture decides them).

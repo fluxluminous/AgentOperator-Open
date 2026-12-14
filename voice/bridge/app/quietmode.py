@@ -1,7 +1,5 @@
 """Quiet background replies (2026-11-25).
 
-The owner, to the operator: [the owner's words, omitted]
-
 Every fleet message woke the operator, and whatever it wrote was spoken at once, often while he
 was still answering its previous question.
 
@@ -19,16 +17,16 @@ The rule, decided here for every assistant turn and stamped on its events (`quie
     acknowledgement and changes nothing here (the origin decides, as unmarked). The declared kind
     goes out on the turn's events and history items as "declared" ("needs" | "news" | "ack").
   - Else the session's setting backgroundReplies (settings.py, per session): "quiet" or "normal";
-    unset means quiet for every session (2026-11-26, the owner: [the owner's words, omitted]
-    ; until then only the operator was quiet by default).
+    unset means quiet for every session (2026-11-26, the owner)
+    until then only the operator was quiet by default).
   - The answer he is waiting for (he asks A, A asks B, B answers A) arrives in a turn the fleet
     started; the fleet marks the first such answer minutes after his turn (fleet.py _answer_hop,
     transcript.answer_hop) and its turn's origin is "answer": spoken like his, except in the
     operator, whose fleet turns stay quiet unless [attention] (as before).
   - A voice follow-up (a background job he asked for by voice reporting back) counts as his, once
     per message of his (relay.Follower, 2026-11-26): later reports in that window are background.
-  - (2026-11-30, the owner: [the owner's words, omitted]
-    .) Two lifts, both failing toward him seeing it:
+  - (2026-11-30, the owner)
+    Two lifts, both failing toward him seeing it:
       * A background task or sub-agent reporting back, when it was started in a turn he started
         (or, in turn, in one of those reports: transcript.TaskChain), is origin "result": a reply
         to him, unless the agent marks it [quiet].
@@ -119,8 +117,8 @@ def prepare_ack(text: str | None) -> str | None:
     return f"{m.group(1)[0].upper()}{m.group(1)[1:].lower()}." if m else None
 
 
-# NEEDS HIM (2026-11-30, the owner: [the owner's words, omitted]
-# ). Three days of six busy sessions: 182 of 633 folded replies were his
+# NEEDS HIM (2026-11-30, the owner)
+# Three days of six busy sessions: 182 of 633 folded replies were his
 # (113 results of work he asked for, 59 questions or decisions, 10 warnings), 145 of them with no
 # [quiet] at all. A reply that asks him something or says it needs him is never folded, whatever
 # started its turn and whatever marker it carries. No model call: a question mark outside code,
@@ -186,8 +184,8 @@ def needs_him(text: str, name: str | None = None) -> str | None:
     return found
 
 
-# A LONG [ack] IS NEWS (trial, the owner, Dec 10, 2026, about 5:10 PM: [the owner's words, omitted]
-# ). That
+# A LONG [ack] IS NEWS (trial, the owner, Dec 10, 2026, about 5:10 PM)
+# That
 # afternoon 2DBot marked a 4-sentence plan and a 7-sentence answer to his remark [ack]; the round
 # had moved him on, so both were closed silently (Dec 6 ruling: an [ack] is never spoken in Lightning
 # round and never pulls him over). Now a reply marked [ack] whose words after the marker run past

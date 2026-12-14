@@ -1,12 +1,11 @@
 """importance: agents rank their loops, the owner corrects, the fleet learns (GTD pass 3, Dec 8, 2026).
 Pure but for append and read of the corrections file.
 
-Why (the owner, Dec 7, 2026, in the GTD spec he settled, item 8): [the owner's words, omitted]
 that matters more", "that can
 wait"), the operator logs the correction (date, loop, agent's rank, his rank, his reason if given)
 to one shared importance-corrections file. Agents read it before ranking, and the weekly review
 summarizes patterns in it so the ranking improves over time." With his coach Beth (Dec 7) he asked
-for urgent told apart from important; [the owner's words, omitted] works for him,
+for urgent told apart from important; works for him,
 so that path ranks by importance (steps due before a deadline first, then `Important: high`)
 across all open work. Approved Dec 8, about 12:10 AM: "Yes, go ahead and build it all, please."
 

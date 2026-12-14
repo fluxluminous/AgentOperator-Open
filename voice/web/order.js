@@ -1,5 +1,4 @@
-// order.js: the transcript is always in time order (the owner, 2026-11-19: [the owner's words, omitted]
-// ).
+// order.js: the transcript is always in time order (the owner, 2026-11-19)
 //
 // Every item in the conversation (his messages in any state, replies, notes, chips, the activity
 // line) carries one time, data-at (ms), and the time its bubble shows is that same value, so what

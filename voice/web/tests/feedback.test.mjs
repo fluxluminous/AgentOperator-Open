@@ -112,6 +112,9 @@ test("what he says while the box is open goes into it, never to the session", ()
   assert.equal(routeSpeech({ open: true, stats: { speechMs: 900 }, standby: false }), "box", "hands-free talking");
   assert.equal(routeSpeech({ open: true, stats: { speechMs: 900 }, standby: true }), "drop", "waiting for Hey: room noise");
   assert.equal(routeSpeech({ open: true, to: "sid-row" }), null, "a row's hold to a session is his own choice");
+  assert.equal(routeSpeech({ open: true, began: true }), "box", "a hold begun in the box (Dec 13)");
+  assert.equal(routeSpeech({ open: false, began: true }), "box", "the box closed during the hold: still the box's (it takes nothing), never the agent's");
+  assert.equal(routeSpeech({ open: false, began: false }), null, "a hold with the box closed: as before");
   assert.equal(landWords("", "  The round moved me. "), "The round moved me.");
   assert.equal(landWords("First part", "second part"), "First part second part");
   assert.equal(landWords("Kept ", ""), "Kept ");

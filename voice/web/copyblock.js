@@ -1,5 +1,5 @@
 // copyblock.js: a fenced block tagged `copy` is text for him to hear AND copy (a message draft,
-// an address, a name, a prompt). The owner, 2026-12-09: [the owner's words, omitted]
+// an address, a name, a prompt).
 // It shows as a card in the reading font with one
 // Copy button (markdown.js, copycode.js) and is read aloud in place like any sentence
 // (replay.js planFrom, spoken.js spellForSpeech, and the bridge's chunker.py / copyblock.py).

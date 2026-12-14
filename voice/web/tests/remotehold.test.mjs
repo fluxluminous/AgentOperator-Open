@@ -1,9 +1,6 @@
 // Run: node web/tests/remotehold.test.mjs
 // The remote button and the screen's mic button hold ONE talk (holdpointers.js, 2026-11-12).
-// Casey: [the owner's words, omitted]
-//
-// , and [the owner's words, omitted]
-// .
+// and
 //
 // Exact timelines (ms; the Pryme reports on a 390 ms grid) through the same pure pieces app.js
 // runs: holdDown / holdMove / letGo (holdpointers.js), swipeGesture (micstart.js) and the remote's

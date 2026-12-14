@@ -1,7 +1,5 @@
 """play_sounds, fleet side (L-192, Dec 12, 2026): an agent plays the owner named app sounds by voice.
 
-Sam, Dec 12 (driving), about the round end sound choices: [the owner's words, omitted]
-
 
 - The tool posts the items with the caller's own session id (the bridge checks he is with it); a call
   that does not come from a known session is refused before the bridge.

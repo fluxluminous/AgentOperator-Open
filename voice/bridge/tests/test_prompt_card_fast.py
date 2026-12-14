@@ -1,7 +1,5 @@
 """A prompt card is up when he taps the alert, not on the next roster probe (Dec 8, 2026).
 
-Casey, Dec 8, about 5:55 PM: [the owner's words, omitted]
-
 Measured that afternoon (moves to goldmac; alerts.jsonl, moves.jsonl, the
 phone's client.log): the fleet's "<agent> is stopped at a prompt" alert reached the phone 0.5 s
 after the trust question, the card 7 to 33 s after it (inkbot: alert 17:52:38.1, card 17:52:51.4;

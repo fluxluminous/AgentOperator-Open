@@ -117,8 +117,7 @@ test("alignShown: a tap on the drawn reply maps to its own text, and back (2026-
 
 import { planFrom as planForTable } from "../replay.js";
 {
-  // A table is one line, never read (Casey, 2026-12-05: [the owner's words, omitted]
-  // ).
+  // A table is one line, never read (Casey, 2026-12-05)
   const T = "There is a table in the chat.";
   const plan = planForTable(["Intro.\n| a | b |\n|---|---|\n| 1 | 2 |\n| 3 |  |\nAfter."]);
   assert.deepEqual(plan.map((p) => p.text), ["Intro.", T, "After."]);

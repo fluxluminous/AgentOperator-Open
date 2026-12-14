@@ -1,6 +1,6 @@
-// Headless check (2026-12-10 11:22 AM, Casey: [the owner's words, omitted]
-// and [the owner's words, omitted]
-// ): a scrub whose pointerup and pointercancel iOS drops must still
+// Headless check (2026-12-10 11:22 AM, Casey)
+// and
+// a scrub whose pointerup and pointercancel iOS drops must still
 // end. Here a capture listener on window swallows both, as iOS did at 11:16 AM that day; the
 // touchend with no finger left is all the page gets. Then: the label goes, the app no longer
 // thinks he scrubs, and over the next sentence changes the view never jumps up to the old
@@ -95,8 +95,8 @@ const x0 = 120, y0 = 420;
   check("a drift without the hold starts no scrub and never pauses", !drift.scrubbing && !drift.badge && !drift.paused && drift.playing, JSON.stringify(drift));
 }
 
-// The hold set to 0 (setting scrubHoldMs; Casey, 2026-12-10 about 4:00 PM: [the owner's words, omitted]
-// ): a clear quick swipe scrubs at once, and the page does not take it for a scroll.
+// The hold set to 0 (setting scrubHoldMs; Casey, 2026-12-10 about 4:00 PM)
+// a clear quick swipe scrubs at once, and the page does not take it for a scroll.
 {
   await ev(`(localStorage.setItem('fleetvoice.scrubHoldMs', '0'), 0)`);
   await cdp("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x0, y: y0 }] });

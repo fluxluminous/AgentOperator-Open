@@ -1,5 +1,5 @@
-// The round's refresh (H-039, Casey, Dec 7, 2026, about 4:30 PM: [the owner's words, omitted]
-// ). Pure rules in
+// The round's refresh (H-039, Casey, Dec 7, 2026, about 4:30 PM)
+// Pure rules in
 // loopround.js (refreshPick, orderItems, refreshHeld) and the page's feed (loopfeed.js refresh, a
 // mid-round read bringing rewritten and closed loops).
 import test from "node:test";
@@ -82,7 +82,7 @@ test("nothing to refresh: no request", async () => {
 });
 
 test("mid-round: a refreshed stored line never becomes a stop; each stop is its agent's own opening (Dec 9, 7:05 PM)", async () => {
-  // Until Dec 9, 7:05 PM a stop not reached yet took the refreshed stored line ("Fresh A?"). Casey: [the owner's words, omitted]
+  // Until Dec 9, 7:05 PM a stop not reached yet took the refreshed stored line ("Fresh A?").
   // The refresh (H-039) is no longer called
   // by the round; its pure rules stay for the loops list.
   const { s, feed } = page([item("A", "L-1", "a"), item("B", "L-2", "b"), item("C", "L-3", "c")]);

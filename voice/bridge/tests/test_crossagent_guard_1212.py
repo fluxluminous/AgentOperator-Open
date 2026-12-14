@@ -1,6 +1,6 @@
 """His answer reaches the agents that track the loop: bridge side (Dec 12, 2026).
 
-Casey, Dec 10: [the owner's words, omitted]. When he answers a loop (a live round stop,
+When he answers a loop (a live round stop,
 or a loop stop), the bridge starts `fleet.py loop-tracked` with his words (detached, low priority), which
 tells every agent whose loop Tracks it or carries the same List item. Here the teller is a recorder: no
 fleet read and no message is ever sent from a test. A covered to-do never joins the purge.

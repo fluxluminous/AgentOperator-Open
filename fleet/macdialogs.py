@@ -296,8 +296,7 @@ def switched_off(env: dict, config: dict) -> bool:
 # ---------------------------------------------------------------------------------------------
 # Stage 2 (the owner, 2026-12-09): look only when something stalls, and answer from the phone.
 #
-# [the owner's words, omitted]
-# The design he approved ([the owner's words, omitted]): a stalled tool
+# The design he approved: a stalled tool
 # call makes the fleet look at that Mac's screen once; a system dialog found there becomes a
 # card on his phone with its own words and buttons; HIS tap on a button is what makes Fleet
 # Helper press it. No agent ever answers a dialog, and nothing looks on a timer:

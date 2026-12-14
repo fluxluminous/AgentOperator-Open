@@ -1,7 +1,6 @@
 // Run: node web/tests/micwait.test.mjs
 // A10 (2026-12-06): every mic "connecting" state ends (micwait.js), and the rebuild funnel
-// takes a forced request (micstart.js). Casey, Dec 5: [the owner's words, omitted]
-// 
+// takes a forced request (micstart.js).
 import assert from "node:assert/strict";
 import { stuckStep, autoRetryMs, hungCounts, connectingLabel, labelLife, zeroHold, MIC_STUCK_MS, HUNG_LIMIT_MS, MIC_BACKOFF_STEADY_MS, ZERO_HOLD_DB } from "../micwait.js";
 import { RebuildFunnel } from "../micstart.js";

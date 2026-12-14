@@ -1,9 +1,8 @@
 // Run: node voice/web/tests/heldreplay.test.mjs
 // A reply that arrives while Casey is talking is held until he is done (unheard.js heldPlan).
-// Casey, 2026-11-12 12:42: [the owner's words, omitted]
-// : a reply that came while he was recording and of which he heard nothing is said
-// after his message, led by "From earlier:". 2026-12-03 ([the owner's words, omitted]
-// ) keeps that as the one named exception of
+// a reply that came while he was recording and of which he heard nothing is said
+// after his message, led by "From earlier:". 2026-12-03
+// keeps that as the one named exception of
 // readstate.js mayPlayGeneral (meta.heldNeverHeard, set by app.js heldNeverHeardNow); any other
 // held reply from before his message is old and skipped. app.js releaseHeld filters, then plans
 // the prefaces. Nothing of his sent (cancelled, words to the text field): all is said.

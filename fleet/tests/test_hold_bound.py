@@ -6,8 +6,8 @@ L-3 on graymac: held as stale (F-051) since Dec 4 and Dec 6, housekit asked to r
 a held loop whose agent was first asked HOLD_MAX_HOURS ago and has not fixed or closed it is
 offered with its stored question. The clock is pinned to the night's times (never the wall clock).
 
-Dec 10, 2026 (Casey, about 12:30 PM: [the owner's words, omitted]
-): a stale loop is not held at all any more (age never hides a
+Dec 10, 2026 (Casey, about 12:30 PM)
+a stale loop is not held at all any more (age never hides a
 loop); it is offered at once, marked recheck, and its agent is still asked. The bound now applies to the
 holds that are not about age (parked without a date, covered by a newer loop on the same subject): the
 same two loops, parked, show it below.

@@ -1,9 +1,4 @@
-// roundend.js: Lightning round caught up (H-046). Casey, Dec 8, 2026, about 2:40 AM: [the owner's words, omitted]
-//
-//
-//
-//
-// 
+// roundend.js: Lightning round caught up (H-046).
 //   node --test web/tests/roundend.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";

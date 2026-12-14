@@ -1,5 +1,5 @@
 // Headless check: talk-back muted means silent on every path (talkback.js; Casey 2026-11-17:
-// [the owner's words, omitted]). With Muted on (the
+// With Muted on (the
 // real button): a reply's play button, a held press on it (the run), a tap on its text ("play
 // here"), a forced line, a system line and a clip put straight on the queue all stay silent; a
 // Settings voice preview still speaks. Unmuted, the play button reads the reply again.
@@ -125,8 +125,8 @@ await ev(`(${bubble}.querySelector('.replay-btn').click(), true)`);
 for (let i = 0; i < 60 && (await played()) === h0; i++) await sleep(150);
 check("unmuted: the play button reads the reply", (await played()) > h0 && (await tts()).slice(t0).some((x) => /FABCO moved/.test(x)), JSON.stringify((await tts()).slice(t0)));
 
-// Muting mid-reply holds it where it is (Casey 2026-11-19: [the owner's words, omitted]
-// ): paused and silent while muted, a remote Play
+// Muting mid-reply holds it where it is (Casey 2026-11-19)
+// paused and silent while muted, a remote Play
 // (lock screen, AirPods) says nothing, unmute alone says nothing, and Play goes on with the same
 // reply from the same sentence and spot (no new clip asked for, no other reply).
 for (let i = 0; i < 60 && !(await ev(`__fv.queue.audible`)); i++) await sleep(100);

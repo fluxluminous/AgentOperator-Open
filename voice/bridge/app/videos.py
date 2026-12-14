@@ -1,7 +1,5 @@
 """Videos sent from the phone: keep the file, cut still frames a session can Read.
 
-The owner, 2026-12-07: [the owner's words, omitted]
-
 
 Claude Code cannot watch a video, so after a video is stored (uploads.save_upload) ffmpeg cuts
 about one JPEG frame a second (at most MAX_FRAMES, spread evenly over a longer clip; the long

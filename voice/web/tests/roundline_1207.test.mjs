@@ -1,6 +1,4 @@
 // Every line the round says for a stop is shown as it is said (loopbubble.js roundLineItem; Casey,
-// Dec 7, 2026, about 7:22 PM: [the owner's words, omitted]
-// ).
 //
 // The logged case (client.log, 19:20:37 to 19:20:39): Lightning round moved him to CoinBot
 // (dc83b964) for kind "verdict"; arrival-plan route round, kind none, "nothing new" (its 7:11 PM

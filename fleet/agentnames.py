@@ -1,10 +1,5 @@
 """agentnames: the name every fleet agent is expected to carry, and whether its live title is it.
 
-The owner, Dec 9, 2026, 3:16 AM: [the owner's words, omitted]
-
-And: [the owner's words, omitted]
-
-
 
 Where the expected name lives (one place per Mac, nothing parallel):
 - the persona registry entry (~/.agentoperator/fleet/personas.json) carries it as "title".

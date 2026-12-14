@@ -1,6 +1,5 @@
 // loopanswer_1207.test.mjs: his answer to a loop question always tells the agent which question it
-// answers (Casey, Dec 7, 2026, about 5:20 PM: [the owner's words, omitted]
-// ).
+// answers (Casey, Dec 7, 2026, about 5:20 PM)
 //
 // Fixture from the phone's client.log, Dec 7, 4:21 PM (ids and times only; his words from ZestFX's
 // transcript on bluemac):

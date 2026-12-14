@@ -179,7 +179,7 @@ for (const [w, h, mobile] of [[430, 932, true], [1280, 800, false]]) {
   let c = await calls("/answer/");
   check(`${tag} a tap sends that one choice with the prompt's fingerprint`, c.length === 1 && JSON.parse(c[0].body).choice === 3 && JSON.parse(c[0].body).fingerprint === "fp-choice-1", JSON.stringify(c));
   check(`${tag} token only in the Authorization header`, c[0]?.headers?.Authorization === "Device tok-secret-123" && !c[0].url.includes("tok-secret"));
-  // One press (Casey, Dec 6): the card is gone at the tap; no [the owner's words, omitted] card to close, no line when the terminal printed nothing.
+  // One press (Casey, Dec 6): the card is gone at the tap; no card to close, no line when the terminal printed nothing.
   check(`${tag} one tap: the card is gone at once, nothing to close`, await ev(`document.getElementById('needsYou').hidden`) && await ev(`!__toasts.some((t) => t.startsWith('Done'))`), await ev(`JSON.stringify(__toasts)`));
   await ev(`(__needsYou.show(${JSON.stringify(SID)}, ${JSON.stringify(CHOICE)}, false), true)`); // a read before the terminal redrew
   check(`${tag} one tap: the answered prompt stays gone across the next read`, await ev(`document.getElementById('needsYou').hidden`));
@@ -428,6 +428,26 @@ for (const [w, h, mobile] of [[430, 932, true], [1280, 800, false]]) {
   await ev(`(__needsYou.close(), __needsYou.openRestart("${SID}"), true)`);
   await sleep(300);
   check(`${tag} unpaired: restart asks to pair first`, /Pair this device first/.test(await ev(`document.querySelector('#rsSheet .rs-body').textContent`)) && (await ev(`__calls.length`)) === 0);
+}
+
+// ---- answer buttons never need a scroll (Casey, Dec 13): phone size, a long command and question.
+await cdp("Emulation.setDeviceMetricsOverride", { width: 393, height: 852, deviceScaleFactor: 3, mobile: true });
+await load(true);
+{
+  const longWords = "This is a long explanation that goes on and on. ".repeat(30);
+  await show({ ...CHOICE, fingerprint: "fp-long", question: longWords, context: ["Bash command", longWords, longWords], lines: [longWords] });
+  await sleep(300);
+  const v = await ev(`(() => { const c = document.getElementById('needsYou').getBoundingClientRect();
+    const bs = [...document.querySelectorAll('#needsYou .ny-actions .ny-btn')];
+    return { tall: document.getElementById('needsYou').scrollHeight > c.height + 50, n: bs.length,
+      inView: bs.every((b) => { const r = b.getBoundingClientRect(); return r.height > 0 && r.top >= c.top - 1 && r.bottom <= c.bottom + 1 && r.bottom <= innerHeight; }) }; })()`);
+  check("no scroll: the long card is taller than it can show (the test means something)", v.tall === true, JSON.stringify(v));
+  check("no scroll: every answer button in view without scrolling", v.n === 3 && v.inView === true, JSON.stringify(v));
+  await shot("no-scroll-long-choice");
+  await ev(`(__needsYou.armMs = 0, true)`);
+  await tap('.ny-btn[data-choice="3"]');
+  await sleep(400);
+  check("no scroll: one press answers and the card is gone", (await calls("/answer/")).length === 1 && (await ev(`document.getElementById('needsYou').hidden`)) === true);
 }
 
 ws.close();

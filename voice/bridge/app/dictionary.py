@@ -1,10 +1,5 @@
 """The dictionary on the phone (Dec 12, 2026): see it, add to it, take from it, and learn from his edits.
 
-The owner, Dec 12: [the owner's words, omitted]
-
-
-
-
 And on how it learns: "Maybe there's a small pop-up that says add the dictionary that you can
 select yes on within a few seconds." So nothing is added without his Yes (the page decides when
 to ask, web/dictlearn.js); this module stores what he said yes to or added by hand.

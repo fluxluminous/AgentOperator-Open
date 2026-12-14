@@ -246,7 +246,7 @@ export function replayCount(pageTexts, of = 0) {
  *  in that session): no (never a question he already answered). His own stop or pause: no (the
  *  reply waits for his press). Another session on screen now, or too old: no. Otherwise (cut
  *  before its end): no as well, "cut-silent": it stays silent until his press (the owner, Dec 10, 2026:
- *  "It should not pick up after a crash", [the owner's words, omitted]; reloadsilent.js). Until then
+ *  "It should not pick up after a crash", ; reloadsilent.js). Until then
  *  (Dec 6) it was said again from its first sentence. Returns {play, why}. */
 export function reloadReplay(last, { activeId = null, answeredAt = 0, now = Date.now() } = {}) {
   if (!last || last.turn == null) return { play: false, why: "none" };

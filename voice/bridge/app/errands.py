@@ -1,11 +1,6 @@
 """Errands runs (L-254, Dec 12, 2026): while one is on, his errands loops fit where he is.
 
-The owner, Dec 10, 2026, about 3:00 PM: [the owner's words, omitted]
-
-About 3:20 PM: [the owner's words, omitted]
-
-
-And: [the owner's words, omitted] He did not ask for a prompt on leaving: none here.
+He did not ask for a prompt on leaving: none here.
 
 A run is one record in errands.json (the bridge's config folder): {on, started, by, how, ended, end_why}.
   - started by his voice command ("Hey Command, errands", commands.js), or by an agent's fleet tool
@@ -166,8 +161,8 @@ def set_on(app, on: bool, by: str, how: str) -> dict:
 
 
 def arrived(app, place: str) -> bool:
-    """His phone arrived at a saved place: one named shop or home ends a run that is on (his words: [the owner's words, omitted]
-    ; [the owner's words, omitted])."""
+    """His phone arrived at a saved place: one named shop or home ends a run that is on (his words)
+    """
     if _fold(place) not in END_PLACES:
         return False
     changed, d = store_for(app).end("phone", f"arrived at {_fold(place)}")

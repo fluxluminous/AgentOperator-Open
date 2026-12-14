@@ -1,13 +1,6 @@
 // roundsend.js: his answer in a Lightning round finishes in the background; the round never waits for it.
 //
-// Purpose of Lightning round (the owner, Dec 9, 2026, about 7:55 PM): [the owner's words, omitted]
 //
-// 
-//
-// The owner, Dec 10, 2026 (about 3:15 PM by the Mac's clock): [the owner's words, omitted]
-//
-//
-// 
 //
 // The move itself happens at his commit (rapidfire.js decide, committed). This module keeps the answers
 // he left behind, from the commit until the bridge accepts them:
@@ -27,7 +20,6 @@
 //             check of his spoken words, app.js) and whether it failed (no answer, a timeout, a 5xx).
 //   stuck     not accepted STUCK_MS after the commit AND at least MIN_FAILS real attempts failed: the
 //             round circles back to that agent (once), the message still retried in the background.
-//             The owner, Dec 10, 2026 (about 4:35 PM), approving the line: [the owner's words, omitted]
 //             So a
 //             message still waiting for its words (transcription pending: nothing sent yet) is not a
 //             failed send and never circles back by itself; and while the bridge is known to be

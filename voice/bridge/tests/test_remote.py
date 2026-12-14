@@ -785,6 +785,28 @@ async def test_send_after_a_clear_and_a_bridge_restart_reaches_the_same_pane(tmp
     await m2.shutdown()
 
 
+async def test_an_old_id_that_runs_again_is_no_longer_sent_to_its_dead_successor(tmp_path, monkeypatch):
+    """ZESTFX, 2026-12-13, 9:30 AM: bluemac was restored from a backup and resumed the older
+    conversation 88397b1e. followed.json still linked 88397b1e -> 8b0351a6 (a Dec 8 clear), so
+    every send and open went to 8b0351a6, gone: 404 "unknown session". The live id wins and the
+    stale link goes, saved."""
+    jsonl = tmp_path / "remote.jsonl"
+    jsonl.write_text("")
+    fake = RemotePaneTmux(jsonl, _reply, [])
+    m = await _remote_mgr(tmp_path, monkeypatch, fake, [])
+    m.aliases["r-home"] = "r-gone"  # the stale link from before the restore
+    m._save_followed()
+    await m.roster()  # r-home is live on graymac again
+    q = m.subscribe("r-home")
+    tid = await m.send("r-home", "Are you actually needing anything?")
+    evs = await collect(q, lambda ev, _: ev["type"] in ("turn_end", "error"), timeout=8)
+    assert evs[-1]["type"] == "turn_end" and evs[-1]["turn_id"] == tid
+    assert ("text", "%3", "Are you actually needing anything?") == tuple(fake.log[0][:3])
+    assert "r-home" not in m.aliases and m.resolve("r-home") == "r-home"
+    assert "r-home" not in json.loads((m._followed_file).read_text())["aliases"]
+    await m.shutdown()
+
+
 async def test_a_session_cleared_elsewhere_is_found_by_its_persona_after_a_restart(tmp_path, monkeypatch):
     """Never opened from this bridge (no remembered pane): the persona registry on that Mac
     says the new id replaces the old one, so a send to the old id still goes."""
@@ -965,8 +987,7 @@ async def test_follower_reads_a_new_reply_block_within_a_tenth_of_a_second(tmp_p
 
 
 # -- one follower per session after a clear (PromoBot on goldmac, Dec 9 2026, 6:22 AM) --------
-# His words (feedback fb-20261209-062648-b703, 6:26 AM): [the owner's words, omitted]
-# . The fleet cleared PromoBot at 6:22:21 AM (not the app's Clear, so nothing followed it
+# The fleet cleared PromoBot at 6:22:21 AM (not the app's Clear, so nothing followed it
 # at once). At 6:22:52 the follow-all pass (A9) saw the new id in goldmac's roster, found no relay
 # for it and started one; at 6:23:09 his next send made the old relay find its successor and
 # rebind() moved it onto the same id. Two relays, two followers, one transcript: every reply became

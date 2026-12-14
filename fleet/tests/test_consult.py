@@ -1,6 +1,4 @@
-"""Consult an outside agent (F-081, 2026-12-06). Casey, Dec 6: [the owner's words, omitted]
-
-
+"""Consult an outside agent (F-081, 2026-12-06).
 
 Fake `codex`, `gemini` and `secureShare` executables in a temp dir stand in; the real programs
 are never started here."""

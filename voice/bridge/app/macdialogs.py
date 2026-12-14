@@ -1,8 +1,7 @@
 """macOS system dialogs waiting on a Mac, as cards in the app (F-091), answered from the phone
 by the owner's own tap (stage 2, Dec 9 2026).
 
-The owner, 2026-12-09: [the owner's words, omitted]
-The design he approved ([the owner's words, omitted]):
+The design he approved:
 a stalled tool call makes the fleet look at that Mac's screen; a system dialog found there is a
 card on his phone with its text and its buttons; HIS tap on a button is what makes Fleet Helper
 press it; no agent ever answers a dialog on its own.
@@ -18,9 +17,8 @@ POST /api/macdialogs/report {machine, mode: "look", dialogs, cause} as the Mac's
 A report without mode "look" is a stage 1 watcher on old code: it is answered "off", so an old
 watcher never starts scanning every 5 s.
 
-Description (the owner, Dec 9: [the owner's words, omitted]
-
-): POST /api/macdialogs/{id}/describe {meaning, why, by} from the fleet tool
+Description (the owner, Dec 9)
+POST /api/macdialogs/{id}/describe {meaning, why, by} from the fleet tool
 dialog_describe fills it in later; the card never waits for it ({"type": "mac_dialog_update"}).
 
 Press: POST /api/macdialogs/{id}/press {button} from a paired device only, the owner's tap on

@@ -8,8 +8,8 @@ two levels on to the app as a pop-up: who it is from and the short text, a tap o
 session. Never a sound, a voice or a buzz.
 
   - The feed: rows of priority 2 or 3, at most MAX_AGE_S old, once each (by id).
-  - Quiet hours (the owner, 2026-11-26: [the owner's words, omitted]
-    ): priority 3 pops up at any
+  - Quiet hours (the owner, 2026-11-26)
+    priority 3 pops up at any
     hour. Priority 2 raised in quiet hours is held, not dropped: its "ts" becomes the end of
     that quiet window (8 AM) and it pops up from then, under the same MAX_AGE_S as any other
     alert, so only the night just ended is ever shown ("held": true, "raised": the real

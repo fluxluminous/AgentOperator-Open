@@ -1,6 +1,5 @@
 """clockwork: what the fleet clock does with deferrals and scheduled conversations (Dec 8, 2026).
 
-The owner, 2026-12-08: [the owner's words, omitted]
 The loop feed and the ask
 ledger stay the source of truth for whether an item is back (they compare its time with the real
 clock in code); the clock entry here is the wake: at the moment it ends, the owning agent gets one

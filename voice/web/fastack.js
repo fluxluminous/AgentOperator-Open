@@ -1,4 +1,4 @@
-// The quick acknowledgement (S-004 stage 2, the owner 2026-12-06: [the owner's words, omitted]).
+// The quick acknowledgement (S-004 stage 2, the owner 2026-12-06).
 // The bridge (voice/bridge/app/fastack.py) sends a `fast_ack` event {text, for_turn, ms, floor_ms,
 // ready_ms} once a small warm model has one short line for his message and the floor after his send
 // has passed (fastack.py floor_ms, setting fastAckDelayMs). The page speaks it in the agent's own
@@ -22,8 +22,8 @@ export function fastAckVerdict(f = {}) {
   return null;
 }
 
-// Shown as it is spoken (the owner, Dec 6 about 2:40 AM: [the owner's words, omitted]
-// ). The line becomes its own bubble
+// Shown as it is spoken (the owner, Dec 6 about 2:40 AM)
+// The line becomes its own bubble
 // on the agent's side, in the quieter reply look already in the page (.msg.assistant.quiet: dashed,
 // muted), the moment it is released to be spoken; the reading highlight follows it like any spoken
 // line. A dropped line (never spoken) shows nothing. It is never unread, unheard or counted (no

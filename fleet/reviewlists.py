@@ -3,7 +3,6 @@ I/O, no clock (the review day and the rows are given), so the schedule is tested
 
 1. Someday items come back to him (F-165). Asked "When a step is waiting on something you put off
    with no date, should it stay quietly held, or come back to you once a month with your someday
-   items?", the owner, Dec 12, 2026: [the owner's words, omitted]
    On the review days the setting picks
    (somedayReview: monthly, the default, is the first review day of a month; weekly is every review;
    never is none) the operator's weekly message lists every `Status: someday` loop, each with the
@@ -11,8 +10,8 @@ I/O, no clock (the review day and the rows are given), so the schedule is tested
    now" or "drop it". Never loses anything: the loops stay listed where they always were
    (agent_loops, open_loops someday "yes"); "never" only stops bringing them to him.
 
-2. Stalled outcomes (F-166). Asked [the owner's words, omitted],
-   the owner, Dec 12, 2026: [the owner's words, omitted] Every review lists the outcomes (open loops sharing an
+2. Stalled outcomes (F-166). Asked ,
+   Every review lists the outcomes (open loops sharing an
    `Outcome:` line, per agent, F-120) with no step in motion, with the agent and since when.
 
 How a step of an outcome is read (step_state), from the roll-up row alone:

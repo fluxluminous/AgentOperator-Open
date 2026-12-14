@@ -1,7 +1,4 @@
 // talkinsert.js: a talk replaces the selected text, or goes in at the caret (V-163, the owner
-// 2026-12-10 about 2:50 PM: [the owner's words, omitted]
-//
-// ).
 //
 // One rule everywhere, as typing works in any editor: when a text field holds words and part of
 // them is selected, the words a talk produces REPLACE the selection, wherever it is (start, middle
@@ -141,9 +138,8 @@ export function talkPreview(text, sel, live) {
 }
 
 /** Words moved to the text field (a swipe down, or the button action "Move what I said to the
- *  text field"): the caret goes to the very end of the whole text (the owner 2026-12-12: [the owner's words, omitted]
-
- ). On the phone the web view can put the caret back at the start once
+ *  text field"): the caret goes to the very end of the whole text (the owner 2026-12-12)
+ *  On the phone the web view can put the caret back at the start once
  *  its own focus settles, after the app placed it. This says where the caret must go again:
  *  {start, end} at the end, or null (already there, the text changed since, or he touched the
  *  field himself). A later talk then appends (talkSelection: a caret at the end is no selection). */

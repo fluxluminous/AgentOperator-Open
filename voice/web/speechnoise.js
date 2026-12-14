@@ -1,8 +1,8 @@
 // speechnoise.js: what is only noise when heard, said short. The page's half of one rule set;
 // the bridge's half is chunker.py (clean_for_speech) and the two say the same words.
 //
-// The owner (2026-11-18): a reply's Asana link was read digit by digit, [the owner's words, omitted]
-// . Rules:
+// The owner (2026-11-18): a reply's Asana link was read digit by digit,
+// Rules:
 //   a URL (http, https, www, a bare domain with a path)  "link to asana.com" (links.js)
 //   inline code that is a terminal command               "a command"
 //   a git remote (git@github.com:me/repo.git)            "a git address"

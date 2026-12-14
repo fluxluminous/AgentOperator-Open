@@ -4,8 +4,8 @@
 // (OwnMic.swift, or Push to Talk), not the page. When he then opens the app with the button
 // still down, the page draws that talk as its own button hold (the same "Holding" look and
 // grabbable card), so a finger takes the same gestures as on any button hold: slide up cancels,
-// down puts the words in the text field, sideways sends silently (the owner, 2026-11-28: [the owner's words, omitted]
-// ). The page decides what the app does with the recording
+// down puts the words in the text field, sideways sends silently (the owner, 2026-11-28)
+// The page decides what the app does with the recording
 // through ButtonLink.dictation, and decides the clip itself when it arrives (locktalk.js claim).
 // Pure; tests/nativehold.test.mjs.
 
@@ -47,7 +47,6 @@ export function clipPlan(fate, { quiet = false, here = true } = {}) {
 }
 
 // ---- a talk the app records is open: no new speech starts (the owner, 2026-11-28) ----
-// [the owner's words, omitted]
 // The page hears of the app's own
 // talks through PushToTalk "ptt" events even while it is hidden (locked, another app), and holds
 // every reply that arrives until the talk is over and his message has gone.
