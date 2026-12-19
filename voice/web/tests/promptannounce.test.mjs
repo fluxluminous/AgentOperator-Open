@@ -3,7 +3,7 @@
 // The pure rules, and the 10:30 AM sequence from client.log.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { PromptAnnouncer, announcePlan, heldWords, FRESH_MS, KNOCK_GAP_MS, heldSpeaks, HELD_FRESH_MS, SAME_BLOCK_MS } from "../promptannounce.js";
+import { PromptAnnouncer, announcePlan, heldWords, FRESH_MS, KNOCK_GAP_MS, heldSpeaks, HELD_FRESH_MS, SAME_BLOCK_MS, JUST_SAID_MS } from "../promptannounce.js";
 import { heldOthers } from "../needsyou.js";
 
 let n = 0;
@@ -209,6 +209,52 @@ t("a held message says its line once, when it is new (Casey, Dec 12, 2:32 AM)", 
   const body = app.slice(f, app.indexOf("\n}\n", f));
   // Dec 12: still marked said and not announced; its card comes back silently (heldcard.js).
   assert.ok(/heldSpeaks\(it, Date\.now\(\)\)/.test(body) && /if \(bg \|\| old\) \{\s*promptAnn\.held\.get\(it\.id\)\.said = true;[^\n]*\n\s*return void heldCardBack\(/.test(body), "an old held message is marked said, not announced");
+});
+
+// Dec 15, 9:26 AM (SproutBot, spoken log): "SproutBot is blocked and needs you." at 9:26:20 (the
+// blocked line in a gap, the account menu), then twice at 9:26:26 for the next menu (copy session),
+// which he had answered on its card at 9:26:24.6: once by the open session's announcement
+// (promptOnce, key at:1797351983.9) and once more by the Lightning round's own stop line.
+t("Dec 15: a roster key from before his answer is not said; the round's line asks due() too", () => {
+  const c = clock(1797351980000);
+  const a = new PromptAnnouncer({ now: c.now });
+  const sid = "ef164742";
+  a.mark(sid, "at:1797351970.1"); // the blocked line in a gap (account menu)
+  c.t = 1797351984637; // his answer on the copy-session card
+  a.settle(sid);
+  c.t = 1797351986241;
+  assert.equal(a.due(sid, "at:1797351983.9"), false, "the row lagged: a prompt he answered");
+  assert.equal(a.answeredBefore(sid, "at:1797351983.9"), true);
+  assert.equal(a.due(sid, "at:1797351990.0"), true, "a prompt after his answer is new");
+  // Said once by one path: the other path (the round stop) finds it not due, and knows it is playing.
+  a.mark(sid, "at:1797351990.0");
+  c.t += 110;
+  assert.equal(a.due(sid, "at:1797351990.0"), false);
+  assert.equal(a.saidWithin(sid), true);
+  c.t += JUST_SAID_MS;
+  assert.equal(a.saidWithin(sid), false);
+  // A fingerprint key is never "answered before": the card's own settle rule covers it.
+  assert.equal(a.answeredBefore(sid, "fp:abc"), false);
+});
+
+t("Dec 15: every round prompt line goes through roundPromptLine (once per block), and so does the gap line", () => {
+  const app = readFileSync(new URL("../app.js", import.meta.url), "utf8");
+  const fn = (name) => {
+    const i = app.indexOf(`function ${name}(`);
+    assert.ok(i >= 0, name);
+    return app.slice(i, app.indexOf("\n}\n", i));
+  };
+  for (const name of ["rapidPromptHere", "rapidArrivePlanned"]) {
+    const b = fn(name);
+    assert.ok(b.includes("roundPromptLine("), `${name} uses roundPromptLine`);
+    assert.ok(!b.includes("promptStopSay("), `${name} never speaks a prompt line on its own`);
+  }
+  const r = fn("roundPromptLine");
+  assert.ok(/promptAnn\.due\(sid, key\)/.test(r) && /promptMark\(sid, key\)/.test(r), "checks and marks");
+  const bt = fn("blockedTick");
+  assert.ok(/promptAnn\.due\(sid, `at:\$\{p\.key\}`\)/.test(bt), "the gap line skips a block said or answered");
+  const q = app.slice(app.indexOf('if (plan.how === "prompt") {'), app.indexOf('if (plan.how === "text") {'));
+  assert.ok(q.includes("roundPromptLine(") && !q.includes("promptStopSay("), "rapidSayQuestion's prompt line too");
 });
 
 console.log(`${n} passed`);

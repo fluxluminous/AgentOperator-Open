@@ -471,8 +471,8 @@ let n17 = (await ttsLog()).length;
 check("17: brought to CoinBot for its verdict", await waitFor(`__fv.state.activeId === ${JSON.stringify(PB17)}`, 15000), JSON.stringify(await ev("__fv.rapidQueue().map((c) => c.sid + ':' + c.kind)")));
 await waitFor(`fetch("/mock/tts-log").then((r) => r.json()).then((l) => l.slice(${n17}).some((x) => /Looked at mark/.test(x.text)))`, 10000);
 const said17 = (await ttsLog()).slice(n17);
-// (6:12 PM); "it thinks that it's playing
-// it, but it's not playing it". The reply was heard to its end, so a verdict stop presents its own
+// (6:12 PM);
+// The reply was heard to its end, so a verdict stop presents its own
 // question (the triage line, said whole) and never that reply again (feature V-143, History).
 check("17: the verdict's question is said", said17.includes(PB_NEED), JSON.stringify(said17));
 check("17: the reply already heard to its end is not replayed", !PB_TEXTS.some((t) => said17.includes(t)), JSON.stringify(said17));

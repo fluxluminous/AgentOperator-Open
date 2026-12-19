@@ -71,6 +71,18 @@ export function nameCause({ by = "tap", hidden = false, words = false, silent = 
   return null;
 }
 
+/** A switch's name is said at the switch or not at all (the owner, 2026-12-14)
+ *  Dec 14, 9:35 AM: he tapped
+ *  The Surveyor's row, held the talk button 1.5 s later, and the name, due only after the session
+ *  attached (4.8 s), waited behind his talk and was said after his send. Why a due name is dropped:
+ *  "talking" (he holds a talk or is speaking), "sent" (a message of his went since the switch began),
+ *  or null (say it now). A late name is never queued behind his words. */
+export function nameTooLate({ talking = false, sentAt = 0, switchAt = 0 } = {}) {
+  if (talking) return "talking";
+  if (switchAt > 0 && sentAt >= switchAt) return "sent";
+  return null;
+}
+
 /** Arriving in an agent plays the replies that waited for him there (its chip, its unheard
  *  replies), except after "Hey X" (by "wake").
  *  That switch only listens; the waiting reply stays unread with

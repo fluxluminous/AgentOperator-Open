@@ -148,9 +148,19 @@ def _no_real_shown_names(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _no_real_name_reports(monkeypatch):
-    """The name check's quiet reports (namecheck.send) never start a real fleet.py msg."""
+def expected_names(monkeypatch):
+    """A confirmed rename never starts a real fleet.py expected-name: the args are kept here."""
+    runs = []
+    monkeypatch.setattr("app.rename.expected_name_runner", runs.append)
+    return runs
+
+
+@pytest.fixture(autouse=True)
+def _no_real_name_reports(monkeypatch, tmp_path):
+    """The name check's quiet reports (namecheck.send) never start a real fleet.py msg, and what
+    was reported is kept in the test's own folder, never this Mac's fleet state."""
     sent = []
+    monkeypatch.setattr("app.namecheck.SHARED_STATE", tmp_path / "fleet-state" / "namecheck-reported.json")
 
     async def record(text):
         sent.append(text)

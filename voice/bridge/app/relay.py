@@ -21,6 +21,7 @@ events). The turn ends on the transcript's `turn_duration` record.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -44,7 +45,7 @@ from . import images as images_mod
 from .panesend import box_text, prompt_state, session_busy  # noqa: F401 (re-exported)
 from .delivery import DELIVERED, FAILED, MAX_PENDING_S, REASONS, TYPING
 from .models import unavailable_sentence
-from .transcript import (ANSWERABLE, HAND_TOOLS, ROUND_TOOLS, TaskChain, answer_hop, compact_boundary, compaction_item, find_session_file,
+from .transcript import (ANSWERABLE, HAND_TOOLS, ROUND_TOOLS, TaskChain, answer_hop, relay_turn, compact_boundary, compaction_item, find_session_file,
                          is_compact_summary, is_harness_notification, prompt_origin)
 
 log = logging.getLogger("fleetvoice.relay")
@@ -1054,6 +1055,7 @@ class RelaySession:
         announced = None
         checked = time.monotonic()
         first = True
+        acts = 0
         while True:
             await self._check_pane()
             if first or (announced and time.monotonic() - checked > 30):
@@ -1077,6 +1079,10 @@ class RelaySession:
                 self._wait_code = None
                 self._ready_screen = screen
                 return session_busy(screen)
+            if state == "typed" and acts < ps.LEFTOVER_ACTS_MAX:
+                acts += 1  # leftover text: ours is sent first, anything else is cleared (Dec 15)
+                await self._leftover(box_text(screen))
+                continue
             if announced != state:
                 announced = state
                 code = "unsent_text" if state == "typed" else "menu"
@@ -1088,6 +1094,54 @@ class RelaySession:
                 if turn_id:
                     self._deliv(turn_id, TYPING, code)
             await asyncio.sleep(0.5)
+
+    def _our_digests(self) -> set:
+        """Digests of the messages this app sent to this session (the delivery ledger keeps each
+        one's digest after its words are dropped)."""
+        led = getattr(self.mgr, "delivery", None)
+        try:
+            return {e.get("owner_digest") for e in (led.items.values() if led is not None else ())
+                    if e.get("sid") == self.session_id and e.get("owner_digest")}
+        except Exception:  # noqa: BLE001 - unknown: treated as not ours (cleared)
+            return set()
+
+    async def _leftover(self, box: str) -> None:
+        """Leftover text in the input box (the owner, Dec 15, about 10:20 PM)
+        our own unsent message (one of ours, or a fleet-typed one) is
+        sent with Enter; anything else is cleared with the line-kill keys. A menu is never touched (the
+        caller acts only on a "typed" box). Logged with the length only, never the words."""
+        from .delivery import text_digest
+        delivered = False
+        if not self.tail_factory:  # a local transcript: is the leftover a copy of a turn already sent?
+            with contextlib.suppress(Exception):
+                path = await asyncio.to_thread(self.file_finder, self.session_id, self.cwd)
+                delivered = await asyncio.to_thread(ps.delivered_recently, path, box)
+        rule = ps.leftover_rule(box, ps.leftover_ours(box, self._our_digests(), text_digest), delivered)
+        if rule == "submit":
+            await self.tmux.send_key(self.pane, "Enter")
+            log.info("leftover %s: sent ours first (%d chars)", self.session_id[:8], len(box))
+            await asyncio.sleep(0.5)
+            return
+        if rule == "set_aside":
+            # Unknown origin (Dec 17, L-299): never sent, never lost. Saved first; the fleet's
+            # unsent-text pass on this Mac tells him once, with a way to send it after all.
+            if not await asyncio.to_thread(ps.set_aside, self.session_id, self.pane, box, "bridge"):
+                log.warning("leftover %s: could not save it, left in place", self.session_id[:8])
+                return
+        key, stalls = "C-u", 0
+        for _ in range(ps.CLEAR_KEYS_MAX):
+            before = box_text(await self.tmux.capture(self.pane) or "")
+            await self.tmux.send_key(self.pane, key)
+            await asyncio.sleep(0.2)
+            screen = await self.tmux.capture(self.pane) or ""
+            if prompt_state(screen) != "typed":
+                break
+            after = box_text(screen)
+            stalls = stalls + 1 if after == before else 0
+            if stalls >= 3:
+                break
+            key = ps.clear_key(key, before, after)
+        log.info("leftover %s: cleared (%d chars)", self.session_id[:8], len(box))
 
     async def _relay_one(self, turn_id: str, text: str) -> None:
         e = self._ledger(turn_id)
@@ -2125,6 +2179,9 @@ class Follower:
         if typ == "attachment":
             if answer_hop(rec) and not self.ours and self.turn is None and self.origin in ANSWERABLE:
                 self.origin = "answer"  # the fleet marked this turn his exchange (transcript.answer_hop)
+                return
+            if relay_turn(rec) and not self.ours and self.turn is None and self.origin in ANSWERABLE:
+                self.origin = "relay"  # The Mailman's errand for other agents (transcript.relay_turn)
                 return
             a = rec.get("attachment") or {}
             if a.get("type") == "queued_command" and isinstance(a.get("prompt"), str):

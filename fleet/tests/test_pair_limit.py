@@ -299,8 +299,8 @@ def test_the_watcher_s_retry_of_a_free_wake_stays_free_and_safe(rig):
     _cap_reached(rig)
     rig["screen"] = "busy"
     assert fleet._auto_wake("sid-v", driven="human")["status"] == "queued_busy"
-    rig["screen"] = "typed"  # the watcher still never types over unsent text
-    assert fleet._auto_wake("sid-v", reason="watch")["status"] == "queued_unsent_text"
+    rig["screen"] = "typed"  # leftover text no longer holds it (F-021); the free wake stays free
+    assert fleet._auto_wake("sid-v", reason="watch")["status"] == "woken"
     _cap_reached(rig)
     rig["screen"] = "busy"
     fleet._auto_wake("sid-v", driven="human")

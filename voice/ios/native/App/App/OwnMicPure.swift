@@ -423,6 +423,7 @@ struct StandbyPlan: Equatable {
         case interruptionBegan
         case interruptionEnded(shouldResume: Bool)
         case typing(Bool)          // the keyboard has the mic (VoiceCore lets it go)
+        case foregroundOnly(Bool)  // a store copy without "Listen with the app closed" (StoreRules.micForegroundOnly)
     }
 
     enum Action: Equatable {
@@ -439,19 +440,21 @@ struct StandbyPlan: Equatable {
     private(set) var running = false
     private(set) var interrupted = false
     private(set) var typing = false
+    private(set) var foregroundOnly = false // true: wanted only while the app is in front (store copy, background listening off)
     private(set) var lostWhy: String?
     private(set) var interruptions = 0
     private(set) var recoveries = 0
     private(set) var losses = 0
 
-    init(mode: OutsideCapture = .always, muted: Bool = false, permitted: Bool = true) {
+    init(mode: OutsideCapture = .always, muted: Bool = false, permitted: Bool = true, foregroundOnly: Bool = false) {
         self.mode = mode
         self.muted = muted
         self.permitted = permitted
+        self.foregroundOnly = foregroundOnly
     }
 
     /// VoiceCore should keep (or get) its input for presses away from the app.
-    var want: Bool { mode == .always && !muted && permitted && armed }
+    var want: Bool { mode == .always && !muted && permitted && armed && (!foregroundOnly || appActive) }
     /// The pre-roll ring: on only while wanted (muted, ptt: 0, emptied).
     var ringMs: Int { want ? Self.ringMs : 0 }
     /// A press away from the app falls back to Push to Talk (the always-on mic is not live).
@@ -462,6 +465,7 @@ struct StandbyPlan: Equatable {
         if muted { return .off("muted") }
         if !permitted { return .off("no microphone permission") }
         if !armed { return .off("not opened yet") }
+        if foregroundOnly && !appActive { return .off("app closed") }
         if running { return .live }
         if typing { return .paused("the keyboard has the microphone") }
         if interrupted { return .paused("a call, Siri or another app has the microphone") }
@@ -475,6 +479,7 @@ struct StandbyPlan: Equatable {
         case .off("push to talk"): return "Off: presses outside the app use Push to Talk"
         case .off("muted"): return "Off while muted"
         case .off("no microphone permission"): return "Off: the app has no microphone permission"
+        case .off("app closed"): return "Off while the app is closed"
         case .off(let w): return "Off: \(w)"
         case .starting: return "Starting"
         case .live: return "On: your button records at once outside the app"
@@ -518,6 +523,7 @@ struct StandbyPlan: Equatable {
         case .typing(let t):
             typing = t
             if !t && want && !running && appActive { return .start }
+        case .foregroundOnly(let f): foregroundOnly = f
         }
         if was && !want { running = false; return .stop }
         if !was && want { return appActive ? .start : .none }

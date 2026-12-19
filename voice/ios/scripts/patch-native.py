@@ -109,6 +109,11 @@ SGP_REF, SGP_BUILD = "F1EE70000000000000020003", "F1EE70000000000000020004"  # S
 NAV_REF, NAV_BUILD = "F1EE70000000000000021001", "F1EE70000000000000021002"  # NavPause.swift (2026-12-01)
 NAP_REF, NAP_BUILD = "F1EE70000000000000021003", "F1EE70000000000000021004"  # NavPausePure.swift
 PRV_REF, PRV_BUILD = "F1EE70000000000000022001", "F1EE70000000000000022002"  # PrivacyInfo.xcprivacy (2026-12-02)
+STR_REF, STR_BUILD = "F1EE70000000000000023001", "F1EE70000000000000023002"  # StoreRulesPure.swift (2026-12-19)
+PUR_REF, PUR_BUILD = "F1EE70000000000000024001", "F1EE70000000000000024002"  # StorePurchase.swift (2026-12-19)
+PUP_REF, PUP_BUILD = "F1EE70000000000000024003", "F1EE70000000000000024004"  # PurchasePure.swift
+WATCH_PLIST = IOS / "watch" / "Info.plist"
+ENTITLEMENTS = SRC / "App.entitlements"
 
 
 def patch_pbxproj() -> None:
@@ -207,6 +212,11 @@ def patch_pbxproj() -> None:
                              (SPO_REF, SPO_BUILD, "SpeechOwner.swift"), (SPP_REF, SPP_BUILD, "SpeechOwnerPure.swift"),
                              # The one button catalogue (Bluetooth button pickers and the Action button slots, 2026-11-12).
                              (BAP_REF, BAP_BUILD, "ButtonActionsPure.swift"),
+                             # Store-only switches (2026-12-19): StoreRulesPure.swift, every rule unchanged unless AOStoreBuild.
+                             (STR_REF, STR_BUILD, "StoreRulesPure.swift"),
+                             # The free week and the one-time unlock (2026-12-19, store copies only):
+                             # StorePurchase.swift (StoreKit 2, plugin), PurchasePure.swift (ios/scripts/test-purchase.sh).
+                             (PUR_REF, PUR_BUILD, "StorePurchase.swift"), (PUP_REF, PUP_BUILD, "PurchasePure.swift"),
                              # VoiceCore's mic recovery decisions (silent input, interruptions): MicRecoveryPure.swift.
                              (MRP_REF, MRP_BUILD, "MicRecoveryPure.swift"),
                              # Push to Talk replies pushed by the bridge (2026-11-12): PTTReplyPush.swift (token, await,
@@ -289,6 +299,13 @@ def patch_pbxproj() -> None:
     assert s.count(DRV_BUILD) == 2 and s.count(DRP_BUILD) == 2, "pbxproj patch did not land (driving)"
     assert s.count(NAV_BUILD) == 2 and s.count(NAP_BUILD) == 2, "pbxproj patch did not land (nav pause)"
     assert s.count(PRV_BUILD) == 2, "pbxproj patch did not land (privacy manifest)"
+    assert s.count(STR_BUILD) == 2, "pbxproj patch did not land (store rules)"
+    # A store copy is iPhone only (App Store prep, 2026-12-19: no iPad screenshots or iPad review).
+    # His own copy keeps iPhone and iPad. The watch target (4) is left alone.
+    if STORE_BUILD:
+        s = s.replace('TARGETED_DEVICE_FAMILY = "1,2";', "TARGETED_DEVICE_FAMILY = 1;")
+    else:
+        s = s.replace("TARGETED_DEVICE_FAMILY = 1;", 'TARGETED_DEVICE_FAMILY = "1,2";')
     PBX.write_text(s)
 
 
@@ -324,6 +341,31 @@ def patch_info_plist() -> None:
     d["NSLocationAlwaysAndWhenInUseUsageDescription"] = (
         "With Always, Agent Operator notices when you arrive at or leave a place you saved, even while the "
         "app is closed. It watches only those places, keeps no history of where you go, and tells only your own Mac.")
+    if STORE_BUILD:
+        # A store copy names every place the arrival goes (5.1.1(ii), 5.1.2(i); audit Dec 9, 2.5): the
+        # Mac forwards it to the agents the user allows, which run on Claude. His own copy: unchanged.
+        d["NSLocationWhenInUseUsageDescription"] = (
+            "Agent Operator uses your location only for the places you save, like your shop. When you arrive "
+            "or leave, it tells your own Mac and the agents you allow there, which run on Claude by Anthropic.")
+        d["NSLocationAlwaysAndWhenInUseUsageDescription"] = (
+            "With Always, Agent Operator notices when you arrive at or leave a place you saved, even while the "
+            "app is closed. It watches only those places and keeps no history of where you go. Each arrival "
+            "goes to your own Mac and to the agents you allow there, which run on Claude by Anthropic.")
+    if STORE_BUILD:
+        # Store gaps (2026-12-19, review-notes.md proposals, wording pending the owner's yes): the
+        # mic follows StoreRules.micForegroundOnly (with the app closed only when the user turns it
+        # on); the Bluetooth lab is not reachable, so Bluetooth names only talk buttons.
+        d["NSMicrophoneUsageDescription"] = (
+            "Agent Operator listens while the app is open, so you can talk to your agents and your talk button "
+            "records at once. With the app closed it listens only if you turn that on in Settings. Only the last "
+            "two seconds are held, in memory. What you say is turned into text on this iPhone; only the text goes "
+            "to your Mac and on to your Claude agents.")
+        d["NSBluetoothAlwaysUsageDescription"] = "Agent Operator uses Bluetooth for the talk buttons you pair."
+        # No location in version 1.0 (the owner, 2026-12-19): Places is hidden and refuses
+        # (StoreRules.locationAllowed), so no location purpose string either (App Privacy: no location).
+        for k in ("NSLocationWhenInUseUsageDescription", "NSLocationAlwaysAndWhenInUseUsageDescription",
+                  "NSLocationAlwaysUsageDescription", "NSLocationUsageDescription"):
+            d.pop(k, None)
     # Driving mode from motion (Driving.swift): asked once, with the app in front, while the
     # setting drivingAuto is on. Refused: driving mode stays as set, never asked again.
     d["NSMotionUsageDescription"] = (
@@ -331,7 +373,8 @@ def patch_info_plist() -> None:
         "It reads only whether you are in a moving car, keeps no history, and tells only your own Mac.")
     # push-to-talk: Apple's Push to Talk (PushToTalkLink.swift); needs App.entitlements too.
     # bluetooth-central: his talk button (ButtonLink.swift) and lab subscriptions work in the background.
-    d["UIBackgroundModes"] = ["audio", "push-to-talk", "bluetooth-central"]
+    # A store copy has no Push to Talk (no entitlement, no team APNs key on the user's Mac; audit 2.4).
+    d["UIBackgroundModes"] = ["audio", "bluetooth-central"] if STORE_BUILD else ["audio", "push-to-talk", "bluetooth-central"]
     d["UIRequiredDeviceCapabilities"] = ["arm64"]
     d["UISupportedInterfaceOrientations"] = ["UIInterfaceOrientationPortrait"]
     # Export compliance. A store copy states nothing here: the owner answers Apple's encryption
@@ -347,6 +390,9 @@ def patch_info_plist() -> None:
     # refuse a build that links Speech without this string (ITMS-90683).
     d["NSSpeechRecognitionUsageDescription"] = (
         "Agent Operator can turn what you say into text on this iPhone, so it can send the words to your own Mac.")
+    if STORE_BUILD:
+        d["NSSpeechRecognitionUsageDescription"] = (
+            "Agent Operator turns what you say into text on this iPhone, so only the words go to your Mac.")
     # The Action button's Live Activity (ActionTalk.swift, extension AgentOperatorLive): Apple requires one
     # while an AudioRecordingIntent records.
     d["NSSupportsLiveActivities"] = True
@@ -357,7 +403,34 @@ def patch_info_plist() -> None:
         d["AOStoreBuild"] = True
     else:
         d.pop("AOStoreBuild", None)
+    # The public pages' address (privacy policy, support) for a store copy's links: site.json
+    # "ios": {"store_site": "https://..."}, never in the source. None: the copy shows no links.
+    store_site = str(_IOS_SITE.get("store_site") or "").strip().rstrip("/")
+    if STORE_BUILD and re.fullmatch(r"https://[^\s\"'<>]+", store_site):
+        d["AOStoreSite"] = store_site
+    else:
+        d.pop("AOStoreSite", None)
     p.write_bytes(plistlib.dumps(d))
+    patch_watch_plist()
+    write_entitlements()
+
+
+def patch_watch_plist() -> None:
+    """The watch app reads AOStoreBuild too: a store copy has no Probe screen."""
+    if not WATCH_PLIST.exists():
+        return
+    w = plistlib.loads(WATCH_PLIST.read_bytes())
+    if STORE_BUILD:
+        w["AOStoreBuild"] = True
+    else:
+        w.pop("AOStoreBuild", None)
+    WATCH_PLIST.write_bytes(plistlib.dumps(w))
+
+
+def write_entitlements() -> None:
+    """App.entitlements: Push to Talk and its push (aps-environment) in his copy; none in a store copy."""
+    ent = {} if STORE_BUILD else {"aps-environment": "development", "com.apple.developer.push-to-talk": True}
+    ENTITLEMENTS.write_bytes(plistlib.dumps(ent))
 
 
 def write_settings_bundle() -> None:
@@ -368,7 +441,7 @@ def write_settings_bundle() -> None:
         "PreferenceSpecifiers": [
             {"Type": "PSGroupSpecifier", "Title": "Screen",
              "FooterText": "Keeps the iPhone from locking while Agent Operator is open, so hands-free keeps listening."},
-            {"Type": "PSToggleSwitchSpecifier", "Title": "Keep screen awake", "Key": "keep_awake", "DefaultValue": True},
+            {"Type": "PSToggleSwitchSpecifier", "Title": "Keep screen awake", "Key": "keep_awake", "DefaultValue": not STORE_BUILD},
         ] + ([] if not BRIDGE_URL else [
             # Only with an address: a copy without one has no address to override and no switch
             # (the link is its only route).
@@ -380,11 +453,14 @@ def write_settings_bundle() -> None:
              "FooterText": "Reach your Mac with no Tailscale on this iPhone. Pair with the Mac first, in the app: "
                            "Settings, Connection. Takes effect the next time Agent Operator starts."},
             {"Type": "PSToggleSwitchSpecifier", "Title": "Connect without Tailscale", "Key": "link_enabled", "DefaultValue": False},
-        ]) + [
+        ]) + ([] if STORE_BUILD else [
+            # A test switch: not in a store copy (StoreRulesPure.swift lockProbe).
             {"Type": "PSGroupSpecifier", "Title": "Testing",
              "FooterText": "Lock probe: the headphone or ring Play/Pause button tries to open the microphone and logs "
                            "what iOS allows, even with the phone locked. Off for normal use (the button then controls replies)."},
             {"Type": "PSToggleSwitchSpecifier", "Title": "Lock probe: headphone button", "Key": "lock_probe", "DefaultValue": False},
+        ]) + ([] if STORE_BUILD else [
+            # A store copy has no Push to Talk, so no choice here (StoreRulesPure.swift outsideCapture).
             # The always-on mic (OwnMic.swift, 2026-11-19): the default; ptt goes back to Push to Talk. Also
             # in the app's Settings and the bridge (outsideCapture, alwaysOnMic), the same values.
             {"Type": "PSGroupSpecifier", "Title": "Button outside the app",
@@ -394,6 +470,7 @@ def write_settings_bundle() -> None:
                            "dot stays on and it uses some battery. Push to Talk: as before. Muted turns the mic off too."},
             {"Type": "PSMultiValueSpecifier", "Title": "Records with", "Key": "outside_capture", "DefaultValue": "always",
              "Titles": ["Always-on mic", "Push to Talk"], "Values": ["always", "ptt"]},
+        ]) + [
             # The audio lock (build 18, OwnMicPure.swift AudioLock): one steady setup while the app is on.
             # Also in the app's Settings and the bridge (audioLock), the same values.
             {"Type": "PSGroupSpecifier", "Title": "Audio mode",

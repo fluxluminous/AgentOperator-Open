@@ -138,6 +138,25 @@ enum NativeSpeakerPure {
         return best
     }
 
+    /// Phone only (2026-12-17, his rule):
+    /// the voice the phone says a sentence in. A voice the phone makes is itself; a blend whose
+    /// recipe it knows is itself when every part is English, else its heaviest English part; a
+    /// blend it does not know, or another language, is the default voice. swapped: the asked
+    /// voice when a stand-in is used (logged tts-local-swap), nil when it is the asked one.
+    /// The same rule as web/phonetts.js phoneVoiceFor.
+    static func standIn(voice: String?, blend: [BlendPart]? = nil) -> (voice: String, swapped: String?) {
+        let v = (voice?.isEmpty == false) ? voice! : defaultVoice
+        switch voiceKind(v) {
+        case .american, .british: return (v, nil)
+        case .blend:
+            guard let parts = blend ?? (v.hasPrefix("mix:") ? parseMix(v) : nil) else { return (defaultVoice, v) }
+            let english = parts.filter { [.american, .british].contains(voiceKind($0.voice)) }
+            if english.count == parts.count, !parts.isEmpty { return (v, nil) }
+            return english.isEmpty ? (defaultVoice, v) : (blendLead(english), v)
+        case .other: return (defaultVoice, v)
+        }
+    }
+
     /// "am_michael=0.5,am_fenrir=0.3,bm_george=0.2": the recipe as one string (the cache key).
     static func recipeKey(_ parts: [BlendPart]) -> String {
         parts.map { "\($0.voice)=\(String(format: "%.4f", $0.weight))" }.joined(separator: ",")
@@ -455,4 +474,42 @@ final class TtsRequests: @unchecked Sendable {
 
     var count: Int { lock.lock(); defer { lock.unlock() }; return live.count }
     func has(_ id: String) -> Bool { lock.lock(); defer { lock.unlock() }; return live[id] != nil }
+}
+
+// MARK: on-phone transcription for the shell's own recordings (2026-12-17)
+
+enum PhoneSttPure {
+    /// The 16-bit PCM inside a WAV (the shell's recordings: WavWriter, 16 kHz mono): the bytes of
+    /// its "data" chunk, found by walking the chunks (not assuming a 44-byte header). nil: not a WAV.
+    static func pcm(fromWav d: Data) -> Data? {
+        let b = [UInt8](d)
+        guard b.count >= 12, b[0] == 0x52, b[1] == 0x49, b[2] == 0x46, b[3] == 0x46,
+              b[8] == 0x57, b[9] == 0x41, b[10] == 0x56, b[11] == 0x45 else { return nil }
+        var i = 12
+        while i + 8 <= b.count {
+            let id = String(bytes: b[i..<i + 4], encoding: .ascii) ?? ""
+            let len = Int(b[i + 4]) | Int(b[i + 5]) << 8 | Int(b[i + 6]) << 16 | Int(b[i + 7]) << 24
+            let start = i + 8
+            if id == "data" {
+                // A writer that stopped before fixing the size leaves 0 or too much: take what is there.
+                let end = (len <= 0 || start + len > b.count) ? b.count : start + len
+                let n = (end - start) / 2 * 2
+                return Data(b[start..<start + n])
+            }
+            i = start + len + (len & 1)
+        }
+        return nil
+    }
+
+    /// Which engine transcribes a recording: the one the page last used for a final clip when it
+    /// is usable now, else Parakeet when it is in memory or on disk, else Apple when its model is
+    /// installed. nil: none can (the recording is kept and tried again, never sent to the Mac).
+    static func engine(last: String?, parakeet: String, apple: String) -> String? {
+        let pk = ["ready", "loading", "downloaded"].contains(parakeet)
+        let ap = apple == "ready"
+        if last == "apple", ap { return "apple" }
+        if pk { return "parakeet" }
+        if ap { return "apple" }
+        return nil
+    }
 }

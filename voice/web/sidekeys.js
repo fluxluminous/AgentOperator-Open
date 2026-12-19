@@ -23,7 +23,7 @@ export const SPEED_REPEAT_MS = 800;
 export const SIDE_HOLD_MS = 1000;
 export const SIDE_DOWN_GAP_MS = 950;
 /** The speeds a hold can reach (the voice's own speed numbers, as the Speed button shows them).
- *  His normal speed is the session's (voiceFor(sid).speed, saved per session on the bridge). */
+ *  His normal speed is the one speed for every agent (state.speed, saved on the bridge). */
 export const STEP_SPEED_MIN = 0.5;
 export const STEP_SPEED_MAX = 3;
 /** Skip while a reply speaks: "sentence" (his choice) or "message" (the play bar's Previous / Next). */

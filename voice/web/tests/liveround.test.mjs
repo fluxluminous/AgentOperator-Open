@@ -76,7 +76,7 @@ test("a live opening is its own stop: never held by an older answer to the store
 
 test("liveNote: one agent-only line that quotes the opening, hidden from his bubble", () => {
   const note = liveNote({ name: "Casey", opening: "DeskBot here.\nMatte or gloss?", id: "L-3" });
-  assert.equal(note, '(App note: Casey is answering the opening you gave for Lightning round (L-3): "DeskBot here. Matte or gloss?". He moves on to the next agent as soon as he has sent this, so keep your reply short: it waits in this chat. Then, in this same turn, call round_ready with your next opening (anything more you need from him on this, or the most important other loop that still needs him), or round_ready(nothing=true) if nothing does; he gets it on a later pass.)');
+  assert.equal(note, '(App note: Casey is answering the opening you gave for Lightning round (L-3): "DeskBot here. Matte or gloss?". He moves on to the next agent as soon as he has sent this, so keep your reply short: it waits in this chat. Then, in this same turn, call round_ready with your next opening (anything more you need from him on this, or the most important other loop that still needs him), or round_ready(nothing=true) if nothing does; he gets it on a later pass. If he asked you something, your answer and the question still open are one piece: put the answer in that next opening, a sentence or two, then only the open question in a few words (for example \"Still open: now, or wait?\"), write no separate reply to it, and never say your last opening again.)');
   const t = liveAnswerText("Gloss.", note);
   assert.equal(t, `Gloss.\n${note}`);
   assert.equal(t.replace(APP_NOTE_RE, ""), "Gloss.");
@@ -330,7 +330,7 @@ test("the feed: with the live round its stops are the ready openings, no batch, 
   const visit = { sid: "biz" };
   assert.ok(feed.arrived(q[0], visit));
   const sent = feed.answer("biz", "Ten thousand.", visit, { name: "Casey" });
-  assert.equal(sent, 'Ten thousand.\n(App note: Casey is answering the opening you gave for Lightning round (L-4): "DeskBot here. Q?". He moves on to the next agent as soon as he has sent this, so keep your reply short: it waits in this chat. Then, in this same turn, call round_ready with your next opening (anything more you need from him on this, or the most important other loop that still needs him), or round_ready(nothing=true) if nothing does; he gets it on a later pass.)');
+  assert.equal(sent, 'Ten thousand.\n(App note: Casey is answering the opening you gave for Lightning round (L-4): "DeskBot here. Q?". He moves on to the next agent as soon as he has sent this, so keep your reply short: it waits in this chat. Then, in this same turn, call round_ready with your next opening (anything more you need from him on this, or the most important other loop that still needs him), or round_ready(nothing=true) if nothing does; he gets it on a later pass. If he asked you something, your answer and the question still open are one piece: put the answer in that next opening, a sentence or two, then only the open question in a few words (for example \"Still open: now, or wait?\"), write no separate reply to it, and never say your last opening again.)');
   assert.deepEqual(told, [["biz", 1, "L-4"]]);
   assert.equal(feed.answer("biz", "And soon.", visit, { name: "Casey" }), "And soon."); // the agent has the context now
   assert.deepEqual(feed.state.pending, {}); // nothing recorded in the stored loop
@@ -370,8 +370,8 @@ test("app.js wiring: the live round is the only round; no canned switch, no stor
   assert.equal(LR.CANNED_SETTING, undefined);
   assert.ok(!/prefs\.get\("roundCanned"|roundCanned\(\)|rapidRefreshAsk\(|liveRound\.unsupported/.test(app));
   assert.ok(!/roundCanned/.test(src("settings.js")));
-  assert.match(app, /const liveRoundOn = \(\) => Boolean\(state\.rapid\?\.on\);/);
-  assert.match(app, /if \(on && why !== "init" && why !== "synced"\) void rapidLiveBegin\(why\);/);
+  assert.match(app, /const liveRoundOn = \(\) => Boolean\(state\.rapid\?\.round\);/);
+  assert.match(app, /if \(on && why !== "init" && why !== "synced" && why !== "resume"\) void rapidLiveBegin\(why\);/); // a resume from One asks nobody (Dec 16)
   assert.match(app, /if \(liveRound\.wants\(\)\) return void liveRound\.retry\(liveStopsNow\(\), "retry"\);/);
   // A loop stop without a live opening is refused at both arrival paths and in the round for one agent.
   assert.equal((app.match(/storedLineRefused\(sid, c, "(planned|receipt)"\)/g) || []).length, 2);
@@ -382,7 +382,7 @@ test("app.js wiring: the live round is the only round; no canned switch, no stor
   // No list item is a round stop at all since Dec 9, 7:55 PM (until then a list stop waited for its
   // agent's ready opening, and a list item made from a fleet loop was left out): roundlist_1209.test.mjs.
   assert.ok(!/liveOpeningReady\(|listItemStored\(|startListStop\(/.test(app));
-  assert.match(app, /if \(!on && why !== "init"\) liveRound\.end\(why\);/);
+  assert.match(app, /if \(!on && why !== "init" && why !== "side-step"\) liveRound\.end\(why\);/); // a side step to One pauses the round (Dec 16)
   assert.match(app, /case "round_ready":[^\n]*\n\s*liveRound\.onEvent\(ev\);/);
   assert.match(app, /live: liveFeedView, onLiveAnswer:/);
   assert.equal((app.match(/if \(c\.loop\?\.live\)[^\n]*sayRoundOpening\(/g) || []).length, 2); // both arrival paths

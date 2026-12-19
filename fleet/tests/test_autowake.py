@@ -249,12 +249,13 @@ def test_watcher_exits_when_the_inbox_is_read(rig, monkeypatch):
     assert r["status"] == "not_requested" and len(sleeps) == 1 and rig["typed"] == []
 
 
-def test_watcher_never_types_over_text_or_into_a_menu(rig, monkeypatch):
+def test_watcher_never_types_into_a_menu_and_leftover_text_does_not_hold_it(rig, monkeypatch):
+    # Dec 15 reversal (F-021): leftover text is handled by _type_into_pane (ours sent, else cleared).
     _fast(monkeypatch)
     rig["screens"] = ["menu", "menu", "typed"]
     inbox(rig)
     r = fleet._autowake_watch("sid-v")
-    assert r["status"] == "queued_unsent_text" and rig["typed"] == []
+    assert r["status"] == "woken" and len(rig["typed"]) == 1
 
 
 def test_watcher_is_bounded(rig, monkeypatch):
@@ -307,13 +308,12 @@ def test_stop_without_pending_or_inbox_does_nothing(rig):
     _release(rig)
 
 
-def test_unsent_text_is_never_typed_over_or_sent(rig):
+def test_leftover_text_no_longer_holds_the_wake(rig):
+    # Dec 15 reversal (F-021): _type_into_pane sends ours first or clears the rest, then types.
     rig["screen"] = "typed"
     inbox(rig)
     r = fleet._auto_wake("sid-v")
-    assert r["status"] == "queued_unsent_text" and "unsent text" in r["why"]
-    assert rig["typed"] == []
-    assert state(rig)["pending_stop"] is False  # it arrives with that prompt, no retry typing
+    assert r["status"] == "woken" and len(rig["typed"]) == 1
 
 
 def test_unsent_text_appearing_at_the_last_moment_still_blocks(rig):

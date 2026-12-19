@@ -132,6 +132,38 @@ def test_unconfirmed_words_do_not_decide(P):
     assert p["state"] == "requested" and "confirm" in p["why"]
 
 
+def test_relayed_yes_not_settled_is_raised_at_the_review_and_the_operator_resumes_it(P, monkeypatch):
+    """CoinBot P-1 / A-237 (Dec 15): a relayed yes graded not found left the part requested,
+    never raised again and refused by resume, so he would have had to answer twice."""
+    r = P.join()
+    fleet._owner_answered_local(dict(OPERATOR), r["ask_id"], "Yes to the agenda.", "answered", "",
+                                now=T0 + 600, check={"status": "not_found"})
+    p = P.parts()[0]
+    assert p["state"] == "requested" and p["heard"] == "Yes to the agenda."
+    monkeypatch.setattr(fleet, "_closed_by_agents", lambda *a, **k: {})
+    monkeypatch.setattr(fleet, "_importance_corrections", lambda *a, **k: {})
+    text = fleet._weekly_summary("2026-12-11", {"asked": {}, "reports": {}, "macs": {}}, "", now=FRI)
+    _no_dash(text)
+    assert "could not settle" in text and "Weekly money check" in text
+    assert '"Yes to the agenda."' in text and 'to="resume"' in text
+    # an agent without his confirmed words still cannot
+    P.quote["status"] = "not_found"
+    assert fleet._review_change_local(dict(A2), "P-1", "resume", "Yes to the agenda.",
+                                      now=FRI)["refused"] == "not_confirmed"
+    out = fleet._review_change_local(dict(OPERATOR), "P-1", "resume", "Yes to the agenda.", now=FRI)
+    assert out["ok"] and out["part"]["state"] == "accepted"
+    assert "why" not in out["part"] and "heard" not in out["part"]
+    assert out["part"]["decided"]["how"] == "operator"
+    assert P.told[-1][0] == "LedgerBot" and "accepted" in P.told[-1][1]
+    assert len(P.asks()) == 1          # nothing asked again
+    text = fleet._weekly_summary("2026-12-11", {"asked": {}, "reports": {}, "macs": {}}, "", now=FRI + 60)
+    assert "could not settle" not in text and "1. Weekly money check" in text
+    # a withdrawn part still does not resume
+    fleet._review_change_local(dict(A1), "P-1", "withdraw", now=FRI + 120)
+    assert fleet._review_change_local(dict(OPERATOR), "P-1", "resume", "yes",
+                                      now=FRI + 180)["refused"] == "bad_state"
+
+
 def test_verdict_is_conservative():
     assert RP.verdict("Yes please") == "yes"
     assert RP.verdict("Sure, why not") == "yes"

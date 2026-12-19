@@ -172,5 +172,5 @@ test("every play-unbound is kept for the headless checks and logged", () => {
   const fn = app.slice(app.indexOf("function bindClip("), app.indexOf("const queue = new SpeechQueue"));
   assert.match(fn, /unboundClips\.push\(rec\)/);
   assert.match(fn, /clog\("speak-without-highlight", rec\)/);
-  assert.match(app, /window\.__fv = \{ unboundClips,/);
+  assert.match(app, /window\.__fv = \{[^\n]*[{ ,]unboundClips,/);
 });

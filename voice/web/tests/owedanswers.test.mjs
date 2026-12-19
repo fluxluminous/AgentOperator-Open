@@ -42,12 +42,14 @@ test("his turn: decided from the bridge's facts, never the label", () => {
   assert.equal(owesReply({}), false);
 });
 
-test("a declared [ack] that answers him stays silent only when short: at most 12 words and no question", () => {
-  assert.equal(ACK_MAX_WORDS, 12);
+test("a declared [ack] that answers him stays silent only when bare: at most 5 words, one sentence, no question", () => {
+  assert.equal(ACK_MAX_WORDS, 5);
   assert.equal(ackVerdict({ texts: ["Got it, deployed."], declared: "ack" }).verdict, "silent");
-  assert.equal(ackVerdict({ texts: ["One two three four five six.", "Seven eight nine ten eleven twelve."], declared: "ack" }).verdict, "silent", "twelve words");
+  assert.equal(ackVerdict({ texts: ["One two three four five."], declared: "ack" }).verdict, "silent", "five words");
+  assert.equal(ackVerdict({ texts: ["One two three four five six."], declared: "ack" }).verdict, "overridden", "six words");
+  assert.equal(ackVerdict({ texts: ["One two.", "Three four."], declared: "ack" }).verdict, "overridden", "a second sentence");
   const long = ackVerdict({ texts: ["Done, I moved the three files and updated the readme and the tests too."], declared: "ack" });
-  assert.equal(long.verdict, "overridden", "thirteen words or more is an answer");
+  assert.equal(long.verdict, "overridden", "content is an answer");
   assert.equal(long.words, 14);
   const asks = ackVerdict({ texts: ["Done. Want me to push?"], declared: "ack" });
   assert.deepEqual([asks.verdict, asks.question], ["overridden", true], "a question is never an ack");

@@ -61,13 +61,13 @@ test("refill of the round: forced at his send past the 15 s spacing; a refill ne
 
 test("app.js: rapidTick passes the bolt's count as left, and asks again once per send when stops are left", () => {
   const f = body("function rapidTick(");
-  assert.match(f, /left: rapidRoundCounts\(r\.countItems \|\| \[\]\)\.stops/);
+  assert.match(f, /left: rapidRoundCounts\((?:r\.countAll \|\| )?r\.countItems \|\| \[\]\)\.stops/);
   assert.match(f, /if \(rapidRoundComplete\(cf, true\)\) \{[\s\S]*?return void rapidComplete\(\);/);
   assert.match(f, /clog\("rapid-not-complete"[\s\S]*?liveRound\.refill\(liveStopsNow\(\), 0, \{ force: true \}\)/);
-  assert.ok(f.indexOf("renderRapidCount(q0)") < f.indexOf("rapidRoundCounts(r.countItems"), "the count is fresh for this tick");
+  assert.ok(f.indexOf("renderRapidCount(q0)") < f.indexOf("rapidRoundCounts(r.count"), "the count is fresh for this tick");
   assert.match(body("function rapidCommitted("), /r\.notCompleteLogged = "";/);
   // The switch sound comes only from rapidSet, and rapidSet only from his own switches or an explicit command.
   const callers = [...app.matchAll(/^.*\brapidSet\((?!on, why).*$/gm)].map((m) => m[0]);
-  for (const c of callers) assert.match(c, /"(synced|button|button-triple|list|round-end|tap|init)"|how === "list"/, c);
+  for (const c of callers) assert.match(c, /"(synced|button|button-triple|list|round-end|tap|init|idle|resume|side-step)"|how === "list"/, c); // resume and side-step: his taps to and from One (Dec 16)
   assert.equal((app.match(/playRoundToggle\(\{/g) || []).length, 1, "one call site: rapidSet");
 });

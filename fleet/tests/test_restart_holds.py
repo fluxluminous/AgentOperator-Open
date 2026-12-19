@@ -425,3 +425,47 @@ def test_real_process_start_time_is_read():
     t = rs.IO().started(os.getpid())
     assert t is not None and time.time() - 86400 * 30 < t <= time.time() + 1
     assert rs.IO().started(999999) is None
+
+
+# ---------------------------------------------------------------- Dec 19: a sub-agent's end mid-turn
+
+def _queued_note(aid, status, t):
+    """A task-notification that arrived while the session was busy: Claude Code keeps it as an
+    "attachment" row of type queued_command (TheCurator's transcript, Dec 12, 2026)."""
+    note = (f"<task-notification>\n<task-id>{aid}</task-id>\n<tool-use-id>toolu_x</tool-use-id>\n"
+            f"<status>{status}</status>\n<summary>Agent finished</summary>\n</task-notification>")
+    return {"parentUuid": "p", "isSidechain": False, "type": "attachment", "timestamp": iso(t),
+            "attachment": {"type": "queued_command", "prompt": note, "commandMode": "task-notification"}}
+
+
+def test_a_sub_agent_whose_end_came_mid_turn_holds_nothing(tmp_path):
+    t = T()
+    t.agent("a8a5b3a7feb18835b", "Curator batch 1: map audit", NOV7 + 60)
+    t.rows.append(_queued_note("a8a5b3a7feb18835b", "completed", NOV7 + 300))
+    t.write(tmp_path)
+    assert check(tmp_path)["background"] == []
+
+
+def test_another_attachment_never_ends_a_task(tmp_path):
+    t = T()
+    t.agent("a1", "Batch", NOV7 + 60)
+    row = _queued_note("a1", "completed", NOV7 + 300)
+    row["attachment"]["type"] = "hook_additional_context"
+    t.rows.append(row)
+    t.write(tmp_path)
+    assert [b["id"] for b in check(tmp_path)["background"]] == ["a1"]
+
+
+def test_a_sub_agent_quiet_for_20_minutes_holds_nothing(tmp_path):
+    import os
+    t = T()
+    t.agent("a2", "Batch 2", NOV7 + 60)
+    t.write(tmp_path)
+    sub = next(tmp_path.glob("*/")) / SID / "subagents"
+    sub.mkdir(parents=True)
+    f = sub / "agent-a2.jsonl"
+    f.write_text("{}\n")
+    os.utime(f, (NOW - 25 * 60, NOW - 25 * 60))
+    assert check(tmp_path)["background"] == []
+    os.utime(f, (NOW - 60, NOW - 60))  # still writing: it holds
+    assert [b["id"] for b in check(tmp_path)["background"]] == ["a2"]

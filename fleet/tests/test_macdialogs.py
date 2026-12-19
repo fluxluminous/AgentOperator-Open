@@ -412,6 +412,7 @@ def test_press_checks_the_same_dialog_then_presses_exactly_that_button_and_relea
     screen = [ICLOUD]
     h = Helper(screen)
     out, log, learned = _press(screen, "Allow", h)
+    assert out.pop("item")["kind"] == "file_provider"  # for the message to the agent; fleet.py strips it
     assert out == {"ok": True, "state": "pressed"}
     assert [c[0] for c in h.calls] == ["acquire", "press-dialog", "release"]
     assert h.calls[1] == ["press-dialog", "--window", "4242", "--button", "Allow", "--click", "--who", "phone-tap"]
@@ -548,3 +549,103 @@ def test_no_fleet_tool_presses_a_dialog():
     tools = src[src.index("def build_mcp():"):]
     assert "md.press(" not in tools and ".press(here" not in tools and "press-dialog" not in tools
     assert "md.press(here, fp, button" in inspect.getsource(fleet.cmd_mac_dialogs)
+
+
+# Casey, 2026-12-17: his Allow on took, but the step had
+# already timed out, nobody ran it again, and the agent told him the prompt went unanswered.
+CONTACTS = dlg("UserNotificationCenter", "“tmux” wants access to control “Contacts”. Allowing control will provide "
+               "access to documents and data in “Contacts”, and to perform actions within that app.",
+               buttons=("Don’t Allow", "Allow"), wid=3673)
+
+
+def _press_v(screen, button, helper, verified, learned=None):
+    log, taught, checked = [], [], []
+
+    def verify(item):
+        checked.append(item)
+        return verified
+    out = md.press("goldmac", md.look("goldmac", scan=lambda: list(screen), table=TABLE, learned={})[0]["fp"],
+                   button, {"device": "iPhone"}, scan=lambda: list(screen), run=helper.run, table=TABLE,
+                   log=log.append, learn_fn=lambda *a: taught.append(a), verify=verify, learned=learned or {})
+    return out, log, taught, checked
+
+
+def test_an_allow_on_an_automation_dialog_is_checked_with_macos_and_verified():
+    screen = [CONTACTS]
+    out, log, taught, checked = _press_v(screen, "Allow", Helper(screen), "allowed")
+    assert out["state"] == "pressed" and out["ok"] and out["verified"] == "allowed"
+    assert checked[0]["app"] == "tmux" and checked[0]["card"]["target"] == "Contacts"
+    assert out["item"]["kind"] == "automation"
+    assert ("UserNotificationCenter/automation", "verified", "ax-press") in taught
+    assert log[0]["verified"] == "allowed"
+
+
+def test_an_allow_macos_did_not_record_comes_back_saying_it_needs_the_mac():
+    for verdict in ("denied", "undecided"):
+        screen = [CONTACTS]
+        out, log, taught, _ = _press_v(screen, "Allow", Helper(screen), verdict)
+        assert out["ok"] is False and out["state"] == "not_taken" and out["verified"] == verdict
+        assert "needs a tap on goldmac itself" in out["say"]
+        assert taught == [("UserNotificationCenter/automation", "not_taken", "ax-press")]
+
+
+def test_an_unknown_check_or_a_dont_allow_is_not_called_a_failure():
+    screen = [CONTACTS]
+    out, _, _, _ = _press_v(screen, "Allow", Helper(screen), "unknown")
+    assert out["state"] == "pressed" and out["verified"] == "unknown"
+    screen = [CONTACTS]
+    out, _, _, checked = _press_v(screen, "Don’t Allow", Helper(screen), "denied")
+    assert out["state"] == "pressed" and checked == [] and "verified" not in out
+
+
+def test_a_kind_macos_never_took_from_the_phone_says_so_from_the_start():
+    learned = {"UserNotificationCenter/automation": {"not_taken": 1}}
+    (it,) = md.look("goldmac", scan=lambda: [CONTACTS], table=TABLE, learned=learned)
+    assert it["pressable"] is False and "only from a tap on goldmac itself" in it["card"]["at_mac"]
+    learned["UserNotificationCenter/automation"]["verified"] = 1  # it has worked from the phone: offer it
+    (it,) = md.look("goldmac", scan=lambda: [CONTACTS], table=TABLE, learned=learned)
+    assert it["pressable"] is True
+
+
+def test_the_verify_runs_as_tmux_and_never_asks():
+    calls = []
+
+    def run(argv, **kw):
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, b"0\n", b"")
+    item = {"app": "tmux", "card": {"target": "Contacts"}}
+    assert md.verify_automation(item, run=run, bundle=lambda n: "com.apple.AddressBook") == "allowed"
+    assert calls[0][:2] == ["tmux", "run-shell"] and "aepermission.py" in calls[0][2]
+    assert "com.apple.AddressBook" in calls[0][2]
+    for raw, want in ((b"-1743", "denied"), (b"-1744", "undecided"), (b"-600", "unknown"), (b"", "unknown")):
+        assert md.verify_automation(item, run=lambda a, **k: subprocess.CompletedProcess(a, 0, raw, b""),
+                                    bundle=lambda n: "com.apple.AddressBook") == want
+    assert md.verify_automation({"app": "Terminal", "card": {"target": "Contacts"}}, run=run) == "unknown"
+    src = md.AE_CHECK.read_text()
+    assert "ctypes.c_bool(False)" in src  # askUserIfNeeded false: the check can never raise a dialog
+
+
+def test_the_agent_hears_what_his_tap_did_and_runs_the_step_again():
+    item = md.look("goldmac", scan=lambda: [CONTACTS], table=TABLE, learned={})[0]
+    t = md.after_press_text("ab" * 10, "goldmac", item, "Allow", "pressed", "allowed", 0)
+    assert t.startswith("[mac dialog abababab") and "tapped Allow" in t and "confirms the permission now holds" in t
+    assert "run it once more now" in t and "Do not ask him about this dialog again" in t
+    t = md.after_press_text("ab" * 10, "goldmac", item, "Allow", "not_taken", "undecided", 0)
+    assert "did not record his answer" in t and "needs a tap on goldmac itself" in t
+
+
+def test_the_press_command_tells_the_waiting_session_and_prints_no_dialog_words(monkeypatch, capsys):
+    item = md.look("goldmac", scan=lambda: [CONTACTS], table=TABLE, learned={})[0]
+    told = []
+    monkeypatch.setattr(fleet, "_this_machine", lambda: "goldmac")
+    monkeypatch.setattr(fleet, "_macdialogs_mod", lambda: md)
+    monkeypatch.setattr(md, "press", lambda *a, **k: {"ok": True, "state": "pressed", "verified": "allowed",
+                                                       "item": {k2: item[k2] for k2 in ("owner", "kind", "app", "card")}})
+    monkeypatch.setattr(fleet, "_mac_dialog_tell_after_press", lambda sid, text: told.append((sid, text)) or "woken")
+    fleet.cmd_mac_dialogs(["press", "--fp", item["fp"], "--button", "Allow", "--for-session", "97a4a924-7882-4231"])
+    out = json.loads(capsys.readouterr().out)
+    assert out == {"ok": True, "state": "pressed", "verified": "allowed", "told": "woken"}
+    assert told[0][0] == "97a4a924-7882-4231" and "run it once more now" in told[0][1]
+    told.clear()
+    fleet.cmd_mac_dialogs(["press", "--fp", item["fp"], "--button", "Allow"])  # no session known: nobody told
+    assert told == [] and "told" not in json.loads(capsys.readouterr().out)

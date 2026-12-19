@@ -59,14 +59,16 @@ t("busy clock keeps the last busy moment", () => {
   assert.equal(busy({ handoff: true }), true);
 });
 
-t("notices: said and not yet opened or dismissed; their words", () => {
+t("notices: every request not yet opened or dismissed, said or not (Dec 17); their words", () => {
   const items = [
     { id: "A-1", sid: "s1", agent: "FitBot", tier: "routine", headline: "the daily check-in", said: 1, done: "" },
     { id: "A-2", sid: "s2", agent: "CoinBot", tier: "urgent", headline: "the order", why: "it closes at 5 PM", said: 2, done: "" },
     { id: "A-3", sid: "s3", agent: "DeskBot", tier: "routine", said: 0, done: "" },
     { id: "A-4", sid: "s4", agent: "X", tier: "routine", said: 1, done: "dismissed" },
+    { id: "A-5", sid: "s5", agent: "Y", tier: "routine", said: 0, done: "folded" },
+    { id: "A-6", sid: "s6", agent: "Z", tier: "routine", said: 0, done: "opened" },
   ];
-  assert.deepEqual(notices({ items }).map((x) => x.id), ["A-1", "A-2"]);
+  assert.deepEqual(notices({ items }).map((x) => x.id), ["A-1", "A-2", "A-3", "A-5"]);
   assert.deepEqual(noticeWords(items[0]), { title: "FitBot would like to talk", text: "the daily check-in" });
   assert.deepEqual(noticeWords(items[1], () => "Coin Bot"), { title: "Urgent: Coin Bot would like to talk", text: "the order. It closes at 5 PM" });
   assert.equal(noticeWords({ agent: "V", hard_block: true, tier: "urgent" }).title, "Urgent: V is blocked and needs you");

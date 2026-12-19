@@ -180,3 +180,63 @@ def test_a_name_check_rename_that_gave_up_is_not_shown_on_his_row():
                           "b": {"name": "Y", "outcome": "expired", "at": __import__("time").time(), "by": "iPhone"}}
     rows = rename_mod.annotate(M(), [{"session_id": "a"}, {"session_id": "b"}])
     assert "rename_failed" not in rows[0] and "rename_failed" in rows[1]
+
+
+# ---- a differing name is reported once per distinct mismatch (the owner, 2026-12-14)
+
+def _differs(mgr, claude="D&D Beyond filtering and sorting", expected="Dicebot", sid="s1"):
+    async def go():
+        namecheck.run(mgr, [row(claude=claude, expected=expected, sid=sid, persona="Dicebot")])
+        await asyncio.sleep(0)
+    asyncio.run(go())
+
+
+def _never_renamed(monkeypatch):
+    async def never(*a, **kw):
+        raise AssertionError("never renamed")
+    monkeypatch.setattr(rename_mod, "rename", never)
+
+
+def test_a_differing_name_is_not_reported_again_for_a_week_even_after_a_restart(
+        tmp_path, monkeypatch, _no_real_name_reports):
+    _never_renamed(monkeypatch)
+    now = [1_000_000.0]
+    monkeypatch.setattr(namecheck.time, "time", lambda: now[0])
+    _differs(Mgr(tmp_path))
+    assert len(_no_real_name_reports) == 1 and "Dicebot" in _no_real_name_reports[0]
+    assert namecheck.SHARED_STATE.exists()
+    for hours in (2, 25, 24 * 6):  # same day, next day, six days on; each a fresh bridge (restart)
+        now[0] = 1_000_000.0 + hours * 3600
+        _differs(Mgr(tmp_path))
+    assert len(_no_real_name_reports) == 1
+    now[0] = 1_000_000.0 + 7 * 24 * 3600 + 1  # a week on: once more
+    _differs(Mgr(tmp_path))
+    assert len(_no_real_name_reports) == 2
+
+
+def test_a_changed_mismatch_is_reported_at_once(tmp_path, monkeypatch, _no_real_name_reports):
+    _never_renamed(monkeypatch)
+    mgr = Mgr(tmp_path)
+    _differs(mgr)
+    _differs(mgr, claude="DND filters")          # its Claude name changed
+    _differs(mgr, claude="DND filters", expected="Dicebot2")  # its expected name changed
+    _differs(mgr, claude="DND filters", expected="Dicebot2", sid="s2")  # another session
+    _differs(mgr, claude="DND filters", expected="Dicebot2", sid="s2")  # the same again: quiet
+    assert len(_no_real_name_reports) == 4
+
+
+def test_two_bridges_on_one_mac_share_what_was_reported(tmp_path, monkeypatch, _no_real_name_reports):
+    _never_renamed(monkeypatch)
+    a, b = Mgr(tmp_path / "a"), Mgr(tmp_path / "b")
+    _differs(a)
+    _differs(b)
+    assert len(_no_real_name_reports) == 1
+
+
+def test_a_case_sent_under_the_older_daily_key_is_not_sent_again(tmp_path, monkeypatch, _no_real_name_reports):
+    _never_renamed(monkeypatch)
+    import time as _t
+    old = {"reported": {"differs:goldmac:s1:D&D Beyond filtering and sorting": _t.time() - 3 * 3600}}
+    (tmp_path / namecheck.STATE_FILE).write_text(json.dumps(old))
+    _differs(Mgr(tmp_path))
+    assert _no_real_name_reports == []

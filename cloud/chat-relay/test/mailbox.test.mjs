@@ -114,7 +114,7 @@ test("approved: PKCE is checked, the code works once, tokens rotate", async () =
   const t2 = await (await tokens(r, s2, a2.st.redirect)).res.json();
   assert.ok(t2.access_token && t2.refresh_token);
   const list = await (await rpc(r, t2.access_token, "tools/list")).json();
-  assert.deepEqual(list.result.tools.map((t) => t.name), ["list_sessions", "send_message"]);
+  assert.deepEqual(list.result.tools.map((t) => t.name), ["list_sessions", "send_message", "read_inbox", "get_thread", "send_conversation"]);
   const ref = () => r.call("/token", { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token",
     refresh_token: t2.refresh_token, client_id: s2.client }).toString() });
   const r1 = await ref();
@@ -230,4 +230,84 @@ test("the optional address lock: only listed ranges reach /mcp", async () => {
   const r = await rig({ ALLOWED_CIDRS: "160.79.104.0/21" });
   const res = await r.call("/mcp", { method: "POST", headers: { "cf-connecting-ip": "1.2.3.4" }, body: "{}" });
   assert.equal(res.status, 403);
+});
+
+// ---------------------------------------------------------------- stage 2 (2026-12-16)
+
+test("an agent's answer reaches the chat once, through read_inbox, and counts as read", async () => {
+  const r = await rig();
+  const { tok } = await connected(r, "Personal");
+  assert.equal(await tool(r, tok.access_token, "read_inbox"), "No new answers from your agents.");
+  const bad = await r.mac("/mac/reply", { id: "r1", text: "pineapple" }, "wrong-key");
+  assert.equal(bad.status, 401);
+  const body = { id: "r1", text: "The word is pineapple.", from_name: "The Surveyor", from_ref: "operator", account: "Personal" };
+  assert.equal((await (await r.mac("/mac/reply", body)).json()).ok, true);
+  assert.equal((await (await r.mac("/mac/reply", body)).json()).again, true, "the same id twice is one answer");
+  const said = await tool(r, tok.access_token, "read_inbox");
+  assert.match(said, /^The Surveyor, .+: The word is pineapple\.$/);
+  assert.equal(await tool(r, tok.access_token, "read_inbox"), "No new answers from your agents.");
+  const long = await r.mac("/mac/reply", { id: "r2", text: "x".repeat(5000), from_name: "A" });
+  assert.equal((await long.json()).ok, true);
+  assert.ok((await tool(r, tok.access_token, "read_inbox")).length < 1600, "an answer is cut at 1,500 characters");
+  const tools = (await (await rpc(r, tok.access_token, "tools/list")).json()).result.tools.map((t) => t.name);
+  assert.deepEqual(tools, ["list_sessions", "send_message", "read_inbox", "get_thread", "send_conversation"]);
+});
+
+test("get_thread shows both ways with one agent, oldest first", async () => {
+  const r = await rig();
+  const { tok } = await connected(r, "Work");
+  await r.mac("/mac/snapshot", { names: [{ name: "Garden Planner", ref: "garden1" }, { name: "Shop Site", ref: "shopsite" }], tz: "UTC" });
+  r.clock.t += 3000;
+  await tool(r, tok.access_token, "send_message", { to: "garden planner", text: "what's the secret word?" });
+  await tool(r, tok.access_token, "send_message", { to: "shop site", text: "unrelated" });
+  r.clock.t += 60;
+  await r.mac("/mac/reply", { id: "r1", text: "pineapple", from_name: "Garden Planner", from_ref: "garden1", account: "Work" });
+  const th = (await tool(r, tok.access_token, "get_thread", { name: "garden" })).split("\n");
+  assert.equal(th.length, 2);
+  assert.match(th[0], /^You \(Work chat\), .+: what's the secret word\?$/);
+  assert.match(th[1], /^Garden Planner, .+: pineapple$/);
+  assert.match(await tool(r, tok.access_token, "get_thread", { name: "Zebra" }), /No messages with Zebra/);
+});
+
+test("send_conversation: on request, one named agent, its text leaves the cloud once the Mac has it", async () => {
+  const r = await rig();
+  const { tok } = await connected(r, "Personal");
+  r.clock.t += 3000;
+  const tooLong = await tool(r, tok.access_token, "send_conversation", { to: "Garden Planner", title: "Comets", text: "x".repeat(60001) });
+  assert.match(tooLong, /in parts .* Nothing sent\.$/);
+  assert.match(await tool(r, tok.access_token, "send_conversation", { to: "all agents", title: "t", text: "x" }), /One agent at a time/);
+  const text = "Casey: halftime plan?\nClaude: three acts.\n" + "y".repeat(10000);
+  const held = await tool(r, tok.access_token, "send_conversation",
+    { to: "Garden Planner", title: "Comets halftime", text, note: "use this for the quote" });
+  assert.match(held, /^Held: /);
+  const ev = await (await r.mac("/mac/poll", {})).json();
+  const m = ev.messages[0];
+  assert.equal(m.kind, "conversation");
+  assert.equal(m.title, "Comets halftime");
+  assert.equal(m.note, "use this for the quote");
+  assert.equal(m.text, text);
+  await r.mac("/mac/result", { id: m.id, status: "woken", say: "Sent to Garden Planner; it is on it now." });
+  const kept = [...(await r.box.store.list({ prefix: "msg:" })).values()][0];
+  assert.equal(kept.text, "");
+  assert.equal(kept.chars, text.length);
+  assert.match(await tool(r, tok.access_token, "get_thread", { name: "Garden Planner" }),
+               /sent the conversation "Comets halftime" \(10,042 characters\)/);
+});
+
+test("the address lock in wrangler.toml lets Anthropic's connector ranges in and nobody else", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const toml = await readFile(new URL("../wrangler.toml", import.meta.url), "utf8");
+  const cidrs = (/^ALLOWED_CIDRS\s*=\s*"([^"]*)"/m.exec(toml) || [])[1];
+  assert.ok(cidrs, "ALLOWED_CIDRS is set");
+  for (const ip of ["160.79.104.1", "160.79.111.254", "153.61.216.5", "153.61.223.200", "153.61.208.9"])
+    assert.equal(ipAllowed(ip, cidrs), true, ip);
+  for (const ip of ["160.79.112.1", "153.61.224.1", "8.8.8.8", "", "2607:6bc0::1"])
+    assert.equal(ipAllowed(ip, cidrs), false, ip);
+  const r = await rig({ ALLOWED_CIDRS: cidrs });
+  const refused = await r.call("/mcp", { method: "POST", headers: { "cf-connecting-ip": "8.8.8.8" }, body: "{}" });
+  assert.equal(refused.status, 403);
+  const inside = await r.call("/mcp", { method: "POST", headers: { "cf-connecting-ip": "160.79.106.7" }, body: "{}" });
+  assert.equal(inside.status, 401, "from Anthropic it reaches the sign-in check");
+  const page = await r.call("/authorize?client_id=x", { headers: { "cf-connecting-ip": "8.8.8.8" } });
+  assert.notEqual(page.status, 403, "his own browser opens the sign-in page from anywhere");
 });

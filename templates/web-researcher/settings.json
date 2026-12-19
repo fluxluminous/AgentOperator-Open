@@ -10,7 +10,8 @@
       "Glob",
       "Grep",
       "Bash(python3 {{FLEET_DIR}}/webresearcher.py transcript:*)",
-      "mcp__fleet__ask_owner"
+      "mcp__fleet__ask_owner",
+      "mcp__fleet__research_report"
     ],
     "deny": [
       "mcp__claude-in-chrome",

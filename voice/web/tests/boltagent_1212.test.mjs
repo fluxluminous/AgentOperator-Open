@@ -64,7 +64,7 @@ test("updates on agent switch: computed for the session he is on, redrawn by sel
   assert.deepEqual(["a", "b"].map((sid) => agentCount({ items: list, rows: ROWS, sid })), [3, 1]);
   assert.match(body("function rapidAgentN("), /sid: state\.activeId \|\| ""/);
   assert.match(body("async function selectSession("), /renderRapid\(\);/);
-  assert.match(body("function renderRapidCount("), /state\.rapid\.countItems = roundItems;\n\s+renderAgentCount\(roundItems\);/);
+  assert.match(body("function renderRapidCount("), /state\.rapid\.countItems = roundItems;\n(?:\s+state\.rapid\.countAll = roundItems0;[^\n]*\n)?\s+renderAgentCount\(roundItems\);/);
 });
 
 test("kept on not loaded: a pending answer after a bridge restart keeps the agent's number", async () => {
@@ -80,12 +80,21 @@ test("kept on not loaded: a pending answer after a bridge restart keeps the agen
   assert.match(body("function rapidAgentN("), /return items \?/);
 });
 
-test("the badges: the total first (top left), the agent's second (top right), lighter, labelled in plain words", () => {
-  const m = html.match(/<span class="rapid-badges" aria-hidden="true"><span id="rapidCount" class="rapid-count" hidden><\/span><span id="rapidAgentCount" class="rapid-count rapid-agent" hidden><\/span><\/span>/);
-  assert.ok(m, "both badges in one row inside the bolt button");
-  assert.match(css, /\.rapid-badges \{ position: absolute; top: -1px; left: 50%; transform: translateX\(-50%\); min-width: calc\(100% \+ 2px\);[^}]*display: flex;/);
-  assert.match(css, /\.rapid-count\.rapid-agent \{ margin-left: auto; background: var\(--text\); color: var\(--bg\); \}/);
+test("the badges (Dec 16): the total alone at the bolt's top right, the agent's after its name in the header", () => {
+  assert.ok(html.includes('<span class="rapid-badges" aria-hidden="true"><span id="rapidCount" class="rapid-count" hidden></span></span>'), "only the total in the bolt");
+  assert.match(html, /<div class="active-name" id="activeName"><span class="an-text">[^<]*<\/span><span id="rapidAgentCount" class="rapid-count rapid-agent" aria-hidden="true" hidden><\/span><\/div>/);
+  assert.match(css, /\.rapid-badges \{ position: absolute; top: -1px; left: 50%; transform: translateX\(-50%\); min-width: calc\(100% \+ 2px\);[^}]*display: flex; justify-content: flex-end;/);
+  assert.match(css, /\.rapid-count\.rapid-agent \{[^}]*display: inline-block; vertical-align: top;[^}]*background: var\(--text\); color: var\(--bg\); \}/);
   assert.match(css, /body\.roster-open \.rapid-count\.rapid-agent \{ display: none; \}/);
+  const h = body("function showHeaderName(");
+  assert.match(h, /el\.id === "activeName" \? \$\("rapidAgentCount"\)/);
+  assert.match(h, /if \(loops\) el\.append\(loops\);/);
+  // Dec 16: the name alone shortens; the badge is never clipped (no overflow on the name box, its own grid column).
+  assert.match(h, /className: "an-text", textContent: displayName\(s\)/);
+  assert.match(css, /\.active-name > \.an-text \{[^}]*overflow: hidden; text-overflow: ellipsis; \}/);
+  assert.match(css, /grid-template-columns: minmax\(0, max-content\) max-content 1fr;/);
+  const box = css.match(/\n\.active-name \{[^}]*\}/)[0];
+  assert.doesNotMatch(box, /overflow: hidden/, "the name box never clips the badge");
   const r = body("function renderRapid(");
   assert.match(r, /\$\{loopsWords\(n\)\} in all\./);
   assert.match(r, /\$\{loopsWords\(mine\)\} with this agent\./);

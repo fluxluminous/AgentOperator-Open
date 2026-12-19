@@ -1,6 +1,7 @@
 // Headless check: the two badges on the Lightning round bolt (index.html #rapidFireBtn), drawn the
 // way the app draws them, at phone, iPad and Mac widths, in every state.
 // ("2 🤖").
+// Dec 16 (H-071): the total back at the bolt's top right, this agent's badge at the upper right of its name.
 //  Each state is a copy of the real header (same classes, same CSS, ids taken off so the app never
 //  redraws it), stacked on the page: off with a count, on with a count, caught up, the selected
 //  round of 2 with a count, of 1, of 12, of 99+. Checked in each: the group pill sits below the
@@ -100,7 +101,7 @@ const build = (states) => `(() => {
     h.style.display = "flex";
     gal.appendChild(h);
     const pick = (was) => h.querySelector('[data-was="' + was + '"]');
-    pick("activeName").textContent = "DeskBot";
+    pick("activeName").querySelector(".an-text").textContent = "DeskBot"; // the agent's badge sits beside it (Dec 16)
     pick("quotaPill").textContent = matchMedia("(max-width: 600px)").matches ? "5h 42%\\n31% ctx" : "5h 42% · 7d 18% · 31% ctx"; // as renderUsagePill: two lines on a phone
     const b = pick("rapidFireBtn"), c = pick("rapidCount"), one = pick("rapidOne"), ag = pick("rapidAgentCount");
     ag.textContent = mine; ag.hidden = !mine;
@@ -114,7 +115,7 @@ const build = (states) => `(() => {
       one.replaceChildren(t.slice(0, t.length - bot.length), s);
     } else one.textContent = t;
     one.hidden = !n;
-    out.push({ name, h, b, c, one, n, ag });
+    out.push({ name, h, b, c, one, n, ag, nm: pick("activeName") });
   }
   document.body.appendChild(gal);
   const r = (e) => { const x = e.getBoundingClientRect(); return { l: x.left, t: x.top, r: x.right, b: x.bottom, w: x.width, h: x.height }; };
@@ -132,8 +133,8 @@ const build = (states) => `(() => {
     }
     return false;
   };
-  return out.map(({ name, h, b, c, one, n, ag }) => {
-    const sibs = [...h.children].filter((e) => e !== b && getComputedStyle(e).display !== "none" && e.getBoundingClientRect().width > 0);
+  return out.map(({ name, h, b, c, one, n, ag, nm }) => {
+    const sibs = [...h.children].filter((e) => e !== b && !e.contains(b) && getComputedStyle(e).display !== "none" && e.getBoundingClientRect().width > 0);
     const left = sibs.filter((e) => e.getBoundingClientRect().right <= b.getBoundingClientRect().left).pop();
     const right = sibs.find((e) => e.getBoundingClientRect().left >= b.getBoundingClientRect().right);
     const cs = getComputedStyle(one);
@@ -141,7 +142,9 @@ const build = (states) => `(() => {
     let glyph = null; // the emoji's drawn box (its text range), not the span's line box
     if (botEl && !one.hidden) { const rg = document.createRange(); rg.selectNodeContents(botEl); glyph = r(rg); }
     const acs = getComputedStyle(ag), ccs = getComputedStyle(c);
-    return { name, n, agent: ag.hidden ? null : r(ag), agentText: ag.hidden ? "" : ag.textContent, agentBg: acs.backgroundColor, agentColor: acs.color, agentFont: acs.font, countBg: ccs.backgroundColor,
+    let nx = nm.nextElementSibling; // the control after the name (the name's box itself does not clip)
+    while (nx && (getComputedStyle(nx).display === "none" || !nx.getBoundingClientRect().width)) nx = nx.nextElementSibling;
+    return { name, n, nameText: r(nm.querySelector(".an-text")), afterName: nx ? r(nx) : null, agent: ag.hidden ? null : r(ag), agentText: ag.hidden ? "" : ag.textContent, agentBg: acs.backgroundColor, agentColor: acs.color, agentFont: acs.font, countBg: ccs.backgroundColor,
       countOnGlyph: onGlyph(c, b), agentOnGlyph: onGlyph(ag, b), header: r(h), btn: r(b), path: r(b.querySelector("path")), count: c.hidden ? null : r(c), one: one.hidden ? null : r(one), bot: botEl && !one.hidden ? r(botEl) : null, glyph,
       text: one.hidden ? "" : one.textContent, radius: parseFloat(cs.borderTopLeftRadius), oneFont: cs.font, countFont: getComputedStyle(c).font,
       oneBg: cs.backgroundColor, oneColor: cs.color, left: left ? r(left) : null, right: right ? r(right) : null };
@@ -165,25 +168,26 @@ for (const [w, mobile] of WIDTHS) {
     const at = `${w} ${s.name}:`;
     check(`${at} the button keeps its size (36 x 44)`, Math.abs(s.btn.w - 36) < 0.5 && Math.abs(s.btn.h - 44) < 0.5, JSON.stringify(s.btn));
     check(`${at} the button keeps its place`, Math.abs(s.btn.l - base.l) < 0.5, `${s.btn.l} vs ${base.l}`);
-    const wide = s.count && s.agent && s.count.w + s.agent.w + 1 > s.btn.w; // past two digits each: the row grows evenly past both sides
-    const both99 = s.count && s.agent && s.agentText === "99+"; // over 99 with one agent: the row reaches about 3px into the 6px gaps, accepted
+    // Since Dec 16 (H-071) the total is alone at the bolt's top right and this agent's badge is at the
+    // upper right of the agent's name; a count wider than the button grows the row past both sides.
+    const wide = s.count && s.count.w > s.btn.w;
     if (s.count) {
       check(`${at} the count's top is the bubble's top`, Math.abs(s.count.t - s.btn.t) < 0.5, `count ${s.count.t} button ${s.btn.t}`);
-      if (!wide) check(`${at} the count's left is the bubble's left (top left since Dec 12)`, Math.abs(s.count.l - s.btn.l) < 0.5, `count ${s.count.l} button ${s.btn.l}`);
+      if (!wide) check(`${at} the count's right is the bubble's right (top right again since Dec 16)`, Math.abs(s.count.r - s.btn.r) < 0.5, `count ${s.count.r} button ${s.btn.r}`);
       check(`${at} the count stays inside the header`, s.count.t >= s.header.t, JSON.stringify([s.count, s.header]));
       check(`${at} the count keeps its 15px size and amber`, Math.abs(s.count.h - 15) < 0.5 && s.countBg === "rgb(242, 184, 75)", `${s.count.h} ${s.countBg}`);
-      if (s.left && !both99) check(`${at} the count clear of the control to its left`, s.count.l >= s.left.r, `${s.count.l} < ${s.left.r}`);
+      if (s.left && !wide) check(`${at} the count clear of the control to its left`, s.count.l >= s.left.r, `${s.count.l} < ${s.left.r}`);
+      if (s.right && !wide) check(`${at} the count clear of the control to its right`, s.count.r <= s.right.l + 1, `${s.count.r} > ${s.right.l}`);
       if (s.count.w <= 19) check(`${at} the count clear of the bolt's glyph`, !s.countOnGlyph);
     }
     if (s.agent) {
       check(`${at} this agent's badge reads "${s.agentText}"`, !!s.agentText);
-      check(`${at} its top is the bubble's top`, Math.abs(s.agent.t - s.btn.t) < 0.5, `${s.agent.t} vs ${s.btn.t}`);
-      if (!wide) check(`${at} its right is the bubble's right`, Math.abs(s.agent.r - s.btn.r) < 0.5, `${s.agent.r} vs ${s.btn.r}`);
+      check(`${at} it follows the agent's name`, s.agent.l >= s.nameText.r - 0.5, `${s.agent.l} vs name ${s.nameText.r}`);
+      check(`${at} at the top of the name's line`, s.agent.t <= s.nameText.t + 0.5 && s.agent.b > s.nameText.t, `${s.agent.t} vs name ${s.nameText.t}`);
+      check(`${at} inside the header, clear of the control after the name`, s.agent.t >= s.header.t && (!s.afterName || s.agent.r <= s.afterName.l), JSON.stringify([s.agent, s.afterName, s.header]));
       check(`${at} same size and font as the count`, Math.abs(s.agent.h - 15) < 0.5 && s.agentFont === g[0].countFont, `${s.agent.h} ${s.agentFont}`);
       check(`${at} lighter than the count, dark text`, s.agentBg === "rgb(230, 233, 239)" && s.agentColor === "rgb(15, 17, 21)", `${s.agentBg} ${s.agentColor}`);
-      if (s.count) check(`${at} the two badges do not touch`, s.count.r <= s.agent.l, JSON.stringify([s.count, s.agent]));
-      if (s.right && !both99) check(`${at} this agent's badge clear of the control to its right`, s.agent.r <= s.right.l, `${s.agent.r} > ${s.right.l}`);
-      if (s.agent.w <= 19) check(`${at} this agent's badge clear of the bolt's glyph`, !s.agentOnGlyph);
+      if (s.count) check(`${at} the two badges do not touch`, s.count.r <= s.agent.l || s.agent.r <= s.count.l || s.agent.b <= s.count.t || s.count.b <= s.agent.t, JSON.stringify([s.count, s.agent]));
     }
     if (s.one) {
       check(`${at} the pill reads "${text(s.n)}"`, s.text === text(s.n), s.text);

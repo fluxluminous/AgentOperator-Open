@@ -3,7 +3,7 @@ import { WAIT_MS, startedElsewhere, replyEndedAt, elsewhereRead, latestForHimAny
 import { latestForHim, backlogEntry } from "../rapidfire.js";
 
 // Dec 5, 10:37 PM: he wrote to OperatorLab from the Claude app on the Mac (an image); its reply
-// asked . Nobody saw or heard it on a device of his.
+// asked "Which agent should I pass it to?". Nobody saw or heard it on a device of his.
 const t0 = Date.parse("2026-12-05T22:37:10-08:00");
 const ask = {
   turn_id: "ext-abc", origin: "him", ended: true, seen: false, heard: 0, sentences: 2, t0: t0 / 1000, ts: (t0 + 22000) / 1000,

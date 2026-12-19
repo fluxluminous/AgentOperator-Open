@@ -113,6 +113,7 @@ H1=$(curl -sf http://127.0.0.1:18010/api/hits)
 WHO=$(curl -sf -H 'X-AO-Link-Device: forged' "$B/api/whoami")
 PHONE_ID=$(cli phone id)
 echo "$WHO" | grep -q "\"device\":\"$PHONE_ID\"" && pass "bridge is told which device calls (a forged header is replaced)" || fail "whoami: $WHO"
+echo "$WHO" | grep -q '"scope":null' && pass "a normal device carries no review scope" || fail "normal whoami: $WHO"
 WHO=$(curl -sf -H 'X-Forwarded-For: 127.0.0.1' -H 'X-Real-IP: 127.0.0.1' -H 'Forwarded: for=127.0.0.1' "$B/api/whoami")
 echo "$WHO" | grep -q '"forwarded":\[\]' && pass "forged X-Forwarded-For, X-Real-IP and Forwarded do not reach the bridge" || fail "forwarded headers reached the bridge: $WHO"
 grep -q "refused local-only path" "$T/mac.log" && pass "Mac log: refused local-only path" || fail "no local-only refusal in the Mac log"
@@ -165,6 +166,22 @@ refused "wrong pairing code" cli phone2 pair --payload-file "$T/payload.wrong" -
 if cli phone pair --payload-file "$T/payload" --name "test phone" >"$T/out" 2>&1; then pass "re-pair after a wrong guess: $(cat "$T/out")"; else fail "re-pair: $(cat "$T/out")"; fi
 wait "$PP"
 
+echo "== review code (long-lived, reusable, revocable)"
+if mac mac review create --days 1 --label "e2e review" --payload-file "$T/review" >"$T/review-create.log" 2>&1; then pass "review create: $(cat "$T/review-create.log")"; else fail "review create: $(cat "$T/review-create.log")"; fi
+RID=$(sed -nE 's/^Review code ([0-9a-f]{8}).*/\1/p' "$T/review-create.log")
+check "review code pairs a first device" cli rphone1 pair --payload-file "$T/review" --name "review one"
+check "the same review code pairs a second device" cli rphone2 pair --payload-file "$T/review" --name "review two"
+start_proxy rphone1 18451
+check "review device GET /api/health" sh -c "curl -sf -m 30 http://127.0.0.1:18451/api/health"
+WHO=$(curl -sf -m 30 -H 'X-AO-Link-Scope: owner' http://127.0.0.1:18451/api/whoami); echo "$WHO" | grep -q '"scope":"review"' && pass "bridge sees X-AO-Link-Scope: review (a forged one is replaced)" || fail "review whoami: $WHO"
+mac mac review list >"$T/out" 2>&1; grep -q "$RID  live .*uses 2 " "$T/out" && pass "review list: $(head -1 "$T/out")" || fail "review list: $(cat "$T/out")"
+check "review revoke" mac mac review revoke "$RID"
+sleep 2
+refused "review device after revoke" curl -sf -m 15 http://127.0.0.1:18451/api/health
+cli rphone3 pair --payload-file "$T/review" --name late >"$T/out" 2>&1; grep -q "turned off" "$T/out" && pass "revoked review code refused plainly: $(tail -1 "$T/out")" || fail "revoked code: $(cat "$T/out")"
+n=$(grep -c '"device"' "$T/mac/review-uses.jsonl"); [ "$n" -ge 5 ] && pass "review uses logged ($n lines)" || fail "review log has $n lines"
+stop "$LAST_PROXY"
+
 echo "== relay-only path"
 stop "$PROXY_PHONE"
 start_proxy phone 18445 --relay-only
@@ -212,6 +229,8 @@ fi
 
 echo "== no secrets in logs"
 SECRET=$(sed -E 's/.*&s=([A-Z2-7]{26}).*/\1/' "$T/payload")
+RSECRET=$(sed -E 's/.*&s=([A-Z2-7]{26}).*/\1/' "$T/review")
+if grep -rq "$RSECRET" "$T"/*.log "$T/mac"/*.json "$T/mac"/*.jsonl; then fail "the review secret appears in a log or state file"; else pass "review secret absent from logs and state"; fi
 KEYHEX=$(xxd -p -c 64 "$T/mac/secret.key")
 CKEYHEX=$(xxd -p -c 64 "$T/phone/secret.key")
 if grep -rqE "$SECRET|$KEYHEX|$CKEYHEX" "$T"/*.log; then fail "a secret appears in a log"; else pass "pairing secret and both secret keys absent from all logs"; fi

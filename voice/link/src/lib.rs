@@ -12,6 +12,7 @@
 //!   paired list and the window closes (single use).
 
 pub mod guard;
+pub mod review;
 
 use std::{
     fs,
@@ -189,12 +190,25 @@ pub async fn bind_endpoint(
 
 // ---------- paired devices ----------
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Device {
     /// Endpoint id (public key, hex).
     pub id: String,
     pub name: String,
     pub paired_at: u64,
+    /// Set when the device paired with a review code (review.rs): that code's id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<String>,
+    /// A review device stops working at this time (the code's expiry). None: no end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<u64>,
+}
+
+impl Device {
+    /// May this device use the link at `t`? A review device only until its code expires.
+    pub fn active(&self, t: u64) -> bool {
+        self.until.map_or(true, |u| u > t)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -402,6 +416,10 @@ impl MacPaths {
     pub fn devices(&self) -> PathBuf { self.dir.join("devices.json") }
     pub fn pairing(&self) -> PathBuf { self.dir.join("pairing.json") }
     pub fn status(&self) -> PathBuf { self.dir.join("status.json") }
+    /// Review codes (hashes only): review.rs.
+    pub fn review(&self) -> PathBuf { self.dir.join("review.json") }
+    /// One line per use of a review code (time, code id, device, result). Never a secret.
+    pub fn review_log(&self) -> PathBuf { self.dir.join("review-uses.jsonl") }
 }
 
 impl Default for MacPaths {
@@ -522,7 +540,7 @@ mod tests {
 
     #[test]
     fn revoke_by_prefix_name_or_id() {
-        let mk = |n: &str| Device { id: SecretKey::generate().public().to_string(), name: n.into(), paired_at: 0 };
+        let mk = |n: &str| Device { id: SecretKey::generate().public().to_string(), name: n.into(), paired_at: 0, ..Default::default() };
         let (a, b, c) = (mk("phone"), mk("ipad"), mk("desk"));
         let mut d = Devices { devices: vec![a.clone(), b.clone(), c.clone()] };
         assert_eq!(d.revoke("phone").len(), 1);

@@ -1,3 +1,5 @@
 build/
 node_modules/
 ota/
+# A store copy's bundled web page (scripts/bundle-web.mjs), generated at build time.
+www/app/

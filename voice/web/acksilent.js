@@ -22,6 +22,24 @@
 // Pure. Node tested (tests/acksilent.test.mjs).
 
 import { isShort, asksHim, replyKind } from "./replykind.js";
+import { ackVerdict } from "./owedanswers.js";
+
+// Since Dec 16 (his word, Dec 15 about 6 PM, H-024): a bare acknowledgement stays silent only when he
+// is about to be moved to another agent: a Lightning round (not the round for one agent), or Flow with
+// another agent ready inside his circle. On one agent with nobody waiting to take him (always so in One)
+// it is spoken. And the Flow bell never rings for one (bareAck, the test of owedanswers.js).
+
+/** Is he about to be moved to another agent? round: a Lightning round runs; agentRound: the round for
+ *  one agent; flow: Flow is on; face: flow or one; othersReady: another agent inside his circle is ready. */
+export function ackMovePending({ round = false, agentRound = false, flow = false, face = "flow", othersReady = false } = {}) {
+  if (agentRound) return false;
+  if (round) return true;
+  return Boolean(flow && face !== "one" && othersReady);
+}
+
+/** A bare acknowledgement (owedanswers.js ackVerdict: declared [ack], one sentence, at most 5 words,
+ *  no question to him). */
+export const bareAck = ({ texts = [], declared = null, name = "" } = {}) => ackVerdict({ texts: (texts || []).filter(Boolean), declared, name })?.verdict === "silent";
 
 /** Did his own message start this turn (so its reply answers him directly)? origin: the bridge's
  *  turn origin (none for the app's own turns); followup: a voice follow-up. */

@@ -121,6 +121,14 @@ final class LinkRuntime: NSObject, WKScriptMessageHandler {
     static var tailscaleURL: String? { ShellSettings.configuredURL }
     static var hasAddress: Bool { tailscaleURL != nil }
 
+    /// A store copy's own page (www/app, put in by build.sh with AO_STORE_BUILD=1; Capacitor copies
+    /// www to public/): the proxy serves it and sends only data to the Mac (LinkBundle). nil in his
+    /// copy. A store copy never falls back to the Mac's page, even if the folder were missing.
+    static var bundledPage: URL? {
+        guard ShellSettings.storeBuild else { return nil }
+        return (Bundle.main.resourceURL ?? Bundle.main.bundleURL).appendingPathComponent("public/app")
+    }
+
     private static var carryFile: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -153,7 +161,8 @@ final class LinkRuntime: NSObject, WKScriptMessageHandler {
         let mac = LinkStore.macs.first
         let svc = LinkService(.init(token: token, mode: LinkStore.mode, mac: mac,
                                     key: LinkStore.deviceKey(create: false),
-                                    tailscale: Self.tailscaleURL.flatMap(LinkTarget.parse)),
+                                    tailscale: Self.tailscaleURL.flatMap(LinkTarget.parse),
+                                    bundle: Self.bundledPage),
                               log: { [weak self] line in
                                   CAPLog.print("AgentOperator: \(line)")
                                   DispatchQueue.main.async { self?.linkLog(line) }

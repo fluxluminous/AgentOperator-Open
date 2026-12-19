@@ -37,7 +37,7 @@ enum ShellSettings {
     static var configuredURL: String? { LinkAddress.configured(override: bridgeURLOverride, bundled: bundledURL) }
 
     static func registerDefaults() {
-        UserDefaults.standard.register(defaults: ["keep_awake": true, "bridge_url": "", "lock_probe": false])
+        UserDefaults.standard.register(defaults: ["keep_awake": StoreRules.keepAwakeDefault(store: storeBuild), "bridge_url": "", "lock_probe": false])
     }
 
     /// The bridge URL from iOS Settings, if the owner set one; nil means capacitor.config.json.
@@ -1109,6 +1109,9 @@ class FleetVoiceViewController: CAPBridgeViewController {
           // client compares it with /native/latest.json to offer an over-the-air update.
           // storeBuild: a TestFlight or App Store copy; native-update.js stays silent (no check, banner or row).
           storeBuild: \(ShellSettings.storeBuild ? "true" : "false"),
+          // storeSite: the store copy's public pages (Info.plist AOStoreSite, from site.json via
+          // patch-native.py); "" hides the privacy and support links (storegaps.js).
+          storeSite: \(jsString(Bundle.main.infoDictionary?["AOStoreSite"] as? String ?? "")),
           shellBuild: \(Int((Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "").replacingOccurrences(of: ".", with: "")) ?? 0),
           // Native microphone capture and playback (AgentAudio.swift, Capacitor.Plugins.AgentAudio):
           // when present the page never calls getUserMedia and plays no <audio> in the foreground.
@@ -1230,6 +1233,12 @@ class FleetVoiceViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(PlacesPlugin()) // Capacitor.Plugins.Places: arrive / leave alerts for named places (Places.swift)
         bridge?.registerPluginInstance(PhoneAlertsPlugin()) // Capacitor.Plugins.PhoneAlerts: silent alert pop-ups in the background (PhoneAlerts.swift)
         bridge?.registerPluginInstance(DrivingMotionPlugin()) // Capacitor.Plugins.DrivingMotion: driving mode from motion (Driving.swift)
+        if ShellSettings.storeBuild {
+            // The free week and the one-time unlock, store copies only (StorePurchase.swift,
+            // voice/web/purchase.js). His own copies never load either.
+            bridge?.registerPluginInstance(PurchasePlugin()) // Capacitor.Plugins.Purchase
+            ucc.addUserScript(WKUserScript(source: PurchaseRules.pageScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        }
         LinkRuntime.shared.attach(self) // Capacitor.Plugins.Link, fvNative.link: connect without Tailscale (LinkShell.swift)
         let d = MediaGrantUIDelegate(inner: webView.uiDelegate, allowedHosts: hosts)
         mediaDelegate = d
@@ -1411,7 +1420,7 @@ public class AppControlPlugin: CAPPlugin, CAPBridgedPlugin {
     /// read them (voice/web/link.js, bridge settings.py keepAwake). The bridge URL is reported as
     /// set or not only: changing it could cut the phone off, so it stays his, in iOS Settings.
     private func shellValues() -> [String: Any] {
-        ["keepAwake": ShellSettings.keepAwake, "lockProbe": UserDefaults.standard.bool(forKey: "lock_probe"),
+        ["keepAwake": ShellSettings.keepAwake, "lockProbe": StoreRules.lockProbe(UserDefaults.standard.bool(forKey: "lock_probe"), store: ShellSettings.storeBuild),
          "bridgeURLSet": ShellSettings.bridgeURLOverride != nil]
     }
 

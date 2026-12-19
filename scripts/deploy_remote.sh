@@ -51,4 +51,6 @@ ssh "$HOST" "set -eo pipefail
   echo \"[deploy] restarted ${LABEL} on \$(hostname -s) @ \$(git rev-parse --short HEAD)\"
   bash fleet/install_agents.sh || true
   python3 fleet/webuse.py install || true
+  python3 fleet/gitguard.py install || true
+  python3 fleet/gitkeep.py install || true
   ${CHECK}"

@@ -154,6 +154,20 @@ await sleep(700);
 check("4: muted: no loop", (await cur()) !== "thinking", String(await cur()));
 await ev("(__fv.state.talkMuted = false, __fv.stopThinking('dev'), __fv.syncSound(), true)");
 
+// 5) Dec 17, 1:15 PM fault: his answer ended with none of it queued to play (kept for later, or a
+//    turn he had cut). The agent is idle: the thinking sound stops at the end, never runs on.
+await ev("(window.__clogData = [], __fv.startThinking(Date.now()), true)");
+check("5: thinking plays after his send", await waitFor("__fv.stateSound.current === 'thinking'", 3000), String(await cur()));
+await stream({ type: "turn_start", turn_id: "h5" });
+await ev("(__fv.state.mutedTurns.add('h5'), true)");
+await stream({ type: "sentence", turn_id: "h5", index: 0, text: "All three builds are green now." });
+await stream({ type: "turn_end", turn_id: "h5", text: "All three builds are green now." });
+L = await logs();
+check("5: the end of an unplayed answer stops it (ended)", L.some((x) => x.ev === "thinking-stop" && x.why === "ended") && (await ev("__fv.thinking.since")) === 0, JSON.stringify(L));
+await sleep(800);
+check("5: silent while the agent is idle", (await cur()) !== "thinking", String(await cur()));
+await ev("(__fv.state.mutedTurns.delete('h5'), true)");
+
 check("no page errors", errors.length === 0, JSON.stringify(errors.slice(0, 3)));
 console.log(fails ? `SOME FAILED (${fails})` : "ALL PASS");
 cleanup();

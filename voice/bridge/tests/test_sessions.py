@@ -125,6 +125,40 @@ def test_voice_roundtrip_and_clamp(client):
     assert c.get("/api/sessions/abc/voice").json()["voice"] == "bm_george"
 
 
+def test_one_speed_for_every_agent(client):
+    """ A speed set
+    with one session is the speed of every other, and of the defaults; voices stay each's own."""
+    c, m = client
+    q = m.subscribe("sess-scratch")
+    c.put("/api/sessions/abc/voice", json={"voice": "bm_george", "speed": 1.5})
+    assert c.get("/api/sessions/xyz/voice").json() == {"voice": "af_heart", "speed": 1.5}
+    assert c.get("/api/voices/defaults").json()["speed"] == 1.5
+    c.put("/api/voices/defaults", json={"speed": 1.75})
+    assert c.get("/api/sessions/abc/voice").json() == {"voice": "bm_george", "speed": 1.75}
+    events = [q.get_nowait() for _ in range(q.qsize())]
+    assert {"type": "speed_changed", "speed": 1.75} in events
+
+
+def test_one_speed_migration_drops_per_agent_speeds(tmp_path):
+    """Once: every per-session, per-folder and per-agent speed is dropped; the one speed is the
+    one most of them had; a second load changes nothing."""
+    import json
+    from app.voices import VoiceStore
+    path = tmp_path / "voices.json"
+    path.write_text(json.dumps({"defaults": {"voice": "af_heart", "speed": 1.0},
+                                "s1": {"voice": "bm_lewis", "speed": 1.5}, "dir:/d/A": {"voice": "bm_lewis", "speed": 1.5},
+                                "s2": {"voice": "am_eric", "speed": 1.25}, "agent:m:x": {"voice": "am_eric", "speed": 1.5, "ids": ["s2"]},
+                                "blends": {"b": {"name": "B", "parts": [["af_heart", 1]]}}}))
+    v = VoiceStore(path)
+    assert v.defaults["speed"] == 1.5
+    saved = json.loads(path.read_text())
+    assert not any("speed" in e for k, e in saved.items() if k != "defaults" and isinstance(e, dict))
+    assert saved["s2"]["voice"] == "am_eric" and saved["one_speed_since"]
+    assert v.get("s2") == {"voice": "am_eric", "speed": 1.5}
+    v.set_defaults(None, 1.1)
+    assert VoiceStore(path).defaults["speed"] == 1.1  # not migrated again
+
+
 def test_voice_change_reaches_every_open_page(client):
     """An agent's set_session_voice (a PUT from outside the page) must reach pages that already
     read the voice, on any session's stream (2026-11-28: Sketch2CNC kept speaking am_liam)."""
@@ -144,6 +178,17 @@ def test_health_reports_voice_service_down(client, monkeypatch):
     assert h["bridge"] == "ok" and h["voice_service"] is False
     assert len(h["web_version"]) == 10 and h["draining"] is False
     assert h["starting"] in (True, False)  # a page waits on True before it reloads (main.bridge_starting)
+
+
+def test_health_reports_the_api_version_for_bundled_pages(client):
+    """A store copy's page is built into the app (voice/web/bundlefit.js) and checks this number."""
+    import re
+    c, _ = client
+    h = c.get("/api/health").json()
+    assert h["api_version"] == main.API_VERSION and isinstance(main.API_VERSION, int) and main.API_VERSION >= 1
+    page = (Path(main.__file__).resolve().parents[2] / "web" / "bundlefit.js").read_text()
+    lo, hi = (int(x) for x in re.search(r"PAGE_API = \{ min: (\d+), max: (\d+) \}", page).groups())
+    assert lo <= main.API_VERSION <= hi, "raise the page's range in voice/web/bundlefit.js with API_VERSION"
 
 
 def test_transcript_parsing(tmp_path):
@@ -171,7 +216,7 @@ def test_voice_follows_project_dir_when_session_id_changes(tmp_path):
     vs = VoiceStore(tmp_path / "voices.json")
     vs.set("old-id", "bm_george", 1.2, cwd="/h/code/Sketch-to-CNC/")
     assert vs.get("new-id", "/h/code/Sketch-to-CNC") == {"voice": "bm_george", "speed": 1.2}
-    assert vs.get("new-id") == {"voice": "af_heart", "speed": 1.0}  # no dir, no fallback
+    assert vs.get("new-id") == {"voice": "af_heart", "speed": 1.2}  # no dir, no fallback (the speed is one for all)
     vs.set("new-id", None, 0.9, cwd="/h/code/Sketch-to-CNC")
     assert vs.get("new-id", "/h/code/Sketch-to-CNC") == {"voice": "bm_george", "speed": 0.9}
     again = VoiceStore(tmp_path / "voices.json")  # persisted

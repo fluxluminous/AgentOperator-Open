@@ -2,7 +2,7 @@
 // A10 (2026-12-06): every mic "connecting" state ends (micwait.js), and the rebuild funnel
 // takes a forced request (micstart.js).
 import assert from "node:assert/strict";
-import { stuckStep, autoRetryMs, hungCounts, connectingLabel, labelLife, zeroHold, MIC_STUCK_MS, HUNG_LIMIT_MS, MIC_BACKOFF_STEADY_MS, ZERO_HOLD_DB } from "../micwait.js";
+import { stuckStep, autoRetryMs, hungCounts, connectingLabel, labelLife, zeroHold, micWorks, troubleLabel, MIC_STUCK_MS, HUNG_LIMIT_MS, MIC_BACKOFF_STEADY_MS, ZERO_HOLD_DB } from "../micwait.js";
 import { RebuildFunnel } from "../micstart.js";
 
 let passed = 0;
@@ -63,6 +63,32 @@ test("a hold of pure digital silence is a mic failure; a quiet room or a tap is 
   assert.equal(zeroHold(-62, 3), false);
   assert.equal(zeroHold(-120, 0.3), false); // a tap
   assert.equal(zeroHold(NaN, 3), false);
+});
+
+// 2026-12-16 (L-312): "Reconnecting the microphone" while every press was recorded and sent.
+test("a trouble label needs the absence of every sign that the mic works", () => {
+  const shell = { at: 1000, running: true, inputAgeMs: 40, micOutage: false, interrupted: false };
+  assert.equal(micWorks({ frameAgoMs: 200 }), "frames");
+  assert.equal(micWorks({ frameAgoMs: 9e9, captureAgoMs: 2000 }), "capture");
+  assert.equal(micWorks({ rawAgoMs: 9e9, shell, now: 2000 }), "elsewhere"); // frames go to another page
+  assert.equal(micWorks({}), "");
+  assert.equal(micWorks({ frameAgoMs: 9e9, captureAgoMs: 9e9 }), "");
+});
+
+test("the shell counts only when fresh, hearing, and this page gets no raw frames", () => {
+  const shell = { at: 1000, running: true, inputAgeMs: 40, micOutage: false, interrupted: false };
+  assert.equal(micWorks({ rawAgoMs: 100, shell, now: 2000 }), "", "raw frames here: a stuck detector recovers the old way");
+  assert.equal(micWorks({ rawAgoMs: 9e9, shell, now: 6000 }), "", "an old answer proves nothing");
+  assert.equal(micWorks({ rawAgoMs: 9e9, shell: { ...shell, running: false }, now: 2000 }), "");
+  assert.equal(micWorks({ rawAgoMs: 9e9, shell: { ...shell, inputAgeMs: 5000 }, now: 2000 }), "");
+  assert.equal(micWorks({ rawAgoMs: 9e9, shell: { ...shell, inputAgeMs: -1 }, now: 2000 }), "");
+  assert.equal(micWorks({ rawAgoMs: 9e9, shell: { ...shell, micOutage: true }, now: 2000 }), "");
+  assert.equal(micWorks({ rawAgoMs: 9e9, shell: { ...shell, interrupted: true }, now: 2000 }), "");
+});
+
+test("the trouble labels", () => {
+  for (const t of ["Reconnecting the microphone", "Mic paused...", "Mic failed, tap to retry"]) assert.equal(troubleLabel(t), true, t);
+  for (const t of ["Waiting for Hey", "Hands-free", "Starting...", "Holding", "Microphone is blocked", ""]) assert.equal(troubleLabel(t), false, t);
 });
 
 console.log(`${passed} passed`);

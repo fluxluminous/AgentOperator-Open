@@ -159,7 +159,7 @@ const touchDrag = async (sel, dys, between = async () => {}) => {
 };
 const speedNow = `(() => { const b = document.querySelector('#transport .tp-speed'); const a = __fv.queue.audio;
   return { shown: b.textContent, val: b.value, temp: b.classList.contains('temp'), vt: b.getAttribute('aria-valuetext'), rate: a ? Math.round(a.playbackRate * 100) / 100 : null,
-    saved: __fv.state.voiceBy[__fv.state.activeId]?.speed ?? 1, active: __fv.queue.isActive, sy: document.scrollingElement.scrollTop, ty: document.getElementById('transcript').scrollTop }; })()`;
+    saved: __fv.state.speed, active: __fv.queue.isActive, sy: document.scrollingElement.scrollTop, ty: document.getElementById('transcript').scrollTop }; })()`;
 /** The Speed dialog: tap the button, pick v, Done. */
 const pickSpeed = async (v) => {
   await tapEl("#transport .tp-speed");
@@ -285,17 +285,19 @@ check("released: the speed holds, shown as temporary (accent), saved unchanged",
 const downs = await touchDrag("#transport .tp-speed", [30, 55], () => ev(speedNow));
 check("drag down lowers it", downs.map((x) => x.shown).join() === "1.2x,1.1x" && downs[1].rate === 1.1, JSON.stringify(downs.map((x) => [x.shown, x.rate])));
 check("the saved speed is unchanged by drags", (await ev(speedNow)).saved === 1);
-// A tap while temporary: the dialog, with the way back.
+// A tap while temporary (the owner, 2026-12-17): back to his own speed, no dialog.
+await tapEl("#transport .tp-speed");
+await sleep(300);
+sn = await ev(speedNow);
+const dlgOpen = () => ev(`!!document.getElementById('speedDialog') && !document.getElementById('speedDialog').hidden`);
+check("a tap while sped up for now returns to the saved speed, live, no dialog", !sn.temp && sn.shown === "1x" && sn.rate === 1 && !(await dlgOpen()), JSON.stringify(sn));
+// A tap at his own speed: the dialog that sets it.
 await tapEl("#transport .tp-speed");
 await sleep(300);
 const dlg = await ev(`(() => { const d = document.getElementById('speedDialog'); return d && { open: !d.hidden, title: d.querySelector('.sd-title').textContent, back: d.querySelector('.sd-back').hidden ? null : d.querySelector('.sd-back').textContent,
   on: d.querySelector('.sd-opt.on')?.dataset.speed, n: d.querySelectorAll('.sd-opt').length, sw: document.scrollingElement.scrollWidth, vw: innerWidth }; })()`);
-check("a tap opens the session Speed dialog, with Back to the saved speed", dlg && dlg.open && /^Speed for /.test(dlg.title) && dlg.back === "Back to 1x" && dlg.on === "1" && dlg.n >= 6 && dlg.sw <= dlg.vw, JSON.stringify(dlg));
+check("a tap at the saved speed opens the Speed dialog for every agent", dlg && dlg.open && dlg.title === "Speed for every agent" && dlg.back === null && dlg.on === "1" && dlg.n >= 6 && dlg.sw <= dlg.vw, JSON.stringify(dlg));
 await shot("speed-dialog-phone", 393, 852);
-await tapEl("#speedDialog .sd-back");
-await sleep(200);
-sn = await ev(speedNow);
-check("Back returns to the saved speed, live", !sn.temp && sn.shown === "1x" && sn.rate === 1, JSON.stringify(sn));
 await tapEl("#speedDialog .sd-done");
 await sleep(200);
 // Temporary again, then the reply ends: back to the saved speed.
@@ -305,17 +307,22 @@ await waitIdle(30000);
 await sleep(1200);
 sn = await ev(speedNow);
 check("at the end of playback the button is the saved speed again", sn.shown === "1x" && !sn.temp && sn.saved === 1, JSON.stringify(sn));
-// Keyboard: arrows adjust for now, Enter opens the dialog.
+// Keyboard: arrows adjust for now; Enter goes back to the saved speed, then opens the dialog.
 await ev(`(document.querySelector('#transport .tp-speed').focus(), true)`);
 await cdp("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "ArrowUp", code: "ArrowUp", windowsVirtualKeyCode: 38 });
 await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowUp", code: "ArrowUp", windowsVirtualKeyCode: 38 });
 check("arrow up on the focused button: 1.1x for now", (await ev(speedNow)).shown === "1.1x");
-await cdp("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
-await cdp("Input.dispatchKeyEvent", { type: "char", key: "Enter", code: "Enter", text: "\r", windowsVirtualKeyCode: 13 });
-await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
-await sleep(200);
-check("Enter opens the dialog", (await ev(`!document.getElementById('speedDialog').hidden`)) === true);
-await tapEl("#speedDialog .sd-back");
+const enter = async () => {
+  await cdp("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+  await cdp("Input.dispatchKeyEvent", { type: "char", key: "Enter", code: "Enter", text: "\r", windowsVirtualKeyCode: 13 });
+  await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+  await sleep(200);
+};
+await enter();
+sn = await ev(speedNow);
+check("Enter while sped up for now: back to the saved speed", !sn.temp && sn.shown === "1x" && !(await dlgOpen()), JSON.stringify(sn));
+await enter();
+check("Enter at the saved speed opens the dialog", (await ev(`!document.getElementById('speedDialog').hidden`)) === true);
 await tapEl("#speedDialog .sd-done");
 await sleep(200);
 
@@ -352,6 +359,15 @@ await ev(`(document.documentElement.classList.remove('kb-open'), true)`);
 await open(393, 852, true);
 s = await S();
 check("Speed persists across a reload", s.speed === "1.5", s.speed);
+// One speed for every agent (the owner, 2026-12-17): set with this agent, another speaks at it.
+const AGENT_B = await ev(`__fv.state.sessions.find((x) => x.session_id !== ${JSON.stringify(VOICE)})?.session_id`);
+await ev(`(__fv.selectSession(${JSON.stringify(AGENT_B)}), __fv.loadSessions(), true)`);
+await sleep(1200);
+const other = await ev(`({ shown: document.querySelector('#transport .tp-speed')?.textContent, speed: __fv.state.speed, roster: __fv.state.sessions.every((x) => x.speed === 1.5) })`);
+check("another agent speaks at the same speed (one for all)", other.speed === 1.5 && other.roster, JSON.stringify(other));
+await ev(`(__fv.selectSession(${JSON.stringify(VOICE)}), true)`);
+await until(`document.querySelectorAll('#transcript .msg.assistant').length === 20`, 10000);
+await sleep(800);
 await pickSpeed("1");
 await sleep(700);
 

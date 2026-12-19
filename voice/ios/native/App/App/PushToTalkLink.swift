@@ -22,7 +22,7 @@
 //  - Delivery: with the app in front, the page takes the recording (claim) and sends it the
 //    normal way (same uid, pending bubble, delivery states, sending ticks, spoken reply). In the
 //    background or locked, or when the page does not answer within 2.5 s, this file sends it
-//    itself: POST api/stt, then POST api/sessions/{sid}/send with message_id = uid, the same id
+//    itself: words on the phone (NativeTranscriber, 2026-12-17) posted as text to api/stt, then POST api/sessions/{sid}/send with message_id = uid, the same id
 //    the page would use, so the bridge never types it twice. Retries with backoff while the app
 //    has time, and again at every launch, foreground and transmission. The page later shows
 //    what was sent natively (bubble plus delivery ticks) and acknowledges it (done).
@@ -486,7 +486,7 @@ final class PushToTalkLink {
         #if targetEnvironment(simulator)
         return LockTalkSettings.simulated
         #else
-        return true
+        return StoreRules.applePushToTalk(store: ShellSettings.storeBuild) // a store copy has no Push to Talk entitlement
         #endif
     }
 
@@ -1503,7 +1503,8 @@ final class PushToTalkLink {
             return done(["ok": false, "error": "audio-missing"])
         }
         // mode "stale": no wake matching, no session; the bridge only transcribes.
-        PTTHTTP.stt(base: base, wav: wav, meta: ["uid": uid, "mode": "stale", "source": it.source], timeout: 180) { r in
+        // Transcribed on the phone only (2026-12-17); nothing is sent for a stale recording.
+        PTTHTTP.phoneStt(base: base, wav: wav, meta: ["uid": uid, "mode": "stale", "source": it.source]) { r in
             DispatchQueue.main.async {
                 switch r {
                 case .failure(let f): done(["ok": false, "error": f.why])
@@ -2026,7 +2027,8 @@ final class PushToTalkLink {
         it.state = "uploading"
         store.save(it)
         let meta: [String: Any] = ["uid": uid, "session_id": it.sid ?? "", "mode": "ptt", "source": it.source]
-        PTTHTTP.stt(base: base, wav: wav, meta: meta) { r in
+        // The words are made on the phone, only they go to the bridge (2026-12-17; before: the WAV to api/stt).
+        PTTHTTP.phoneStt(base: base, wav: wav, meta: meta) { r in
             DispatchQueue.main.async {
                 guard var cur = self.store.load(uid) else { return finish(it, nil) }
                 switch r {
@@ -2663,19 +2665,56 @@ enum PTTHTTP {
         else { URLSession.shared.dataTask(with: r, completionHandler: handler).resume() }
     }
 
-    static func stt(base: URL, wav: Data, meta: [String: Any], timeout: TimeInterval? = nil, _ done: @escaping (Result<String, PTTFail>) -> Void) {
+    /// A recording's words, made on the phone only (2026-12-17, NativeTranscriber.localText), then
+    /// only the text goes to the bridge's api/stt (its text path since 2026-11-11: the same wake,
+    /// Push to Talk wake and relay matching as for audio). Words that are empty go nowhere.
+    /// Failures: "phone-stt-loading" (no engine ready yet) or "phone-stt-failed", both tried again
+    /// later (not final); the recording itself never leaves the phone. Logs ptt-stt.
+    static func phoneStt(base: URL, wav: Data, meta: [String: Any], _ done: @escaping (Result<String, PTTFail>) -> Void) {
+        let uid = meta["uid"] as? String ?? ""
+        let audioMs = max(0, wav.count - 44) / 32
+        let mode = meta["mode"] as? String ?? ""
+        Task {
+            let got: (text: String, engine: String, ms: Int, waitMs: Int)
+            do {
+                got = try await NativeTranscriber.shared.localText(wav: wav, uid: uid)
+            } catch {
+                let code = (error as? SttError)?.code ?? "EFAILED"
+                let why = code == "ENOTREADY" ? "phone-stt-loading" : "phone-stt-failed"
+                DispatchQueue.main.async {
+                    PushToTalkLink.tele("ptt-stt", ["ok": false, "why": why, "mode": mode, "audioMs": audioMs,
+                                                    "err": String(describing: error).prefix(120).description])
+                }
+                return done(.failure(PTTFail(why: why)))
+            }
+            let words = got.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            DispatchQueue.main.async {
+                PushToTalkLink.tele("ptt-stt", ["ok": true, "where": "phone", "engine": got.engine, "ms": got.ms, "waitMs": got.waitMs,
+                                                "mode": mode, "audioMs": audioMs, "chars": words.count])
+            }
+            if words.isEmpty || mode == "stale" { return done(.success(words)) } // nothing to match, or only the words were asked
+            sttText(base: base, text: words, engine: got.engine, meta: meta) { r in
+                switch r {
+                case .success(let t): done(.success(t.isEmpty ? words : t))
+                case .failure(let f): done(.failure(f))
+                }
+            }
+        }
+    }
+
+    /// The bridge's text path of api/stt: words transcribed on the phone, no audio.
+    static func sttText(base: URL, text: String, engine: String, meta: [String: Any], _ done: @escaping (Result<String, PTTFail>) -> Void) {
         guard let url = URL(string: "api/stt", relativeTo: base) else { return done(.failure(PTTFail(why: "bad-url"))) }
         let boundary = "ptt-\(UUID().uuidString)"
         var body = Data()
         func field(_ name: String, _ value: String) {
             body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".utf8))
         }
-        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"speech.wav\"\r\nContent-Type: audio/wav\r\n\r\n".utf8))
-        body.append(wav)
-        body.append(Data("\r\n".utf8))
+        field("text", text)
+        field("engine", engine)
         if let m = try? JSONSerialization.data(withJSONObject: meta), let s = String(data: m, encoding: .utf8) { field("meta", s) }
         body.append(Data("--\(boundary)--\r\n".utf8))
-        var r = URLRequest(url: url, timeoutInterval: timeout ?? PTTPress.sttTimeout(wav.count))
+        var r = URLRequest(url: url, timeoutInterval: 15)
         r.httpMethod = "POST"
         r.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         r.setValue(NativeEventLog.shared.userAgent, forHTTPHeaderField: "User-Agent")
@@ -2718,17 +2757,13 @@ enum PTTHTTP {
         }
     }
 
-    /// path: who asks, for the bridge's spoken log (spokenlog.py, Dec 10).
+    /// A clip the shell speaks (an agent's name, a slot word, an Action button or Push to Talk
+    /// reply): made on the phone only since 2026-12-17 (NativeSpeaker.localClip); until then the
+    /// bridge's api/tts. base is no longer used (kept so the callers read as before). path: who
+    /// asks, logged with the clip (tts-native) or its failure (tts-phone-only-failed). done(nil):
+    /// the phone could not make it; every caller already treats nil as no clip.
     static func tts(base: URL, text: String, voice: String?, speed: Double?, path: String = "native", _ done: @escaping (Data?) -> Void) {
-        guard let url = URL(string: "api/tts", relativeTo: base) else { return done(nil) }
-        var j: [String: Any] = ["text": text, "path": path]
-        if let voice { j["voice"] = voice }
-        if let speed { j["speed"] = speed }
-        var r = URLRequest(url: url, timeoutInterval: 15)
-        r.httpMethod = "POST"
-        r.httpBody = try? JSONSerialization.data(withJSONObject: j)
-        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        run(r) { res in if case .success(let d) = res, !d.isEmpty { done(d) } else { done(nil) } }
+        NativeSpeaker.localClip(text: text, voice: voice, speed: speed, path: path, done: done)
     }
 }
 

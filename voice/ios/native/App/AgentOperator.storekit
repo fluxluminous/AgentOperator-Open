@@ -1,0 +1,53 @@
+{
+  "identifier" : "6C1F0A52",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+    {
+      "displayPrice" : "0.0",
+      "familyShareable" : false,
+      "internalID" : "6C1F0A53",
+      "localizations" : [
+        {
+          "description" : "Use every feature free for 7 days. Nothing is charged.",
+          "displayName" : "7-day Trial",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "trial7",
+      "referenceName" : "7-day Trial",
+      "type" : "NonConsumable"
+    },
+    {
+      "displayPrice" : "9.99",
+      "familyShareable" : false,
+      "internalID" : "6C1F0A54",
+      "localizations" : [
+        {
+          "description" : "Unlock Agent Operator for good with one payment. No subscription.",
+          "displayName" : "Unlock for good",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "unlock",
+      "referenceName" : "Unlock for good",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_failTransactionsEnabled" : false,
+    "_locale" : "en_US",
+    "_storefront" : "USA",
+    "_storeKitErrors" : [
+
+    ]
+  },
+  "subscriptionGroups" : [
+
+  ],
+  "version" : {
+    "major" : 4,
+    "minor" : 0
+  }
+}

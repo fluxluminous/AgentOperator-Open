@@ -75,8 +75,8 @@ test("the rows always add up to the bolt over mixed data from the real sources (
   // As app.js rapidCountItems: the needs, then every agent's loops, the operator left out (the default).
   const list = (excludeOp = true) => {
     const ls = feed.count({ activeId: "zz", here: true });
-    const q = excludeOp ? withoutOperator(needs, R, isOp).list : needs;
-    return [...q, ...(excludeOp ? withoutOperator(ls, R, isOp).list : ls)];
+    const q = excludeOp ? withoutOperator(needs, R, isOp, { all: true }).list : needs;
+    return [...q, ...(excludeOp ? withoutOperator(ls, R, isOp, { all: true }).list : ls)];
   };
   const r = roundCounts({ items: list(), rows: R });
   assert.deepEqual(Object.fromEntries(r.rows), { a: 3, b: 1, c: 1, e: 2 });
@@ -111,7 +111,7 @@ test("live: the bolt and the rows follow loops answered, dismissed, closed and a
   const fetcher = async (url) => ({ ok: true, json: async () => (String(url).includes("owner") ? { on: true, items } : {}) });
   const feed = createLoopFeed({ on: () => true, round: () => true, fetcher, now: () => 5e12 });
   await feed.tick(true);
-  const list = () => withoutOperator(feed.count({ activeId: "a", here: true }), rows, isOp).list;
+  const list = () => withoutOperator(feed.count({ activeId: "a", here: true }), rows, isOp, { all: true }).list;
   const stops = () => roundCounts({ items: list(), rows }).stops;
   const row = () => Object.fromEntries(rowCounts({ items: list(), rows }));
   assert.equal(stops(), 3);

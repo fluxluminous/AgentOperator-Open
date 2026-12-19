@@ -146,11 +146,12 @@ def test_question_still_holds_after_a_fleet_turn(op):
     assert fleet._auto_wake("sid-op")["status"] == "queued_held"
 
 
-def test_unsent_text_is_still_its_own_status(op):
+def test_leftover_text_no_longer_stops_the_hold_check(op):
+    # Dec 15 reversal (F-021): leftover text is handled when typing, so the hold still decides.
     op["rec"]["on"] = True
     op["screen"] = "typed"
     msg(op)
-    assert fleet._auto_wake("sid-op")["status"] == "queued_unsent_text" and op["typed"] == []
+    assert fleet._auto_wake("sid-op")["status"] == "queued_held" and op["typed"] == []
 
 
 # ------------------------------------------------------------------ priority

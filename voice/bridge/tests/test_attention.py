@@ -110,3 +110,17 @@ def test_a_broken_ledger_announces_nothing(F):
 
 def test_mode_reads_the_setting_with_a_safe_default():
     assert A.mode(None) == "on"
+
+
+def test_only_the_ids_the_page_allows_are_said_and_important_is_listed(F):
+    """Dec 17 (L-299): the page sends the ids that may interrupt him (Important high, or an agent he
+    started with in the last hour, with its pill on screen); the rest stay unsaid, as pills."""
+    F.ledger(rec("A-1", agent="HouseKit", sid="s1", headline="the porch light"),
+             rec("A-2", agent="CoinBot", sid="s2", headline="the order", important="high"))
+    items = {i["id"]: i for i in F.c.get("/api/attention").json()["items"]}
+    assert items["A-2"]["important"] == "high" and items["A-1"]["important"] == ""
+    out = F.c.post("/api/attention/say", json={"routine": True, "ids": ["A-2"]}).json()
+    assert [i["id"] for i in out["items"]] == ["A-2"] and "CoinBot" in out["line"] and "HouseKit" not in out["line"]
+    assert F.c.post("/api/attention/say", json={"routine": True, "ids": []}).json()["line"] == ""
+    left = {i["id"]: i for i in F.c.get("/api/attention").json()["items"]}
+    assert left["A-1"]["said"] == 0 and not left["A-1"]["done"]

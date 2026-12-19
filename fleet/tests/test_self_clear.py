@@ -592,8 +592,10 @@ def test_a_voice_no_with_no_asker_alive_is_carried_out_and_told(fl, monkeypatch)
     write_handoff(fl)
     r = fl._self_clear_request(me())
     assert r["message"].startswith("queued, waiting for permission: Casey gets an approval card in the app "
-                                   "and the operator may ask him by voice (30 minutes; no answer means no). "
-                                   "End your turn now.")
+                                   "and the operator may ask him by voice (30 minutes; no answer means no). ")
+    # (Dec 17, F-054) the card answer tells the agent to call again with his whole yes, no second ask
+    assert "owner_quote" in r["message"] and "Never ask him again" in r["message"]
+    assert r["message"].endswith("Otherwise end your turn now.")
     rid = r["id"]
     fl._self_clear_edit(lambda d: d["Bot"].update(asker=999999))
     out = fl._self_clear_answer(rid, "", False, opr(fl, monkeypatch))

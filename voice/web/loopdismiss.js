@@ -17,8 +17,8 @@ import { whenLabel } from "./laterpick.js";
 
 /** The control at a loop stop and on a list row, and the word in the agent's message. */
 export const DISMISS_LABEL = "No longer relevant";
-/** NEW wording: the right swipe's action (he confirmed the swipe at about 10:50 PM: "swiping right,
- *  pushing it into the future"); the time comes from the Later picker (laterpick.js). */
+/** NEW wording: the right swipe's action (he confirmed the swipe at about 10:50 PM)
+ *  the time comes from the Later picker (laterpick.js). */
 export const LATER_LABEL = "Later";
 /** Swipe right (and its button) is Later; false switches both off (only the left swipe stays). */
 export const LATER_SWIPE = true;

@@ -26,6 +26,7 @@ ANNOUNCED = """## Session handoff (fleet standard)
 - On a fresh start or after a clear, read `HANDOFF.md` in this folder before anything else. If it says `Status: PENDING`, first change that line to `Status: TAKEN <date and time>`, then follow it: with `Start: NOW` do its Next action at once; with `Start: WAIT_FOR_OWNER` tell Casey in one sentence what is waiting.
 - After a clear, announce yourself as soon as you have read it, before any other work: one or two short spoken sentences saying who you are and what you will do next, what is waiting on Casey, or that you are back and nothing is pending. First line `[news]` (`[needs you]` when it waits on him), never `[quiet]`, even though the fleet's start message began the turn.
 - Before a clear, or whenever a handoff is asked for, overwrite `HANDOFF.md` with the standard sections: Status, Start, Written, In flight, Next action, Approved, Do not, Open questions. Nothing pending: `Status: NONE`.
+- When Casey says yes to clearing you (to your own question, spoken or typed, or the operator passes his words), call `request_clear` with `owner_quote` set to his exact whole reply, even a one-word "Yes.", also in a later turn: then no card. Never ask him again for a clear he already approved.
 """
 
 TEMPLATE = """# Handoff
@@ -139,7 +140,7 @@ def test_block_heading_match_ignores_case_and_spacing(tmp_path):
 def test_the_nov_28_block_is_updated_in_place_to_announce_after_a_clear(tmp_path):
     # (2026-12-07, F-085) every agent's CLAUDE.md holds the Nov 28 block (two bullets): the
     # rollout swaps in the block with the announcement bullet, every other byte kept
-    nov28 = "".join(ln for ln in ANNOUNCED.splitlines(keepends=True) if not ln.startswith("- After a clear"))
+    nov28 = "".join(ln for ln in ANNOUNCED.splitlines(keepends=True) if not ln.startswith(("- After a clear", "- When ")))
     assert nov28.count("\n- ") == 2
     p = tmp_path / "CLAUDE.md"
     p.write_text("# Bot\n\n" + nov28 + "\n## Mine\nkept\n")

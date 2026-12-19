@@ -85,6 +85,8 @@ public class AgentSTTPlugin: CAPPlugin, CAPBridgedPlugin {
         let uid = call.getString("uid") ?? ""
         let partial = call.getBool("partial") ?? false
         let context = (call.getArray("context") as? [String]) ?? []
+        // The page's engine (Settings > Transcription), for the shell's own recordings (localText).
+        if !partial { UserDefaults.standard.set(engine, forKey: NativeTranscriber.lastEngineKey) }
         Task {
             do {
                 let r = try await NativeTranscriber.shared.transcribe(uid: uid, engine: engine, pcm: data, partial: partial, context: context)
@@ -448,6 +450,38 @@ actor NativeTranscriber {
                                   "clipSec": (clipSec * 10).rounded() / 10, "final": !partial]
         event("transcript", out)
         return out
+    }
+
+    // MARK: the shell's own recordings (Push to Talk, Action button, Bluetooth button)
+
+    static let lastEngineKey = "fv.stt.lastEngine"
+
+    /// A recording the shell sends by itself, transcribed on the phone only (2026-12-17; until
+    /// then its WAV went to the bridge's api/stt). The engine: PhoneSttPure.engine (the page's
+    /// last one when usable, else Parakeet, else Apple). Parakeet on disk but not in memory is
+    /// loaded and waited for (up to 10 s). Throws SttError ENOTREADY when no engine can (the
+    /// caller keeps the recording and tries again), EINVAL for a file that is not a WAV.
+    func localText(wav: Data, uid: String) async throws -> (text: String, engine: String, ms: Int, waitMs: Int) {
+        guard let pcm = PhoneSttPure.pcm(fromWav: wav) else { throw SttError(message: "not a WAV", code: "EINVAL") }
+        refreshParakeetDisk()
+        await refreshApple()
+        let last = UserDefaults.standard.string(forKey: Self.lastEngineKey)
+        guard let engine = PhoneSttPure.engine(last: last, parakeet: asr != nil ? "ready" : pkState, apple: apState) else {
+            throw SttError(message: "no engine on the phone (parakeet \(pkState), apple \(apState))", code: "ENOTREADY")
+        }
+        let t0 = Date()
+        if engine == "parakeet" && asr == nil {
+            if pkTask == nil { prepareParakeet(download: false) }
+            var waited = 0
+            while asr == nil && waited < 10_000 && pkState != "failed" {
+                try await Task.sleep(nanoseconds: 250_000_000)
+                waited += 250
+            }
+            guard asr != nil else { throw SttError(message: "Parakeet is \(pkState)", code: "ENOTREADY") }
+        }
+        let waitMs = Int(Date().timeIntervalSince(t0) * 1000)
+        let r = try await transcribe(uid: "native-\(uid)", engine: engine, pcm: pcm, partial: false, context: [])
+        return ((r["text"] as? String) ?? "", engine, (r["ms"] as? Int) ?? 0, waitMs)
     }
 
     static func uptime() -> Double { ProcessInfo.processInfo.systemUptime }

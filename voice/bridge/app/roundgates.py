@@ -61,6 +61,15 @@ QUOTE = 200              # characters of his answer quoted back
 DRAFT_HEARD_S = 30 * 60  # a draft he heard (or said himself) this recently is shown, not spoken again
 KEEP_HIS = 6             # his messages kept per session (their words, for "he said it himself")
 KEEP_PRESENTED = 6       # presented openings with drafts kept per session
+# Dec 16 (his feedback of Dec 15, 6:35 PM, H-064): after he answered an opening (often with a question of
+# his own) the agent gave a new opening that restated the answer and the same question, heard three
+# times. Gate 5: the agent's last answered opening (within LAST_S) may not come back: an opening this
+# close to it overall (LAST_OPENING), or whose question repeats its question at more than REASK_WORDS
+# words, is refused and the agent is asked for its answer plus the bare question in a few words.
+LAST_OPENING = 0.60      # an opening this close to the agent's last answered one is refused (different questions: at most 0.48)
+LAST_QUESTION = 0.60     # its question this close to (or this much inside) the last one's question: a re-ask
+REASK_WORDS = 12         # a re-ask this short is the short form and passes
+LAST_S = 30 * 60
 COPY_RE = re.compile(r"```copy[^\n]*\n(.*?)\n?```", re.S)
 
 
@@ -112,6 +121,12 @@ def finished_in_spoken_log(turn: str, now: float) -> set:
     except Exception:  # noqa: BLE001
         return set()
     return out
+
+
+def question_sentences(text) -> str:
+    """The sentences of an opening that ask (end in a question mark), drafts left out."""
+    parts = re.split(r"(?<=[.!?])\s+", question_part(text))
+    return " ".join(x for x in parts if x.strip().endswith("?"))
 
 
 def words(text) -> list:
@@ -310,6 +325,9 @@ class GateMemory:
                     "detail": (f"Not kept: you asked this before and {said}. Use that answer instead of asking "
                                "again. If it truly did not cover your question, ask only what is still open, in "
                                "different words, and say what changed since.")}
+        hit = self._last_opening(agent, q, now, user)
+        if hit:
+            return hit
         for r in self.recent_replies(sid):
             s = max(similarity(q, r.get("text")), inside(q, r.get("text")))
             if s >= OWN_REPLY:
@@ -319,6 +337,31 @@ class GateMemory:
                                    "so it would be heard twice. Give only the part he has "
                                    "not heard yet, in new words (or nothing=true if nothing else needs him).")}
         return None
+
+    def _last_opening(self, agent: str, q: str, now: float, user: str = "he") -> dict | None:
+        """Gate 5 (Dec 16): the agent's last answered opening, within LAST_S, said again: mostly the same
+        (LAST_OPENING), or its question asked again in full (more than REASK_WORDS words)."""
+        rows = [r for r in self.answered_.get(_akey(agent)) or [] if isinstance(r, dict)]
+        if not rows:
+            return None
+        last = max(rows, key=lambda r: float(r.get("t") or 0))
+        if now - float(last.get("t") or 0) > LAST_S:
+            return None
+        old = question_part(last.get("opening")) or str(last.get("opening") or "")
+        whole = similarity(q, old)
+        oq, nq = question_sentences(old), question_sentences(q)
+        reask = max(similarity(nq, oq), inside(oq, nq)) if oq and nq else 0.0
+        if whole < LAST_OPENING and not (reask >= LAST_QUESTION and len(words(nq)) > REASK_WORDS):
+            return None
+        ans = _clip(last.get("answer"), QUOTE)
+        when = when_text(float(last["t"]), now)
+        said = f'{user} answered it {when}: "{ans}"' if ans else f"{user} answered it {when}"
+        return {"code": "repeat_last", "similar": round(max(whole, reask), 2), "answered_at": last["t"], "answer": ans,
+                "earlier": _clip(last.get("opening"), 300), "loop": last.get("loop") or "",
+                "detail": (f"Not kept: this says your last opening again, and {said}. Give it as one short piece: "
+                           f"your answer to what {user} said, in a sentence or two, then only what is still open "
+                           f"in a few words (at most {REASK_WORDS}, for example \"Still open: now, or wait?\"). "
+                           "Do not restate the earlier opening.")}
 
     def cross(self, agent: str, opening: str, user: str = "he") -> dict | None:
         """Another agent's opening he answered in the last CROSS_S that is nearly the same question."""

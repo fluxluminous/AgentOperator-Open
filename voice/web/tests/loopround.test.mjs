@@ -135,7 +135,7 @@ test("the feed: off does nothing; on, it merges, arms on arrival, prefixes once,
   assert.equal(feed.arrived(q[0], visit), true);
   assert.equal(visit.loop.id, "L-4");
   assert.equal(feed.answer("b", "hi", visit), "hi"); // another agent: untouched
-  assert.equal(feed.answer("a", "yes, ship it", visit, { name: "Casey" }), 'yes, ship it\n(App note: Casey is answering the opening you gave for Lightning round (L-4): "A here. Ship it?". He moves on to the next agent as soon as he has sent this, so keep your reply short: it waits in this chat. Then, in this same turn, call round_ready with your next opening (anything more you need from him on this, or the most important other loop that still needs him), or round_ready(nothing=true) if nothing does; he gets it on a later pass.)');
+  assert.equal(feed.answer("a", "yes, ship it", visit, { name: "Casey" }), 'yes, ship it\n(App note: Casey is answering the opening you gave for Lightning round (L-4): "A here. Ship it?". He moves on to the next agent as soon as he has sent this, so keep your reply short: it waits in this chat. Then, in this same turn, call round_ready with your next opening (anything more you need from him on this, or the most important other loop that still needs him), or round_ready(nothing=true) if nothing does; he gets it on a later pass. If he asked you something, your answer and the question still open are one piece: put the answer in that next opening, a sentence or two, then only the open question in a few words (for example \"Still open: now, or wait?\"), write no separate reply to it, and never say your last opening again.)');
   assert.equal(feed.answer("a", "and one more thing", visit), "and one more thing"); // only the first send
   await new Promise((r) => setTimeout(r, 0));
   assert.ok(!calls.some(([u]) => u === "api/loops/answered")); // the agent updates its own loop
@@ -302,4 +302,32 @@ test("today flips at local midnight", () => {
   const none = item("C", "L-3", "c", { since: "2026-10-01" });
   assert.deepEqual(orderItems([far, none, it], before).map((x) => x.agent), ["A", "C", "B"]);
   assert.deepEqual(orderItems([far, none, it], new Date(2026, 11, 8, 0, 0, 1).getTime()).map((x) => x.agent), ["A", "B", "C"], "Dec 15 is within 7 days of Dec 8");
+});
+
+// ---- Dec 15, 2026, 10:16 AM, The Courier: its next opening on the same loop (n 8 after his answer to n 7,
+// "A short decline is up next") sat ready for 90 s, left out "here", and he heard nothing at that stop.
+test("a live loop's next opening on the loop he is at is a new stop, asked in place, not 'here'", () => {
+  const it = item("A", "L-78", "a", { live: true, live_n: 8, line: "A short decline is drafted. Shall it go?" });
+  const cur = { activeId: "a", current: it.ref };
+  assert.deepEqual(loopEntries([it], { ...cur, currentN: 8 }).excluded, { here: 1 }); // the opening he is at
+  assert.deepEqual(loopEntries([it], { ...cur, currentN: 0 }).excluded, { here: 1 }); // a stored stop: as before
+  const { entries, excluded } = loopEntries([it], { ...cur, currentN: 7 });
+  assert.deepEqual(excluded, {});
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].loop.n, 8);
+});
+
+test("the feed: at the agent's live stop n 1, its opening n 2 on the same loop joins the round (Dec 15)", async () => {
+  const prefs = { store: {}, get(k, d) { return k in this.store ? this.store[k] : d; }, set(k, v) { this.store[k] = v; } };
+  const fetcher = async () => ({ ok: true, json: async () => ({ on: true, items: [item("A", "L-4", "a", { due: "2026-12-07" })] }) });
+  let live = { agents: { a: { status: "ready", opening: "A here. Ship it?", n: 1, loop: "L-4" } }, here: "" };
+  const feed = createLoopFeed({ on: () => true, clog: () => {}, prefs, fetcher, now: () => DEC6, live: () => live });
+  await feed.tick();
+  const q = feed.merge([], { activeId: "x" });
+  const visit = { sid: "a" };
+  assert.equal(feed.arrived(q[0], visit), true);
+  assert.equal(visit.loop.n, 1);
+  live = { agents: { a: { status: "ready", opening: "A again. Draft the reply?", n: 2, loop: "L-4" } }, here: "a", hereN: 1 };
+  const q2 = feed.merge([], { activeId: "a", current: visit });
+  assert.deepEqual(q2.map((c) => [c.sid, c.loop?.n]), [["a", 2]]);
 });

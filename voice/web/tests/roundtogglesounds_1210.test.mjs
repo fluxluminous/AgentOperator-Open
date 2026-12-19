@@ -17,8 +17,8 @@ const py = readFileSync(new URL("../../bridge/app/settings.py", import.meta.url)
 
 test("the options: e (reused), i to l new, off; default j", () => {
   assert.equal(TOGGLE_SETTING, "roundToggleSound");
-  assert.deepEqual(TOGGLE_CHOICES, ["e", "i", "j", "k", "l", "off"]);
-  assert.deepEqual(Object.keys(TOGGLE_SOUNDS), ["e", "i", "j", "k", "l"]);
+  assert.deepEqual(TOGGLE_CHOICES, ["e", "i", "j", "k", "l", "m", "n", "o", "p", "off"]);
+  assert.deepEqual(Object.keys(TOGGLE_SOUNDS), ["e", "i", "j", "k", "l", "m", "n", "o", "p"]);
   assert.equal(TOGGLE_DEFAULT, "j");
   assert.equal(TOGGLE_SOUNDS.e, ROUND_SOUNDS.e, "e is the round-complete candidate e itself");
   for (const [x, c] of Object.entries(TOGGLE_SOUNDS)) assert.ok(c.label && c.metaphor && c.bolt, `${x} a described bolt`);
@@ -118,7 +118,7 @@ test("auditionToggle plays one option at once, through the cue player", () => {
 test("the settings are synced and in the bridge's schema, so an agent can set them", () => {
   assert.equal(SYNCED.roundToggleSound, "global");
   assert.equal(SYNCED.roundToggleExit, "global");
-  assert.match(py, /"roundToggleSound": \{"scope": "global", "type": "enum", "values": \["e", "i", "j", "k", "l", "off"\], "default": "j"/);
+  assert.match(py, /"roundToggleSound": \{"scope": "global", "type": "enum", "values": \["e", "i", "j", "k", "l", "m", "n", "o", "p", "off"\], "default": "j"/);
   assert.match(py, /"roundToggleExit": \{"scope": "global", "type": "enum", "values": \["same", "lower"\], "default": "same"/);
 });
 
@@ -134,11 +134,11 @@ test("app.js: rapidSet plays roundToggleSound; rapidComplete still plays roundCo
 
 test("Settings > Sounds: each option with Play and Use, the one in use marked, the cleared sound beside them", () => {
   const rows = toggleRows("k", "h");
-  assert.deepEqual(rows.map((r) => r.value), ["e", "i", "j", "k", "l", "off", "cleared"]);
+  assert.deepEqual(rows.map((r) => r.value), ["e", "i", "j", "k", "l", "m", "n", "o", "p", "off", "cleared"]);
   assert.deepEqual(rows.filter((r) => r.inUse).map((r) => r.value), ["k"]);
   assert.equal(rows.find((r) => r.value === "off").play, false, "off has nothing to play");
   assert.ok(rows.at(-1).reference && /Crack, rumble, ping/.test(rows.at(-1).label));
-  assert.deepEqual(toggleRows(undefined, "off").map((r) => r.value), ["e", "i", "j", "k", "l", "off"], "no cleared row when it is off");
+  assert.deepEqual(toggleRows(undefined, "off").map((r) => r.value), ["e", "i", "j", "k", "l", "m", "n", "o", "p", "off"], "no cleared row when it is off");
   assert.ok(toggleRows(undefined).find((r) => r.value === "j").inUse, "unset: j in use");
 
   // a tiny DOM: the buttons call play and use with the option's value

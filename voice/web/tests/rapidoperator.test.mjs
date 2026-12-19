@@ -17,8 +17,8 @@ const ask = (id, sid, extra = {}) => ({ id, sid, headline: "May I?", tier: "norm
 /** The round's list and the bolt's number, as app.js builds them (rapidQueue, rapidCountItems). */
 function round(rows, attention, loops = []) {
   const open = openItems({ rows, attention, now: DEC6 });
-  const queue = rotate(withoutOperator(open, rows, isOperator).list);
-  const loopCount = withoutOperator(loopAgents(loops, { now: DEC6 }), rows, isOperator).list;
+  const queue = rotate(withoutOperator(open, rows, isOperator, { all: true }).list);
+  const loopCount = withoutOperator(loopAgents(loops, { now: DEC6 }), rows, isOperator, { all: true }).list;
   const needs = queue.filter((c) => c.needs);
   return { open, queue, count: agentCount([...needs, ...loopCount], rows) };
 }
@@ -50,13 +50,13 @@ test("an operator prompt is still in the open list (its notice and prompt card) 
   const { open, queue } = round(rows, []);
   assert.deepEqual(open.map((c) => [c.sid, c.kind]), [["op1", "prompt"]]);
   assert.equal(queue.length, 0);
-  const skipped = withoutOperator(open, rows, isOperator).skipped;
+  const skipped = withoutOperator(open, rows, isOperator, { all: true }).skipped;
   assert.deepEqual(skipped.map((c) => c.sid), ["op1"]);
 });
 
 test("with no operator in the roster nothing is skipped", () => {
   const items = [{ sid: "biz1" }, { sid: "", who: "operator@redmac" }];
-  assert.deepEqual(withoutOperator(items, [biz], isOperator), { list: items, skipped: [] });
+  assert.deepEqual(withoutOperator(items, [biz], isOperator, { all: true }), { list: items, skipped: [] });
 });
 
 test("a round for one agent started on the operator still has its loops", () => {

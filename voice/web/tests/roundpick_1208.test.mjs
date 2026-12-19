@@ -128,6 +128,6 @@ test("persistence: roundPick is a synced global setting, default first; the hold
   assert.equal(SYNCED.roundPick, "global");
   const py = readFileSync(join(here, "..", "..", "bridge", "app", "settings.py"), "utf8");
   assert.match(py, /"roundPick": \{"scope": "global", "type": "text", "max": 2000, "default": "first"/);
-  assert.match(app, /if \(rapidSelected\(\)\) return void openRoundPick\("hold"\);[^\n]*\n\s*void openLoopsList\("hold"\);/);
+  assert.match(app, /if \(flowOn\(\) \|\| rapidSelected\(\)\) return void openRoundPick\("hold"\);[^\n]*\n\s*void openLoopsList\("hold"\);/);
   assert.match(app, /if \(t\.mode === "select"\) return rapidSelect\("tap"\);/);
 });

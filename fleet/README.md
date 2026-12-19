@@ -44,6 +44,10 @@ raw `screencapture`.
   minutes); refused with a reason when the app is not in front, he is talking or it is
   muted; waits for a reply being said to end. Changes no setting. CLI:
   `fleet.py play-sounds --list` and `fleet.py play-sounds round_end_a="Option A" ...`.
+- `play_sound` (same files; S-063): one named sound, no label, on an event of the caller's
+  own (The Mailman: `message_sent` per confirmed send), on a turn he did not start. Skipped
+  when muted, sounds off, the app not in front or he is talking; one per agent every 5 s; an
+  `event_id` plays once. CLI: `fleet.py play-sounds --cue message_sent --sender NAME --event ID`.
 - `fleet.py wake <session_id|name> <message> [sender]` · same as wake_session,
   for cron and external triggers (Todoist, etc.). CLI = owner, not gated.
 - `fleet.py create <name> <cwd> [prompt] [--model <id>]` ·
@@ -349,6 +353,13 @@ a token only after he taps Allow on the app card (three at most). The row's send
 operator's Mac), shown in its own block: written by a chat model for him, ordinary work
 may go ahead, it approves nothing (no owner quote, turns driven "chat", never "human", every
 wake cap counts it, a wake never types over a menu). `fleet.py chat status|setup|on|off|accounts|revoke <label>`.
+Stage 2 (Dec 16): an agent answers his chat with `message_session` to the reserved name `chat`
+(or `fleet.py msg chat "<text>"`): only within 48 hours of a chat message reaching it, six an hour,
+1,500 characters, else "use ask_owner". The answer goes to the operator's Mac (`chat reply-in`
+over ssh from another Mac), waits in `chat/outbox.jsonl` (0600) and the courier puts it in the
+mailbox, where the chat reads it with `read_inbox` or `get_thread`. A conversation he asks a
+chat to pass on (`send_conversation`, 60,000 characters) is saved on the agent's Mac in
+`~/.agentoperator/fleet/chat/conversations/` (0600, 30 days) and its inbox line points at the file.
 
 Automatic wake (2026-11-24, default on): a message from one session to another also wakes
 the recipient if it is idle. The recipient's own Mac decides (over ssh, `fleet.py msg ...
@@ -464,7 +475,7 @@ raised on another Mac is handed to the operator host to be spoken there.
 Phone alerts are the voice app's pop-ups: it reads `alerts.jsonl`
 (`voice/bridge/app/phonealerts.py`), and a tap opens the session that raised the
 alert, where you answer it.
-`fleet.py mute <sid|name> [hours]` / `unmute`, or the 🔕 on a dashboard row.
+`fleet.py nag-mute <sid|name> [hours]` / `nag-unmute` (`mute <name> [hours]` and `unmute` still work; `mute <agent> on|off` is the session mute, F-178), or the 🔕 on a dashboard row.
 Waiting sessions sort to the top with a "waiting Xm" badge. FLEET_NAG=0
 disables the dashboard's built-in loop.
 

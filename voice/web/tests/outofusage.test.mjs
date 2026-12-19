@@ -94,4 +94,24 @@ t("the notice names the agent once and the Mac once", () => {
   assert.equal(sendLine("tideos greenmac", row, NOW).startsWith("tideos can't answer: greenmac is signed out"), true);
 });
 
+t("the fleet's own checker is never named by its raw name; left out when his agents there are out too", () => {
+  const TOMORROW_1AM = local(2026, 12, 13, 1) / 1000;
+  const judge = { session_id: "s-judge", name: "fleet", machine: "bigbox", internal: true, cannot_work: { why: "week", until: TOMORROW_1AM } };
+  const gs = groups([judge, { session_id: "s-arch", name: "Builder", machine: "bigbox" }], (r) => r.name, NOW);
+  assert.equal(gs.length, 1);
+  assert.equal(gs[0].internal, true);
+  assert.equal(noticeLine(gs[0], NOW), "The fleet's own checker on bigbox is paused until tomorrow 1 AM: that account has used its week. Your agents there still work.");
+  const nb = new CannotWorkNotice(store());
+  assert.equal(nb.observe([judge], (r) => r.name, NOW), 1);
+  assert.ok(!nb.take(NOW).line.includes("fleet on"));
+  // his agents on that Mac are out too: one line, his agents only, no checker line
+  const mine = { ...judge, session_id: "s-b", name: "Builder", internal: false };
+  const both = groups([judge, mine], (r) => r.name, NOW);
+  assert.equal(both.length, 1);
+  assert.equal(noticeLine(both[0], NOW), "Builder on bigbox can't answer until tomorrow 1 AM: that account has used its week.");
+  // signed out: no time
+  const so = groups([{ ...judge, cannot_work: { why: "signin" } }], (r) => r.name, NOW)[0];
+  assert.equal(noticeLine(so, NOW), "The fleet's own checker on bigbox is paused: that Mac is signed out of Claude. Your agents there still work.");
+});
+
 console.log(`${n} passed`);

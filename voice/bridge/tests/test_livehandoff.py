@@ -3,6 +3,7 @@ which talks with him itself, and he comes back by its hand_back or by saying "ne
 import json
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -117,6 +118,25 @@ def test_next_left_and_late_summary():
     assert b.left("s-flex", "tap")["how"] == "switched_away"
     clock.t += livehandoff.LATE_S + 1
     assert b.back(VEC, "late")[0] == 409
+
+
+def test_round_skip_ends_the_handoff_here_too():
+    """Dec 14, 11:20 PM to 11:41 PM: his skip press in Lightning round ended the handoff on the page
+    (livehandoff.js LEFT_BY has "skip") but this book refused "skip", so the handoff stayed live, the
+    page took it up again on each return, and the round held his sends ("stay handoff")."""
+    b, _ = book()
+    b.start(VEC, OP)
+    assert b.left("s-flex", "skip")["how"] == "switched_away"
+    assert b.current() is None
+
+
+def test_left_by_matches_the_page():
+    """The page and the bridge agree on which switches of his end a handoff (no drift again)."""
+    import re
+    js = (Path(__file__).resolve().parents[2] / "web" / "livehandoff.js").read_text()
+    m = re.search(r"LEFT_BY\s*=\s*new Set\(\[([^\]]*)\]\)", js)
+    assert m
+    assert set(re.findall(r'"([^"]+)"', m.group(1))) == livehandoff.DELIBERATE
 
 
 def test_holder_matches_by_name_after_a_clear():
@@ -894,3 +914,31 @@ def test_a_hidden_agent_is_never_a_handoff_target():
     assert lh._hidden_target(req, {"session_id": "sys1"})
     assert not lh._hidden_target(req, {"session_id": "a1"}) and not lh._hidden_target(req, {})
     assert lh.HIDDEN_REFUSAL["code"] == "hidden"
+
+
+def test_cold_handoff_says_at_once_who_he_is_with(wired, tmp_path):
+    """Dec 16, 10:09 PM (2DBot, no prepared opening): he heard only the thinking sound while the
+    agent woke. Now the bridge says one plain line on arrival, in the agent's session, once."""
+    c, m, sent, fleet = wired
+    j = c.post("/api/handoff", json={"to": VEC, "caller": OP, "topic": "a printer", "reason": "asked"}).json()
+    assert j["ok"] and j["opening"] is None and j["applied"] is True and j["handoff"]["coming"] is True
+    said = c.app.state.said
+    assert _wait(lambda: len(said) == 4)
+    assert said[0][0] == "s-vec" and said[0][1]["turn_id"].endswith(livehandoff.COMING_SUFFIX)
+    assert said[3][1]["text"].endswith("is coming on the line.")
+    log = [json.loads(x) for x in (tmp_path / "live-handoffs.jsonl").read_text().splitlines()]
+    assert [x for x in log if x["event"] == "coming_said"]
+
+
+def test_coming_line_only_before_the_agent_or_he_spoke(tmp_path):
+    b, clock = book(tmp_path)
+    h = b.start(VEC, OP, "x", reason="asked")[1]["handoff"]
+    assert h["coming"] is True
+    assert b.coming_turn(h["id"])["said"].endswith("is coming on the line.")
+    assert b.coming_turn(h["id"]) is None  # once
+    h2 = b.start({"session_id": "s-skt", "name": "Sketch"}, OP, "y", reason="asked")[1]["handoff"]
+    b.reply_ended("s-skt", "Sketch here.")
+    assert b.coming_turn(h2["id"]) is None  # its own opening came first
+    b.prepare(VEC, OP, "z")
+    b.ready(VEC, "Vector here.")
+    assert "coming" not in b.start(VEC, OP, "z")[1]["handoff"]  # a prepared opening says who it is

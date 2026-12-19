@@ -85,7 +85,7 @@ test("E: a round turned on with nothing waiting says so at once (after the secon
   assert.equal(roundComplete(entered, true), true);
   assert.equal(roundComplete({ ...entered, tapWindow: true }, true), false, "a second tap may still come");
   assert.equal(roundComplete({ ...entered, talking: true }, true), false);
-  assert.match(body("function rapidSet("), /r\.entered = on && why !== "init" && why !== "synced";/);
+  assert.match(body("function rapidSet("), /r\.entered = on && why !== "init" && why !== "synced" && why !== "idle";/);
   assert.match(body("function rapidTick("), /r\.entered && rapidEntryRead\(\)/);
 });
 

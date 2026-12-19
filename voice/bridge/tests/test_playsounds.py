@@ -135,3 +135,49 @@ def test_routes(client):  # noqa: F811
     assert r.status_code == 400 and r.json()["code"] == "unknown_sound"
     r = client.post("/api/play_sounds/ack/nope", json={"device": "d", "status": "done"})
     assert r.status_code == 200 and r.json() == {"ok": False}
+
+
+# play_sound (L-299, Dec 16): one named sound on the agent's own event, no label, no "with him" check,
+# rate limited per agent, an event id plays once.
+
+def test_cue_plays_one_sound_without_label_on_a_turn_he_did_not_start():
+    b, sent = book(with_him="", answer=[{"status": "playing", "ms": 260}])
+    code, out = run(b.cue("message_sent", by="The Mailman", event_id="m1"))
+    assert code == 200 and out == {"ok": True, "status": "playing", "sound": "message_sent", "device": "dev-phone"}
+    ev = sent[0]
+    assert ev["type"] == "play_sounds" and ev["cue"] is True and ev["items"] == [{"sound": "message_sent", "label": ""}]
+    assert ev["by"] == "The Mailman" and not b.cmds
+
+
+def test_cue_event_id_never_plays_twice_and_agents_are_rate_limited():
+    from app import playsounds
+    b, sent = book(answer=[{"status": "playing"}])
+    t = [100.0]
+    b.clock = lambda: t[0]
+    assert run(b.cue("message_sent", by="The Mailman", event_id="m1"))[0] == 200
+    t[0] += playsounds.CUE_GAP_S + 1
+    code, out = run(b.cue("message_sent", by="the mailman", event_id="m1"))
+    assert code == 200 and out["code"] == "already_played" and len(sent) == 1
+    code, out = run(b.cue("message_sent", by="The Mailman", event_id="m2"))
+    assert code == 200 and out["ok"] and len(sent) == 2
+    code, out = run(b.cue("message_sent", by="The Mailman", event_id="m3"))
+    assert code == 429 and out["code"] == "too_soon" and len(sent) == 2
+    assert run(b.cue("message_sent", by="The Surveyor"))[0] == 200  # another agent has its own limit
+
+
+def test_cue_refusals_and_bad_calls():
+    b, _ = book(answer=[{"status": "refused", "why": "muted"}])
+    code, out = run(b.cue("message_sent", by="a"))
+    assert code == 409 and out["code"] == "muted"
+    b, _ = book()
+    assert run(b.cue("message_sent", by="a"))[1]["code"] == "no_answer"
+    assert run(b.cue("nope", by="a"))[1]["code"] == "unknown_sound"
+    assert run(b.cue("message_sent", by=""))[1]["code"] == "bad_args"
+    b, _ = book(active="")
+    assert run(b.cue("message_sent", by="a"))[1]["code"] == "no_device"
+
+
+def test_cue_route(client):  # noqa: F811
+    client, _ = client
+    r = client.post("/api/play_sound", json={"sound": "nope", "by": "x"})
+    assert r.status_code == 400 and r.json()["code"] == "unknown_sound"

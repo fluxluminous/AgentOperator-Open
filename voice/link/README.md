@@ -18,6 +18,8 @@ phone app: WKWebView -> http://127.0.0.1:P (in-app proxy) == iroh QUIC, E2E ==> 
 | `ao-link devices` | list paired devices |
 | `ao-link revoke <id-prefix or name>` | remove a device; its live connection drops within about 1 s |
 | `ao-link id` | print this Mac's endpoint id (public) |
+| `ao-link review create [--days N] [--label T] [--payload-file F]` | make a review code (App Review on a demo Mac): same payload, default 30 days (max 90), reusable by up to 10 devices; printed only here |
+| `ao-link review list` / `review revoke <id>` | list codes (state, uses, devices); turn one off and remove every device it paired |
 | `ao-link-client pair --payload-file F` / `proxy --listen 127.0.0.1:18444 [--relay-only]` | test client playing the phone |
 | `tests/e2e.sh` | end-to-end proof on one Mac (stub bridge for writes, live bridge read-only) |
 
@@ -34,8 +36,10 @@ multicast, which can raise the macOS Local Network dialog. Relay and hole punchi
 - `config.json` (optional): `{"relay": "n0" | "https://my-relay.example", "bridge": "127.0.0.1:8010", "pair_ttl_secs": 300, "mac_name": "..."}`.
   `relay: "n0"` (default) uses n0's free public relays and n0's DNS address lookup. A URL uses
   only that relay (a self-hosted `iroh-relay`) and no n0 service at all.
-- `devices.json`: paired devices `{id (public key hex), name, paired_at}`. Fail closed if unreadable.
+- `devices.json`: paired devices `{id (public key hex), name, paired_at, review?, until?}`. Fail closed if unreadable.
 - `pairing.json`: exists only while a window is open; holds sha256 of the one-time secret, expiry, failure count.
+- `review.json`: review codes (`src/review.rs`): id, label, sha256 of the secret, created, expires, revoked, uses. A review device carries `review` (code id) and `until` in devices.json, stops at `until`, and its requests reach the bridge with `X-AO-Link-Scope: review` (`voice/bridge/app/reviewscope.py`).
+- `review-uses.jsonl`: one line per create, pair, refusal and revoke (time, code id, device id, name, result). Never a secret.
 - `status.json`: written by the running sidecar (id, home relay, pid) for `ao-link pair`. No secrets.
 
 ## Protocol

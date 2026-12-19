@@ -61,7 +61,8 @@ live.build_configurations.each do |c|
   s['INFOPLIST_FILE'] = "#{LIVE_REL}/Info.plist"
   s['GENERATE_INFOPLIST_FILE'] = 'NO'
   s['IPHONEOS_DEPLOYMENT_TARGET'] = '17.0'
-  s['TARGETED_DEVICE_FAMILY'] = '1,2'
+  # A store copy (AO_STORE_BUILD=1) is iPhone only, as the app (patch-native.py); his copy: iPhone and iPad.
+  s['TARGETED_DEVICE_FAMILY'] = ENV['AO_STORE_BUILD'] == '1' ? '1' : '1,2'
   s['SWIFT_VERSION'] = '5.0'
   # ActionTalkControl.swift: the controls here, the intents' work in the app.
   s['SWIFT_ACTIVE_COMPILATION_CONDITIONS'] = c.name == 'Debug' ? 'DEBUG AO_LIVE_EXTENSION' : 'AO_LIVE_EXTENSION'

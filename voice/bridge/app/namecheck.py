@@ -23,6 +23,11 @@ in, on every Mac this bridge probes):
 Every correction is written to config/session_actions.jsonl with who ("name-check") and why. A
 rename that cannot be applied, a voice another agent holds and a differing name go quietly to
 the OperatorLab session's inbox (priority 0, no wake), once a day per case, never to his phone.
+A differing name is reported once per distinct mismatch (session, Claude name, expected name),
+then not again until one of the three changes or DIFFERS_EVERY_S (7 days) passes: the same note
+each day cost the receiving agent a turn for nothing (the owner, 2026-12-14). What was reported
+is kept in the fleet's state folder (SHARED_STATE), so every bridge process on this Mac shares it
+and a restart does not send it again.
 """
 
 from __future__ import annotations
@@ -44,7 +49,9 @@ REPORT_TO = "OperatorLab"
 BY = rename_mod.NAME_CHECK
 RETRY_S = 10 * 60.0           # a correction that was refused or expired is asked again after this
 REPORT_EVERY_S = 24 * 3600.0  # one quiet report per case per day
-STATE_FILE = "namecheck.json"
+DIFFERS_EVERY_S = 7 * 24 * 3600.0  # one report per distinct differing name per week
+STATE_FILE = "namecheck.json"  # the older per-bridge record (config/), still read
+SHARED_STATE = Path.home() / ".agentoperator" / "fleet" / "namecheck-reported.json"  # tests replace it
 FLEET_PY = Path(__file__).resolve().parents[3] / "fleet" / "fleet.py"
 
 
@@ -75,30 +82,45 @@ def _bg(coro) -> None:
         coro.close()
 
 
+def _read(path: Path) -> dict:
+    try:
+        d = json.loads(path.read_text()).get("reported") or {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return {k: float(t) for k, t in d.items() if isinstance(t, (int, float))} if isinstance(d, dict) else {}
+
+
 def _state(mgr) -> dict:
     st = getattr(mgr, "_namecheck", None)
     if st is None:
-        try:
-            reported = json.loads((mgr.config_dir / STATE_FILE).read_text()).get("reported") or {}
-        except (OSError, ValueError, AttributeError):
-            reported = {}
-        st = mgr._namecheck = {"tried": {}, "reported": reported if isinstance(reported, dict) else {}}
+        reported = _read(mgr.config_dir / STATE_FILE) if getattr(mgr, "config_dir", None) else {}
+        reported.update(_read(SHARED_STATE))
+        st = mgr._namecheck = {"tried": {}, "reported": reported}
     return st
 
 
-def report(mgr, key: str, text: str) -> bool:
-    """Tell OperatorLab quietly, once per key per REPORT_EVERY_S. True when sent."""
+def report(mgr, key: str, text: str, every: float = REPORT_EVERY_S, legacy: str | None = None) -> bool:
+    """Tell OperatorLab quietly, once per key per `every` seconds. True when sent.
+    legacy: the same case under its older key (sent before the key changed), counted as sent."""
     st = _state(mgr)
     now = time.time()
-    if now - float(st["reported"].get(key) or 0) < REPORT_EVERY_S:
+
+    def recent(rep: dict) -> bool:
+        return any(now - float(rep.get(k) or 0) < every for k in (key, legacy) if k)
+    if recent(st["reported"]):
         return False
-    st["reported"] = {k: t for k, t in st["reported"].items() if now - float(t or 0) < REPORT_EVERY_S}
+    shared = _read(SHARED_STATE)  # another bridge process on this Mac may have sent it meanwhile
+    st["reported"].update({k: t for k, t in shared.items() if t > float(st["reported"].get(k) or 0)})
+    if recent(st["reported"]):
+        return False
+    keep = max(REPORT_EVERY_S, DIFFERS_EVERY_S)
+    st["reported"] = {k: t for k, t in st["reported"].items() if now - float(t or 0) < keep}
     st["reported"][key] = now
     try:
-        mgr.config_dir.mkdir(parents=True, exist_ok=True)
-        tmp = mgr.config_dir / (STATE_FILE + ".tmp")
+        SHARED_STATE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = SHARED_STATE.with_name(f"{SHARED_STATE.name}.{os.getpid()}.tmp")
         tmp.write_text(json.dumps({"reported": st["reported"]}))
-        os.replace(tmp, mgr.config_dir / STATE_FILE)
+        os.replace(tmp, SHARED_STATE)
     except OSError as e:
         log.warning("namecheck state write failed: %r", e)
     log.info("report to %s: %s", REPORT_TO, text)
@@ -141,10 +163,12 @@ def _run(mgr, rows: list[dict]) -> None:
         if v == "fix":
             fix(mgr, r, want, c.get("claude") or "")
         elif v == "differs":
-            report(mgr, f"differs:{r.get('machine')}:{r['session_id']}:{c.get('claude')}",
+            # once per distinct mismatch: again only when the session, either name changes, or a week passes
+            report(mgr, f"differs:{r.get('machine')}:{r['session_id']}:{c.get('claude')}:{want}",
                    f"{_label(r)} is named {c.get('claude')!r} in Claude, but its expected name is {want!r}. "
                    "Left alone: a person may have chosen it. If the expected name is right, rename it; if the "
-                   "Claude name is right, add it to that Mac's fleet/config.json \"account\": {\"names\": ...}.")
+                   "Claude name is right, add it to that Mac's fleet/config.json \"account\": {\"names\": ...}.",
+                   every=DIFFERS_EVERY_S, legacy=f"differs:{r.get('machine')}:{r['session_id']}:{c.get('claude')}")
 
 
 def _why(an, claude: str) -> str:

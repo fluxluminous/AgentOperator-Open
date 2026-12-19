@@ -4,6 +4,20 @@
 
 import Foundation
 
+/// One page, on the phone only (2026-12-16 presentation, loop L-312). With an HDMI adapter in,
+/// iOS connects a second scene for the external display (role
+/// UIWindowSceneSessionRoleExternalDisplayNonInteractive). Given a delegate and a window there,
+/// the app ran a second page that took the mic frames and the button, and the phone's own page
+/// showed a false "Reconnecting the microphone" and rebuilt a mic that worked. Only the phone's
+/// application scene opens a page; any other scene gets no delegate and no window, so iOS
+/// simply mirrors the phone on the display (AppDelegate.swift, SceneDelegate.swift).
+enum ScenePage {
+    /// UISceneSession.Role.windowApplication's raw value (kept as a string so this file has no UIKit).
+    static let applicationRole = "UIWindowSceneSessionRoleApplication"
+    /// Does a scene of this role open the page (a window with the web view)?
+    static func opensPage(role: String) -> Bool { role == applicationRole }
+}
+
 /// A capture that delivers buffers full of digital silence (2026-11-11, his phone: the
 /// Bluetooth hands-free mic sent all-zero samples for 10 to 15 s, five times in one day, at
 /// 31 buffers a second with no gaps; the page asked for a rebuild and VoiceCore refused it,

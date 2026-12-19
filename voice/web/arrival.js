@@ -50,6 +50,9 @@ const firstSentence = (texts) => String((texts || []).find((t) => t && String(t)
 
 /** U for sid: the bridge's turns, plus replies held on this phone it does not list yet (newer than
  *  the brief), oldest first. [{turn_id, t0 (ms), needs, kind, seen, headline, texts, text}]. */
+/** A reply the agent marked [quiet] (declared kind "quiet", or its words start with the tag). */
+export const quietReply = (t) => t?.kind === "quiet" || /^\s*\[quiet\]/i.test(String(t?.text || t?.headline || (Array.isArray(t?.texts) ? t.texts.find(Boolean) : "") || ""));
+
 export function unheardSet(brief = null, held = []) {
   const ms = (v) => {
     const n = Number(v);
@@ -133,7 +136,7 @@ export function foldsU(brief, u) {
 export function planArrival({ sid = "", route = "hand", brief = null, held = [], roundItem = null, canSpeak = true, mark = null, spoken = () => false, reloadHeld = () => false, forwardExempt = () => false, cut = 0, sentAt = 0, fold = true } = {}) {
   const all = unheardSet(brief, held);
   // From his latest message on (the phone's cut; the bridge already cut at his latest turn).
-  const u = all.filter((t) => !cut || t.t0 == null || t.t0 >= cut);
+  const u = all.filter((t) => !cut || t.t0 == null || t.t0 >= cut); // [quiet] replies are refused below (la.quiet)
   const before = all.length - u.length;
   const silent = route === "silent";
   const speaks = canSpeak && !silent;
@@ -195,6 +198,16 @@ export function planArrival({ sid = "", route = "hand", brief = null, held = [],
 
 /** Does the plan present anything at all (a stop with nothing is not a stop)? */
 export const presents = (plan) => Boolean(plan && (plan.say.length || plan.show.fold));
+/** The plan that decides whether sid is in his line (the next button, the double press, the swipe,
+ *  the bolt's count): the round's plan without the reload hold. The hold (reloadsilent.js) only keeps
+ *  a reply begun before the page loaded from sounding by itself; his own press that brings him there
+ *  lifts it (ReloadSilence.arrived), so it never takes the agent out of his line. Until Dec 17, 2026
+ *  it did: after every update reload the agent whose reply was playing (often the only one waiting)
+ *  left the line as "every reply refused", and next found nobody until he messaged it again (his
+ *  phone's client.log, rapid-reason-dropped reload-started at 11:59:45, 1:00:09 PM and 1:18:42 PM). */
+export function linePlan(args = {}) {
+  return planArrival({ ...args, route: "round", canSpeak: true, reloadHeld: () => false });
+}
 
 /** Replies of U the arrival's plan did not have (Dec 7, TideOS 4:18:29 PM: a [needs you] reply that
  *  ended 2 s before the round arrived was not in that arrival's brief yet, and the session's stream,

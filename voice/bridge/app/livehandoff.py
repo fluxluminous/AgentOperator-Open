@@ -152,9 +152,22 @@ RESUME_S = 30 * 60       # a handoff he left by himself resumes when he comes ba
 RESUMABLE = {"switched_away", "no_answer"}  # ends that were not a goodbye
 VIEW_S = 6 * 3600        # what a page reported it shows counts this long
 SAID_KEEP = 60           # spoken openings kept for the agents' histories (the newest)
-DELIBERATE = {"tap", "row", "chip", "banner", "swipe", "pin", "create", "voice", "wake", "button", "intent"}
+# His own switches away: the same set as the page's (web livehandoff.js LEFT_BY). "skip" (his skip press in
+# Lightning round) since Dec 15, 2026: the page ended the handoff on it from Dec 8 but this book refused it,
+# so the handoff stayed live here, every reload or return of the page took it up again, and the round held
+# his sends ("stay handoff") at four stops on Dec 14, 11:24 to 11:41 PM.
+DELIBERATE = {"tap", "row", "chip", "banner", "swipe", "pin", "create", "voice", "wake", "button", "intent", "skip"}
 AUTO_SETTING = "handoffAuto"  # on: agents may hand him over on their own; off (default): only on his ask
 REASONS = ("question", "offered", "asked")
+# Cold handoff (Dec 16, 10:09 PM, 2DBot)
+# no prepared opening, so the agent is woken with the brief and needs seconds to answer
+# (2DBot: 6.5 s). The page's name line was swallowed (the app was in the background, so the
+# shell's voice held the turn) and he heard only the thinking sound, then repeated himself. Now the
+# bridge says one plain line the moment he arrives, as an ordinary turn of the agent's session
+# (every page build and the shell's background voice speak it), and the agent's own opening
+# follows when it comes. Its turn id ends in COMING_SUFFIX: never taken as the agent's first words.
+COMING_LINE = "{name} is coming on the line."
+COMING_SUFFIX = "-coming"
 CONSENT_S = 5 * 60       # his words to the caller this recent can be his ask (handoffAuto off)
 TALK_KEEP = 6            # his utterances kept per handoff
 SEEN_KEEP = 60           # sessions whose last words / last reply are kept (memory only)
@@ -351,7 +364,7 @@ def view(h: dict | None, now: float | None = None) -> dict | None:
         return None
     out = {k: h[k] for k in ("id", "to", "ret", "by_session", "topic", "device", "chain", "started",
                              "opening", "awaiting", "arrived", "heard", "unheard", "stale", "resumed", "ended",
-                             "how", "kind", "reason", "visit_why", "talk_n") if k in h}
+                             "how", "kind", "reason", "visit_why", "talk_n", "coming") if k in h}
     out["age_s"] = round((now or time.time()) - h["started"])
     return out
 
@@ -715,6 +728,8 @@ class HandoffBook:
             h["bridge_says" if h.get("stale") else "opening"] = prep["opening"]
         elif prep and self.clock() - prep.get("asked", 0) < PREP_LATE_S:
             h["awaiting"] = True  # it is preparing right now: its opening is spoken when it comes
+        else:
+            h["coming"] = True  # cold: woken with the brief, the bridge says COMING_LINE on arrival
         self.active = h
         self._save()
         self._log({"event": "start", "id": h["id"], "to": to.get("name") or to["session_id"], "by": caller.get("name"),
@@ -878,6 +893,19 @@ class HandoffBook:
         self._save()
         self._log({"event": "opening_said_by_bridge", "id": hid, "to": cur["to"].get("name"),
                    "why": "stale_page" if cur.get("bridge_says") else "unheard"})
+        return dict(cur, said=text)
+
+    def coming_turn(self, hid: str) -> dict | None:
+        """A cold handoff's plain line (COMING_LINE), once, when he arrives: the live handoff plus
+        "said", the text; None once the agent has replied, he has talked, or it was said."""
+        cur = self.current()
+        if not cur or cur["id"] != hid or not cur.get("coming") or cur.get("coming_said") or \
+                cur.get("heard") or cur.get("reply_at") or int(cur.get("talk_n") or 0):
+            return None
+        cur["coming_said"] = True
+        self._save()
+        text = clean_opening(COMING_LINE.format(name=cur["to"].get("name") or "Your agent"))
+        self._log({"event": "coming_said", "id": hid, "to": cur["to"].get("name")})
         return dict(cur, said=text)
 
     def no_answer_refusal(self, hid: str, sid: str, working: bool = False) -> dict | None:
@@ -1304,6 +1332,17 @@ async def _say_opening(request: Request, hid: str) -> None:
     log.info("handoff %s: the bridge said %s's opening", hid, cur["to"].get("name"))
 
 
+async def _say_coming(request: Request, hid: str) -> None:
+    """A cold handoff: the bridge says COMING_LINE at once in the agent's voice (Dec 16 fault)."""
+    cur = _book(request).coming_turn(hid)
+    if not cur:
+        return
+    sid = cur["to"]["session_id"]
+    for ev in say_events(sid, f"handoff-{hid}{COMING_SUFFIX}", cur["said"]):
+        request.app.state.mgr.broadcast(sid, ev)
+    log.info("handoff %s: the bridge said %s is coming", hid, cur["to"].get("name"))
+
+
 async def _late_arrival(request: Request, hid: str, cid: str) -> None:
     """The switch was not applied in time (app in the background, phone locked): when the page
     claims it later (within the switch's life), he is there now: the opening is seen to."""
@@ -1322,6 +1361,8 @@ async def _late_arrival(request: Request, hid: str, cid: str) -> None:
         await _say_opening(request, hid)
     elif cur.get("opening"):
         await _watch_heard(request, hid)
+    elif cur.get("coming"):
+        await _say_coming(request, hid)
 
 
 async def _presynth(request: Request, sid: str, text: str, voice: str = "", speed=None) -> None:
@@ -1547,6 +1588,8 @@ async def handoff_start(request: Request):
         _bg(_say_opening(request, h["id"]))
     elif arrived and arrived.get("opening"):  # the page says it: make sure it was heard
         _bg(_watch_heard(request, h["id"]))
+    elif arrived and arrived.get("coming"):  # cold: he hears at once who he is with
+        _bg(_say_coming(request, h["id"]))
     elif not arrived and sw.get("id"):  # the page claims it later (app in the background)
         _bg(_late_arrival(request, h["id"], sw["id"]))
     return {"ok": True, "handoff": view(h), "applied": sw.get("applied"), "pages": sw.get("pages", 0),

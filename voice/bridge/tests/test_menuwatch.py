@@ -177,3 +177,92 @@ def test_a_screen_it_cannot_read_needs_him_while_a_message_of_his_waits_behind_i
     m.delivery = types.SimpleNamespace(pending=lambda: [])  # delivered: back to its hooks
     run(mw.sweep(m, w, ppm.pp.read, None))
     assert "h" not in w.seen and tmux.keys == []
+
+
+def test_the_same_menu_back_after_a_missed_pass_keeps_its_first_time():
+    # Dec 15 (SproutBot, "is blocked and needs your help" again and again): the bridge log had the
+    # same unanswered account menu "new" 17 times in five hours, and eight sessions at once at
+    # 6:12 PM, each with a new need_at. A row out of one sweep, or one read without the menu, must
+    # not make the same prompt a new block.
+    clock = Clock()
+    w = mw.MenuWatch(now=clock)
+    tmux = Tmux({"%1": cap("menu_account")})
+    m = Mgr([row("a")], tmux)
+    assert run(mw.sweep(m, w, ppm.pp.read, None)) == ["a"]
+    clock.t += 20
+    m._last_rows = []  # one roster pass without the row (a Mac that missed a poll, a state flicker)
+    run(mw.sweep(m, w, ppm.pp.read, None))
+    assert "a" not in w.seen
+    clock.t += 20
+    m._last_rows = [row("a")]
+    assert run(mw.sweep(m, w, ppm.pp.read, None)) == []  # not news
+    rows = [row("a")]
+    w.apply(rows)
+    assert rows[0]["need_at"] == 1000.0
+    # One read without the menu, then the menu again: still the same block.
+    tmux.screens["%1"] = cap("idle_empty")
+    clock.t += 20
+    run(mw.sweep(m, w, ppm.pp.read, None))
+    tmux.screens["%1"] = cap("menu_account")
+    clock.t += 20
+    assert run(mw.sweep(m, w, ppm.pp.read, None)) == []
+    rows = [row("a")]
+    w.apply(rows)
+    assert rows[0]["need_at"] == 1000.0
+
+
+def test_after_his_answer_or_a_long_time_the_same_menu_is_new():
+    clock = Clock()
+    w = mw.MenuWatch(now=clock)
+    tmux = Tmux({"%1": cap("menu_account")})
+    m = Mgr([row("a")], tmux)
+    run(mw.sweep(m, w, ppm.pp.read, None))
+    w.answered("a")  # his answer on the card (paneprompts answer and keys routes)
+    clock.t += 20
+    assert run(mw.sweep(m, w, ppm.pp.read, None)) == ["a"]  # it blocked again: new
+    rows = [row("a")]
+    w.apply(rows)
+    assert rows[0]["need_at"] == 1020.0
+    # Gone longer than REMEMBER_S, unanswered: a new block (one reminder after a long time).
+    m._last_rows = []
+    run(mw.sweep(m, w, ppm.pp.read, None))
+    clock.t += mw.REMEMBER_S + 1
+    m._last_rows = [row("a")]
+    assert run(mw.sweep(m, w, ppm.pp.read, None)) == ["a"]
+
+
+def test_an_answer_through_the_card_route_tells_the_watch():
+    w = mw.MenuWatch()
+    w.seen["a"] = {"fp": "k", "at": 1.0, "checked": 1.0, "need": ""}
+
+    class M:
+        def __init__(self):
+            self.menu_watch = w
+            self.sent = []
+
+        def broadcast(self, sid, ev):
+            self.sent.append(ev)
+
+    mm = M()
+    ppm._notify(mm, "a", "answered")
+    assert "a" not in w.seen and "a" not in w.gone
+    assert mm.sent and mm.sent[0]["event"] == "answered"
+
+
+def test_a_session_stopped_at_a_startup_screen_is_read_and_needs_him():
+    """Dec 15, 10:42 PM: TideOS sat at the development channels warning after a restart; its row was a
+    starting row (not live, no hook state), so the watch never read it and no card reached him."""
+    clock = Clock()
+    w = mw.MenuWatch(now=clock)
+    start = {"session_id": "f", "live": False, "mode": "relay", "pane": "%7", "machine": "redmac",
+             "starting": {"since": 900, "what": "", "ended": False}}
+    ended = {"session_id": "g", "live": False, "mode": None, "pane": None, "machine": "redmac",
+             "starting": {"since": 900, "what": "", "ended": True}}
+    tmux = Tmux({"%7": cap("prompt_dev_channels")})
+    m = Mgr([start, ended], tmux)
+    assert run(mw.sweep(m, w, ppm.pp.read, None)) == ["f"]
+    rows = [dict(start), dict(ended)]
+    w.apply(rows)
+    assert rows[0]["state"] == "needs_attention" and rows[0]["need_at"] == 1000.0 and rows[0]["menu_waiting"]
+    assert "state" not in rows[1]
+    assert tmux.keys == []

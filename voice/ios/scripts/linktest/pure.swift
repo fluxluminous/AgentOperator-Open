@@ -252,5 +252,30 @@ check(owner.line == "Direct to redmac, 5 ms" && owner.json["address"] as? Bool =
 let down = String(data: LinkGate.downPage, encoding: .utf8) ?? ""
 check(down.contains("st.address === false") && down.contains("Scan a new code") && down.contains("Check that the Mac is awake and online.") && down.contains("scan: conn.dataset.scan"), "down page: plain words and Scan a new code when there is no address")
 
+// ---- the bundled page (store copy): files from the app, only data to the Mac
+check(LinkBundle.route("/api/health") == .mac && LinkBundle.route("/api/sessions/a%20b/stream?x=1") == .mac && LinkBundle.route("/api") == .mac, "bundle: /api/ goes to the Mac")
+check(LinkBundle.route("/api/reports/tokens", accept: "text/html,application/xhtml+xml") == .notFound && LinkBundle.route("/api/x", accept: "*/*") == .mac, "bundle: no page or frame from the Mac, even under /api/")
+check(LinkBundle.route("/") == .file("index.html") && LinkBundle.route("/?mock=1") == .file("index.html"), "bundle: / is the bundled index.html")
+check(LinkBundle.route("/app.js") == .file("app.js") && LinkBundle.route("/vendor/ort/a.wasm") == .file("vendor/ort/a.wasm"), "bundle: files from the app")
+check(LinkBundle.route("/sounds/") == .file("sounds/index.html") && LinkBundle.route("/a%20b.js") == .file("a b.js"), "bundle: folders and escapes")
+check(LinkBundle.route("/x/ext/page.js") == .file("x/ext/page.js") && LinkBundle.route("/apix.js") == .file("apix.js"), "bundle: extension pages and look-alikes are never sent to the Mac")
+for bad in ["/../etc/passwd", "/a/%2e%2e/b", "/.git/config", "//evil/x", "http://127.0.0.1/app.js", "", "*", "/a//b", "/a\\b"] {
+    check(LinkBundle.route(bad) == .notFound, "bundle: refused \(bad)")
+}
+check(LinkBundle.requestLine(Data("GET /app.js HTTP/1.1\r\nHost: x\r\n\r\n".utf8))! == ("GET", "/app.js"), "bundle: request line")
+check(LinkBundle.mime("app.js").hasPrefix("text/javascript") && LinkBundle.mime("a.wasm") == "application/wasm" && LinkBundle.mime("index.html").hasPrefix("text/html") && LinkBundle.mime("s.css").hasPrefix("text/css") && LinkBundle.mime("c.wav") == "audio/wav", "bundle: types (modules need text/javascript)")
+check(LinkBundle.range("bytes=0-1", size: 10) == 0...1 && LinkBundle.range("bytes=5-", size: 10) == 5...9 && LinkBundle.range("bytes=-3", size: 10) == 7...9, "bundle: ranges")
+check(LinkBundle.range("bytes=20-", size: 10) == nil && LinkBundle.range("bytes=0-1,4-5", size: 10) == nil && LinkBundle.range(nil, size: 10) == nil && LinkBundle.range("bytes=3-99", size: 10) == 3...9, "bundle: odd ranges give the whole file")
+let whole = String(data: LinkBundle.fileResponse(Data("hello".utf8), name: "a.js", rangeHeader: nil), encoding: .utf8)!
+check(whole.hasPrefix("HTTP/1.1 200 OK\r\n") && whole.contains("Content-Length: 5\r\n") && whole.contains("Connection: close") && whole.hasSuffix("\r\n\r\nhello"), "bundle: whole file, then the connection closes")
+let part = String(data: LinkBundle.fileResponse(Data("hello".utf8), name: "a.wav", rangeHeader: "bytes=1-2"), encoding: .utf8)!
+check(part.hasPrefix("HTTP/1.1 206") && part.contains("Content-Range: bytes 1-2/5") && part.hasSuffix("\r\n\r\nel"), "bundle: a range")
+check(String(data: LinkBundle.fileResponse(Data("hello".utf8), name: "a.js", rangeHeader: nil, head: true), encoding: .utf8)!.hasSuffix("\r\n\r\n"), "bundle: HEAD has no body")
+let req = Data("POST /api/x HTTP/1.1\r\nHost: 127.0.0.1:1\r\nConnection: keep-alive\r\nKeep-Alive: timeout=5\r\n\r\nBODY".utf8)
+let closed = String(data: LinkBundle.closing(req, end: LinkGate.headEnd(req)!), encoding: .utf8)!
+check(closed == "POST /api/x HTTP/1.1\r\nHost: 127.0.0.1:1\r\nConnection: close\r\n\r\nBODY", "bundle: data requests ask the Mac to close, body kept")
+let ws = Data("GET /api/sessions/a/stream HTTP/1.1\r\nHost: h\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n".utf8)
+check(LinkBundle.closing(ws, end: LinkGate.headEnd(ws)!) == ws, "bundle: a websocket upgrade is left as it is")
+
 print(fails == 0 ? "PASS \(n) checks" : "FAIL \(fails) of \(n)")
 exit(fails == 0 ? 0 : 1)

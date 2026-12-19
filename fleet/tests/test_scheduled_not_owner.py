@@ -195,7 +195,7 @@ def test_operator_next_prints_nothing_in_a_scheduled_turn(hook, monkeypatch, cap
         fleet.cmd_operator_next([])
         return capsys.readouterr().out
     assert run(REMINDER) == ""
-    assert "A-96" in run("anything waiting on me?")  # his own turn still gets it
+    assert "ZestFX" in run("anything waiting on me?")  # his own turn still gets it (who waits, Dec 17)
 
 
 def test_owner_quote_check_never_takes_a_scheduled_entry_for_his():

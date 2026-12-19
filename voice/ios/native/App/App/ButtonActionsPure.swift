@@ -102,7 +102,7 @@ enum ButtonActions {
         {"id": "stopTask", "label": "Stop the agent's task", "group": "Voice", "press": true, "hold": true, "slot": null, "locked": "no",
          "note": "Needs the app open. Stops the turn the talk target is working on (one Escape, as at its keyboard); a question it asks is left alone."},
         {"id": "rapidFire", "label": "Lightning round: enter, or exit when in one", "group": "Who to talk to", "press": true, "hold": true, "slot": null, "locked": "no",
-         "note": "Needs the app open: Lightning round runs inside the app. With the phone locked nobody is moved. In a round a triple press always exits it."},
+         "note": "Needs the app open: Lightning round runs inside the app. With the phone locked nobody is moved. In a round it exits the round."},
         {"id": "nextUrgent", "label": "Next most urgent agent", "group": "Who to talk to", "press": true, "hold": true, "slot": null, "locked": "no",
          "note": "Needs the app open: goes to the agent first in Lightning round's order (on or off), past the one on screen; again: the next one. Nobody waiting: nothing."},
         {"id": "agentNext", "label": "Next agent", "group": "Who to talk to", "press": true, "hold": true, "slot": null, "locked": "no",
@@ -116,7 +116,7 @@ enum ButtonActions {
         "main": {"press": null, "hold": "talk"},
         "others": [{"press": "playPrev", "hold": "speedDown", "presses": {"2": "msgPrev"}}, {"press": "playNext", "hold": "speedUp", "presses": {"2": "msgNext"}}],
         "rest": {"press": null, "hold": null},
-        "presses": {"2": "pin1"}
+        "presses": {"2": "nextUrgent"}
       }
     }
     """

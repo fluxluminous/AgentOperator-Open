@@ -66,13 +66,15 @@ const shot = async (name) => {
   writeFileSync(join(process.env.FOLD_SHOT, `notice-fold-${name}-390.png`), Buffer.from(r.result.data, "base64"));
 };
 
-await fetch(`${BASE}/api/settings`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scope: "global", values: { noticeOrder: "recent" }, by: "agent:check" }) });
+await fetch(`${BASE}/api/settings`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scope: "global", values: { noticeOrder: "recent", rapidExcludeOperator: false }, by: "agent:check" }) });
 await cdp("Page.navigate", { url: `${BASE}/?mock=1` });
 check("page loads", await waitFor("!!window.__fv && __fv.state.sessions.length > 3", 15000));
 const named = await ev(`__fv.state.sessions.map((s) => [s.name, s.session_id])`);
 const sidOf = (n) => named.find((x) => x[0] === n)?.[1];
 const A = sidOf("voice test");
-// FitBot and Agent Operator (as stacking.check.mjs), and one more session of the mock.
+// FitBot and Agent Operator (as stacking.check.mjs), and one more session of the mock. The operator
+// is let into his line for this check (rapidExcludeOperator off): since Dec 17 (L-299) an agent left out
+// of the line has no pill, and the mock has only two other sessions with something for him.
 const others = [sidOf("FitBot"), sidOf("Agent Operator"), ...named.filter((x) => ![" voice test", "voice test", "FitBot", "Agent Operator"].includes(x[0])).map((x) => x[1])].slice(0, 3);
 await ev(`__fv.selectSession(${JSON.stringify(A)}).then(() => true)`);
 await sleep(800);

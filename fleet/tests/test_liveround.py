@@ -92,6 +92,19 @@ def test_prepare_reply_puts_the_quiet_marker_alone_on_its_line():
         assert "line [quiet] Opening ready." not in say and "line [quiet] Nothing for him." not in say
 
 
+def test_prepare_reply_adds_nothing_after_the_line():
+    # Dec 15, 10:28 AM, PostBot: his own message reached it during the prepare turn and it wrote
+    # "[quiet]", "Opening ready." and then a question for him in the same reply; the page took the
+    # whole turn for the prepare line and the question was never spoken. The agent now answers such
+    # a message as an ordinary reply instead.
+    t = liveround.prepare_text("Casey", "PostBot", [{"id": "L-78", "title": "Viewing"}])
+    assert "add nothing after Opening ready." in t and "answer it instead as an ordinary reply" in t
+    tools, _ = world()
+    for out in (tools["round_ready"](opening="Send the decline?", loop="L-78"), tools["round_ready"](nothing=True)):
+        say = json.loads(out)["say"]
+        assert "nothing after it" in say and "answer it instead as an ordinary reply" in say
+
+
 def test_loops_text_caps_and_cleans():
     many = [{"id": f"L-{i}", "title": "x\ny"} for i in range(15)]
     s = liveround.loops_text(many)
@@ -457,3 +470,39 @@ def test_round_ready_sends_new_because_and_passes_a_warning():
     assert all("new_because" not in c[2] for c in calls if c[1] == "/api/round/ready")
     doc = tools["round_ready"].__doc__
     assert "repeat_answered" in doc and "new_because" in doc
+
+
+def test_poke_sends_each_agent_once_through_the_prepare_path(monkeypatch):
+    """Poke agents (Casey, Dec 17, 2026): the poke message, marked, through _loops_tell kind poke."""
+    import fleet
+    logged = []
+    monkeypatch.setattr(fleet, "_loop_gate_log", logged.append)
+    sent = []
+
+    def tell(agent, machine, text, wake, kind):
+        sent.append((agent, machine, wake, kind, text))
+        if agent == "Ghost":
+            return {"ok": False, "why": "no session for Ghost on redmac"}
+        return {"ok": True, "sid": "s-1"}
+    res = fleet._poke_agents([{"agent": "DeskBot", "machine": "redmac"}, {"agent": "deskbot", "machine": "redmac"},
+                       {"agent": "Ghost", "machine": "redmac"}, {"nope": 1}], tell=tell, owner="Casey")
+    assert res["asked"] == ["DeskBot"] and res["failed"] == {"Ghost": "no session for Ghost on redmac"}
+    assert [(a, w, k) for a, _, w, k, _ in sent] == [("DeskBot", True, "poke"), ("Ghost", True, "poke")]
+    text = sent[0][4]
+    assert text.split("\n")[0] == "[poke: what do you need]"
+    assert "Casey just pressed Poke agents" in text and "ask_owner" in text and "blocked_on_owner" in text
+    assert "[quiet]" in text and "Nothing needed." in text and "Never restate an ask that is already open" in text
+    assert "—" not in text
+    assert [r["event"] for r in logged] == ["poke-asked", "poke-failed"]
+
+
+def test_poke_cli_is_the_bridges_only(monkeypatch, capsys):
+    import fleet
+    monkeypatch.setattr(fleet, "_loop_refresh_caller_ok", lambda carried="": False)
+    fleet.cmd_poke(["--targets", "[]"])
+    assert "only the voice bridge" in capsys.readouterr().out
+
+
+def test_poke_rule_rides_the_open_loops_block():
+    import loops
+    assert "`[poke: what do you need]` means OWNER pressed Poke agents" in loops._BLOCK_TEMPLATE

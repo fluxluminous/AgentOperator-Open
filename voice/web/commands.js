@@ -211,10 +211,11 @@ export function parseVoiceCommand(text) {
       /^how much (?:of (?:my|the) plan|quota) is left$/.test(t)) {
     return { kind: "usage" };
   }
-  // Roster sort: "sort by attention", "sort by recent", "sort by name", "sort by machine"
-  const sortm = t.match(/^sort(?:\s+(?:the\s+)?(?:sessions|roster|list))?\s+by\s+(attention|needs attention|recent|recency|activity|name|names|machine|machines|computer|my latest interaction|my latest|my interaction|mine)$/);
+  // Roster sort: "sort by recent" (his own latest message, the list's Recent since Dec 17), "sort by manual",
+  // "sort by activity" (the agents' own), "sort by attention", "sort by name", "sort by machine"
+  const sortm = t.match(/^sort(?:\s+(?:the\s+)?(?:sessions|roster|list))?\s+by\s+(attention|needs attention|recent|recency|activity|manual|hand|name|names|machine|machines|computer|my latest interaction|my latest|my interaction|mine)$/);
   if (sortm) {
-    const by = { attention: "attention", "needs attention": "attention", recent: "recent", recency: "recent",
+    const by = { attention: "attention", "needs attention": "attention", recent: "mine", recency: "mine", manual: "manual", hand: "manual",
       activity: "recent", name: "name", names: "name", machine: "machine", machines: "machine", computer: "machine",
       "my latest interaction": "mine", "my latest": "mine", "my interaction": "mine", mine: "mine" }[sortm[1]];
     return { kind: "sort", by };

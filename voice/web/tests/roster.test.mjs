@@ -1,7 +1,7 @@
 // Run: node web/tests/roster.test.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { sortSessions, hasMine, age, settleNeed, uniqueName, rosterShows, stateText, SORTS } from "../roster.js";
+import { sortSessions, hasMine, age, settleNeed, uniqueName, rosterShows, stateText, SORTS, rosterSections, sectionOrder, parseArrange, encodeArrange, parseCollapsed, encodeCollapsed, placeRows, placeSections, liftNeeds, arrangeKey } from "../roster.js";
 import { parseVoiceCommand } from "../commands.js";
 
 let passed = 0;
@@ -76,7 +76,8 @@ test("age labels", () => {
 });
 test("sort voice commands", () => {
   assert.deepEqual(parseVoiceCommand("sort by attention"), { kind: "sort", by: "attention" });
-  assert.deepEqual(parseVoiceCommand("Sort by recent."), { kind: "sort", by: "recent" });
+  assert.deepEqual(parseVoiceCommand("Sort by recent."), { kind: "sort", by: "mine" }); // Recent is his own interaction since Dec 17 (V-180)
+  assert.deepEqual(parseVoiceCommand("sort by activity"), { kind: "sort", by: "recent" });
   assert.deepEqual(parseVoiceCommand("sort the sessions by name"), { kind: "sort", by: "name" });
   assert.deepEqual(parseVoiceCommand("sort by machine"), { kind: "sort", by: "machine" });
   assert.equal(parseVoiceCommand("sort by priority the vendor list"), null);
@@ -138,5 +139,87 @@ test("a session the fleet is moving says so in existing words; a failed move say
   const failed = { name: "2DBot", state: "closed", move: { state: "failed", to: "bluemac", why: "it did not start on bluemac" } };
   assert.deepEqual(stateText(failed), ["Stopped", "it did not start on bluemac"]);
   assert.equal(stateText({ state: "needs_attention", starting: { what: "trust" } })[0], "needs you");
+});
+test("sections by kind: unlinked code bases first (their own bucket since Dec 17), then Projects (code bases under them), Specialists, Services, Other (Dec 17)", () => {
+  const L = [
+    { session_id: "v", name: "The Mailman", agent_kind: "service" },
+    { session_id: "a", name: "The Surveyor", agent_kind: "codebase" },
+    { session_id: "x", name: "InkBot" },
+    { session_id: "c", name: "Comets code", persona: "CometsCode", agent_kind: "codebase", project: "Comets" },
+    { session_id: "p", name: "Comets", persona: "Comets", agent_kind: "project" },
+    { session_id: "s", name: "2DBot", agent_kind: "specialist" },
+    { session_id: "q", name: "Thistle Alley", persona: "thistle", agent_kind: "project" },
+    { session_id: "o", name: "Lost code", agent_kind: "codebase", project: "Nowhere" },
+    { session_id: "k", name: "Odd", agent_kind: "robot" },
+  ];
+  const got = rosterSections(L).map((it) => (it.head ? `[${it.head}]` : `${it.under ? ">" : ""}${it.s.session_id}`)).join(" ");
+  assert.equal(got, "[Code bases] a o [Projects] p >c q [Specialists] s [Services] v [Other] x k");
+  assert.equal(sectionOrder(L).map((s) => s.session_id).join(""), "aopcqsvxk");
+  // the project is found by its shown name too, and pinned order (the order given) holds inside a section
+  const by = rosterSections([{ session_id: "c", agent_kind: "codebase", project: "the comets" },
+    { session_id: "p2", name: "Zed", agent_kind: "project" }, { session_id: "p", name: "The Comets", agent_kind: "project" }]);
+  assert.equal(by.map((it) => it.head || `${it.under ? ">" : ""}${it.s.session_id}`).join(" "), "Projects p2 p >c");
+  // a code base on another Mac than its project (Dec 17: COMETS on bluemac, Comets on goldmac), and a
+  // project of the same name on the code base's own Mac: the stored project Mac decides
+  const x = rosterSections([
+    { session_id: "c", name: "COMETS", persona: "COMETS-BLUEMAC", machine: "bluemac", agent_kind: "codebase", project: "Comets", project_machine: "goldmac" },
+    { session_id: "pb", name: "Comets", persona: "comets", machine: "bluemac", agent_kind: "project" },
+    { session_id: "pd", name: "Comets", persona: "Comets", machine: "goldmac", agent_kind: "project" }]);
+  assert.equal(x.map((it) => it.head || `${it.under ? ">" : ""}${it.s.session_id}`).join(" "), "Projects pb pd >c");
+  // no row with a kind: drawn as before; empty sections left out
+  assert.equal(rosterSections([{ session_id: "1" }, { session_id: "2", agent_kind: "nope" }]), null);
+  assert.equal(sectionOrder([{ session_id: "1" }]).length, 1);
+  assert.deepEqual(rosterSections([{ session_id: "1", agent_kind: "service" }]).map((it) => it.head || it.s.session_id), ["Services", "1"]);
+});
+test("project members of any kind, code bases first, and a project led by an existing session under its name (Dec 17)", () => {
+  const L = [
+    { session_id: "mm", name: "The Mailman", persona: "PostBot", agent_kind: "service", project: "TheExaminer", project_machine: "goldmac" },
+    { session_id: "aud", name: "The Examiner", persona: "TheExaminer", machine: "goldmac", agent_kind: "service", leads_project: "ZestFX Audit" },
+    { session_id: "fx", name: "ZestFX", persona: "ZestFX", machine: "bluemac", agent_kind: "codebase", project: "TheExaminer", project_machine: "goldmac" },
+    { session_id: "disc", name: "ZestFX", persona: "ZestFX-Discord", machine: "goldmac" },
+    { session_id: "plain", name: "Plain", persona: "Plain", project: "TheExaminer" },
+    { session_id: "ta", name: "Thistle Alley", persona: "ThistleAlley", agent_kind: "project" },
+    { session_id: "sv", name: "FitBot", agent_kind: "service" },
+  ];
+  const items = rosterSections(L);
+  const got = items.map((it) => it.head || `${it.under ? ">" : ""}${it.s.session_id}`).join(" ");
+  assert.equal(got, "Projects aud >fx >mm >plain ta Services sv Other disc");
+  const lead = items.find((it) => it.s?.session_id === "aud");
+  assert.equal(lead.project, "ZestFX Audit");
+  assert.equal(items.find((it) => it.s?.session_id === "ta").project, undefined);
+  // a member whose project is gone stays in its own section; only a leader with no kind still opens Projects
+  const lone = rosterSections([{ session_id: "l", name: "Lead", leads_project: "P" }, { session_id: "z", name: "Z", agent_kind: "service", project: "Gone" }]);
+  assert.equal(lone.map((it) => it.head || it.s.session_id).join(" "), "Projects l Services z");
+});
+test("arranged by hand: section order, a row's place among its siblings, collapse lifts the needs (Dec 17)", () => {
+  const L = [
+    { session_id: "s1", name: "2DBot", agent_kind: "specialist", machine: "m" },
+    { session_id: "s2", name: "DeskBot", agent_kind: "specialist", machine: "m" },
+    { session_id: "p", name: "Comets", persona: "Comets", agent_kind: "project", machine: "m" },
+    { session_id: "q", name: "Thistle", agent_kind: "project", machine: "m" },
+    { session_id: "c1", name: "Web", agent_kind: "codebase", project: "Comets", machine: "m", state: "blocked" },
+    { session_id: "c2", name: "App", agent_kind: "codebase", project: "Comets", machine: "m" },
+    { session_id: "h", name: "Helper", project: "Comets", machine: "m", state: "needs_attention" }, // any linked session is a member
+  ];
+  const draw = (items) => items.map((it) => (it.head ? `[${it.head}${it.collapsed ? "*" : ""}]` : `${it.under ? ">" : ""}${it.s.session_id}${it.collapsed ? "*" : ""}`)).join(" ");
+  assert.equal(draw(rosterSections(L)), "[Projects] p >c1 >c2 >h q [Specialists] s1 s2");
+  const order = parseArrange("sections:specialists,project; rows:deskbot@m|thistle@m|app@m");
+  assert.deepEqual(order.sections, ["specialist", "project"]);
+  assert.equal(draw(rosterSections(L, undefined, { order })), "[Specialists] s2 s1 [Projects] q p >c2 >c1 >h");
+  const shut = parseCollapsed("comets@m");
+  const items = rosterSections(L, undefined, { order, collapsed: shut });
+  assert.equal(draw(items), "[Specialists] s2 s1 [Projects] q p*");
+  const proj = items.find((it) => it.collapsed);
+  const needs = liftNeeds(proj.hidden, { markOf: (sid) => (sid === "c2" ? "reply for you" : ""), countOf: (sid) => (sid === "h" ? 2 : 0) });
+  assert.deepEqual(needs.map((x) => `${x.name}:${x.word}:${x.n}:${x.red}`), ["Web:blocked:0:true", "App:reply for you:0:false", "Helper:needs you:2:false"]);
+  const sec = rosterSections(L, undefined, { collapsed: parseCollapsed("section:project") });
+  assert.equal(draw(sec), "[Projects*] [Specialists] s1 s2");
+  assert.equal(sec[0].hidden.length, 5);
+  assert.equal(sectionOrder(L, undefined, order).map((s) => s.session_id).join(" "), "s2 s1 q p c2 c1 h"); // collapsed rows still swipe
+  assert.equal(encodeArrange(placeRows(order, ["comets@m", "thistle@m"])), "sections:specialist,project; rows:deskbot@m|app@m|comets@m|thistle@m");
+  assert.deepEqual(placeSections({ sections: [], rows: [] }, ["service", "project"]).sections, ["service", "project", "codebase", "specialist", "other"]);
+  assert.equal(encodeCollapsed(new Set()), "none");
+  assert.equal(parseCollapsed("none").size, 0);
+  assert.equal(arrangeKey({ persona: "The  Mailman", machine: "bluemac" }), "the mailman@bluemac");
 });
 console.log(`${passed} passed`);

@@ -1293,3 +1293,89 @@ def test_app_machines_carries_each_macs_place_without_the_bridge():
     assert got["machines"][0] == {"machine": "bluemac", "display": "Big", "emoji": "", "place": "home",
                                   "with_him": True, "checked_s_ago": 4}
     assert got["machines"][1] == {"machine": "greenmac", "display": "greenmac", "emoji": ""}  # an older bridge
+
+
+def test_self_rename_to_another_sessions_name_is_caught():
+    """Dec 17, 2026: "change your session name to DELTA_CORE" reached CoinBot, which renamed
+    itself while he meant bluemac's "DELTA"."""
+    me = {"session_id": "d709", "name": "CoinBot", "trust": "verified"}
+    pb = {"session_id": "d709", "name": "CoinBot", "machine": "goldmac"}
+    y = {"session_id": "b1", "name": "DELTA", "machine": "bluemac"}
+    rows = [pb, y, {"session_id": "c1", "name": "Ok", "machine": "goldmac"}]
+    assert apptools.self_rename_clash(pb, rows, "DELTA_CORE", me) is y
+    assert apptools.self_rename_clash(pb, rows, "DELTA", me) is y
+    assert apptools.self_rename_clash(pb, rows, "CoinBot DELTA", me) == {}   # keeps its own name
+    assert apptools.self_rename_clash(pb, rows, "Ledger", me) == {}           # no other session like it
+    assert apptools.self_rename_clash(pb, rows, "Okay", me) == {}             # names under 3 letters ignored
+    assert apptools.self_rename_clash(y, rows, "DELTA_CORE", me) == {}         # renaming another session
+    assert apptools.self_rename_clash(pb, rows, "DELTA_CORE", {}) == {}        # caller unknown: no guess
+
+
+def test_rename_session_has_a_confirm_for_a_self_rename():
+    src = (Path(apptools.__file__)).read_text()
+    assert "confirm: bool = False" in src and "maybe_other_session" in src
+
+
+def test_arrange_sessions_list(app, tools, tmp_path):
+    """Agent parity for arranging the Sessions list (Dec 17): section order, a row's place, collapse."""
+    assert call(tools, "arrange_sessions_list", sender="")["code"] == "bad_args"
+    now = call(tools, "arrange_sessions_list", sender="operator")
+    assert now["ok"] and now["sections"] == ["codebase", "project", "specialist", "service", "other"] and now["collapsed"] == []
+    out = call(tools, "arrange_sessions_list", sender="operator", sections=["Projects", "services"],
+               order=["SproutBot"], collapse=["specialists", "SproutBot"])
+    assert out["ok"] and out["sections"] == ["project", "service", "codebase", "specialist", "other"]
+    assert len(out["order"]) == 1 and out["order"][0].startswith("sproutbot@")
+    assert out["collapsed"][0] == "section:specialist" and out["collapsed"][1].startswith("sproutbot@")
+    out = call(tools, "arrange_sessions_list", sender="operator", expand=["Specialists", "SproutBot"])
+    assert out["collapsed"] == [] and out["sections"][0] == "project"
+    assert call(tools, "arrange_sessions_list", sender="operator", sections=["nope"])["code"] == "bad_args"
+    assert call(tools, "arrange_sessions_list", sender="operator", order=["nobody"])["ok"] is False
+    assert "arrange_sessions_list" in {a["tool"] for a in acts(tmp_path)}
+
+
+def test_arrange_sessions_list_grouped_and_sort(app, tools):
+    """Grouped on or off and the sort (Dec 17): defaults flat and Recent; recent and manual round trip;
+    an order also sets the flat list's hand order; a bad sort is refused."""
+    now = call(tools, "arrange_sessions_list", sender="operator")
+    assert now["grouped"] is False and now["sort"] == "recent"
+    out = call(tools, "arrange_sessions_list", sender="operator", grouped=True, sort="Manual")
+    assert out["ok"] and out["grouped"] is True and out["sort"] == "manual"
+    out = call(tools, "arrange_sessions_list", sender="operator", order=["SproutBot"])
+    assert out["grouped"] is True and out["sort"] == "manual" and out["flat_order"][0].startswith("sproutbot@")
+    out = call(tools, "arrange_sessions_list", sender="operator", grouped=False, sort="recent")
+    assert out["grouped"] is False and out["sort"] == "recent" and out["order"][0].startswith("sproutbot@")
+    assert call(tools, "arrange_sessions_list", sender="operator", sort="activity")["sort"] == "activity"
+    assert call(tools, "arrange_sessions_list", sender="operator", sort="sideways")["code"] == "bad_args"
+
+
+def test_ble_resume_only_on_his_confirmed_words_and_logged(tmp_path):
+    """Dec 18 (B-069): an agent turns Bluetooth for agents back on only with his own words."""
+    class FakeMCP:
+        def __init__(self):
+            self.fns = {}
+
+        def tool(self, *a, **k):
+            return lambda fn: self.fns.setdefault(fn.__name__, fn)
+    sent = []
+
+    def http(method, path, body=None, timeout=30, headers=None):
+        sent.append((method, path, body))
+        return {"ok": True, "data": {"stopped": False}}
+    mcp = FakeMCP()
+    apptools.register(mcp, http, lambda: "testmac", tmp_path / "app-actions.jsonl",
+                      owner_check=lambda s, q: {"status": "confirmed" if q == OWNER_YES else "not_found"})
+    fn = mcp.fns["ble_resume"]
+    assert json.loads(fn(owner_quote=OWNER_YES, sender=""))["code"] == "bad_args"
+    assert json.loads(fn(owner_quote="", sender="FitBot"))["code"] == "needs_owner_yes"
+    assert json.loads(fn(owner_quote="made up words here", sender="FitBot"))["code"] == "needs_owner_yes"
+    assert not sent, "nothing reaches the phone without his word"
+    out = json.loads(fn(owner_quote=OWNER_YES, sender="FitBot"))
+    assert out == {"ok": True, "data": {"stopped": False}}
+    assert sent == [("POST", "/api/ble/resume", {"agent": "FitBot", "quote": OWNER_YES})]
+    got = [a for a in acts(tmp_path) if a["tool"] == "ble_resume"]
+    assert [a["outcome"] for a in got] == ["refused", "refused", "resumed"]
+    assert got[-1]["owner_quote"] == OWNER_YES and got[-1]["sender"] == "FitBot"
+
+    mcp2 = FakeMCP()
+    apptools.register(mcp2, http, lambda: "testmac", tmp_path / "b.jsonl")
+    assert json.loads(mcp2.fns["ble_resume"](owner_quote=OWNER_YES, sender="x"))["code"] == "needs_owner_yes"

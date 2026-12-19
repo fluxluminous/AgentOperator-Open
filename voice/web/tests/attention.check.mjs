@@ -155,10 +155,11 @@ const FAKE = `(() => {
       AT.says.push(body);
       const n = AT.next;
       if (!n || (n.tier === "routine" && !body.routine)) return json({ line: "", items: [] });
+      if (Array.isArray(body.ids) && !body.ids.includes(n.id)) return json({ line: "", items: [] }); // the page's interrupt rule (Dec 17)
       AT.next = null;
       AT.due = { urgent: false, routine: false };
       AT.items = AT.items.map((x) => (x.id === n.id ? { ...x, said: (x.said || 0) + 1 } : x));
-      return json({ line: n.line, items: [{ id: n.id, tier: n.tier }] });
+      return json({ line: n.line, items: [{ id: n.id, tier: n.tier, sid: (AT.items.find((x) => x.id === n.id) || {}).sid }] });
     }
     if (u === "api/attention/close") {
       const body = JSON.parse(init?.body || "{}");
@@ -192,6 +193,21 @@ await ev(`(() => {
   setInterval(() => { const q = __fv.queue; const s = [...(q.playing ? [q.playing.text] : []), ...q.items.map((x) => x.text)]; if (s.length) __snaps.push(s); }, 20);
   return true;
 })()`);
+// The pill first, then the line (Dec 17): the first moment each line is queued, was its agent's pill on screen?
+await ev(`(() => {
+  window.__pillFirst = {};
+  setInterval(() => {
+    const q = __fv.queue;
+    for (const x of [...(q.playing ? [q.playing] : []), ...q.items]) {
+      if (!x?.opts && !x?.text) continue;
+      const it = (__attn.items || []).find((y) => x.text && (x.text.includes(y.agent || "\u0000")));
+      if (!it || x.text in __pillFirst) continue;
+      __pillFirst[x.text] = !!document.querySelector('#heldChips .held-chip-wrap[data-sid="' + it.sid + '"]');
+    }
+  }, 20);
+  return true;
+})()`);
+const inChat = (text) => ev(`[...document.querySelectorAll("#transcript *")].some((e) => !e.children.length && e.textContent.includes(${JSON.stringify(text)}))`);
 const mixed = (line) => ev(`__snaps.filter((s) => s.includes(${JSON.stringify(line)}) && s.some((t) => t.startsWith("Reply"))).length`);
 const offer = (o) => ev(`(Object.assign(__attn, ${JSON.stringify(o)}), __fv.attnLoad().then(() => true))`);
 let turnN = 0;
@@ -207,7 +223,7 @@ await idle();
 await ev("(__fv.attnBusy.busyAt = Date.now(), true)"); // he was just busy: the pause starts now
 const t1 = Date.now();
 await offer({ due: { urgent: false, routine: true }, next: { id: "A-1", tier: "routine", line: R1 },
-  items: [{ id: "A-1", sid: B, agent: "FitBot", tier: "routine", headline: "the daily check-in", said: 0, done: "", status: "due" }] });
+  items: [{ id: "A-1", sid: B, agent: "FitBot", tier: "routine", headline: "the daily check-in", important: "high", said: 0, done: "", status: "due" }] });
 await sleep(10000);
 check("1: not said before the pause", (await inHistory(R1)) === 0 && !(await queued(R1)));
 check("1: said after the pause", await waitFor(`__fv.queue.history.some((x) => x.text === ${JSON.stringify(R1)})`, 40000));
@@ -215,6 +231,8 @@ const waited = Date.now() - t1;
 check("1: waited about 30 s", waited >= 28000, String(waited));
 const v1 = await ev(`__fv.queue.history.find((x) => x.text === ${JSON.stringify(R1)})?.opts?.voice`);
 check("1: in the operator's voice", OPV && v1 === OPV, JSON.stringify({ v1, OPV }));
+check("1: its pill was on screen before the line", (await ev(`__pillFirst[${JSON.stringify(R1)}]`)) === true, JSON.stringify(await ev("__pillFirst")));
+check("1: nothing written into the chat on screen (Dec 17)", !(await inChat(R1)));
 await idle();
 await sleep(3000);
 check("1: said once", (await inHistory(R1)) === 1);
@@ -227,7 +245,7 @@ const R2 = ["Reply two, first sentence of a longer answer.", "Reply two, second 
 await reply(R2);
 check("2: the reply plays", await waitFor("__fv.queue.isActive", 4000));
 await offer({ due: { urgent: true, routine: false }, next: { id: "A-2", tier: "urgent", line: U2 },
-  items: [...(await ev("__attn.items")), { id: "A-2", sid: B, agent: "CoinBot", tier: "urgent", headline: "the order", why: "The order closes at 5 PM", said: 0, done: "", status: "due" }] });
+  items: [...(await ev("__attn.items")), { id: "A-2", sid: B, agent: "CoinBot", tier: "urgent", headline: "the order", why: "The order closes at 5 PM", important: "high", said: 0, done: "", status: "due" }] });
 await sleep(1500);
 check("2: not queued while the reply plays", !(await queued(U2)));
 const tEnd = await (async () => { await idle(); return Date.now(); })();
@@ -280,6 +298,38 @@ check("6: another device in use: not opened", (await ev(`__attn.closes.slice(${c
   JSON.stringify(await ev(`__attn.closes.slice(${closes6})`)));
 await ev(`(__fv.state.activeDevice = null, true)`);
 check("6: this device in use: opened", await waitFor(`__attn.closes.slice(${closes6}).some((c) => c.how === "opened")`, 5000));
+
+// 7. Who may interrupt (interrupt.js, Dec 17): not Important high and not started by him: a pill only,
+// never said; once he has started with that agent himself, said.
+const [C] = await ev(`__fv.state.sessions.filter((s) => ![${JSON.stringify(A)}, ${JSON.stringify(B)}].includes(s.session_id) && s.attachable !== false && !/operator/i.test(s.name || "") && !(s.aliases || []).includes("operator") && s.name).map((s) => s.session_id)`);
+const D = B; // the mock has three agents the app can open: B's requests above are closed by now
+await ev(`__fv.selectSession(${JSON.stringify(A)}).then(() => true)`);
+await idle();
+const U7 = "Urgent: HouseKit is blocked and needs you.";
+const says7 = await ev("__attn.says.length");
+await offer({ due: { urgent: true, routine: false }, next: { id: "A-7", tier: "urgent", line: U7 },
+  items: [{ id: "A-7", sid: C, agent: "HouseKit", tier: "urgent", hard_block: true, headline: "", important: "", said: 0, done: "", status: "due" }] });
+check("7: its pill shows at once, red", await waitFor(`!!document.querySelector('#heldChips .held-chip-wrap[data-sid="${C}"][data-blocked]')`, 5000));
+await sleep(6000);
+check("7: not started by him, not high: never said", !(await queued(U7)) && (await ev(`__attn.says.slice(${says7}).every((b) => !(b.ids || []).includes("A-7"))`)));
+check("7: logged as held", await ev(`(window.__clogData || []).some((e) => e.ev === "interrupt-held" && e.by === "attention")`));
+// Merely answered: he came by its notice (the agent's call) and sent: not a start.
+await ev(`__fv.selectSession(${JSON.stringify(D)}, { by: "chip" }).then(() => (__fv.noteSent(${JSON.stringify(D)}), true))`);
+const starts = () => ev(`JSON.parse(localStorage.getItem("fleetvoice.startedByHim") || "{}")`);
+check("7: an agent he merely answered is not a start", !(await starts())[D], JSON.stringify(await starts()));
+// Started by him: his own tap on its row, nothing open there, then his message.
+await ev(`__fv.selectSession(${JSON.stringify(C)}, { by: "tap" }).then(() => true)`);
+await ev(`(__attn.items = [], __fv.attnLoad().then(() => true))`);
+await ev(`__fv.selectSession(${JSON.stringify(D)}, { by: "tap" }).then(() => (__fv.noteSent(${JSON.stringify(D)}), true))`);
+check("7: an agent he went to himself and wrote to is a start", Number((await starts())[D]) > 0, JSON.stringify({ starts: await starts(), D, arrival: await ev("__fv.startedBy.arrival"), open: await ev(`__fv.openForHim(${JSON.stringify(D)})`), active: await ev("__fv.state.activeId"), C }));
+await ev(`__fv.selectSession(${JSON.stringify(A)}).then(() => true)`);
+await idle();
+const U8 = "Urgent: DeskBot is blocked and needs you.";
+await offer({ due: { urgent: true, routine: false }, next: { id: "A-8", tier: "urgent", line: U8 },
+  items: [{ id: "A-8", sid: D, agent: "DeskBot", tier: "urgent", hard_block: true, headline: "", important: "", said: 0, done: "", status: "due" }] });
+check("7: started by him within the hour: said", await waitFor(`__fv.queue.history.some((x) => x.text === ${JSON.stringify(U8)})`, 15000));
+check("7: its pill first", (await ev(`__pillFirst[${JSON.stringify(U8)}]`)) === true, JSON.stringify(await ev("__pillFirst")));
+check("7: not in the chat on screen", !(await inChat(U8)));
 
 check("no page errors", errors.length === 0, errors.join(" | "));
 console.log(fails ? `${fails} FAILED` : "all ok");

@@ -75,7 +75,7 @@ await test("app.js: every mute goes through one path that closes the mic, and li
   // Before the refusal only the trace, the list round's cancel of an armed action (records
   // nothing) and comments may run: nothing that could open the mic.
   const press = app.slice(app.indexOf("function micPress("));
-  const head = press.slice(press.indexOf(") {\n") + 3, press.indexOf("if (mutedRefusesPress(state.talkMuted))"));
+  const head = press.slice(press.indexOf(") {\n") + 3, press.indexOf("if (mutedRefusesPress(state.talkMuted && !state.mutedTalk))")); // a muted talk past its buildup (2026-12-16) records
   assert.ok(head.length > 0 && head.length < 1200, "a press while muted is refused first");
   for (const line of head.split("\n").map((l) => l.trim()).filter(Boolean))
     assert.match(line, /^(?:\/\/|trace\.action\("mic-press"|listRoundPress\(\);)/, `only harmless lines before the muted refusal: ${line}`);
@@ -186,3 +186,12 @@ await test("muted, a Play would not sound the held clip (app.js tpResume asks fi
 });
 
 console.log(`${passed} passed`);
+
+// Dec 16, 11:19 PM: muted, the button showed "ed: mic and voice", its words clipped at both ends.
+{
+  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  assert.match(css, /\.mute-label > span \{[^}]*white-space: normal/, "the label's words wrap inside the button");
+  assert.match(css, /\.mute-label \{ max-width: 100%/, "the label is never wider than the button");
+  assert.equal(MUTE_LABEL.muted, "Muted: mic and voice off");
+  console.log("ok: the muted label wraps, never clipped");
+}

@@ -1046,7 +1046,7 @@ final class ActionCues {
 
 /// The target's spoken name as a short clip in the agent's own voice: a pinned agent's clip from
 /// the talk button's cache (ButtonSay, commit 5c6418a), else this cache (api/sessions/<sid>/voice,
-/// then api/tts, kept on disk). Not cached yet: the start cue plays and the clip is fetched for
+/// then made on the phone, NativeSpeaker since 2026-12-17, kept on disk). Not cached yet: the start cue plays and the clip is fetched for
 /// next time.
 @MainActor
 final class ActionNames {
@@ -1094,7 +1094,7 @@ final class ActionNames {
                             MainActor.assumeIsolated {
                                 self.fetching.remove(sid)
                                 if let data, (try? NativeAudio.decode(data)) != nil { try? data.write(to: url, options: .atomic) }
-                                ActionTalk.tele("action-name-clip", ["ok": data != nil])
+                                ActionTalk.tele("action-name-clip", ["ok": data != nil, "where": "phone"])
                             }
                         }
                     }
@@ -1795,6 +1795,7 @@ final class ActionReply: NSObject, AVAudioPlayerDelegate {
     }
 
     private func startSilence() {
+        guard StoreRules.silentKeepAlive(store: ShellSettings.storeBuild) else { return } // a store copy: no silent loop
         var wav = WavWriter.header(dataBytes: 32000, rate: 16000)
         wav.append(Data(count: 32000)) // one second of silence, looped
         guard let p = try? AVAudioPlayer(data: wav) else { return }

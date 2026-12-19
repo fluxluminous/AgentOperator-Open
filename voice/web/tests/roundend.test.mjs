@@ -125,7 +125,7 @@ test("caught up: on, every source read, nowhere to go, no stop, no queue, the st
 
 test("wired in: every next path at the end, the bolt's outline, the vacant button, the one green", () => {
   const app = read("app.js");
-  assert.match(app, /on\("\.tp-agent", \(\) => \(state\.rapid\?\.on && rapidSkipTarget\(\) \? rapidSkip\(null, "next"\) : void \(roundEndNext\("screen"\) \|\| pressSounds\.nothing/);
+  assert.match(app, /on\("\.tp-agent", \(\) => \(oneFaceOn\(\) \? oneNextGo\(\) : state\.rapid\?\.on && rapidSkipTarget\(\) \? \(nextMarkRead\("screen"\), rapidSkip\(null, "next"\)\) : void \(nextMarkRead\("screen", nextNoMoveWhy\(\)\), roundEndNext\("screen"\) \|\| pressSounds\.nothing/);
   assert.match(app, /if \(p\.why === "round-nobody-waiting"\) \{ const e = roundEndPress\(roundEndNext\("button-step"\)\); if \(e !== "none"\) return e; \}/);
   assert.match(app, /return !p\.passed \? roundEndPress\(roundEndNext\("next-urgent"\)\) : "none";/);
   assert.match(app, /roundEnd: \(how\) => roundEndNext\(how\)/);

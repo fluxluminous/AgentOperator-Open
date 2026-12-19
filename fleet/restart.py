@@ -158,6 +158,26 @@ class IO:
     def now(self) -> float:
         return time.monotonic()
 
+    def environ(self) -> dict:
+        return dict(os.environ)
+
+    def launchctl(self, *args: str) -> int:
+        """launchctl (bootstrap and bootout of the one-shot start job only); its exit code."""
+        try:
+            return subprocess.run(["/bin/launchctl", *args], capture_output=True, text=True, timeout=20).returncode
+        except (OSError, subprocess.TimeoutExpired):
+            return 1
+
+    def write_file(self, path: Path, data: bytes) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+    def remove_file(self, path: Path) -> None:
+        try:
+            path.unlink()
+        except OSError:
+            pass
+
 
 def _utc_start(text: str) -> float | None:
     """`ps -o lstart` / Claude's "procStart" text (both UTC here) as epoch seconds."""
@@ -702,11 +722,13 @@ def _persona_plan(out: dict, sid: str, entry: dict, records: dict, info, procs, 
     under the name it had. The mode it ran in is its live process's, else its launch record's."""
     rec = fleet_record_for(records, sid, entry.get("name") or "")
     want = None
+    live_cmd = ""
     if info:
         cmds = {p: c for p, _, c in procs}
         pids = pane_claude_pids(info["pid"], procs)
         if pids:
-            want = permission_mode(cmds.get(pids[0], ""))
+            live_cmd = cmds.get(pids[0], "")
+            want = permission_mode(live_cmd)
     if want is None and rec and rec.get("permission") not in (None, "", "unknown"):
         want = rec["permission"]
     # An agent with no mode of its own follows this Mac's default when one was chosen at setup
@@ -723,6 +745,9 @@ def _persona_plan(out: dict, sid: str, entry: dict, records: dict, info, procs, 
     if guard:
         want = guard
     e = dict(entry)
+    # The channels it really runs with come back with it, whatever its saved entry says (Dec 15,
+    # 9:35 PM: ZestFX lost its Discord channel on a restart; its entry held no channels).
+    kept = keep_live_channels(e, live_cmd)
     if want:  # the builder takes the mode from the entry (fleet's _mode_flag)
         e.pop("skip_permissions", None)
         e.pop("permission_mode", None)
@@ -735,7 +760,21 @@ def _persona_plan(out: dict, sid: str, entry: dict, records: dict, info, procs, 
     if named and named != (entry.get("name") or ""):
         return dict(out, why="It would come back under a different name, so it was not restarted.")
     return dict(out, can=True, kind="persona", tmux=out["tmux"] or (rec or {}).get("tmux") or f"so-{out['name']}",
-                permission=want or permission_mode(line), line=line)
+                permission=want or permission_mode(line), line=line, **({"kept_channels": kept} if kept else {}))
+
+
+def keep_live_channels(e: dict, live_cmd: str) -> dict:
+    """Add to the entry e the --channels and development channels its live process runs with and e
+    lacks. Returns what was added ({"channels": [...], "dev_channels": [...]}, empty when nothing)."""
+    added: dict = {}
+    for key, found in (("channels", ch.values(live_cmd)), ("dev_channels", devch.in_line(live_cmd))):
+        have = e.get(key) or []
+        have = [have] if isinstance(have, str) else list(have)
+        more = [c for c in found if c not in have]
+        if more:
+            e[key] = have + more
+            added[key] = more
+    return added
 
 
 def public(p: dict) -> dict:
@@ -919,6 +958,83 @@ def cancel_exit(pane: str, before: set, io: IO, lock_dir=None) -> dict:
                     "prompt back; nothing else was pressed, so it needs a look"}
 
 
+# A restart sets this Mac's normal PATH itself (Dec 15, 9:35 PM: one started over plain ssh came back
+# without /opt/homebrew/bin, so its node hooks and its Discord plugin (bun) were not found).
+PATH_FRONT = ("/opt/homebrew/bin", "/usr/local/bin")
+PATH_BASE = ("/usr/bin", "/bin", "/usr/sbin", "/sbin")
+
+
+def normal_path(current: str = "", home: str = "") -> str:
+    """The Mac's normal PATH: Homebrew's folders in front, then the caller's own entries, ~/.local/bin
+    (where the claude CLI lives) and the system folders, each once."""
+    home = home or str(Path.home())
+    out: list[str] = []
+    for d in [*PATH_FRONT, *(current or "").split(":"), f"{home}/.local/bin", *PATH_BASE]:
+        if d and d not in out:
+            out.append(d)
+    return ":".join(out)
+
+
+def from_ssh(env: dict) -> bool:
+    """The caller runs in an ssh login (not the desktop session). `launchctl managername` is no test
+    of this (it says Background for both, Dec 15); the ssh variables are."""
+    return any((env or {}).get(k) for k in ("SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"))
+
+
+def tmux_server_up(io: IO) -> bool:
+    return io.tmux("list-sessions")[0] == 0
+
+
+GUI_LABEL = "com.superorchestrator.restart-oneshot"
+GUI_WAIT = 15.0  # seconds for the one-shot job's tmux session to appear
+
+
+def _plist(label: str, argv: list[str], env: dict) -> bytes:
+    import plistlib
+    return plistlib.dumps({"Label": label, "ProgramArguments": argv, "RunAtLoad": True,
+                           "AbandonProcessGroup": True, "EnvironmentVariables": env})
+
+
+def gui_new_session(io: IO, tmux_args: list[str], env: dict, name: str) -> int:
+    """Start `tmux new-session` from a one-shot job in this user's desktop (gui/<uid>) launchd domain,
+    so the tmux server, and every session in it, runs in the logged-in desktop context and can read
+    the Keychain (L-310, Dec 15: HouseKit restarted over ssh became the parent of graymac's only tmux
+    server and lost its Keychain reads). Bootstrap, wait for the session, bootout, remove the file.
+    0 when the session is there."""
+    uid = os.getuid()
+    label = f"{GUI_LABEL}.{os.getpid()}"
+    plist = Path.home() / ".agentoperator" / "fleet" / f"{label}.plist"
+    io.write_file(plist, _plist(label, [io.tmux_bin, *tmux_args], env))
+    try:
+        if io.launchctl("bootstrap", f"gui/{uid}", str(plist)) != 0:
+            return 1
+        deadline = io.now() + GUI_WAIT
+        while io.tmux("has-session", "-t", "=" + name)[0] != 0:
+            if io.now() >= deadline:
+                return 1
+            io.sleep(0.5)
+        return 0
+    finally:
+        io.launchctl("bootout", f"gui/{uid}/{label}")
+        io.remove_file(plist)
+
+
+def new_session(io: IO, args: list[str], name: str) -> tuple[int, str]:
+    """`tmux new-session <args>` with this Mac's normal PATH (and LANG); with no tmux server running
+    and an ssh caller, from the desktop context (gui_new_session), else directly (a running server
+    gives its panes its own context, not the caller's)."""
+    env = io.environ()
+    path = normal_path(env.get("PATH") or "")
+    lang = env.get("LANG") or "en_US.UTF-8"
+    tail = list(args)
+    if not any(a.startswith("PATH=") for a in tail):
+        tail = ["-e", f"PATH={path}", *tail]
+    if from_ssh(env) and not tmux_server_up(io):
+        rc = gui_new_session(io, ["new-session", "-d", "-s", name, *tail], {"PATH": path, "LANG": lang}, name)
+        return rc, "gui"
+    return io.tmux("new-session", "-d", "-s", name, *tail)[0], ""
+
+
 def relaunch(p: dict, sid: str, io: IO) -> dict:
     """Start the launch line. The no-duplicate guard lives here: every path that starts a
     session on a conversation goes through it."""
@@ -942,11 +1058,11 @@ def relaunch(p: dict, sid: str, io: IO) -> dict:
     if io.tmux("has-session", "-t", "=" + p["tmux"])[0] == 0:
         return {"state": "refused", "why": f"a terminal named {p['tmux']} already exists"}
     if p["kind"] == "persona":
-        rc, _ = io.tmux("new-session", "-d", "-s", p["tmux"], "-c", cwd, p["line"])
+        rc, how = new_session(io, ["-c", cwd, p["line"]], p["tmux"])
     else:  # recorded: a shell first (with the launcher's env, as it passes it), then the line
         # typed into it (as its launcher does)
         env = [x for k, v in (p.get("env") or {}).items() for x in ("-e", f"{k}={v}")]
-        rc, _ = io.tmux("new-session", "-d", "-s", p["tmux"], *env, "-c", cwd)
+        rc, how = new_session(io, [*env, "-c", cwd], p["tmux"])
     if rc != 0:
         return {"state": "failed", "why": "tmux could not open a terminal"}
     _, out = io.tmux("list-panes", "-t", "=" + p["tmux"], "-F", "#{pane_id}")
@@ -955,7 +1071,7 @@ def relaunch(p: dict, sid: str, io: IO) -> dict:
         io.sleep(1.0)
         if not pane or not _paste(io, pane, p["line"]):
             return {"state": "failed", "why": "could not type the launch line", "pane": pane}
-    return {"state": "started", "pane": pane}
+    return {"state": "started", "pane": pane, **({"context": "desktop"} if how == "gui" else {})}
 
 
 def wait_started(sid: str, pane: str, io: IO, timeout: float = START_WAIT) -> dict:

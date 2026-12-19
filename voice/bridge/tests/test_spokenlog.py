@@ -186,8 +186,9 @@ def test_lint_clientlog_diverts_spoken_events_before_writing():
 
 @pytest.mark.skipif(not SWIFT.is_dir(), reason="no iPhone sources here")
 def test_lint_every_native_tts_request_names_its_path():
-    """The iPhone shell asks api/tts in two places (BgVoice.bridgeTts, PTTHTTP.tts): both send a path,
-    and every PTTHTTP.tts caller names its own. A new one must too (the bridge's spoken log row)."""
+    """Since 2026-12-17 (028de70) the iPhone shell makes its speech on the phone and asks the Mac's
+    api/tts nowhere. Any request that does (an old or a new one) must send a path, and every
+    PTTHTTP.tts caller names its own (the bridge's spoken log row)."""
     found = []
     for f in SWIFT.glob("*.swift"):
         s = f.read_text()
@@ -196,6 +197,6 @@ def test_lint_every_native_tts_request_names_its_path():
             assert '"path"' in s[m.start():m.start() + 600], f"{f.name}: api/tts without a path"
         for m in re.finditer(r"PTTHTTP\.tts\(", s):
             assert "path:" in s[m.start():m.start() + 200], f"{f.name}: PTTHTTP.tts without path:"
-    assert sorted(found) == ["BgVoice.swift", "PushToTalkLink.swift"]
+    assert set(found) <= {"BgVoice.swift", "PushToTalkLink.swift"}, f"a new api/tts request in {found}"
     bg = (SWIFT / "BgVoice.swift").read_text()
     assert 'NativeEventLog.shared.send("spoken", said)' in bg  # its own speech, as it starts

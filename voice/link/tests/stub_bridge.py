@@ -47,6 +47,7 @@ async def whoami(request: Request):
     h = request.headers
     return {
         "device": h.get("x-ao-link-device"),
+        "scope": h.get("x-ao-link-scope"),
         "connection": h.get("connection"),
         # Address claims a device might forge; the sidecar must strip them all.
         "forwarded": [h.get(k) for k in ("x-forwarded-for", "x-real-ip", "forwarded") if h.get(k)],

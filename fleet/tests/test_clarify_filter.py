@@ -384,12 +384,13 @@ def test_the_reader_shows_bounces_apart_from_closes(L):
     _no_dash(text)
 
 
-def test_the_operator_hook_line_carries_the_three_lines_and_the_clarify_check():
+def test_the_operator_hook_line_names_who_waits_without_the_ask():
+    # Since Dec 17 (L-299) the operator never carries the ask, so its lines are not in the hook;
+    # the [ask for the owner] message still carries them and the ask_bounce check.
     r = asks.new_record("A-9", "s1", ASK, T0, agent="CoinBot", verified_at=T0, checked=["notes"],
                         did="Checked invoices", proposes="Send reminders")
     t = asks.hook_text([r], T0 + 60)
-    assert "Did: Checked invoices." in t and "Proposes: Send reminders." in t
-    assert 'ask_bounce("A-9", reason, kind)' in t
+    assert "from CoinBot" in t and "Checked invoices" not in t
     _no_dash(t)
 
 

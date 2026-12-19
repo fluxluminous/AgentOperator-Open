@@ -5,7 +5,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
-        guard let windowScene = scene as? UIWindowScene else { return }
+        // Never a second page (an external display scene): iOS mirrors the phone there (ScenePage).
+        guard ScenePage.opensPage(role: session.role.rawValue), let windowScene = scene as? UIWindowScene else { return }
 
         window = UIWindow(windowScene: windowScene)
         window?.rootViewController = FleetVoiceViewController()

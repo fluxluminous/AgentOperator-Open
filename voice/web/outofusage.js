@@ -83,6 +83,7 @@ function reason(why) {
 /** The one notice for one Mac: "TeamClip, FelixBot and tideos on greenmac can't answer until Wednesday
  *  2 AM: that account has used its week." */
 export function noticeLine(g, now = Date.now()) {
+  if (g.internal) return checkerLine(g, now);
   const names = (g.names || []).map((n) => nameWithoutMachine(n, g.machine));
   const who = `${namesText([...new Set(names)])}${g.machine ? ` on ${g.machine}` : ""}`;
   if (g.why === "signin") return `${who} can't answer: ${reason(g.why)}.`;
@@ -90,17 +91,37 @@ export function noticeLine(g, now = Date.now()) {
   return `${who} can't answer${until}: ${reason(g.why)}.`;
 }
 
-/** The agents that cannot work now, one group per Mac, reason and reset (oldest notice key first). */
+/** A Mac whose only row that cannot work is the fleet's own (an internal row: the small checker the
+ *  fleet runs with `claude -p` in ~/.agentoperator/fleet to tell whether an agent waits on him). Never its
+ *  raw name (Dec 18, 2026, he heard and asked what it
+ *  was): "The fleet's own checker on bluemac is paused until tomorrow 1 AM: that account has used its week.
+ *  Your agents there still work." */
+function checkerLine(g, now = Date.now()) {
+  const where = g.machine ? ` on ${g.machine}` : "";
+  const until = g.why === "signin" ? "" : g.until ? ` until ${whenText(g.until, now)}` : " for now";
+  return `The fleet's own checker${where} is paused${until}: ${reason(g.why)}. Your agents there still work.`;
+}
+
+/** The agents that cannot work now, one group per Mac, reason and reset (oldest notice key first).
+ *  Internal rows (the fleet's own checker) never stand among his agents' names: they are left out when
+ *  an agent of his on that Mac is out too, else that Mac gets one plain checker group (internal: true). */
 export function groups(rows = [], nameOf = (r) => r?.name || "", now = Date.now()) {
   const out = new Map();
+  const inner = new Map();
   for (const r of rows || []) {
     const c = cannotWork(r, now);
     if (!c || !r.session_id) continue;
     const key = `${r.machine || ""}|${c.why}|${c.until ? Math.round(c.until / 60000) : ""}`;
-    const g = out.get(key) || { key, machine: c.machine, why: c.why, until: c.until, sids: [], names: [] };
+    const into = r.internal ? inner : out;
+    const g = into.get(key) || { key, machine: c.machine, why: c.why, until: c.until, sids: [], names: [] };
     g.sids.push(r.session_id);
     g.names.push(nameOf(r) || r.name || "An agent");
-    out.set(key, g);
+    into.set(key, g);
+  }
+  const macsOut = new Set([...out.values()].map((g) => g.machine));
+  for (const g of inner.values()) {
+    if (macsOut.has(g.machine)) continue;
+    out.set(`internal|${g.key}`, { ...g, key: `internal|${g.key}`, internal: true });
   }
   return [...out.values()];
 }

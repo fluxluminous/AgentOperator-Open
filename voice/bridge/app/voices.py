@@ -1,8 +1,13 @@
-"""Per-session voice and speed, persisted in bridge/config/voices.json.
+"""Per-session voice, and the one speaking speed, persisted in bridge/config/voices.json.
 
-Each set also records the choice under "dir:<cwd>", so a bot whose session id changes
+Each set also records the voice under "dir:<cwd>", so a bot whose session id changes
 (restart, `claude -c` forking a new id) keeps its voice: lookup order is the session's
 own entry, then its project dir's entry, then the defaults.
+
+The speed is one for every agent (the owner, 2026-12-17)
+It is defaults["speed"]; a
+speed set for a session sets it. The per-agent speeds kept before were dropped once
+(migrate_one_speed): the one speed started at the speed most of them had.
 """
 
 from __future__ import annotations
@@ -10,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+from collections import Counter
 from pathlib import Path
 
 DEFAULT_VOICE = "af_heart"
@@ -53,6 +59,25 @@ def blend_style(parts, styles: dict | None = None) -> str:
     return f"blend: {names}"
 
 
+ONE_SPEED_SINCE = "2026-12-17"
+
+
+def migrate_one_speed(data: dict) -> bool:
+    """Once: drop every per-session, per-folder and per-agent speed; the one speed
+    (defaults["speed"]) becomes the speed most of them had (ties: the faster), else stays.
+    Returns whether data changed. Marked by data["one_speed_since"]."""
+    if data.get("one_speed_since"):
+        return False
+    counts = Counter()
+    for k, v in data.items():
+        if k != "defaults" and isinstance(v, dict) and "speed" in v:
+            counts[clamp_speed(v.pop("speed"))] += 1
+    if counts:
+        data["defaults"]["speed"] = max(counts, key=lambda s: (counts[s], s))
+    data["one_speed_since"] = ONE_SPEED_SINCE
+    return True
+
+
 class VoiceStore:
     def __init__(self, path: Path):
         self.path = Path(path)
@@ -73,6 +98,9 @@ class VoiceStore:
         }
         if d.get("system_voice"):
             data["defaults"]["system_voice"] = str(d["system_voice"])  # the app's own lines (web sysvoice.js)
+        if migrate_one_speed(data):
+            self._data = data
+            self._save()
         return data
 
     def _save(self) -> None:
@@ -86,8 +114,8 @@ class VoiceStore:
         return dict(self._data["defaults"])
 
     def set_defaults(self, voice: str | None, speed: float | None, system_voice: str | None = None) -> dict:
-        """Voice and speed for sessions that have none of their own, and the system voice
-        (the app's own spoken lines; unset means the web client's default)."""
+        """The voice for sessions that have none of their own, the one speed every agent speaks
+        at, and the system voice (the app's own spoken lines; unset means the web client's default)."""
         with self._lock:
             d = self._data["defaults"]
             if voice:
@@ -110,7 +138,7 @@ class VoiceStore:
             if dk:
                 out.update(self._data.get(dk) or {})
             out.update(self._data.get(session_id) or {})
-            res = {"voice": out["voice"], "speed": clamp_speed(out["speed"])}
+            res = {"voice": out["voice"], "speed": clamp_speed(self._data["defaults"]["speed"])}  # the one speed
             if out.get("greeting"):
                 res["greeting"] = str(out["greeting"])  # what the session says when woken with nothing after its name
             return res
@@ -118,12 +146,12 @@ class VoiceStore:
     def set(self, session_id: str, voice: str | None, speed: float | None,
             cwd: str | None = None, greeting: str | None = None) -> dict:
         with self._lock:
+            if speed is not None:
+                self._data["defaults"]["speed"] = clamp_speed(speed)  # one speed for every agent
             for key in filter(None, (session_id, self.dir_key(cwd))):
                 cur = dict(self._data.get(key) or {})
                 if voice:
                     cur["voice"] = str(voice)
-                if speed is not None:
-                    cur["speed"] = clamp_speed(speed)
                 if greeting is not None:
                     if greeting.strip():
                         cur["greeting"] = greeting.strip()[:200]
@@ -134,9 +162,10 @@ class VoiceStore:
         return self.get(session_id, cwd)
 
     # ---- the agent's own record: its voice follows it to a new session id (namecheck.py)
-    # "agent:<machine>:<persona>": {voice, speed, greeting, ids: [newest session id first]}. The
-    # old ids' entries stay as history; a carried entry names the id it came from.
-    CARRIED = ("voice", "speed", "greeting")
+    # "agent:<machine>:<persona>": {voice, greeting, ids: [newest session id first]}. The
+    # old ids' entries stay as history; a carried entry names the id it came from. The speed is
+    # not the agent's (one for all), so it is not carried.
+    CARRIED = ("voice", "greeting")
 
     @staticmethod
     def agent_key(machine: str | None, persona: str | None) -> str | None:
@@ -151,7 +180,7 @@ class VoiceStore:
         copy to another account, a move to another Mac: Dec 9, 2026, 2DBot and CoinBot came back
         on the default voice) gets the agent's record, else the record on the Mac it moved from,
         else the id it replaced, else the folder it left. Returns what was carried ({from,
-        source_key, voice?, speed?, greeting?, conflict?}) or None. A voice in `taken` (another
+        source_key, voice?, greeting?, conflict?}) or None. A voice in `taken` (another
         agent's) is never given: no two agents share a voice; the caller reports the conflict."""
         akey = self.agent_key(machine, persona)
         if not session_id or not akey:

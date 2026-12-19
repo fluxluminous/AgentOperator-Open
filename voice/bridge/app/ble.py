@@ -18,7 +18,10 @@ Safety (the native module enforces the same rules again, whatever the bridge say
   - medical, lock, car, payment and security-key devices: never connected or written
     (advertised service UUIDs and name patterns below, same lists as BLELabCore.swift)
   - rate limits, a timeout on every command, and an agent session ends after 10 minutes idle
-  - the owner's Stop on the phone: every command refused until he turns agents back on there
+  - the owner's Stop on the phone: every command refused until he turns agents back on there,
+    or an agent passes his own words asking for it (fleet ble_resume, checked by the fleet's
+    owner-quote check; resume() here hands the phone's page one "resume", which only clears the
+    stop: his Stop and switch still work and still win afterwards)
 """
 
 from __future__ import annotations
@@ -93,9 +96,18 @@ def no_phone() -> str:
             "'Bluetooth lab').")
 
 
+def lab_away(label: str) -> str:
+    return (f"The lab phone ({label}) is not reachable: its Agent Operator app is not open in front. Wake it: "
+            "open Agent Operator on that phone and leave it in front (if it is mirrored on a Mac, open the app "
+            "in iPhone Mirroring there), then try again. Commands never go to another phone while the lab "
+            "phone is set (app setting bleLabDevice).")
+
+
 def stopped() -> str:
-    return (f"{site.owner_name('The owner')} stopped Bluetooth for agents on the phone. He can turn it back on in "
-            "Settings > Bluetooth lab; until then every command is refused.")
+    return (f"{site.owner_name('The owner')} stopped Bluetooth for agents on the phone. He turns it back on in the "
+            "voice app: Settings > Phones and Macs > Bluetooth for agents, switch 'Agents may use Bluetooth'. Or, when he "
+            "asks an agent in his own words, ble_resume(owner_quote) turns it back on; until then every "
+            "command is refused.")
 
 
 def norm_uuid(s: str) -> str:
@@ -222,9 +234,13 @@ class BleFail(Exception):
 
 class BleHub:
     def __init__(self, config_dir: Path, active_device: Callable[[], dict] = lambda: {},
-                 now: Callable[[], float] = time.time, log_path: Path | None = None):
+                 now: Callable[[], float] = time.time, log_path: Path | None = None,
+                 lab_device: Callable[[], str] = lambda: ""):
         self.allow = AllowList(Path(config_dir) / "ble-devices.json")
         self.active_device = active_device
+        # The pinned lab phone (app setting bleLabDevice, a device id or name): when set, every
+        # command goes to it only, never to the phone the owner is using (his own phone).
+        self.lab_device = lab_device
         self.now = now
         self.phones: dict[str, dict] = {}       # device id -> {name, seen, status, polls}
         self.queues: dict[str, list] = {}
@@ -254,6 +270,55 @@ class BleHub:
     def present(self, device: str) -> bool:
         p = self.phones.get(device)
         return bool(p) and (p["polls"] > 0 or self.now() - p["seen"] < PRESENT_S)
+
+    def resolve(self, ref: str) -> str | None:
+        """A device id (or a unique start of one, 8+ characters) or a phone name, to a device id."""
+        ref = str(ref or "").strip()
+        if not ref:
+            return None
+        if ref in self.phones:
+            return ref
+        hit = [d for d in self.phones if len(ref) >= 8 and d.startswith(ref)]
+        if not hit:
+            hit = [d for d, p in self.phones.items() if str(p.get("name") or "").casefold() == ref.casefold()]
+        if len(hit) == 1:
+            return hit[0]
+        return _dev(ref) if re.fullmatch(r"dev-[A-Za-z0-9_.-]{1,60}", ref) and not hit else None
+
+    def lab(self) -> dict | None:
+        """{setting, device, label} for the pinned lab phone, or None when bleLabDevice is not set."""
+        try:
+            raw = str(self.lab_device() or "").strip()
+        except Exception:  # noqa: BLE001  an unreadable setting: as if not set, never another phone by mistake
+            raw = ""
+        if not raw:
+            return None
+        dev = self.resolve(raw)
+        return {"setting": raw, "device": dev, "label": raw if not raw.startswith("dev-") else raw[:12]}
+
+    def route(self, device: str = "") -> str:
+        """The phone a command goes to, or BleFail. A device given per call wins; else the lab
+        phone when set (no fallback to any other phone); else target(). Never changes which device
+        speaks his replies (that is the active device, which only his taps set)."""
+        if str(device or "").strip():
+            dev = self.resolve(device)
+            if not dev:
+                raise BleFail(404, "unknown_phone", f"No phone '{device}' has the Bluetooth lab. ble_status lists them.")
+            if not self.present(dev):
+                raise BleFail(503, "phone_away", lab_away(str(device).strip()))
+            return dev
+        lab = self.lab()
+        if lab:
+            if not lab["device"]:
+                raise BleFail(503, "lab_unknown", f"The lab phone '{lab['setting']}' (bleLabDevice) has not been "
+                              "heard yet. " + lab_away(lab["label"]))
+            if not self.present(lab["device"]):
+                raise BleFail(503, "lab_away", lab_away(lab["label"]))
+            return lab["device"]
+        dev = self.target()
+        if not dev:
+            raise BleFail(503, "no_phone", no_phone())
+        return dev
 
     def target(self) -> str | None:
         """The phone the owner is using (the active device) if it has the lab, else the one heard most recently."""
@@ -377,12 +442,10 @@ class BleHub:
             return float(args.get("seconds", 5)) + 15
         return TIMEOUTS.get(op, TIMEOUTS["default"])
 
-    async def command(self, op: str, args: dict, agent: str) -> dict:
-        """Runs one command on the phone and returns {ok, data} or raises BleFail."""
+    async def command(self, op: str, args: dict, agent: str, device: str = "") -> dict:
+        """Runs one command on the phone (route()) and returns {ok, data} or raises BleFail."""
         a = self.check(op, args, agent)
-        dev = self.target()
-        if not dev:
-            raise BleFail(503, "no_phone", no_phone())
+        dev = self.route(device)
         if self.phones[dev]["status"].get("stopped"):
             raise BleFail(423, "stopped", stopped())
         self._rate(op)
@@ -415,6 +478,42 @@ class BleHub:
                       "timeout": 504, "bad_args": 400, "denied": 403, "no_answer": 408}.get(code, 409)
             raise BleFail(status, code, str(res.get("message") or "failed")[:500])
         return {"ok": True, "data": res.get("data") or {}}
+
+    async def resume(self, agent: str, quote: str, timeout: float = 20, device: str = "") -> dict:
+        """Clears the owner's Stop on the phone, on his own words (the fleet's ble_resume checked them
+        before calling). The only command that reaches a stopped phone; it does nothing else."""
+        agent = str(agent or "").strip()
+        if not agent:
+            raise BleFail(400, "bad_args", "Identify yourself: pass sender (your session id or persona name).")
+        dev = self.route(device)
+        if not self.phones[dev]["status"].get("stopped"):
+            return {"ok": True, "data": {"stopped": False, "already": True}}
+        if not self.limits["allow"].take():
+            raise BleFail(429, "rate_limited", "Too many resume requests; wait a few minutes.")
+        log.info("ble resume asked by %s, owner's words: %s", agent[:40], str(quote or "")[:200])
+        cid = secrets.token_hex(16)
+        fut = asyncio.get_running_loop().create_future()
+        self.pending[cid] = {"device": dev, "op": "resume", "future": fut, "delivered": False, "t": self.now()}
+        self._queue(dev, {"id": cid, "op": "resume", "args": {"quote": str(quote or "")[:200]}, "agent": agent[:40]})
+        started = self.now()
+        try:
+            res = await asyncio.wait_for(fut, timeout)
+        except asyncio.TimeoutError:
+            delivered = self.pending.get(cid, {}).get("delivered")
+            self.queues[dev] = [c for c in self.queues.get(dev, []) if c["id"] != cid]
+            self._finish(cid, "resume", agent, False, "timeout", started)
+            raise BleFail(504, "timeout", ("The phone took the resume but did not answer." if delivered else
+                                           "The phone did not pick the resume up (the voice app must be open "
+                                           "in front, on a page loaded since this update)."))
+        finally:
+            self.pending.pop(cid, None)
+        self._finish(cid, "resume", agent, bool(res.get("ok")), res.get("code"), started)
+        if not res.get("ok"):
+            raise BleFail(409, str(res.get("code") or "failed")[:40], str(res.get("message") or "failed")[:500])
+        data = res.get("data") or {}
+        if isinstance(data.get("status"), dict):
+            self.phones[dev]["status"] = data["status"]
+        return {"ok": True, "data": {"stopped": bool(self.phones[dev]["status"].get("stopped"))}}
 
     def _finish(self, cid, op, agent, ok, code, started) -> None:
         self.recent.append({"id": cid[:8], "op": op, "agent": agent[:40], "ok": ok, "code": code or "",
@@ -531,14 +630,26 @@ class BleHub:
 
     def status(self) -> dict:
         self._idle_check()
-        dev = self.target()
+        lab = self.lab()
+        try:
+            dev, why = self.route(), None
+        except BleFail as e:
+            dev, why = None, e.message
         s = self.session
+        keep = ("stopped", "authorization", "radio", "agentActive", "agent", "scanning", "connected")
         return {
             "phone": ({"device": dev, "name": self.phones[dev]["name"], **self.phones[dev]["status"]}
                       if dev else None),
+            "lab_phone": ({"setting": lab["setting"], "device": lab["device"],
+                           "connected": bool(lab["device"] and self.present(lab["device"])),
+                           "note": "Every ble_ command goes to this phone only (app setting bleLabDevice)."}
+                          if lab else None),
             "phones": [{"device": d, "name": p["name"], "present": self.present(d),
-                        "last_seen_s": int(self.now() - p["seen"])} for d, p in self.phones.items()],
-            "message": None if dev else no_phone(),
+                        "last_seen_s": int(self.now() - p["seen"]),
+                        "lab_phone": bool(lab and lab["device"] == d),
+                        **{k: p["status"][k] for k in keep if k in p["status"]}}
+                       for d, p in self.phones.items()],
+            "message": why,
             "session": ({"agent": s["agent"], "idle_s": int(self.now() - s["last"]), "ends_after_idle_s": IDLE_LIMIT}
                         if s["agent"] else None),
             "allow": self.allow.entries(),
@@ -570,6 +681,7 @@ class CmdReq(BaseModel):
     op: str = Field(max_length=20)
     args: dict = {}
     agent: str = Field(default="", max_length=120)
+    device: str = Field(default="", max_length=64)  # one call to this phone instead of the lab phone
 
 
 class ResultReq(BaseModel):
@@ -619,7 +731,22 @@ async def ble_log_post(req: LogReq, request: Request):
 async def ble_cmd(req: CmdReq, request: Request):
     """An agent's command (fleet MCP ble_* tools). Waits for the phone's answer."""
     try:
-        return await _hub(request).command(req.op, req.args, req.agent)
+        return await _hub(request).command(req.op, req.args, req.agent, req.device)
+    except BleFail as e:
+        return _fail(e)
+
+
+class ResumeReq(BaseModel):
+    agent: str = Field(default="", max_length=120)
+    quote: str = Field(default="", max_length=600)
+    device: str = Field(default="", max_length=64)
+
+
+@router.post("/api/ble/resume")
+async def ble_resume(req: ResumeReq, request: Request):
+    """Turn Bluetooth for agents back on after the owner's Stop (fleet ble_resume, on his checked words)."""
+    try:
+        return await _hub(request).resume(req.agent, req.quote, device=req.device)
     except BleFail as e:
         return _fail(e)
 

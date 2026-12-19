@@ -157,6 +157,16 @@ EOF
 if [ "$DRY" = 1 ]; then python3 "$FLEET_DIR/webuse.py" install --dry-run || true
 else python3 "$FLEET_DIR/webuse.py" install || true; fi
 
+# The fleet git guard (fleet/gitguard.py, L-309): a PreToolUse hook that refuses force pushes,
+# history rewrites and repository deletion in every session. Every deploy runs the same step.
+if [ "$DRY" = 1 ]; then python3 "$FLEET_DIR/gitguard.py" install --dry-run || true
+else python3 "$FLEET_DIR/gitguard.py" install || true; fi
+
+# The keep copy (fleet/gitkeep.py, L-309): a daily job only on the keeper Mac named in
+# ~/.agentoperator/fleet/git-keep.json; on every other Mac this removes nothing and adds nothing.
+if [ "$DRY" = 1 ]; then python3 "$FLEET_DIR/gitkeep.py" install --dry-run || true
+else python3 "$FLEET_DIR/gitkeep.py" install || true; fi
+
 # Conversations kept (F-163): Claude Code deletes conversation files older than cleanupPeriodDays
 # (30 by default); bluemac lost three on 2026-12-11 after a boot with a 1976 clock. Raised to 100
 # years, every other setting kept, a backup beside it. The dashboard checks it again at each start.

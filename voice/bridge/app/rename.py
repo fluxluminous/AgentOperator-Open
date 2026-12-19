@@ -417,6 +417,7 @@ async def rename(mgr, sid: str, name: Any, by: str = "", when_idle: bool = False
     audit(mgr, "rename", sid, by, "renamed", old=old, new=title, route=route, machine=row.get("machine"),
           reason=why or None)
     remember(mgr, sid, old, title)
+    follow_expected(mgr, sid, title, row.get("machine"), by)
     return dict(out, renamed=True, route=route)
 
 
@@ -431,6 +432,37 @@ async def rename(mgr, sid: str, name: Any, by: str = "", when_idle: bool = False
 # shown with the new one. A row that reads anything else (renamed again in Claude) is left alone.
 RECENT_SECONDS = 120.0
 NAME_CHECK = "name-check"  # who the name check's renames are by (namecheck.py)
+
+
+FLEET_PY = Path(__file__).resolve().parents[3] / "fleet" / "fleet.py"
+
+
+def _run_expected_name(args: list[str]) -> None:
+    """fleet.py expected-name ..., in the background (tests replace it)."""
+    import subprocess
+    import sys
+    try:
+        subprocess.Popen(["nice", "-n", "10", sys.executable, str(FLEET_PY), "expected-name", *args],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError as e:
+        log.warning("expected-name after rename not run: %r", e)
+
+
+expected_name_runner = _run_expected_name
+
+
+def follow_expected(mgr, sid: str, title: str, machine: str | None, by: str = "") -> None:
+    """A confirmed rename through the fleet (the app, rename_session, an agent's request) makes the
+    new name the agent's expected one on its own Mac (fleet.py expected-name: registry "title",
+    the old name kept as a former one), so the name check never reports it as a mismatch later
+    ("is named 'The Bright Beacon' in Claude, but its expected name is 'Beacon Project'", 2026-12-17).
+    The name check's own corrections already go to the expected name and are left out."""
+    if by == NAME_CHECK or not title:
+        return
+    args = [sid, title, "--by", (by or "app")[:80], "--why", "renamed through the fleet's rename route"]
+    if machine and machine != getattr(mgr, "machine", None):
+        args += ["--machine", machine]
+    expected_name_runner(args)
 
 
 def remember(mgr, sid: str, old: str | None, title: str) -> None:
@@ -506,6 +538,7 @@ async def run_queue_once(mgr) -> None:
             continue
         q.pop(sid, None)
         remember(mgr, sid, e.get("old"), e["name"])
+        follow_expected(mgr, sid, e["name"], row.get("machine"), e.get("by", ""))
         mgr.rename_results = {**getattr(mgr, "rename_results", {}),
                               sid: {"name": e["name"], "outcome": "renamed", "at": time.time(), "route": route}}
         audit(mgr, "rename", sid, e.get("by", ""), "renamed", old=e.get("old"), new=e["name"], route=route,

@@ -114,6 +114,20 @@ export function dropPin(pins, from, pos, shown) {
   return list;
 }
 
+/** Drag a row into the pinned area (Dec 17, 2026; the owner)
+ *  pin it at display
+ *  position `pos` among the pins on screen (shown: pin indexes in display order). Already pinned: moved. */
+export function pinAt(pins, s, rows, pos, shown, name = null) {
+  const have = pinIndexOf(s, rows.includes(s) ? rows : [...rows, s], pins);
+  if (have >= 0) return dropPin(pins, have, pos, shown.includes(have) ? shown : [...shown, have]);
+  const e = pinEntry(s, name);
+  if (!e.persona && !e.dir) return [...(pins || [])];
+  const list = [...(pins || []), e];
+  const at = list.length - 1;
+  const moved = dropPin(list, at, pos, [...(shown || []).filter((i) => i < at), at]);
+  return moved.slice(-MAX_PINS);
+}
+
 /** pin index -> the number his button reaches it with (1: double press), in pinnedAgents order,
  *  so the number on a pinned row is the press count minus one. */
 export function pinNumbers(rows, pins) {

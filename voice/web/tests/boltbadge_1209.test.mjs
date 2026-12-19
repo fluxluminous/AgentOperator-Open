@@ -121,7 +121,7 @@ test("caught up stays honest: no ready stop while loops remain is not caught up"
 
 test("in app.js: the count adds what the openings stood in for and no longer passes the round's holds", () => {
   const c = body("function rapidCountItems(");
-  assert.match(c, /loops\(\)\.liveHeld\(\)\.filter\(\(c\) => rapidNeeds\(c\) && rapidPresents\(c\)\.ok\)/);
+  assert.match(c, /nextUnmarked\(loops\(\)\.liveHeld\(\)\)\.filter\(\(c\) => rapidNeeds\(c\) && rapidPresents\(c\)\.ok\)/);
   assert.doesNotMatch(c, /current/);
   // The bolt's accessibility label uses the same number.
   assert.match(body("function renderRapid("), /rapidRoundCounts\(rapidRoundItems\(q\)\)\.stops/);

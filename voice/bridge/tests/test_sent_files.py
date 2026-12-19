@@ -263,7 +263,8 @@ def test_preview_cache_is_bounded(tmp_path, home, monkeypatch):
     for t in toks:
         assert asyncio.run(images.serve(SID, t, "thumb")).status_code == 200
     images.prune_cache(force=True)
-    n = sum(1 for p in (tmp_path / "cache").rglob("*") if p.is_file())
+    cache = tmp_path / "cache"  # tokens/ is the token store (survives restarts), not previews
+    n = sum(1 for p in cache.rglob("*") if p.is_file() and p.relative_to(cache).parts[0] != "tokens")
     assert n <= 4
 
 
@@ -315,3 +316,25 @@ async def test_follower_sends_where_sent_and_speaks_only_the_caption(tmp_path, m
     kinds = [e["type"] for e in evs]
     assert kinds.index("delta") < kinds.index("sent_files")
     await m.shutdown()
+
+
+def test_a_sent_image_s_original_for_his_share_button(tmp_path, home):
+    """Dec 17: the viewer's Share button gets the original of an image an agent sent (v=orig), with
+    every rule of a sent file and still a real image; never for an image it only mentioned."""
+    pub = home / ".agentoperator/for-casey/Bot/title.png"
+    pub.write_bytes(png(1200, 600))
+    g = images.sent_group(ctx(home), {"id": "t1", "files": [str(pub)]})
+    row = g["images"][0]
+    assert row["orig"].endswith("?v=orig")
+    tok = row["token"]
+
+    def get(v):
+        return asyncio.run(images.serve(SID, tok, v, who="test"))
+    r = get("orig")
+    assert r.status_code == 200 and r.body == pub.read_bytes() and r.media_type == "image/png"
+    assert r.headers["content-disposition"].startswith("attachment; filename=\"title.png\"")
+    assert "sandbox" in r.headers["content-security-policy"]
+    pub.write_text("<script>not an image</script>")  # swapped after it was sent
+    assert get("orig").status_code == 415
+    images.REGISTRY.get(SID, tok)["sent"] = False  # an image a reply only pointed to
+    assert get("orig").status_code == 404

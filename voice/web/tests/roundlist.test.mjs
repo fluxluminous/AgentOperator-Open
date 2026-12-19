@@ -79,7 +79,7 @@ test("app.js: no list stop is left at all", () => {
 test("app.js: the list agents are asked; a coloured bolt or a Start row starts that agent's own round with the round on", () => {
   assert.match(body("function liveStopsNow("), /liveMergeStops\(liveStopsFor\(.*\), liveListStops\(\), liveAttnStops\(\)\)/);
   assert.match(body("function liveListStops("), /skip: only \? \(\) => false : rapidLoopSkipped/);
-  assert.match(body("function rowKindStart("), /if \(state\.rapid\?\.on\) return void startAgentRound\(sid, "list"\);\n  void listRound\(\)\.start\(k\.feed, \{ who \}\);/);
+  assert.match(body("function rowKindStart("), /if \(state\.rapid\?\.round\) return void startAgentRound\(sid, "list"\);\n  void listRound\(\)\.start\(k\.feed, \{ who \}\);/);
   assert.match(app, /if \(rowListLive\(feed, "start"\)\) return; [^\n]*\n      void listRound\(\)\.start\(feed\);/);
   assert.match(body("function rowListLive("), /const kind = loopKindOf\(feed\);/);
   assert.match(body("function rapidSet("), /if \(on && listRound\.run\?\.running\?\.\(\)\) listRound\(\)\.stop\("lightning"\);/);

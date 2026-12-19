@@ -28,6 +28,8 @@ if git -C "$REPO" pull --ff-only origin main | tail -1 \
   echo "[deploy] local restarted @ $(git -C "$REPO" rev-parse --short HEAD)"
   bash "$REPO/fleet/install_agents.sh" || true   # helper types into ~/.claude/agents
   python3 "$REPO/fleet/webuse.py" install || true   # report-only web use log (L-260)
+  python3 "$REPO/fleet/gitguard.py" install || true   # the git history guard (L-309)
+  python3 "$REPO/fleet/gitkeep.py" install || true    # keep copy job, keeper Mac only (L-309)
   if ! "$REPO/scripts/check_dashboard.sh" "$LABEL"; then
     FAILED+=("local ($(hostname -s)): dashboard did not come back"); fail=1
   fi

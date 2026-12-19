@@ -519,39 +519,131 @@ def validate_local(path: str, roots: list[str], exclude: list[str] | None = None
 
 # ---------- registry ------------------------------------------------------------------------
 class Registry:
-    """session id -> token -> entry. Bounded (sessions and entries are least recently used)."""
+    """session id -> token -> entry. Bounded (sessions and entries are least recently used).
 
-    def __init__(self, max_sessions: int = 64, per_session: int = 600):
-        self.secret = secrets.token_bytes(32)
+    Kept on disk too (Dec 18): a bridge restart (every deploy) used to drop every token, so the
+    images already in his open chat turned into "Image could not be loaded" with a Retry that
+    could never work. The secret and each session's entries now live under CACHE_DIR/tokens, so
+    a token keeps meaning the same file after a restart. Every rule is still checked when served."""
+
+    STORE_MAX_SESSIONS = 256  # session files kept on disk, oldest dropped first
+
+    def __init__(self, max_sessions: int = 64, per_session: int = 600, store: Path | None | bool = None):
+        self.store = (CACHE_DIR / "tokens") if store is None else (store or None)
+        self._secret: bytes | None = None  # read or made at first use, not at import
         self.max_sessions = max_sessions
         self.per_session = per_session
         self.by_sid: OrderedDict[str, OrderedDict[str, dict]] = OrderedDict()
+        self._dirty: set[str] = set()
+        self._loaded: set[str] = set()
+
+    @property
+    def secret(self) -> bytes:
+        if self._secret is None:
+            self._secret = self._load_secret()
+        return self._secret
+
+    def _load_secret(self) -> bytes:
+        if not self.store:
+            return secrets.token_bytes(32)
+        try:
+            os.makedirs(self.store, mode=0o700, exist_ok=True)
+            f = Path(self.store) / "secret"
+            try:
+                data = f.read_bytes()
+                if len(data) == 32:
+                    return data
+            except OSError:
+                pass
+            data = secrets.token_bytes(32)
+            tmp = f.with_name(f"secret.{secrets.token_hex(4)}.part")
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "wb") as out:
+                out.write(data)
+            os.replace(tmp, f)
+            return data
+        except OSError as e:
+            log.warning("image tokens stay in memory only: %r", e)
+            self.store = None
+            return secrets.token_bytes(32)
+
+    def _file(self, sid: str) -> Path | None:
+        if not self.store or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", sid or "") or sid.startswith("."):
+            return None
+        return Path(self.store) / f"{sid}.json"
 
     def token(self, sid: str, key: str) -> str:
         d = hmac.new(self.secret, f"{sid}\x00{key}".encode(), hashlib.sha256).digest()
         return base64.urlsafe_b64encode(d[:18]).decode().rstrip("=")
+
+    def _session(self, sid: str) -> OrderedDict:
+        m = self.by_sid.get(sid)
+        if m is None:
+            m = self.by_sid[sid] = OrderedDict()
+            self._load(sid, m)
+        self.by_sid.move_to_end(sid)
+        while len(self.by_sid) > self.max_sessions:
+            gone, _ = self.by_sid.popitem(last=False)
+            self.flush(gone)
+            self._loaded.discard(gone)
+        return m
+
+    def _load(self, sid: str, m: OrderedDict) -> None:
+        f = self._file(sid)
+        if f is None or sid in self._loaded:
+            return
+        self._loaded.add(sid)
+        try:
+            data = json.loads(f.read_text())
+        except (OSError, ValueError):
+            return
+        if isinstance(data, dict):
+            for tok, entry in list(data.items())[-self.per_session:]:
+                if isinstance(entry, dict) and isinstance(entry.get("path"), str) and tok not in m:
+                    m[tok] = entry
 
     def add(self, sid: str, entry: dict) -> str:
         key = f"{entry.get('machine') or ''}\x00{entry['kind']}\x00{entry['path']}"
         if entry.get("sent"):  # its own token: a sent file keeps its wider roots
             key += "\x00sent"
         tok = self.token(sid, key)
-        m = self.by_sid.get(sid)
-        if m is None:
-            m = self.by_sid[sid] = OrderedDict()
-        self.by_sid.move_to_end(sid)
+        m = self._session(sid)
+        if m.get(tok) != entry:
+            self._dirty.add(sid)
         m[tok] = entry
         m.move_to_end(tok)
         while len(m) > self.per_session:
             m.popitem(last=False)
-        while len(self.by_sid) > self.max_sessions:
-            self.by_sid.popitem(last=False)
         return tok
+
+    def flush(self, sid: str) -> None:
+        """Write a session's tokens to disk if they changed (after each batch of adds)."""
+        if sid not in self._dirty:
+            return
+        self._dirty.discard(sid)
+        f = self._file(sid)
+        m = self.by_sid.get(sid)
+        if f is None or m is None:
+            return
+        try:
+            _write_atomic(f, json.dumps(dict(m)).encode())
+            os.chmod(f, 0o600)
+            olds = sorted((e.stat().st_mtime, e.path) for e in os.scandir(self.store)
+                          if e.name.endswith(".json") and e.is_file(follow_symlinks=False))
+            for _, p in olds[:max(0, len(olds) - self.STORE_MAX_SESSIONS)]:
+                os.unlink(p)
+        except (OSError, TypeError, ValueError) as e:
+            log.warning("image tokens for %s not saved: %r", sid[:8], e)
 
     def get(self, sid: str, token: str) -> dict | None:
         if not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", token or ""):
             return None
-        return (self.by_sid.get(sid) or {}).get(token)
+        m = self.by_sid.get(sid)
+        if m is None or token not in m:
+            if self._file(sid) is None or (m is not None and sid in self._loaded):
+                return None
+            m = self._session(sid)
+        return m.get(token)
 
 
 REGISTRY = Registry()
@@ -561,6 +653,8 @@ def _image_row(sid: str, tok: str, entry: dict) -> dict:
     base = f"api/sessions/{sid}/images/{tok}"
     row = {"token": tok, "name": entry["name"], "path": entry.get("display"), "thumb": base + "?v=thumb",
            "full": base + "?v=full"}
+    if entry.get("sent"):  # sent on purpose: his Share button gets the original file (serve v=orig)
+        row["orig"] = base + "?v=orig"
     if entry.get("machine"):
         row["machine"] = entry["machine"]
     return row
@@ -610,6 +704,7 @@ def sent_group(ctx: dict, call: dict) -> dict | None:
         if remote:
             entry["target"] = ctx["target"]
         tok = REGISTRY.add(sid, entry)
+        REGISTRY.flush(sid)
         (imgs if is_image else files).append(_image_row(sid, tok, entry) if is_image else _file_row(sid, tok, entry))
     if not imgs and not files:
         return None
@@ -854,6 +949,7 @@ async def resolve_groups(ctx: dict, groups: list[list[dict]]) -> list[list[dict]
                 tok = REGISTRY.add(sid, entry)
                 rows.append(_image_row(sid, tok, entry))
             out.append(rows)
+        REGISTRY.flush(sid)
         return out
 
     return await asyncio.to_thread(build)
@@ -1179,7 +1275,7 @@ async def read_file(entry: dict) -> bytes:
 
 async def serve(sid: str, token: str, variant: str = "thumb", who: str = ""):
     """The HTTP answer for GET /api/sessions/{sid}/images/{token}. v=thumb|full for an image,
-    v=file for a file an agent sent that is not one. Every serve is logged (who, session, file
+    v=orig for the original of an image an agent sent, v=file for a file an agent sent that is not one. Every serve is logged (who, session, file
     name, size), never what is in it."""
     from fastapi.responses import JSONResponse, Response
     hdr = {"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox"}
@@ -1193,6 +1289,16 @@ async def serve(sid: str, token: str, variant: str = "thumb", who: str = ""):
         if as_file:
             data = await read_file(entry)
             ctype, disp = file_type(entry["name"])
+        elif variant == "orig":
+            # The original bytes of an image an agent sent on purpose (his Share button, Dec 17): every
+            # rule of a sent file (its roots, no secret-looking path, 25 MB), and still a real image.
+            if not entry.get("sent"):
+                raise ImageError(404, "unknown image")
+            data = await read_file(entry)
+            ctype = sniff(data[:32])
+            if not ctype:
+                raise ImageError(415, "not an image")
+            disp = file_type(entry["name"])[1].replace("inline", "attachment", 1)
         else:
             data, ctype = await render(entry, "full" if variant == "full" else "thumb")
             disp = "inline"

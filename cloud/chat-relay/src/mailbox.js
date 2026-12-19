@@ -1,8 +1,10 @@
 // The chat mailbox (F-172 stage 1, 2026-12-13): the one public door between the owner's claude.ai
 // chats and his fleet. Design: .agent/handoff/chat-to-fleet-messaging-design-2026-12-13.md.
 //
-// What it is: an MCP server (Streamable HTTP, JSON responses) with two tools, list_sessions and
-// send_message, behind its own OAuth (DCR, PKCE S256, 1 hour access tokens, rotating refresh
+// What it is: an MCP server (Streamable HTTP, JSON responses) with five tools, list_sessions,
+// send_message, read_inbox, get_thread and send_conversation (stage 2, 2026-12-16: an agent's reply
+// reaches the chat; a chat sends its conversation, or a past one it found, to a named agent on his
+// request; nothing is logged on its own every turn), behind its own OAuth (DCR, PKCE S256, 1 hour access tokens, rotating refresh
 // tokens). Nothing on any Mac is opened: the chat courier on the operator Mac (fleet/chatmail.py,
 // a thread in the fleet dashboard) connects out to /mac/* with the Mac key, takes sign-ins and
 // messages, and posts back approvals, delivery results and a names snapshot.
@@ -28,6 +30,9 @@ export const MAX_ACCOUNTS = 3;
 export const MAX_CLIENTS = 30;
 export const TEXT_KEEP_S = 7 * 86400;
 export const MAX_TEXT = 2000;
+export const MAX_CONVO = 60000;        // one conversation (or one part of a long one)
+export const MAX_REPLY = 1500;         // an agent's answer to his chat (the fleet checks it too)
+export const THREAD_LAST = 6;
 export const SEND_CAP = 10;            // per account
 export const SEND_WINDOW_S = 600;      // ten minutes
 export const REPEAT_WINDOW_S = 600;
@@ -161,6 +166,8 @@ export function ipAllowed(ip, cidrs) {
   return !!ip && list.some((c) => inCidr(ip, c));
 }
 
+const say = (s, n = 300) => clean(s, n);
+
 const TOOLS = [
   {
     name: "list_sessions",
@@ -175,7 +182,7 @@ const TOOLS = [
       "Reminders, for 'tell the fleet'). The agent gets it in its inbox, marked as from his chat; it " +
       "may do ordinary work on it, but it never counts as his approval for sending to other people, " +
       "spending, deleting or any permission prompt. One agent per call, no broadcast. Returns one " +
-      "sentence to read back as it is.",
+      "sentence to read back as it is. The agent's answer comes back here: read it with read_inbox.",
     inputSchema: {
       type: "object",
       properties: {
@@ -186,6 +193,48 @@ const TOOLS = [
       additionalProperties: false,
     },
     annotations: { title: "Message an agent", readOnlyHint: false, destructiveHint: false,
+                   idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: "read_inbox",
+    description: "The agents' answers to his chat messages that he has not read yet, oldest first, " +
+      "one line each with who and when; then they count as read. Call it when he asks what came " +
+      "back, whether an agent answered, or to check his chat inbox.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    annotations: { title: "Read agents' answers", readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "get_thread",
+    description: "The last few messages both ways between his chats and one named agent, oldest " +
+      "first, read or not. Use it when he asks what he and an agent said.",
+    inputSchema: {
+      type: "object",
+      properties: { name: { type: "string", description: "The agent's name as he said it" } },
+      required: ["name"],
+      additionalProperties: false,
+    },
+    annotations: { title: "Thread with an agent", readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "send_conversation",
+    description: "Only when he asks for it: send this conversation, or a past one you found for " +
+      "him, to one named agent, so it has the whole context. Put the conversation in text as a " +
+      "transcript, his turns and yours labelled, as complete as you have it (60,000 characters at " +
+      "most; a longer one goes in parts, the same title with part 1, part 2 and so on). The agent " +
+      "gets it saved as a file to read, marked as from his chat; like send_message it approves " +
+      "nothing. Never call it on your own or every turn. Returns one sentence to read back as it is.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        to: { type: "string", description: "The agent's name as he said it" },
+        title: { type: "string", description: "A short title for the conversation" },
+        text: { type: "string", description: "The conversation as a transcript (60,000 characters at most)" },
+        note: { type: "string", description: "What he wants the agent to do with it, in his words where possible (optional)" },
+      },
+      required: ["to", "title", "text"],
+      additionalProperties: false,
+    },
+    annotations: { title: "Send a conversation to an agent", readOnlyHint: false, destructiveHint: false,
                    idempotentHint: false, openWorldHint: false },
   },
 ];
@@ -232,8 +281,9 @@ export class Mailbox {
     const t = this.now();
     if (t - this.lastPrune < 60) return;
     this.lastPrune = t;
-    for (const [k, v] of await this.store.list({ prefix: "msg:" }))
-      if (t - (v.created || 0) > TEXT_KEEP_S) await this.store.delete(k);
+    for (const pre of ["msg:", "reply:"])
+      for (const [k, v] of await this.store.list({ prefix: pre }))
+        if (t - (v.created || 0) > TEXT_KEEP_S) await this.store.delete(k);
     for (const pre of ["access:", "refresh:", "code:", "pending:"])
       for (const [k, v] of await this.store.list({ prefix: pre }))
         if ((v.expires || 0) < t && !(pre === "pending:" && v.status === "waiting")) await this.store.delete(k);
@@ -388,9 +438,11 @@ export class Mailbox {
         return ok({ protocolVersion: msg.params?.protocolVersion || "2025-06-18",
                     capabilities: { tools: {} },
                     serverInfo: { name: "agent-operator-fleet", version: "1.0.0" },
-                    instructions: "The owner's agent fleet. Use send_message to tell an agent something " +
-                      "and list_sessions to see who is around. Use these, not Apple Reminders. Read tool " +
-                      "results back as they are, in one sentence." });
+                    instructions: "The owner's agent fleet. Use send_message to tell an agent something, " +
+                      "list_sessions to see who is around, read_inbox for the agents' answers and " +
+                      "get_thread for the exchange with one agent. send_conversation only when he asks " +
+                      "to pass a conversation on. Use these, not Apple Reminders. Read tool results " +
+                      "back as they are." });
       case "ping":
         return ok({});
       case "tools/list":
@@ -401,6 +453,9 @@ export class Mailbox {
         let text;
         if (name === "list_sessions") text = await this.listSessions();
         else if (name === "send_message") text = await this.sendMessage(fam, args);
+        else if (name === "send_conversation") text = await this.sendConversation(fam, args);
+        else if (name === "read_inbox") text = await this.readInbox();
+        else if (name === "get_thread") text = await this.getThread(args);
         else return json({ jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: "unknown tool" } });
         return ok({ content: [{ type: "text", text }], isError: false });
       }
@@ -428,12 +483,27 @@ export class Mailbox {
   }
 
   async sendMessage(fam, args) {
-    const to = clean(args.to, 80);
     const text = String(args.text ?? "").trim();
+    if (text.length > MAX_TEXT) return "Too long: keep it under 2,000 characters. Nothing sent.";
+    return this.queueSend(fam, args.to, text, {});
+  }
+
+  // A conversation he asked to pass on: the same door, caps and wait as a message; the fleet saves
+  // it as a file for the agent. Its text leaves the mailbox as soon as the Mac has it.
+  async sendConversation(fam, args) {
+    const text = String(args.text ?? "").trim();
+    const title = clean(args.title, 120) || "A conversation from his chat";
+    const note = clean(args.note, 500);
+    if (text.length > MAX_CONVO)
+      return "Too long for one send: send it in parts of at most 60,000 characters, the same title with part 1, part 2. Nothing sent.";
+    return this.queueSend(fam, args.to, text, { kind: "conversation", title, note });
+  }
+
+  async queueSend(fam, toArg, text, extra) {
+    const to = clean(toArg, 80);
     if (!to) return "Say which agent to send it to. Nothing sent.";
     if (BROADCAST.has(to.toLowerCase())) return "One agent at a time: say which one. Nothing sent.";
     if (!text) return "The message was empty. Nothing sent.";
-    if (text.length > MAX_TEXT) return "Too long: keep it under 2,000 characters. Nothing sent.";
     const t = this.now();
     const recent = (fam.sends || []).filter((s) => t - s.at < Math.max(SEND_WINDOW_S, REPEAT_WINDOW_S));
     const snap = await this.store.get("snapshot");
@@ -453,7 +523,9 @@ export class Mailbox {
     await this.store.put(`family:${fam.fid}`, fam);
     const id = `${Math.floor(t * 1000).toString().padStart(14, "0")}-${token(6)}`;
     await this.store.put(`msg:${id}`, { id, fid: fam.fid, account: fam.label, to_ref: target.ref,
-                                       to_name: target.name, text, created: t, status: "queued" });
+                                       to_name: target.name, text, created: t, status: "queued",
+                                       ...(extra.kind ? { kind: extra.kind, title: extra.title, note: extra.note,
+                                                          chars: text.length } : {}) });
     const mac = await this.store.get("mac");
     const fresh = mac && t - mac.last_seen < MAC_FRESH_S;
     if (!fresh) {
@@ -467,6 +539,52 @@ export class Mailbox {
     });
     if (result && result.say) return clean(result.say, 300);
     return `Queued for ${target.name}; your Macs are slow to answer, so it goes out when they pick it up.`;
+  }
+
+  async replies() {
+    return [...(await this.store.list({ prefix: "reply:" })).values()].sort((a, b) => a.created - b.created);
+  }
+
+  async readInbox() {
+    const tz = await this.tz();
+    const unread = (await this.replies()).filter((r) => !r.read);
+    if (!unread.length) {
+      const waiting = [...(await this.store.list({ prefix: "msg:" })).values()].filter((m) => m.status !== "done");
+      return waiting.length ? `No answers yet. ${waiting.length} of your messages ${waiting.length === 1 ? "is" : "are"} still on the way to your Macs.`
+        : "No new answers from your agents.";
+    }
+    const shown = unread.slice(0, 20);
+    const lines = shown.map((r) => `${r.from_name}, ${clock(r.created, tz)}: ${clean(r.text, MAX_REPLY)}`);
+    for (const r of shown) { r.read = this.now(); await this.store.put(`reply:${r.id}`, r); }
+    const more = unread.length - shown.length;
+    return lines.join("\n") + (more > 0 ? `\n${more} more unread: read the inbox again.` : "");
+  }
+
+  async getThread(args) {
+    const asked = clean(args.name, 80);
+    if (!asked) return "Say which agent.";
+    const msgs = [...(await this.store.list({ prefix: "msg:" })).values()];
+    const reps = await this.replies();
+    const snap = await this.store.get("snapshot");
+    const known = new Map();
+    for (const n of (snap && snap.names) || []) known.set(normName(n.ref), n);
+    for (const m of msgs) if (!known.has(normName(m.to_ref))) known.set(normName(m.to_ref), { name: m.to_name, ref: m.to_ref });
+    for (const r of reps) if (!known.has(normName(r.from_ref))) known.set(normName(r.from_ref), { name: r.from_name, ref: r.from_ref });
+    const m = matchName(asked, [...known.values()]);
+    if (m.choices) return `Did you mean ${m.choices[0].name} or ${m.choices[1].name}?`;
+    if (m.none) return `No messages with ${asked} in the last seven days.`;
+    const k = normName(m.pick.ref), kn = normName(m.pick.name);
+    const mine = (x) => [normName(x.to_ref), normName(x.from_ref), normName(x.to_name), normName(x.from_name)]
+      .some((v) => v && (v === k || v === kn));
+    const tz = await this.tz();
+    const rows = [
+      ...msgs.filter(mine).map((x) => ({ at: x.created, line: x.kind === "conversation"
+        ? `You (${x.account} chat), ${clock(x.created, tz)}: sent the conversation "${x.title}" (${(x.chars || 0).toLocaleString("en-US")} characters)`
+        : `You (${x.account} chat), ${clock(x.created, tz)}: ${say(x.text, 400)}` })),
+      ...reps.filter(mine).map((x) => ({ at: x.created, line: `${x.from_name}, ${clock(x.created, tz)}: ${say(x.text, 400)}` })),
+    ].sort((a, b) => a.at - b.at).slice(-THREAD_LAST);
+    if (!rows.length) return `No messages with ${m.pick.name} in the last seven days.`;
+    return rows.map((r) => r.line).join("\n");
   }
 
   // ------------------------------------------------------------------ the Mac (courier)
@@ -524,12 +642,24 @@ export class Mailbox {
       const rec = await this.store.get(key);
       if (!rec) return json({ ok: false }, 404);
       rec.status = "done";
+      if (rec.kind === "conversation") rec.text = "";  // on his Mac now: not kept in the cloud
       rec.result = clean(b.status, 40);
       rec.say = clean(b.say, 300);
       rec.delivered_at = t;
       await this.store.put(key, rec);
       const r = this.results.get(rec.id);
       if (r) { this.results.delete(rec.id); r({ status: rec.result, say: rec.say }); }
+      return json({ ok: true });
+    }
+    if (p === "/mac/reply") {
+      // An agent's answer to his chat, already checked by the fleet (a chat message reached that
+      // agent in the last 48 hours, six an hour, 1,500 characters). Once per id.
+      const id = clean(b.id, 64);
+      const text = String(b.text ?? "").replace(/\u0000/g, "").trim().slice(0, MAX_REPLY);
+      if (!id || !text) return json({ ok: false, why: "empty" }, 400);
+      if (await this.store.get(`reply:${id}`)) return json({ ok: true, again: true });
+      await this.store.put(`reply:${id}`, { id, text, from_name: clean(b.from_name, 60) || "An agent",
+        from_ref: clean(b.from_ref || b.from_name, 80), account: clean(b.account, 24), created: t, read: 0 });
       return json({ ok: true });
     }
     if (p === "/mac/snapshot") {
@@ -571,7 +701,8 @@ export class Mailbox {
       m.status = "leased";
       m.leased = t;
       await this.store.put(k, m);
-      messages.push({ id: m.id, account: m.account, to: m.to_ref, name: m.to_name, text: m.text, created: m.created });
+      messages.push({ id: m.id, account: m.account, to: m.to_ref, name: m.to_name, text: m.text, created: m.created,
+                      ...(m.kind ? { kind: m.kind, title: m.title, note: m.note } : {}) });
       if (messages.length >= 20) break;
     }
     return { signins, messages, accounts: (await this.liveFamilies()).map((f) => f.label) };

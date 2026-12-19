@@ -13,9 +13,13 @@
 // cache, pause, scrub, previous and next, the highlight, the speaking indicator, the route
 // hold, Talk-back mute and confirm-only never see the difference.
 //
-// A clip the phone cannot make goes to the Mac, said once per reason: the model is not on
-// the phone or not loaded yet, it failed or timed out, the voice is not an English one, or it
-// is a blend the shell cannot make. Never Apple's system voice.
+// In the iPhone app no clip is ever made on the
+// Mac: there is no "On the Mac" choice (a stored "mac" counts as the phone), no fallback, no
+// crash hold to the Mac. A voice the phone cannot make (another language, a blend on a shell
+// without blends) is said in the nearest phone voice (phoneVoiceFor). A clip the phone cannot
+// make (the voice still loading, a failure, the 12 s cap) fails with PhoneVoiceError at once:
+// the page shows the reply as text with a small mark and a Retry on the phone (app.js
+// markPhoneVoice). Never Apple's system voice. Browsers and the Mac app: unchanged.
 //
 // Blends on the phone (2026-12-06). Dec 5,
 // Dec 6, 2:45
@@ -28,17 +32,35 @@
 
 import { FRESH_AT_LOAD, firstRunMode } from "./firstrun.js";
 
-export const TTS_MODES = ["mac", "phone"];
+export const TTS_MODES = ["mac", "phone"]; // "mac" only where there is no phone engine (browsers, the Mac app)
 export const TTS_LABELS = { mac: "On the Mac", phone: "On this phone" };
 export const TTS_SIZE_MB = 90; // the Kokoro Core ML chain, its word-to-sound model and dictionary (measured on disk 2026-11-12: 90 MB, 93 with the voices)
 export const TTS_HELP = {
   mac: "Your Mac makes the speech and sends the audio.",
-  phone: `The same Kokoro voices, made on the phone. One ${TTS_SIZE_MB} MB download (use Wi-Fi). Only text comes from the Mac. Blended voices still come from the Mac.`,
+  phone: `The same Kokoro voices, made on the phone. One ${TTS_SIZE_MB} MB download (use Wi-Fi). Only text comes from the Mac. A blended voice this phone cannot mix yet is said in its main voice.`,
 };
 /** The help line for a shell that makes blends itself (2026-12-06). */
 export const TTS_HELP_PHONE_BLENDS = `The same Kokoro voices, blends included, made on the phone. One ${TTS_SIZE_MB} MB download (use Wi-Fi). Only text comes from the Mac.`;
-// A sentence the phone has not finished after this long goes to the Mac instead.
+// A sentence the phone has not finished after this long is given up (marked, Retry on the phone).
 const PHONE_TIMEOUT_MS = 12000;
+// The model on the phone but not in memory yet (a launch, a return, a memory warning): a clip
+// waits this long for it to load (about 0.5 s measured Dec 17) before it is marked "loading".
+const READY_WAIT_MS = 5000;
+
+/** A clip the phone could not make. why: "loading" (the voice is not ready yet) or "failed". */
+export class PhoneVoiceError extends Error {
+  constructor(why, detail = "") {
+    super(detail || (why === "loading" ? "phone voice not ready" : "phone voice failed"));
+    this.name = "PhoneVoiceError";
+    this.code = "EPHONEVOICE";
+    this.why = why;
+  }
+}
+
+/** The small plain mark under a reply the phone could not say. Pure. */
+export function voiceMarkText(why) {
+  return why === "loading" ? "Voice is loading" : "Couldn't speak this";
+}
 let phoneTimeoutMs = PHONE_TIMEOUT_MS; // tests shorten it (_setPhoneTimeout); the app never changes it
 
 const KEY = "fleetvoice.ttsMode";
@@ -56,6 +78,20 @@ function plugin() {
 /** The shell can speak on the phone (fvNative.tts from NativeSpeaker.swift). */
 export function phoneTtsAvailable() {
   return Boolean(typeof window !== "undefined" && window.fvNative?.tts?.version >= 1 && plugin());
+}
+
+/** Why a clip is being asked of the Mac (api/tts) from the iPhone app, which should never
+ *  happen since 2026-12-17; null outside the iPhone app (the Mac app and browsers use the Mac by
+ *  design). Dec 16 had 5 such sentences with no cause in the log: app.js ttsWithRetry logs this
+ *  (tts-mac-ask) and sends it as the clip's path, so the bridge's spoken log keeps it too. */
+export function macAskCause() {
+  if (typeof window === "undefined") return null;
+  const cap = window.Capacitor;
+  const app = Boolean(window.fvNative) || Boolean(cap?.isNativePlatform?.());
+  if (!app) return null;
+  if (!window.fvNative?.tts) return "app-no-tts-shell";
+  if (!plugin()) return "app-no-plugin";
+  return `app-engine-${engine.state || "unknown"}`;
 }
 
 /** The shell mixes blended voices itself (NativeSpeaker.swift, 2026-12-06); older shells do not. */
@@ -95,14 +131,28 @@ export function blendRecipe(voice, list = null) {
 /** The voice to name in the log: a blend is logged as "blend" (its id goes in `blend`). */
 const logVoice = (voice) => (voiceKind(voice) === "blend" ? "blend" : voice);
 
+/** Where speech is made: always "phone" in the iPhone app (a stored "mac" counts as the phone,
+ *  2026-12-17); "mac" only where the shell has no phone engine. */
 export function ttsMode() {
-  if (!phoneTtsAvailable()) return "mac";
-  try {
-    const v = JSON.parse(localStorage.getItem(KEY) || '"mac"');
-    return TTS_MODES.includes(v) ? v : "mac";
-  } catch {
-    return "mac";
+  return phoneTtsAvailable() ? "phone" : "mac";
+}
+
+/** The voice the phone says a clip in: the voice itself when the phone makes it; a blend on a
+ *  shell without blends (or with an unknown recipe): its heaviest English part; another
+ *  language: the default phone voice. Pure on the list. {voice, swapped}. */
+export function phoneVoiceFor(voice, { blends = false, recipe = null } = {}) {
+  const v = voice || "af_heart";
+  const k = voiceKind(v);
+  if (k === "american" || k === "british") return { voice: v, swapped: false };
+  if (k === "blend") {
+    const english = (Array.isArray(recipe) ? recipe : []).filter(([p]) => ["american", "british"].includes(voiceKind(p)));
+    if (blends && english.length && english.length === recipe.length) return { voice: v, swapped: false };
+    let lead = "af_heart";
+    let lw = -1;
+    for (const [p, w] of english) if (Number(w) > lw) [lead, lw] = [p, Number(w)];
+    return { voice: lead, swapped: true };
   }
+  return { voice: "af_heart", swapped: true };
 }
 
 // The crash guard (2026-11-19). At 11:48 PM Nov 18 it rewrote his "On this phone" to "On the
@@ -115,9 +165,9 @@ export function ttsMode() {
 let crashHold = false;
 let shellHolds = false; // the shell keeps his setting itself (status hold: true)
 
-/** Where speech is made now: his setting, or the Mac while held after a crash. */
+/** Where speech is made now. Since 2026-12-17 a crash no longer moves speech to the Mac. */
 export function effectiveMode() {
-  return crashHold ? "mac" : ttsMode();
+  return ttsMode();
 }
 export function crashHeld() {
   return crashHold;
@@ -177,7 +227,8 @@ export function routeFor(mode, eng, voice, { britishMac = false, blends = false,
   return { where: "phone" };
 }
 
-/** Plain words, said once, for a clip that goes to the Mac although he chose the phone. */
+/** Plain words for a clip that went to the Mac (browsers and the Mac app never get here;
+ *  kept for older tests and logs). */
 export function fallbackText(why) {
   if (why === "blend") return phoneBlends() ? "This blended voice comes from the Mac for now." : "Blended voices still come from the Mac.";
   if (why === "language" || why === "british") return "This voice still comes from the Mac.";
@@ -342,7 +393,7 @@ export function initPhoneTts({ log, flash, voices, blends } = {}) {
   try {
     stored = localStorage.getItem(KEY);
   } catch {}
-  const first = firstRunMode({ stored, fresh: fresh(), available: true, phone: "phone" });
+  const first = firstRunMode({ stored, fresh: fresh(), available: true, phone: "phone" }); // a stored "mac" becomes the phone
   if (first.write) {
     saveMode(first.write);
     deps.log("tts-mode-default", { mode: first.write, fresh: fresh(), download: first.download });
@@ -352,9 +403,8 @@ export function initPhoneTts({ log, flash, voices, blends } = {}) {
     shellHolds = s?.hold === true;
     // The speech model crashed the app last time: the Mac speaks for this launch; his setting stays.
     if (s?.crashed && ttsMode() === "phone") {
-      crashHold = true;
-      deps.log("tts-local-crashed", { held: true, kept: "phone", signal: s.signal ?? null, shellTells: shellHolds });
-      deps.flash(CRASH_FLASH_TEXT, 6000);
+      // Logged only: speech stays on the phone (2026-12-17), never held on the Mac.
+      deps.log("tts-local-crashed", { held: false, kept: "phone", signal: s.signal ?? null, shellTells: shellHolds });
     } else if (s?.ended && ttsMode() === "phone") {
       deps.log("tts-local-ended", { counted: false }); // iOS ended it mid-sentence: not a crash
     }
@@ -412,15 +462,25 @@ function stopOnPhone(id, why, t0, chars) {
 export async function phoneClip(text, opts, { onPhone = null, signal = null } = {}) {
   const mode = effectiveMode();
   if (mode !== "phone" || !text) return null;
-  const voice = opts?.voice || "af_heart";
-  const r = routeFor(mode, engine, voice, { britishMac: britishOnMac(), ...blendOpts(voice) });
-  if (r.where !== "phone") {
-    deps.log("tts-local-fallback", { why: r.why, voice: logVoice(voice) });
-    tell(r.why);
-    // On disk but not in memory (a launch, a memory warning): load it for the next sentence.
+  const asked = opts?.voice || "af_heart";
+  const sub = phoneVoiceFor(asked, blendOpts(asked));
+  const voice = sub.voice;
+  if (sub.swapped) deps.log("tts-local-swap", { asked: logVoice(asked), voice: logVoice(voice) });
+  let r = routeFor(mode, engine, voice, blendOpts(voice));
+  if (r.where !== "phone" && ["downloaded", "loading"].includes(r.why)) {
+    // On disk but not in memory (a launch, a return, a memory warning): load it and wait a moment.
     if (r.why === "downloaded") prepare(false, "first-sentence");
-    return null;
+    if (await readyWithin(READY_WAIT_MS, false)) r = routeFor(mode, engine, voice, blendOpts(voice));
   }
+  if (r.where !== "phone") {
+    deps.log("tts-local-not-ready", { why: r.why, voice: logVoice(voice) });
+    if (["absent", "failed"].includes(r.why) && !told.has("prepare")) {
+      told.add("prepare"); // never downloaded (or failed): fetch it now, once until it is ready
+      prepare(true, "retry");
+    }
+    throw new PhoneVoiceError("loading", `phone voice ${r.why}`);
+  }
+  opts = { ...opts, voice };
   const blend = voiceKind(voice) === "blend" ? { blend: voice } : {};
   const t0 = performance.now();
   if (phoneCancel()) {
@@ -445,9 +505,7 @@ export async function phoneClip(text, opts, { onPhone = null, signal = null } = 
     const code = err?.code || "";
     deps.log("tts-local-failed", { code, voice: logVoice(voice), ...blend, chars: text.length, err: String(err?.message || err).slice(0, 120) });
     if (code === "ENOTREADY") engine.state = "loading"; // events bring the real state
-    // A blend the shell could not make (its parts not from the Mac yet): the Mac makes it, said once.
-    tell(code === "ENOTREADY" ? "loading" : code === "EBLEND" ? "blend" : "error");
-    return null;
+    throw new PhoneVoiceError(code === "ENOTREADY" ? "loading" : "failed", String(err?.message || err).slice(0, 120));
   }
 }
 
@@ -468,7 +526,7 @@ async function stoppableClip(text, voice, opts, blend, t0, onPhone, signal) {
         timer = setTimeout(() => {
           capped = true;
           bad(new Error("phone speech timed out"));
-          if (!ended) stopOnPhone(id, "cap", t0, text.length); // the Mac makes it now: the phone stops
+          if (!ended) stopOnPhone(id, "cap", t0, text.length); // given up: the phone stops it too
         }, phoneTimeoutMs);
       }),
       new Promise((_, bad) => {
@@ -494,8 +552,7 @@ async function stoppableClip(text, voice, opts, blend, t0, onPhone, signal) {
     const code = err?.code || "";
     deps.log("tts-local-failed", { code, voice: logVoice(voice), ...blend, chars: text.length, err: String(err?.message || err).slice(0, 120) });
     if (code === "ENOTREADY") engine.state = "loading"; // events bring the real state
-    tell(code === "ENOTREADY" ? "loading" : code === "EBLEND" ? "blend" : "error");
-    return null;
+    throw new PhoneVoiceError(code === "ENOTREADY" ? "loading" : "failed", String(err?.message || err).slice(0, 120));
   } finally {
     clearTimeout(timer);
     if (onAbort) signal.removeEventListener("abort", onAbort);
@@ -532,10 +589,10 @@ export function networkFailure(err) {
   return s === undefined || s === null || s === 0 || err.code === "ESLOW" || err.name === "TypeError";
 }
 
-async function readyWithin(ms) {
+async function readyWithin(ms, offline = true) {
   if (engine.state === "ready") return true;
   if (!["downloaded", "loading"].includes(engine.state)) return false;
-  if (engine.state === "downloaded") {
+  if (offline && engine.state === "downloaded") {
     offlineLoaded = true;
     deps.log("tts-local-offline-load", {});
     prepare(false, "offline");
@@ -596,8 +653,9 @@ export function phoneOrMac(text, opts, mac, { offline = () => false, again = fal
   const first = again ? firstAsks.get(key) : null;
   if (first) {
     deps.log("tts-local-joined", { chars: String(text).length, voice: logVoice(opts?.voice), ms: Math.round(performance.now() - first.t0) });
-    // The first ask was stopped by its own caller (not this one): this ask goes on by itself.
-    return first.promise.catch((err) => (err?.name === "AbortError" ? mac() : Promise.reject(err)));
+    // The first ask was stopped by its own caller (not this one): this ask goes on by itself
+    // (on the phone in the iPhone app, never the Mac there).
+    return first.promise.catch((err) => (err?.name !== "AbortError" ? Promise.reject(err) : phoneTtsAvailable() ? clipFrom(text, opts, mac, offline, () => {}, signal) : mac()));
   }
   const own = { t0: performance.now(), promise: null };
   // onPhone(true): this ask is on the phone's engine now; onPhone(false): its phone part ended
@@ -623,6 +681,8 @@ async function clipFrom(text, opts, mac, offline, onPhone, signal = null, phoneE
     noteMade(text, opts, "phone", t0);
     return local;
   }
+  // The iPhone app: phoneClip made it or threw; nothing reaches the Mac (2026-12-17).
+  if (phoneTtsAvailable()) throw new PhoneVoiceError("failed", "no phone clip");
   if (offline() && phoneCanCover(opts?.voice)) {
     const blob = await offlineClip(text, opts);
     if (blob) {
@@ -657,7 +717,7 @@ export function clipSounded(text, opts, { cold = false, askedAt = 0 } = {}) {
   const now = performance.now();
   const made = m && askedAt && m.t0 >= askedAt - 5;
   deps.log("tts-first-audio", { ms: Math.round(now - (askedAt || m?.t0 || now)), chars: String(text).length,
-    voice: voiceKind(opts?.voice) === "blend" ? "blend" : opts?.voice, where: m?.where || "mac", cached: !made });
+    voice: voiceKind(opts?.voice) === "blend" ? "blend" : opts?.voice, where: m?.where || (made ? "mac" : "cache"), cached: !made });
 }
 
 // ---------- Settings (iPhone app only) ----------
@@ -682,7 +742,8 @@ export function renderSettings() {
     sec.id = "ttsSection";
     sec.innerHTML =
       "<h3>Voice</h3>" +
-      '<div class="voice-row"><label for="ttsMode">Turn text into speech</label><select id="ttsMode"></select></div>' +
+      // No "On the Mac" choice in the iPhone app (2026-12-17): speech is made here, always.
+      '<p class="hint" id="ttsWhere">Replies are spoken by this phone.</p>' +
       '<p class="hint" id="ttsHelp"></p>' +
       '<p class="hint" id="ttsCaution" hidden></p>' +
       '<p class="hint" id="ttsState" role="status"></p>' +
@@ -692,15 +753,7 @@ export function renderSettings() {
     const after = document.getElementById("sttSection") || [...card.querySelectorAll("section")].find((s) => s.querySelector("h3")?.textContent === "Listening");
     if (after) after.after(sec);
     else card.appendChild(sec);
-    const sel = sec.querySelector("#ttsMode");
-    for (const m of TTS_MODES) {
-      const o = document.createElement("option");
-      o.value = m;
-      o.textContent = TTS_LABELS[m];
-      sel.appendChild(o);
-    }
-    sel.addEventListener("change", () => setMode(sel.value));
-    sec.querySelector("#ttsAction").addEventListener("click", () => (crashHold ? setMode("phone") : ttsMode() === "phone" && prepare(true)));
+    sec.querySelector("#ttsAction").addEventListener("click", () => prepare(true, "retry"));
     sec.querySelector("#ttsRemove").addEventListener("click", async () => {
       try {
         await plugin()?.remove?.();
@@ -713,8 +766,6 @@ export function renderSettings() {
   const stt = document.getElementById("sttSection");
   if (stt && stt.parentNode === sec.parentNode && stt.nextElementSibling !== sec) stt.after(sec); // only within one Settings section (settingsfold.js puts Voice in Hearing replies)
   const m = ttsMode();
-  const sel = sec.querySelector("#ttsMode");
-  if (sel.value !== m) sel.value = m;
   sec.querySelector("#ttsHelp").textContent = m === "phone" && phoneBlends() ? TTS_HELP_PHONE_BLENDS : TTS_HELP[m];
   const st = sec.querySelector("#ttsState");
   const act = sec.querySelector("#ttsAction");
@@ -729,7 +780,7 @@ export function renderSettings() {
     return;
   }
   cau.hidden = !(m === "phone" && engine.caution);
-  cau.textContent = "Known problem on this iOS version: the speech model can stop the app after long use. If that happens, the Mac speaks until the app restarts; your setting is kept.";
+  cau.textContent = "Known problem on this iOS version: the speech model can stop the app after long use. If that happens, the voice loads again when the app restarts.";
   if (m === "mac") {
     st.textContent = "";
     st.hidden = true;

@@ -404,7 +404,7 @@ export const openingTurn = (rid, sid, n) => `round-${String(rid || "r").replace(
  *  its next opening after its first was answered) his answer itself asks for the next one: no second
  *  message, nothing queued behind the agent's turn on his answer. The bridge counts the agent as
  *  preparing from his answer (liveround.py answered), so the round waits for it calmly. */
-export const NEXT_ASK = "He moves on to the next agent as soon as he has sent this, so keep your reply short: it waits in this chat. Then, in this same turn, call round_ready with your next opening (anything more you need from him on this, or the most important other loop that still needs him), or round_ready(nothing=true) if nothing does; he gets it on a later pass.";
+export const NEXT_ASK = "He moves on to the next agent as soon as he has sent this, so keep your reply short: it waits in this chat. Then, in this same turn, call round_ready with your next opening (anything more you need from him on this, or the most important other loop that still needs him), or round_ready(nothing=true) if nothing does; he gets it on a later pass. If he asked you something, your answer and the question still open are one piece: put the answer in that next opening, a sentence or two, then only the open question in a few words (for example \"Still open: now, or wait?\"), write no separate reply to it, and never say your last opening again.";
 /** An opening about an ask or a hard block (its id A-n, from the ask ledger): how its answer is
  *  recorded. The fleet takes his words in this chat as the answer to the ask (fleet asks.py
  *  close_by_prompt, by "prompt") and his message clears a hard block (blocked_on_owner's own rule);
@@ -638,6 +638,12 @@ export function createLiveRound({ fetcher = (...a) => fetch(...a), clog = () => 
     if (!honest && w === false && (Number(a.askedS) || 0) + (now() - (a.at || now())) / 1000 < s.readyS) markFailed(a.sid, "not-working");
     return honest;
   };
+  /** Is sid, in this round, preparing its opening now (the page's honest view above)? The thinking
+   *  sound of a wait in place runs only while this holds (roundcounts.js waitHereThinks). */
+  function preparingNow(sid) {
+    const a = s.agents[sid];
+    return Boolean(s.on && a && (!a.round || !s.rid || a.round === s.rid) && preparing(a));
+  }
   /** Can the round take him to sid and wait there for its opening (liveround canWait)? */
   function waitable(sid) {
     const a = s.agents[sid];
@@ -854,7 +860,9 @@ export function createLiveRound({ fetcher = (...a) => fetch(...a), clog = () => 
     s.askIds = new Set();
     if (!was) return;
     clog("round-live-end", { why, round: s.rid, counts });
-    post("api/round/end", { why }).catch(() => {});
+    // Another device's switch arrives "synced": the device he used tells the bridge itself, so a side step
+    // to One there (the round paused, Dec 16) is never ended from here.
+    if (why !== "synced") post("api/round/end", { why }).catch(() => {});
   }
 
   /** A start on its way (held or posted), for at most START_HOLD_MS. */
@@ -875,7 +883,7 @@ export function createLiveRound({ fetcher = (...a) => fetch(...a), clog = () => 
   }
 
   return {
-    begin, retry, askOne, more, refill, sync, onEvent, landed, answered, heard, back, end, waiting, hold, starting, waitable,
+    begin, retry, askOne, more, refill, sync, onEvent, landed, answered, heard, back, end, waiting, hold, starting, waitable, preparingNow,
     active: () => s.on || s.want || starting(),
     wants: () => s.want,
     agents: () => s.agents,

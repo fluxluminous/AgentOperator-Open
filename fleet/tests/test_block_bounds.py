@@ -178,7 +178,8 @@ def test_every_caller_keeps_the_tail(folder, monkeypatch, capsys):
     assert fleet._ensure_standard_rules(str(folder)) == {
         "handoff": "present", "open_loops": "present", "human_files": "present",
         "screen_control": "present", "reply_kinds": "present", "speak_first": "present",
-        "system_asks": "present", "other_agents": "present"}
+        "system_asks": "present", "other_agents": "present", "projects": "present",
+        "field_notes": "present"}
 
 
 def test_standard_rules_reports_needs_review(folder, monkeypatch):

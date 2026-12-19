@@ -1134,6 +1134,8 @@ def read(screen: str, tail: int = TAIL_LINES, pane_width: int = 0) -> dict:
         return out
     if state == "empty":
         out["fingerprint"] = fingerprint("empty")
+        # Claude Code's suggested next prompt (dim ghost text): nobody typed it (L-300).
+        out["suggestion"] = _CTRL.sub("", ps.suggestion(screen)).replace("\xa0", " ")
         return out
     h = _marked_row(raw, plain)
     opts: list[dict] = []

@@ -29,7 +29,7 @@ export const ORDER = {
   sgTalking: ["wakeSection", "listenSection", "sttSection", "dictSection"],
   sgHearing: ["hearSection", "sysVoiceSection", "ttsSection", "scrubSection"],
   sgButtons: ["buttonsSection", "buttonConnectSection", "actionButtonSection", "alwaysOnSection"],
-  sgDevices: ["deviceSection", "pairSection", "linkPairSection", "machinesSection", "nativeUpdateSection", "buildSection", "updatesSection"],
+  sgDevices: ["deviceSection", "bleAgentsSection", "pairSection", "linkPairSection", "machinesSection", "nativeUpdateSection", "buildSection", "updatesSection"],
   sgAdvanced: ADVANCED_IDS,
   [DEV_BOX]: DEV_IDS,
 };

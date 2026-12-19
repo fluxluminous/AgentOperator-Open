@@ -1,9 +1,9 @@
 // Headless check: both silent pop-ups on a real page (2026-11-26). With one session open:
 //  - a priority 3 fleet alert from another session shows in the alert banner (phonealerts.js);
-//  - another session blocked on its terminal's prompt shows the needs-you card as a pop-up
-//    (needsyou.js): who asks, the question, the choices as buttons; Close hides it and sends
-//    nothing; the session's prompt gone, the pop-up clears;
-//  - an alert for the session whose prompt is already up adds no banner (one pop-up per thing).
+//  - another session blocked on its terminal's prompt shows one red pill at the top (Dec 17, L-299),
+//    no card popping up by itself; a press on the pill opens the needs-you card in place (who asks,
+//    the question, the choices as buttons); Close hides it and sends nothing; one press answers;
+//  - an alert for the blocked session adds no banner (one blocked agent, one red item).
 // Fakes only: the alert is handed to the page, the terminal's screen is a stubbed fetch.
 // Needs Chrome and node 22; starts the mock server itself.
 //   node web/tests/blockedpopup.check.mjs        (SHOTS=/dir saves PNGs)
@@ -68,6 +68,14 @@ async function shot(name) {
   const s = await cdp("Page.captureScreenshot", { format: "png" });
   writeFileSync(join(SHOTS, `${name}.png`), Buffer.from(s.result.data, "base64"));
 }
+async function waitFor(expr, ms = 5000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await ev(expr)) return true;
+    await sleep(150);
+  }
+  return false;
+}
 async function tap(sel) { // a real mouse click at the element's center
   const r = await ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
   for (const type of ["mousePressed", "mouseReleased"]) await cdp("Input.dispatchMouseEvent", { type, x: r.x, y: r.y, button: "left", clickCount: 1 });
@@ -110,27 +118,42 @@ check("priority 3 alert: the banner is up with who and what", await ev(`(() => {
   await ev(`document.getElementById('alertBanner')?.textContent || 'none'`));
 await shot("alert-banner");
 
-// 2. FitBot blocked on a permission prompt: the needs-you card pops up over DeskBot
+// 2. FitBot blocked on a permission prompt: one red pill at the top, no card or chip popping up by
+// itself (Dec 17, L-299: one blocked agent reaches him once, as one red, pressable item).
 // The roster reloads from the mock now and then: mark the row blocked before every look.
-const scan = () => ev(`(() => { const s = __fv.state.sessions.find((x) => x.session_id === ${JSON.stringify(BLOCKED)}); s.state = "needs_attention"; s.mode = "relay"; return __needsYou.checkNow().then(() => (__needsYou.chip && !__needsYou.chip.hidden && __needsYou.expand(), true)); })()`); // another agent's card opens small since Dec 9: opened as he would
+const mark = () => ev(`(() => { const s = __fv.state.sessions.find((x) => x.session_id === ${JSON.stringify(BLOCKED)}); s.state = "needs_attention"; s.need_at = 1700000000; s.mode = "relay"; __fv.renderHeldChips(); return true; })()`);
+const scan = async () => { await mark(); await ev("__needsYou.checkNow().then(() => true)"); };
+const PILL = `#heldChips .held-chip-wrap[data-sid="${BLOCKED}"]`;
 await scan();
+await sleep(300);
+await mark();
+check("blocked session: a red pill at the top", await ev(`(() => { const w = document.querySelector(${JSON.stringify(PILL)}); return !!w && w.dataset.blocked === "1"; })()`),
+  await ev(`document.getElementById("heldChips")?.outerHTML.slice(0, 400) || "none"`));
+check("the red pill sits on top of the stack, shown (not behind +N more)", await ev(`document.querySelector("#heldChips .held-stack > .held-chip-wrap")?.dataset.sid === ${JSON.stringify(BLOCKED)}`),
+  await ev(`[...document.querySelectorAll("#heldChips .held-stack > .held-chip-wrap")].map((w) => w.dataset.sid.slice(0, 8)).join(",")`));
+check("the pill says who is blocked", /FitBot is blocked and needs you/.test(await ev(`document.querySelector(${JSON.stringify(PILL)})?.textContent || ""`)));
+check("no card or chip pops up by itself", await ev(`document.getElementById('needsYou').hidden && (!__needsYou.chip || __needsYou.chip.hidden)`));
+await shot("red-pill");
+
+// 3. an alert for the blocked session: folded into its pill, no banner
+await ev(`(document.getElementById('alertBanner').hidden = true, true)`);
+await ev(`(__phoneAlerts.onEvent(${JSON.stringify({ ...alert, id: "fake-alert-2", sid: BLOCKED, text: "needs your permission", from: "FitBot", kind: "prompt" })}), true)`);
 await sleep(200);
-check("blocked session: the card is up while another session is open", await ev(`!document.getElementById('needsYou').hidden && document.getElementById('needsYou').dataset.sid === ${JSON.stringify(BLOCKED)} && document.getElementById('needsYou').dataset.popup === '1'`));
+check("an alert for the blocked agent adds no banner", await ev(`document.getElementById('alertBanner').hidden`));
+check("its pill is still the one item", await ev(`document.querySelectorAll(${JSON.stringify(PILL)}).length === 1`));
+
+// 4. a press on the pill: the card opens here, over the session he is in (answer in place)
+await sleep(800); // past the tap guard
+await tap(`${PILL} .held-chip`);
+check("the pill opens the card in place", await waitFor(`!document.getElementById('needsYou').hidden && document.getElementById('needsYou').dataset.sid === ${JSON.stringify(BLOCKED)}`, 5000));
 check("it says who asks, the question and the choices", (await ev(`document.querySelector('#needsYou .ny-who').textContent + '|' + document.querySelector('#needsYou .ny-q').textContent + '|' + [...document.querySelectorAll('#needsYou .ny-btn')].map(b => b.textContent).join('|')`))
   === "FitBot on redmac|Do you want to proceed?|Yes|No");
 check("the open session did not change", (await ev(`__fv.state.activeId`)) === OPEN);
-check("both pop-ups are on the page at once", await ev(`!document.getElementById('alertBanner').hidden && !document.getElementById('needsYou').hidden`));
 check("the card fits the screen", await ev(`(() => { const r = document.getElementById('needsYou').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; })()`));
-await shot("both-popups");
+await shot("card-in-place");
 
-// 3. an alert for the session whose prompt is already up: no second pop-up
-await ev(`(document.getElementById('alertBanner').hidden = true, true)`);
-await ev(`(__phoneAlerts.onEvent(${JSON.stringify({ ...alert, id: "fake-alert-2", sid: BLOCKED, text: "needs your permission", from: "FitBot" })}), true)`);
-await sleep(200);
-check("an alert for the prompt already up adds no banner", await ev(`document.getElementById('alertBanner').hidden`));
-
-// 4. Close: gone, nothing answered, stays gone
-await sleep(800); // past the tap guard
+// 5. Close: gone, nothing answered, stays gone
+await sleep(800);
 await tap("#needsYou .ny-close");
 await sleep(200);
 await scan();
@@ -138,16 +161,20 @@ await scan();
 check("Close hides it and it stays hidden", await ev(`document.getElementById('needsYou').hidden`));
 check("Close answered nothing", (await ev(`__calls.filter(c => c.method === 'POST').length`)) === 0);
 
-// 5. a new prompt pops up; the prompt gone (answered at the Mac), the pop-up clears
+// 6. one press answers it: a new prompt, the pill again, the card, Yes
 await ev(`(__screen = { ...__screen, fingerprint: "fp-perm-2", question: "Do you want to create poem.txt?", context: ["poem.txt"], lines: ["poem.txt"] }, true)`);
 await scan();
-check("a new prompt pops up again", await ev(`!document.getElementById('needsYou').hidden && /poem\\.txt/.test(document.querySelector('#needsYou .ny-q').textContent)`),
-  await ev(`JSON.stringify({ hidden: document.getElementById('needsYou').hidden, cur: __needsYou.current?.model?.fingerprint, calls: __calls.length, q: document.querySelector('#needsYou .ny-q')?.textContent })`));
-await shot("popup-second");
+await sleep(800);
+await mark();
+await tap(`${PILL} .held-chip`);
+check("the new prompt's card opens from its pill", await waitFor(`!document.getElementById('needsYou').hidden && /poem\\.txt/.test(document.querySelector('#needsYou .ny-q')?.textContent || "")`, 5000),
+  await ev(`JSON.stringify({ hidden: document.getElementById('needsYou').hidden, cur: __needsYou.current?.model?.fingerprint, q: document.querySelector('#needsYou .ny-q')?.textContent })`));
+await sleep(800);
+await tap("#needsYou .ny-btn");
+check("one press answers it", await waitFor(`__calls.filter(c => c.method === 'POST' && /answer$/.test(c.url)).length === 1`, 5000));
 await ev(`(__screen = { state: "empty", kind: "box" }, true)`);
 await scan();
-check("answered elsewhere: the pop-up clears", await ev(`document.getElementById('needsYou').hidden`));
-check("still nothing was answered from the page", (await ev(`__calls.filter(c => c.method === 'POST').length`)) === 0);
+check("answered: the card is gone", await waitFor(`document.getElementById('needsYou').hidden`, 5000));
 
 ws.close();
 cleanup();

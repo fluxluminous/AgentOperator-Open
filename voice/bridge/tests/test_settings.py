@@ -40,7 +40,7 @@ def test_put_get_and_the_log(tmp_path):
     assert out["values"]["wakeEndPhrases"]["value"] == ["send it", "over", "that's all"]
     g = s.get()["scopes"]["global"]
     assert g["rosterSort"] == {"value": "name", "updated": 1_000_000_000, "by": "agent:operator"}
-    assert s.get()["schema"]["rosterSort"]["values"][0] == "attention"
+    assert s.get()["schema"]["rosterSort"]["values"][0] == "mine"  # Recent, the default since Dec 17 (V-180)
     # the same value again: no change, no log line, the stamp stays
     c.t += 5
     assert s.put("global", {"rosterSort": "name"}, "dev-x")["changed"] == []
@@ -155,16 +155,37 @@ def test_schema_matches_the_page():
             devmode = (WEB / "devmode.js").read_text()
             assert "prefs?.get?.(SETTING, false) === true" in devmode and "devModeOn(prefs)" in app
             assert st.SCHEMA[key]["default"] is False
+        elif key == "demoTouches":  # read through demotouch.js DEMO_PREF, same default
+            assert 'DEMO_PREF = "demoTouches"' in (WEB / "demotouch.js").read_text()
+            assert "prefs.get(DEMO_PREF, false) === true" in app and st.SCHEMA[key]["default"] is False
+        elif key in ("blockCard", "blockCardSkip"):  # the block cards (Dec 18): read through blockcard.js SETTING / SKIP_SETTING
+            block = (WEB / "blockcard.js").read_text()
+            if key == "blockCard":
+                assert 'SETTING = "blockCard"' in block and "prefs.get(BLOCK_CARD_SETTING, true) !== false" in app
+                assert st.SCHEMA[key]["default"] is True
+            else:
+                assert 'SKIP_SETTING = "blockCardSkip"' in block and "prefs.get(BLOCK_SKIP_SETTING, BLOCK_SKIP_DEFAULT)" in app
+                assert f"SKIP_DEFAULT = {json.dumps(st.SCHEMA[key]['default'])}" in block
+        elif key.startswith("flow") and key != "flowDefault":  # Flow's tuning (Dec 17): flow.js tuning, through app.js flowTune
+            assert f"{key}:" in (WEB / "flow.js").read_text() and "flowTuning((k) => prefs.get(k))" in app, key
         elif key == "viewReturnSec":  # its slider left Settings (Dec 12): read by viewfollow.js RETURN_KEY
             assert 'RETURN_KEY = "viewReturnSec"' in (WEB / "viewfollow.js").read_text()
         elif key == "shareSeenStateWithAgents":  # its switch left Settings (Dec 12): read by the bridge
             assert 'SHARE_KEY = "shareSeenStateWithAgents"' in (WEB.parent / "bridge" / "app" / "receipts.py").read_text()
+        elif key == "bleLabDevice":  # the pinned lab phone (B-070): read by the bridge, set by blelab.js
+            assert 'value("bleLabDevice")' in (WEB.parent / "bridge" / "app" / "main.py").read_text()
+            assert '"bleLabDevice"' in (WEB / "blelab.js").read_text()
+        elif key in ("grokVoiceIn", "grokVoiceOut"):  # Grok voice pipe devices (F-182): read by the bridge only
+            assert f'"{key}"' in (WEB.parent / "bridge" / "app" / "grokpipe.py").read_text(), key
+        elif key in ("grokFleetView", "grokPrivateAgents"):  # Grok fleet view (F-183): read by fleet/grokview.py only
+            assert f'"{key}"' in (WEB.parents[1] / "fleet" / "grokview.py").read_text(), key
         elif st.SCHEMA[key].get("retired"):  # no effect any more (roundListWeave, Dec 9): never read
             assert f'prefs.get("{key}"' not in app, key
         elif st.SCHEMA[key].get("bridge"):  # read by the bridge only (longAckIsNews, Dec 10: quietmode.py)
             assert f'"{key}"' in (WEB.parent / "bridge" / "app" / "quietmode.py").read_text(), key
         elif st.SCHEMA[key].get("fleet"):  # read by the fleet only (somedayReview, Dec 12: reviewlists.py)
-            assert f'"{key}"' in (WEB.parents[1] / "fleet" / "reviewlists.py").read_text(), key
+            fleet_src = "".join((WEB.parents[1] / "fleet" / n).read_text() for n in ("reviewlists.py", "fleet.py"))
+            assert f'"{key}"' in fleet_src, key
         elif key not in ("sttMode", "buttonMap") and not st.SCHEMA[key].get("native"):  # native: link.js
             assert f'prefs.get("{key}"' in app, key
     assert 'const KEY = "fleetvoice.buttonMap"' in (WEB / "buttonmap.js").read_text()
@@ -172,10 +193,10 @@ def test_schema_matches_the_page():
 
 
 def test_notice_order_matches_the_page():
-    """noticeOrder (Casey, Dec 6, 11:30 PM): recent by default, the page's choices and default."""
+    """noticeOrder (Casey, Dec 6, 11:30 PM; Dec 17: line by default), the page's choices and default."""
     js = (WEB / "noticeorder.js").read_text()
     spec = st.SCHEMA["noticeOrder"]
-    assert spec["scope"] == "global" and spec["default"] == "recent"
+    assert spec["scope"] == "global" and spec["default"] == "line"
     assert json.loads(re.search(r"export const ORDERS = (\[.*?\]);", js).group(1)) == spec["values"]
     assert f'export const ORDER_DEFAULT = "{spec["default"]}"' in js
     assert 'noticeOrder: "global"' in (WEB / "settings.js").read_text()
@@ -227,13 +248,13 @@ def test_button_map_round_trip_and_refusals(tmp_path):
 
 
 def test_button_map_press_counts(tmp_path):
-    """A talk button's quick presses (2026-11-19): double = pinned agent 1 by default (version 2);
+    """A talk button's quick presses (2026-11-19): double = the next agent by default (Dec 17);
     each count may be any press action, one agent, or nothing; a default is not stored."""
-    assert st.default_press(2) == "pin1" and st.default_press(3) == "pin2" and st.default_press(10) == "pin9"
+    assert st.default_press(2) == "nextUrgent" and st.default_press(3) == "pin2" and st.default_press(10) == "pin9"
     assert st.default_press(11) is None
     acts = {a["id"]: a for a in st.SCHEMA["buttonMap"]["actions"]}
     assert acts["swap"]["press"] is True and acts["swap"]["label"] == "Swap to the previous agent"
-    assert st.SCHEMA["buttonMap"]["presses"]["defaults"]["2"] == "pin1"
+    assert st.SCHEMA["buttonMap"]["presses"]["defaults"]["2"] == "nextUrgent"
     s = store(tmp_path)
     m = json.loads(json.dumps(SMART_MAP))
     m["pv"] = 2
@@ -295,11 +316,11 @@ def test_press_defaults_v2_keep_a_map_saved_before(tmp_path):
     # A page not yet reloaded saves its version 1 map: still swap.
     r = s.put("device:dev-2", {"buttonMap": HIS_MAP}, "dev-2")["values"]["buttonMap"]["value"]
     assert r["pv"] == 2 and r["devices"]["C1DF4286-0000-7B3F-E4BC-2E7EE1412EE1"]["buttons"]["ptt"]["presses"] == {"2": "swap"}
-    # Version 1 with "2": "pin1" chosen by hand: pin1 (now the default, not stored).
+    # Version 1 with "2": "pin1" chosen by hand: pin1, kept (the default is the next agent, Dec 17).
     m = json.loads(json.dumps(HIS_MAP))
     m["devices"]["C1DF4286-0000-7B3F-E4BC-2E7EE1412EE1"]["buttons"]["ptt"]["presses"] = {"2": "pin1"}
     r = s.put("device:dev-3", {"buttonMap": m}, "dev-3")["values"]["buttonMap"]["value"]
-    assert "presses" not in r["devices"]["C1DF4286-0000-7B3F-E4BC-2E7EE1412EE1"]["buttons"]["ptt"]
+    assert r["devices"]["C1DF4286-0000-7B3F-E4BC-2E7EE1412EE1"]["buttons"]["ptt"]["presses"] == {"2": "pin1"}
     # A version 2 map (a fresh install, or he picked the new default later): nothing added.
     m = json.loads(json.dumps(HIS_MAP))
     m["pv"] = 2
@@ -696,3 +717,27 @@ def test_scrub_buzz_matches_the_page():
     assert st.check_value("scrubBuzz", "strong") == "strong"
     with pytest.raises(SettingError):
         st.check_value("scrubBuzz", "loud")
+
+
+def test_demo_mode_is_a_per_device_setting_an_agent_can_set(client):  # noqa: F811
+    """Dec 16, 3:35 PM: an agent could not turn demo mode on for his demo (a pref on the device only).
+    Now demoTouches is a device setting: set_app_setting(key="demoTouches", value=true, device=...)."""
+    assert st.SCHEMA["demoTouches"]["scope"] == "device" and st.SCHEMA["demoTouches"]["default"] is False
+    with pytest.raises(SettingError):
+        st.check_value("demoTouches", "yes")
+    c, m = client
+    dev = "dev-demo"
+    r = c.put("/api/settings", json={"scope": f"device:{dev}", "values": {"demoTouches": True}, "device": dev})
+    assert r.status_code == 200, r.text
+    assert c.get("/api/settings").json()["scopes"][f"device:{dev}"]["demoTouches"]["value"] is True
+
+
+def test_move_back_matches_the_page():
+    """moveBackSec (Casey, Dec 18, 2026): moveback.js reads it with the same default, 0 turns it off."""
+    js = (WEB / "moveback.js").read_text()
+    spec = st.SCHEMA["moveBackSec"]
+    assert spec["scope"] == "global" and spec["min"] == 0
+    assert f"BACK_DEFAULT_SEC = {spec['default']};" in js
+    assert f"BACK_MAX_SEC = {spec['max']};" in js
+    assert 'BACK_SETTING = "moveBackSec"' in js
+    assert 'moveBackSec: "global"' in (WEB / "settings.js").read_text()

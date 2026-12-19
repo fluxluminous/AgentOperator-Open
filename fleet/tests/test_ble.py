@@ -153,3 +153,12 @@ def test_end_to_end_through_the_real_bridge(tools, bridge):
     finally:
         phone.stop = True
         phone.th.join(5)
+
+
+def test_device_goes_to_the_bridge_only_when_given(monkeypatch):
+    """B-070: ble_* tools take device for one call; without it the bridge picks the lab phone."""
+    sent = []
+    monkeypatch.setattr(fleet, "_ble", lambda method, path, body=None, timeout=30, **kw: sent.append(body) or {"ok": True})
+    fleet._ble_cmd("scan", {"seconds": 1}, "operator")
+    fleet._ble_cmd("scan", {"seconds": 1}, "operator", device=" dev-b20e9f98 ")
+    assert "device" not in sent[0] and sent[1]["device"] == "dev-b20e9f98"

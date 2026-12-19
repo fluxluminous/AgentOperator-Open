@@ -30,7 +30,8 @@ STALE_DAYS = 7
 RULE_HEADING = "## Session handoff (fleet standard)"
 # (2026-12-07, F-085) the middle bullet: the owner,
 # Keep each
-# bullet's opening words: update_block recognizes an older copy by them.
+# bullet's opening words: update_block recognizes an older copy by them. (2026-12-17, F-054) the
+# last bullet: his yes to an agent's clear question reaches the fleet as owner_quote, no card.
 # {owner} is replaced by the owner's name from settings ("the owner" when none is set).
 # WAIT_FOR_OWNER is the HANDOFF.md protocol token (parse, decide), not a name: it stays.
 _BLOCK_TEMPLATE = (
@@ -47,6 +48,10 @@ _BLOCK_TEMPLATE = (
     "- Before a clear, or whenever a handoff is asked for, overwrite `HANDOFF.md` with the "
     "standard sections: Status, Start, Written, In flight, Next action, Approved, Do not, "
     "Open questions. Nothing pending: `Status: NONE`.\n"
+    "- When {owner} says yes to clearing you (to your own question, spoken or typed, or the "
+    "operator passes his words), call `request_clear` with `owner_quote` set to his exact whole "
+    "reply, even a one-word \"Yes.\", also in a later turn: then no card. Never ask him again "
+    "for a clear he already approved.\n"
 )
 
 

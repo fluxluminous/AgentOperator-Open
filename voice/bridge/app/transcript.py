@@ -109,17 +109,31 @@ def _origin_of(kind: str | None, text: str) -> str:
 ANSWER_TAG = "[fleet answer]"
 _ANSWER_RE = re.compile(r"(?m)^" + re.escape(ANSWER_TAG))
 ANSWERABLE = ("agent", "routine")  # the origins an answer hop lifts
+# A RELAY TURN (fleet.py RELAY_TAG, item 17, Dec 16): The Mailman's turn that only brings other
+# agents' requests. Same place as the answer hop; its origin becomes "relay": never presented to him
+# (quietmode.decide), the requesting agent presents the result in its own turn.
+RELAY_TAG = "[fleet relay]"
+_RELAY_RE = re.compile(r"(?m)^" + re.escape(RELAY_TAG))
 
 
-def answer_hop(rec: dict) -> bool:
-    """True for the fleet hook's context record that marks an answer hop."""
+def _hook_context_has(rec: dict, rx) -> bool:
     if not isinstance(rec, dict) or rec.get("type") != "attachment" or rec.get("isSidechain"):
         return False
     a = rec.get("attachment") or {}
     if a.get("type") != "hook_additional_context":
         return False
     c = a.get("content")
-    return any(isinstance(p, str) and _ANSWER_RE.search(p) for p in (c if isinstance(c, list) else [c]))
+    return any(isinstance(p, str) and rx.search(p) for p in (c if isinstance(c, list) else [c]))
+
+
+def answer_hop(rec: dict) -> bool:
+    """True for the fleet hook's context record that marks an answer hop."""
+    return _hook_context_has(rec, _ANSWER_RE)
+
+
+def relay_turn(rec: dict) -> bool:
+    """True for the fleet hook's context record that marks a relay turn (RELAY_TAG)."""
+    return _hook_context_has(rec, _RELAY_RE)
 
 
 def prompt_origin(rec: dict) -> str | None:
@@ -560,6 +574,7 @@ def read_transcript(path: Path, limit: int = 50, name: str | None = None) -> lis
     waiting: list[dict] = []  # replies still looking for the prompt that started their turn
     grace = 0  # lines scanned past the limit while looking for that boundary or prompt
     hop = False  # an answer hop's context record was seen; its prompt is next (answer_hop)
+    rhop = False  # the same for a relay turn (relay_turn)
     for line in _iter_lines_reverse(path):
         if len(rev) > limit:
             grace += 1
@@ -567,7 +582,8 @@ def read_transcript(path: Path, limit: int = 50, name: str | None = None) -> lis
                 break
         # Cheap pre-filter before json parsing.
         if b'"user"' not in line and b'"assistant"' not in line and b"compact_boundary" not in line \
-                and b"queued_command" not in line and ANSWER_TAG.encode() not in line:
+                and b"queued_command" not in line and ANSWER_TAG.encode() not in line \
+                and RELAY_TAG.encode() not in line:
             continue
         try:
             rec = json.loads(line)
@@ -583,11 +599,16 @@ def read_transcript(path: Path, limit: int = 50, name: str | None = None) -> lis
         if answer_hop(rec):
             hop = True  # read backwards: its prompt comes next
             continue
+        if relay_turn(rec):
+            rhop = True
+            continue
         origin = prompt_origin(rec)
         if origin is not None and rec.get("type") != "attachment":
             if hop and origin in ANSWERABLE:
                 origin = "answer"
-            hop = False
+            elif rhop and origin in ANSWERABLE:
+                origin = "relay"
+            hop = rhop = False
         # A prompt absorbed into a running turn (a queued_command attachment) does not change
         # who started it, unless it is his: a task notification or another agent's message
         # landing while his turn runs leaves his reply his (2026-11-11: two of his replies

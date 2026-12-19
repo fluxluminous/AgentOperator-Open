@@ -349,6 +349,33 @@ def test_closes_with_his_answer_or_by_him_are_not_listed():
                            now=1.0)[0]["reason"] == "Status: closed 2026-12-08 by CoinBot"
 
 
+def test_an_earlier_answer_to_another_question_is_not_on_record_for_a_later_close():
+    """Dec 15 audit (ProChat L-23, cf. OperatorLab L-195): an answer days before the close, to
+    another question, no longer keeps the close off his list; a recent one or one to the same
+    question still does."""
+    from datetime import datetime
+    q = "Which two apps take the free slots?"
+    row = {"ref": "ProChat/L-23", "agent": "ProChat", "machine": "m", "id": "L-23", "title": "T",
+           "question": q, "closed_on": "2026-12-12", "closed_by": "ProChat",
+           "notes": ["2026-12-10 lightning-round: Casey's answer in Lightning round, 9:45 PM: \"later\"",
+                     "2026-12-12 ProChat: closed, moot after the move"]}
+    assert len(closedby.detect([row], now=1.0)) == 1          # old round note: listed now
+    fresh = dict(row, notes=["2026-12-11 lightning-round: Casey's answer in Lightning round, 9:00 PM: \"yes\""])
+    assert closedby.detect([fresh]) == []
+    dec10 = datetime(2026, 12, 10, 21, 45).timestamp()
+    old_ask = {"agent": "ProChat", "loop_id": "L-23", "state": "answered", "text": "Keep the app slot order?",
+               "answer": {"words": "later", "at": dec10}}
+    assert len(closedby.detect([row], asks=[old_ask], now=1.0)) == 1
+    same = dict(old_ask, text="Which two apps should take the free slots?")
+    assert closedby.detect([row], asks=[same]) == []
+    store = {"ProChat@m/L-23": {"sig": "x", "at": dec10, "q": "0" * 12}}
+    assert len(closedby.detect([row], answered=store, now=1.0)) == 1
+    store["ProChat@m/L-23"]["q"] = closedby._qsig(q)
+    assert closedby.detect([row], answered=store) == []
+    store["ProChat@m/L-23"] = {"sig": "x", "at": datetime(2026, 12, 12, 9, 0).timestamp()}
+    assert closedby.detect([row], answered=store) == []
+
+
 def test_reopen_is_the_operators_alone_and_tells_the_agent(fl, monkeypatch):
     rows = fl._loops_rollup_local("owner", "", "Casey", "all")["closed_recent"]
     fl._closed_by_agents_pass([dict(r, machine="testmac") for r in rows], [], {}, "Casey", time.time())

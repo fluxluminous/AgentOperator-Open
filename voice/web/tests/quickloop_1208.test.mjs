@@ -64,7 +64,7 @@ test("the feed: a quick loop's stop is the agent's own opening; his answer quote
   const visit = { sid: "a" };
   assert.equal(feed.arrived(q[0], visit), true);
   const out = feed.answer("a", "yes", visit, { name: "Casey" });
-  assert.equal(out, `yes\n${NOTE_PREFIX}Casey is answering the opening you gave for Lightning round (L-4): "A here. Yes or no?". He moves on to the next agent as soon as he has sent this, so keep your reply short: it waits in this chat. Then, in this same turn, call round_ready with your next opening (anything more you need from him on this, or the most important other loop that still needs him), or round_ready(nothing=true) if nothing does; he gets it on a later pass.)`);
+  assert.equal(out, `yes\n${NOTE_PREFIX}Casey is answering the opening you gave for Lightning round (L-4): "A here. Yes or no?". He moves on to the next agent as soon as he has sent this, so keep your reply short: it waits in this chat. Then, in this same turn, call round_ready with your next opening (anything more you need from him on this, or the most important other loop that still needs him), or round_ready(nothing=true) if nothing does; he gets it on a later pass. If he asked you something, your answer and the question still open are one piece: put the answer in that next opening, a sentence or two, then only the open question in a few words (for example \"Still open: now, or wait?\"), write no separate reply to it, and never say your last opening again.)`);
   assert.equal(stripBridgeNote(out), "yes");
   assert.ok(!out.includes("A L-4 line.") && QUICK_DONE.length > 0);
 });

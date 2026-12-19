@@ -72,3 +72,37 @@ export function labelLife({ same, busy }) {
 export function zeroHold(rmsDb, sec) {
   return Number.isFinite(rmsDb) && rmsDb <= ZERO_HOLD_DB && sec >= ZERO_HOLD_MIN_SEC;
 }
+
+// The mic trouble labels tell the truth (2026-12-16, L-312). During a presentation with a wired
+// display the shell ran a second page; the page on the phone got no frames (the shell sent them
+// to the other page) and said "Reconnecting the microphone" while every press of the button was
+// recorded and sent. A trouble label now needs the absence of every sign that the mic works.
+export const MIC_WORKS_FRAME_MS = 1500; // a frame this recent: the mic works (the stall watch's own gap)
+export const MIC_WORKS_CAPTURE_MS = 5000; // a recording with sound this recent: the mic works
+export const SHELL_INPUT_MS = 2000; // the shell's mic delivered input this recently
+export const SHELL_STATUS_LIFE_MS = 4000; // an older shell answer proves nothing
+
+/**
+ * Why the mic works now, or "" when nothing shows it does.
+ *   frameAgoMs: since the last frame the speech detector saw on this page
+ *   captureAgoMs: since the last recording on this page that held sound (a hold, an utterance)
+ *   rawAgoMs: since the last raw frame from the shell reached this page
+ *   shell: the shell's own answer {at, running, inputAgeMs, micOutage, interrupted}, or null
+ * "frames" and "capture" are this page's own evidence. "elsewhere": this page gets no frames but
+ * the shell's mic hears, so another page of the app gets them; this page must defer (no rebuild,
+ * no trouble label). The shell counts only while this page gets no raw frames, so a page whose
+ * detector is stuck on frames it does receive still recovers the old way.
+ */
+export function micWorks({ frameAgoMs = Infinity, captureAgoMs = Infinity, rawAgoMs = Infinity, shell = null, now = 0 } = {}) {
+  if (frameAgoMs < MIC_WORKS_FRAME_MS) return "frames";
+  if (captureAgoMs < MIC_WORKS_CAPTURE_MS) return "capture";
+  if (!shell || rawAgoMs < MIC_WORKS_FRAME_MS) return "";
+  if (!(now - shell.at < SHELL_STATUS_LIFE_MS)) return "";
+  if (!shell.running || shell.micOutage || shell.interrupted) return "";
+  return shell.inputAgeMs >= 0 && shell.inputAgeMs < SHELL_INPUT_MS ? "elsewhere" : "";
+}
+
+/** A label that says the mic does not work. Never drawn while micWorks gives a reason. */
+export function troubleLabel(text) {
+  return /^(Reconnecting the microphone|Mic paused|Mic failed)/.test(String(text || ""));
+}

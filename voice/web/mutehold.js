@@ -13,8 +13,8 @@
 //   a click with no press  a toggle at once: a screen reader's activation, the desktop menu
 //   before it              bar's "Mute talk-back" (fvnative.js clicks the button)
 //
-// Only this on-screen button holds, and, muted, a Bluetooth talk button held (the same hold
-// driven from outside: down/up below, 2026-12-07). Every other way to mute (voice, Settings, button actions,
+// Only this on-screen button holds (a Bluetooth hold in mute no longer drives it: down/up below,
+// 2026-12-16). Every other way to mute (voice, Settings, button actions,
 // MCP, the shell) still goes straight through setTalkMuted, the one mute path.
 //
 // The bar is CSS: data-holding="on" runs a linear transform transition over --hold-ms, so the
@@ -25,28 +25,27 @@
 // the release or the full hold the phone pulses steadily, so an accidental touch is felt at once,
 // then one stronger tap as the state changes (holdFeel below). Same both ways.
 //
-// Muted, one surface that unmutes and talks (the owner, 2026-11-23)
-// While muted the mic button is not shown and this button is
-// the whole row (CSS, .mic-row[data-muted]). The hold to unmute is the same 1.0 s hold. Then:
-//
-//   let go within MUTE_TALK_GRACE_MS   only unmuted
-//   still held at MUTE_TALK_GRACE_MS   the mic's own hold starts (opts.talk.begin: the listening
-//                                      sound, the mic button shows Holding), and this press is
-//                                      that hold's finger: slides arm cancel, text and confirm
-//                                      only as on the mic, and the release sends (opts.talk.end)
-//   slide off within the grace         only unmuted (as any slide off: no hint, no talk)
-//
-// Only a hold that unmutes goes on to talk; a hold that mutes ends at the mute, as before.
+// Muted, two buttons again (the owner, 2026-12-16 about 12:00 AM and 12:05 AM, replacing the one
+// surface of 2026-11-23): the mute button stays to the right of the talk button and is the only
+// thing that unmutes (its hold, UNMUTE_HOLD_MS, as before). A hold on the talk button while muted
+// never unmutes: it has the same buildup (the bar, the pulses, UNMUTE_HOLD_MS, so it cannot fire at
+// once), then he talks while the button is down, and at the release it is simply still muted (no
+// voices). mutedTalkHold below is that buildup; app.js hands the press to the mic's own hold.
+// The hold that mutes takes half the time (MUTE_HOLD_MS, 2026-12-15 about 10:55 PM).
 
-export const MUTE_HOLD_MS = 1000;
+/** The hold that mutes (half the old 1.0 s). */
+export const MUTE_HOLD_MS = 500;
+/** The hold that unmutes, on the mute button only (unchanged). */
+export const UNMUTE_HOLD_MS = 1000;
+/** Muted, the talk button's buildup before it listens: the same as today's hold in mute. */
+export const MUTED_TALK_HOLD_MS = UNMUTE_HOLD_MS;
+/** Muted, the mic starts getting ready this far into the buildup (Dec 16, his word: warm the mic the
+ *  moment a hold begins, so recording is ready when the buildup ends). Not at the touch itself: a tap
+ *  that never becomes a hold would light the phone's recording indicator for nothing. */
+export const MUTED_TALK_WARM_MS = 250;
 export const MUTE_HINT_MS = 1400;
 // A click this soon after one of our own presses ended is that press's click, never a toggle.
 export const CLICK_AFTER_PRESS_MS = 1000;
-/** After a hold unmutes, a press still down this much later starts listening; let go sooner and
- * it only unmuted. About a reaction to the strong tap at the change, so a hold meant only to
- * unmute (let go as the bar fills) never opens the mic. */
-export const MUTE_TALK_GRACE_MS = 300;
-
 /** The pulse while held: one light tap this often (about 16 a second, a steady buzz). */
 export const FEEL_PULSE_MS = 60;
 
@@ -78,7 +77,7 @@ export function holdFeel({ haptics = null, vibrate = null, every = FEEL_PULSE_MS
     buzzing = false;
   }
   return {
-    start(holdMs = MUTE_HOLD_MS) {
+    start(holdMs = UNMUTE_HOLD_MS) {
       stop();
       if (native) {
         pulse(); // felt at the touch, not one pulse later
@@ -112,16 +111,14 @@ export function muteHint(muted) {
  *   activate()       a user gesture happened (unlock audio)
  *   feel             holdFeel(): pulses while held, a strong tap when the hold completes
  *   haptic()         an extra tap when the hold completes (older callers)
- *   talk             an unmute held on past talkGraceMs talks (the mic's hold), or null:
- *                      begin({ via, id, x, y, downAt })  start it; true when it started
- *                      move({ id, x, y })                the press moved (a slide)
- *                      end({ why, event })               the press ended (released, cancelled)
- *   talkGraceMs      default MUTE_TALK_GRACE_MS
+ *   holdMs           both ways (tests); else muteMs (default MUTE_HOLD_MS) to mute and
+ *                    unmuteMs (default UNMUTE_HOLD_MS) to unmute
  *   log(ev, data)    client log
  * Returns { cancel } (cancel any hold in progress).
  */
 export function bindMuteHold(btn, opts = {}) {
-  const holdMs = opts.holdMs ?? MUTE_HOLD_MS;
+  const muteMs = opts.holdMs ?? opts.muteMs ?? MUTE_HOLD_MS;
+  const unmuteMs = opts.holdMs ?? opts.unmuteMs ?? UNMUTE_HOLD_MS;
   const now = opts.now ?? (() => performance.now());
   const isMuted = opts.isMuted ?? (() => btn.getAttribute("aria-pressed") === "true");
   const setMuted = opts.setMuted ?? (() => {});
@@ -129,14 +126,12 @@ export function bindMuteHold(btn, opts = {}) {
   const haptic = opts.haptic ?? (() => {});
   const feel = opts.feel ?? { start() {}, stop() {}, done() {} };
   const log = opts.log ?? (() => {});
-  const talk = opts.talk ?? null;
-  const graceMs = opts.talkGraceMs ?? MUTE_TALK_GRACE_MS;
-  // { kind: "pointer" | "key", id, rect, x, y, downAt, to, timer, done, talkTimer, talking }
+  // { kind: "pointer" | "key", id, rect, x, y, downAt, to, timer, done }
   let press = null;
   let endedAt = -Infinity;
   let hintTimer = 0;
 
-  btn.style.setProperty("--hold-ms", `${holdMs}ms`);
+  btn.style.setProperty("--hold-ms", `${unmuteMs}ms`);
   if (!btn.querySelector(".mute-hold")) {
     const bar = document.createElement("span");
     bar.className = "mute-hold";
@@ -146,10 +141,13 @@ export function bindMuteHold(btn, opts = {}) {
 
   function begin(kind, id, rect, x = null, y = null) {
     if (press) return false;
+    const to = !isMuted();
+    const holdMs = to ? muteMs : unmuteMs;
+    btn.style.setProperty("--hold-ms", `${holdMs}ms`); // the bar fills in this way's time
     // Start from empty even if a drain is still running, so the bar is full exactly at holdMs.
     btn.dataset.holding = "done";
     void btn.offsetWidth; // one style flush at press time, not per frame
-    press = { kind, id, rect, x, y, downAt: now(), to: !isMuted(), done: false, timer: setTimeout(complete, holdMs) };
+    press = { kind, id, rect, x, y, downAt: now(), to, done: false, timer: setTimeout(complete, holdMs) };
     btn.dataset.holding = "on";
     feel.start(holdMs);
     clearHint();
@@ -162,43 +160,17 @@ export function bindMuteHold(btn, opts = {}) {
     btn.dataset.holding = "done"; // the bar goes at once: the button itself now shows the new state
     log("mute-hold", { to: press.to, via: press.kind });
     feel.done(); // the buzz ends and the change is felt at once, before the mute's work
-    const p = press;
-    setMuted(p.to);
+    setMuted(press.to);
     haptic();
-    // Unmuted with the press still down: held on past the grace, it talks.
-    if (talk && p.to === false && press === p && p.kind !== "button") p.talkTimer = setTimeout(talkNow, graceMs);
   }
 
-  function talkNow() {
-    if (!press || !press.done || press.talking || isMuted()) return;
-    let ok = false;
-    try {
-      ok = Boolean(talk.begin({ via: press.kind, id: press.id, x: press.x, y: press.y, downAt: press.downAt }));
-    } catch (err) {
-      log("mute-hold-talk-error", { error: String(err?.message || err) });
-    }
-    if (!press) return;
-    press.talking = ok;
-    log("mute-hold-talk", { via: press.kind, started: ok });
-  }
-
-  function end(cancelled, why = "", event = null) {
+  function end(cancelled, why = "") {
     if (!press) return;
     clearTimeout(press.timer);
-    clearTimeout(press.talkTimer);
     const early = !press.done;
     if (early) feel.stop();
     const kind = press.kind;
-    const talking = press.talking;
     press = null;
-    if (talking) {
-      // The talk's own release: sent as the mic's hold would be (a slide armed decides).
-      try {
-        talk.end({ why: why || (cancelled ? "cancel" : "up"), event });
-      } catch (err) {
-        log("mute-hold-talk-error", { error: String(err?.message || err) });
-      }
-    }
     endedAt = now();
     if (early) delete btn.dataset.holding; // drains (CSS)
     if (early && !cancelled) showHint(kind);
@@ -230,19 +202,16 @@ export function bindMuteHold(btn, opts = {}) {
     if (!ours(e)) return;
     press.x = e.clientX;
     press.y = e.clientY;
-    if (press.talking) return void talk.move({ id: e.pointerId, x: e.clientX, y: e.clientY }); // the mic's slides, not a slide off
     if (outside(press.rect, e.clientX, e.clientY)) end(true, "left");
   });
   btn.addEventListener("pointerup", (e) => {
     if (!ours(e)) return;
     activate();
-    if (press.talking) return void end(false, "up", e);
     end(outside(press.rect, e.clientX, e.clientY), "left");
   });
-  // While it talks, a cancel or a lost capture ends the talk as the mic's own finger would.
-  btn.addEventListener("pointercancel", (e) => ours(e) && end(true, press.talking ? e.type : "cancel", e));
-  btn.addEventListener("lostpointercapture", (e) => ours(e) && end(true, press.talking ? e.type : "capture", e));
-  btn.addEventListener("pointerleave", (e) => ours(e) && !press.talking && end(true, "left"));
+  btn.addEventListener("pointercancel", (e) => ours(e) && end(true, "cancel"));
+  btn.addEventListener("lostpointercapture", (e) => ours(e) && end(true, "capture"));
+  btn.addEventListener("pointerleave", (e) => ours(e) && end(true, "left"));
   btn.addEventListener("selectstart", (e) => e.preventDefault());
 
   const holdKey = (e) => e.key === "Enter" || (e.code === "Space" && btn.matches(":focus-visible"));
@@ -255,7 +224,7 @@ export function bindMuteHold(btn, opts = {}) {
     if (press?.kind !== "key" || e.code !== press.id) return;
     e.preventDefault();
     activate();
-    end(false, press.talking ? "up" : "", e);
+    end(false);
   });
   btn.addEventListener("blur", () => end(true, "blur"));
   window.addEventListener("blur", () => end(true, "blur"));
@@ -286,19 +255,13 @@ export function bindMuteHold(btn, opts = {}) {
 
   return {
     cancel: () => end(true, "cancel"),
-    // Muted, a Bluetooth button's hold is this button's hold (the owner, 2026-12-07)
-    // buttonmap.js onButton). The same press: the same
-    // bar, pulses, 1.0 s and strong tap, the same drain and hint when let go early. It only
-    // unmutes: held on past the unmute it does not talk (no stuck button guard covers that talk);
-    // let go and hold again to talk. id: that press's own. down: true when the hold began.
-    down(id) {
-      if (!isMuted() || press) return false;
-      return begin("button", id, null);
+    // A Bluetooth button's hold while muted used to drive this hold and unmute (2026-12-07); since
+    // 2026-12-16 it never unmutes: app.js mutedButtonDown runs it on the talk button's buildup
+    // (mutedTalkHold) instead. Kept declining for older callers.
+    down() {
+      return false;
     },
-    up(id, { cancel = false } = {}) {
-      if (press?.kind !== "button" || press.id !== id) return;
-      end(cancel, cancel ? "link" : "");
-    },
+    up() {},
   };
 }
 
@@ -306,4 +269,114 @@ export function bindMuteHold(btn, opts = {}) {
 export function muteOwnsSpace(e) {
   const t = e.target;
   return Boolean(t && t.id === "muteBtn" && t.matches?.(":focus-visible"));
+}
+
+/**
+ * Muted, the talk button's buildup (the owner, 2026-12-16)
+ * The caller feeds the press in (its own pointer
+ * handlers) and this times it; the bar is drawn on btn (data-holding, --hold-ms) as on the mute
+ * button. opts:
+ *   holdMs        default MUTED_TALK_HOLD_MS
+ *   begin(p)      the buildup is full and the press is still down: start the talk with this
+ *                 press ({ id, x, y, downAt }); from then the caller's own hold has the press
+ *   early(why)    let go before the buildup was full (not called for a cancel)
+ *   warm()        MUTED_TALK_WARM_MS into the buildup, the press still down: get the mic ready
+ *   cool(why)     a warmed press ended without a talk (let go early, cancelled, or begin refused)
+ *   feel, log, now
+ * Returns { down(p), move(p), up(p), owns(id), cancel(why) }. down({ id, x, y, rect }) starts the
+ * buildup (false when one is in progress); move and up return true when the press is still the
+ * buildup's (not yet handed over). A move outside rect before the buildup is full cancels it.
+ */
+export function mutedTalkHold(btn, opts = {}) {
+  const holdMs = opts.holdMs ?? MUTED_TALK_HOLD_MS;
+  const now = opts.now ?? (() => performance.now());
+  const feel = opts.feel ?? { start() {}, stop() {}, done() {} };
+  const log = opts.log ?? (() => {});
+  const begin = opts.begin ?? (() => false);
+  const early = opts.early ?? (() => {});
+  const warm = opts.warm ?? (() => {});
+  const cool = opts.cool ?? (() => {});
+  const warmMs = Math.min(opts.warmMs ?? MUTED_TALK_WARM_MS, holdMs);
+  let press = null;
+  const warmUp = (p) => {
+    if (press !== p || p.warmed) return;
+    p.warmed = true;
+    try {
+      warm();
+    } catch (err) {
+      log("muted-talk-error", { error: String(err?.message || err) });
+    }
+  };
+  const coolDown = (p, why) => {
+    if (!p?.warmed) return;
+    try {
+      cool(why);
+    } catch (err) {
+      log("muted-talk-error", { error: String(err?.message || err) });
+    }
+  };
+  if (btn && !btn.querySelector?.(".mute-hold")) {
+    const bar = document.createElement("span");
+    bar.className = "mute-hold";
+    bar.setAttribute("aria-hidden", "true");
+    btn.prepend?.(bar);
+  }
+  const outside = (r, x, y) => Boolean(r) && (x < r.left || x > r.right || y < r.top || y > r.bottom);
+
+  function stop(cancelled, why) {
+    const p = press;
+    if (!p) return;
+    clearTimeout(p.timer);
+    clearTimeout(p.warmTimer);
+    press = null;
+    coolDown(p, cancelled ? why || "cancel" : "early");
+    feel.stop();
+    delete btn.dataset.holding; // drains (CSS)
+    log("muted-talk-hold", { act: cancelled ? "cancel" : "early", why });
+    if (!cancelled) early(why);
+  }
+  function complete() {
+    const p = press;
+    if (!p) return;
+    clearTimeout(p.warmTimer);
+    press = null; // handed over: from here the press is the talk's
+    btn.dataset.holding = "done";
+    feel.done();
+    let ok = false;
+    try {
+      ok = Boolean(begin({ id: p.id, x: p.x, y: p.y, downAt: p.downAt }));
+    } catch (err) {
+      log("muted-talk-error", { error: String(err?.message || err) });
+    }
+    if (!ok) coolDown(p, "not begun");
+    log("muted-talk-hold", { act: "full", started: ok, warmed: Boolean(p.warmed) });
+    delete btn.dataset.holding;
+  }
+  return {
+    down({ id, x = null, y = null, rect = null } = {}) {
+      if (press) return false;
+      btn.style?.setProperty?.("--hold-ms", `${holdMs}ms`);
+      btn.dataset.holding = "done";
+      void btn.offsetWidth;
+      const p = (press = { id, x, y, rect, downAt: now(), timer: setTimeout(complete, holdMs), warmed: false });
+      p.warmTimer = setTimeout(() => warmUp(p), warmMs);
+      btn.dataset.holding = "on";
+      feel.start(holdMs);
+      return true;
+    },
+    move({ id, x, y }) {
+      if (!press || press.id !== id) return false;
+      press.x = x;
+      press.y = y;
+      if (outside(press.rect, x, y)) stop(true, "left");
+      return true;
+    },
+    up({ id, cancel = false, why = "" } = {}) {
+      if (!press || press.id !== id) return false;
+      stop(cancel, why || (cancel ? "cancel" : "up"));
+      return true;
+    },
+    owns: (id) => Boolean(press && press.id === id),
+    cancel: (why = "cancel") => stop(true, why),
+  };
 }

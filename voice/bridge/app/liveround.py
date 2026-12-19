@@ -89,6 +89,13 @@ router = APIRouter()
 FLEET_SRC = Path(__file__).resolve().parents[3] / "fleet"
 LOG_PATH = Path.home() / ".agentoperator" / "fleet" / "live-rounds.jsonl"
 READY_S = 75.0           # an agent that has not answered the prepare message this long is left out of this pass
+
+
+def _clock_from(e: dict, now: float) -> float:
+    """When an asked agent's READY_S runs from: its ask, or its last refused nothing (Dec 17, 9:09 PM,
+    ZestFX: told him it dropped the trial, called nothing twice while L-84 still counted, each refused,
+    and timed out at 78 s while closing it; its nothing came 3 s later). A refusal shows it is working."""
+    return max(float(e.get("asked") or now), float(e.get("alive") or 0))
 ASK_AGAIN_S = 10 * 60    # an agent that said nothing, or whose opening he skipped, is not asked again sooner
 # A prepare that timed out does not drop the agent from the round while it still has counted items
 # (the owner, Dec 10, 2026, about 12:30 PM)
@@ -331,7 +338,7 @@ class RoundBook:
         now = self.clock()
         changed = False
         for sid, e in list(self.agents.items()):
-            if e.get("status") == "asked" and now - float(e.get("asked") or now) >= READY_S:
+            if e.get("status") == "asked" and now - _clock_from(e, now) >= READY_S:
                 e["status"], e["changed"] = "timeout", now
                 changed = True
                 self._log({"event": "round-timeout", "round": e.get("round"), "agent": e.get("agent"),
@@ -438,7 +445,7 @@ class RoundBook:
             a = {"session_id": sid, "name": e["to"].get("name") or "", "agent": e.get("agent") or "",
                  "machine": e["to"].get("machine") or "", "status": e.get("status") or "asked",
                  "n": int(e.get("n") or 0), "loop": e.get("loop") or "", "round": e.get("round") or "",
-                 "asked_s": round(now - float(e.get("asked") or now), 1),
+                 "asked_s": round(now - _clock_from(e, now), 1),
                  "loops": [lp.get("id") for lp in e.get("loops") or [] if isinstance(lp, dict)]}
             if e.get("status") in ("unwoken", "unreached") and e.get("why"):
                 a["why"] = e["why"]  # why it was not reached or not woken (the page logs it)
@@ -458,13 +465,14 @@ class RoundBook:
         return {"ok": True, "on": self.on(), "round": self.round, "ready_s": READY_S, "agents": agents}
 
     def start(self, stops: list, fresh: bool = False, device: str = "", why: str = "", again: bool = False,
-              busy: Callable[[str], bool] | None = None) -> list:
+              busy: Callable[[str], bool] | None = None, place: str | None = None) -> list:
         """A round start (fresh: his own switch on) or more stops for the round on now. Returns the
         stops to send the prepare message to (each marked asked). Others keep their state: ready
         ones stay ready, recent ones are not woken again. again: the round for one agent (web
         agentround): a used, nothing or timed-out agent is asked again at once (ASK_AGAIN_S does not
         hold it); one asked or ready keeps its state. busy(sid): its session is in a turn now (the
-        bridge's own view); an agent whose answer-ask timed out is not sent a prepare message then."""
+        bridge's own view); an agent whose answer-ask timed out is not sent a prepare message then.
+        place: where he is now, the coarse label (herenow.where_now), for _carry; None: unknown."""
         self._prune()
         now = self.clock()
         if fresh or not self.on():
@@ -473,6 +481,7 @@ class RoundBook:
             self._log({"event": "round-start", "round": self.round["id"], "why": self.round["why"],
                        "device": self.round["device"][:8], "stops": len(stops or [])})
         rid = self.round["id"]
+        self._carry(stops, rid, place)  # a ready opening that still fits stays ready in the new round (Dec 14)
         self._freshen()  # a ready opening of an earlier round, or older than his last message: stale (gate 1)
         ask, kept = [], {}
         for raw in (stops or [])[:MAX_STOPS]:
@@ -507,9 +516,18 @@ class RoundBook:
             # Stale (gate 1, Dec 12): asked again at once, unless its session is in a turn (his message to it
             # is being answered; the message would wait behind it): it stays stale, never presented.
             stale_due = bool(e) and status == "stale" and not (busy and _safe_busy(busy, sid))
+            # A used opening (Dec 14, 2026): the page brought him to it, so its pace counts from his landing,
+            # not from the ask before it (at 2:23 PM OperatorLab was asked again 1 s after he landed on it,
+            # its 14:10 ask being 13 minutes old); a new loop asks it only once he had NEXT_GRACE_S there (his
+            # answer's note asks for the next opening anyway; a prepare then only makes his answer wait).
+            since = float(e.get("asked") or 0) if e else 0.0
+            if status == "used":
+                landed = float(e.get("landed_at") or 0)
+                since = max(since, landed)
+                new_ids = new_ids and now - landed >= NEXT_GRACE_S
             ask_now = (not e or status == "unreached" or next_due or timed_out or stale_due
                        or (status in ("nothing", "timeout", "unwoken", "used")
-                           and (again or now - float(e.get("asked") or 0) >= ASK_AGAIN_S or new_ids)))
+                           and (again or now - since >= ASK_AGAIN_S or new_ids)))
             if not ask_now:
                 kept[status or "asked"] = kept.get(status or "asked", 0) + 1
                 if e:
@@ -525,6 +543,32 @@ class RoundBook:
                            + [a["id"] or a["kind"] for a in s["asks"]] for s in ask},
                    "kept": kept})
         return ask
+
+    def _carry(self, stops: list, rid: str, place: str | None) -> None:
+        """A new round start alone is no reason to ask again (Dec 14, 2026: five prepares in half an hour to
+        OperatorLab, each new round marking its unheard opening "earlier round"). A ready opening of an earlier
+        round moves into round rid when it still fits: it names a loop this start names for the agent (open,
+        on him, not held for where he is: the page leaves held loops out of its stops), it is not stale on any
+        other ground (his message, the loop feed), and he is at the same coarse place as when it was given.
+        Anything in doubt (no loop, place unknown or changed) is left to gate 1: stale, asked again."""
+        for raw in (stops or [])[:MAX_STOPS]:
+            st = _stop(raw)
+            if not st:
+                continue
+            sid, e = self._entry({**st["to"], "name": st["agent"]})
+            if not e or e.get("status") != "ready" or e.get("ready_round", e.get("round")) == rid:
+                continue
+            lid = str(e.get("loop") or "")
+            if (not lid or lid not in {lp["id"] for lp in st["loops"]} or place is None
+                    or e.get("ready_place") is None or e.get("ready_place") != place):
+                continue
+            old = e.get("ready_round", e.get("round"))
+            e["ready_round"] = rid
+            if self.stale_why(sid, e):
+                e["ready_round"] = old
+                continue
+            self._log({"event": "round-carried", "round": rid, "from": old, "agent": e.get("agent"),
+                       "sid": str(sid)[:8], "n": e.get("n"), "loop": lid, "place": place})
 
     def sent(self, results: dict, ask: list) -> None:
         """The fleet's answer for the stops just asked: failed ones are unreached (asked again by the next
@@ -557,7 +601,8 @@ class RoundBook:
         self._save()
 
     def ready(self, caller, opening: str = "", loop: str = "", nothing: bool = False, still=None,
-              held: Callable[[dict], bool] | None = None, new_because: str = "", user: str = "") -> tuple[int, dict]:
+              held: Callable[[dict], bool] | None = None, new_because: str = "", user: str = "",
+              place: str | None = None) -> tuple[int, dict]:
         """round_ready: the agent's opening (status ready, n + 1) or nothing. still (the fleet, Dec 10):
         the caller's own loops that still count, read from its file just now ([{id, context?}]); None
         from an older fleet (then nothing is taken as before). held(loop): its Context does not fit where
@@ -569,7 +614,8 @@ class RoundBook:
         answered (409 repeat_answered, quoting his answer and when), or one that repeats its own recent reply
         (409 repeat_reply), is refused and the agent stays not ready. After NEW_BECAUSE_AFTER refusals in
         one prepare, new_because (what is new since his answer) lets it through, logged; said in front when
-        short. Another agent's answered opening nearly the same: kept, with a warning. user: his name."""
+        short. Another agent's answered opening nearly the same: kept, with a warning. user: his name.
+        place: where he is as it is given (the coarse label), kept as ready_place for _carry; None: unknown."""
         caller = _who(caller)
         text = "" if nothing else clean_opening(opening, lines=True)
         if not nothing and not text:
@@ -600,6 +646,9 @@ class RoundBook:
             counts = {str(x.get("id")): x for x in still if isinstance(x, dict) and x.get("id")}
             left = [lp for lp in named if lp["id"] in counts and not _safe_held(held, counts[lp["id"]])]
             if left:
+                if e.get("status") == "asked":
+                    e["alive"] = now  # it is working on its loops: its READY_S starts again (_clock_from)
+                    self._save()
                 self._log({"event": "round-nothing-refused", "round": e.get("round"), "agent": e.get("agent"),
                            "sid": sid[:8], "left": [lp["id"] for lp in left]})
                 return 409, {"ok": False, "code": "unsettled", "left": [{"id": lp["id"], "title": lp.get("title") or ""}
@@ -617,7 +666,8 @@ class RoundBook:
                      settled=[lp["id"] for lp in named] if isinstance(still, list) else [])
         else:
             e.update(status="ready", changed=now, opening=text, say=self._say(sid, e, text), loop=_clip(loop, ITEM_ID),
-                     ready_at=now, ready_round=(self.round or {}).get("id") or "", n=self._next_n(sid, e))
+                     ready_at=now, ready_round=(self.round or {}).get("id") or "", n=self._next_n(sid, e),
+                     ready_place=place)
             e.pop("stale_why", None)
         self._save()
         self._log({"event": "round-nothing" if nothing else "round-ready", "round": e.get("round"),
@@ -880,6 +930,13 @@ async def _body(request: Request) -> dict:
     return b if isinstance(b, dict) else {}
 
 
+def _place_of(here) -> str | None:
+    """The coarse place of herenow.where_now's answer ("" with the context filter off), None when unknown."""
+    if not isinstance(here, dict) or here.get("place") == "unknown":
+        return None
+    return str(here.get("place") or "")
+
+
 async def run_prepare(targets: list, rid: str) -> dict:
     """fleet.py round-prepare on this Mac, at low priority (it goes on over ssh to other Macs)."""
     proc = await asyncio.create_subprocess_exec(
@@ -968,11 +1025,12 @@ async def round_start(request: Request):
     if out:
         stops = [x for x in stops if not (isinstance(x, dict) and _who(x).get("session_id") in out)]
     book = _book(request)
+    from . import herenow
+    here = herenow.where_now(request)
     ask = book.start(stops, fresh=bool(b.get("fresh")), device=str(b.get("device") or ""), why=str(b.get("why") or ""),
-                     again=bool(b.get("again")), busy=_busy_of(request))
+                     again=bool(b.get("again")), busy=_busy_of(request), place=_place_of(here))
     if ask:
-        from . import herenow
-        _bg(_prepare(request, book, ask, herenow.where_now(request)))
+        _bg(_prepare(request, book, ask, here))
     v = book.view()
     v["asked"] = [s["to"]["session_id"] for s in ask]
     return v
@@ -991,9 +1049,13 @@ async def round_ready(request: Request):
         except Exception:  # noqa: BLE001  where he is unknown: every loop counts
             ctx = None
         held = (lambda item: herenow.held(item, ctx)) if ctx is not None else None
+    place = None
+    if not b.get("nothing"):
+        from . import herenow
+        place = _place_of(herenow.where_now(request))
     code, out = book.ready(b.get("caller"), str(b.get("opening") or ""), str(b.get("loop") or ""), bool(b.get("nothing")),
                            still=still, held=held, new_because=str(b.get("new_because") or "")[:600],
-                           user=_user_name(request))
+                           user=_user_name(request), place=place)
     if code != 200:
         return JSONResponse(status_code=code, content=out)
     if out.get("status") == "nothing" and still is not None:

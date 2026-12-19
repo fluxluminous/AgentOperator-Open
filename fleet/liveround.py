@@ -48,7 +48,9 @@ PREPARE = (
     "the via fill, or re-lay the mic area?\"); loop is that loop's, ask's or item's id, such as L-3 or A-12. "
     "{nothing_rule} 4. Then your whole reply is two lines: [quiet] alone on the "
     "first line and Opening ready. (or: Nothing for him.) on the second, and stop; do not repeat the opening or ask him anything "
-    "in that reply (the app presents your opening itself). Do not message him or anyone, do not use "
+    "in that reply (the app presents your opening itself), and add nothing after Opening ready. (if a "
+    "message of his own reaches you during this turn, answer it instead as an ordinary reply with its "
+    "kind marker, and leave out [quiet] and Opening ready.). Do not message him or anyone, do not use "
     "ask_owner or hand_ready, and start no other work. When he reaches you, the app speaks your opening to "
     "him in your voice and shows it in your chat. His answer then comes to you as an ordinary message with "
     "an app note that quotes your opening; he moves on to the next agent as he sends it. Keep your reply "
@@ -293,6 +295,28 @@ def _prepare_text(user: str, name: str, loops: list, items: list | None = None,
                           "If nothing needs him now, call round_ready(nothing=true) instead.")
 
 
+# Poke agents (the owner, Dec 17, 2026)
+# Sent by fleet.py poke (the voice bridge's
+# poke.py). Self-explanatory, so it works on an agent whose CLAUDE.md has not had the rule yet. No round
+# starts and he is moved nowhere: an agent that asks simply joins his line as any ask does.
+POKE_MARK = "[poke: what do you need]"
+POKE = (
+    POKE_MARK + "\n{user} just pressed Poke agents in the app: he wants to be brought to every agent that needs "
+    "him now. Do this at once: 1. Recheck your open loops (OPEN_LOOPS.md) and your unfinished work. 2. If "
+    "anything needs him right now, ask it yourself through the fleet tool ask_owner (or blocked_on_owner if "
+    "your work is fully stopped until he acts), as one short question he can answer cold by voice with no "
+    "other context. Never restate an ask that is already open: it is already in his line. 3. If nothing "
+    "needs him, your whole reply is two lines, [quiet] alone on the first and Nothing needed. on the second, "
+    "and stop. Do not message him or anyone else about this poke and start no new work for it; then carry "
+    "on with what you were doing."
+)
+
+
+def poke_text(user: str) -> str:
+    """The poke message to one agent (an instruction to the agent, never shown to him)."""
+    return POKE.format(user=_one(user, 40) or "The owner")
+
+
 def _j(o) -> str:
     return json.dumps(o, separators=(",", ":"))
 
@@ -354,7 +378,8 @@ def register(mcp, http, caller: Callable[[str], dict], user: Callable[[], str] =
         loop: the id of the loop (L-3), ask or hard block (A-12) or list item it is about.
         nothing=true: none of your loops still counts on his number (you are left out of this round).
         Never ask again what he already answered, or what your last reply already told him: such an opening
-        is refused (code repeat_answered quotes his answer and when; repeat_reply names your reply). Use his
+        is refused (code repeat_answered quotes his answer and when; repeat_reply names your reply; repeat_last:
+        your last answered opening said again). Use his
         answer, or ask only what is new, in new words. new_because: only after two such refusals of one
         prepare, one sentence saying what is new since his answer (said in front of your opening if short).
         It is refused while a loop the round named still counts (open, waiting on him, not deferred,
@@ -411,10 +436,14 @@ def register(mcp, http, caller: Callable[[str], dict], user: Callable[[], str] =
         if nothing:
             return _j({"ok": True, "nothing": True,
                        "say": "Noted: you are left out of this round. Your whole reply is [quiet] alone on its "
-                              "line and Nothing for him. under it, then stop."})
+                              "line and Nothing for him. under it, nothing after it, then stop. If a message of "
+                              "his own reached you in this turn, answer it instead as an ordinary reply with "
+                              "its kind marker."})
         return _j({"ok": True, "ready": True,
                    **({"warning": out["warning"]} if out.get("warning") else {}),
                    "say": "Kept: nothing is spoken yet. Your whole reply is [quiet] alone on its line and "
-                          "Opening ready. under it (not the opening again), then stop and wait for his answer."})
+                          "Opening ready. under it (not the opening again, nothing after it), then stop and "
+                          "wait for his answer. If a message of his own reached you in this turn, answer it "
+                          "instead as an ordinary reply with its kind marker, without [quiet] and Opening ready."})
 
     return mcp

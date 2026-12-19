@@ -69,3 +69,25 @@ export function decide(moved, { startAt, startSid = null, activeId = null, on = 
   const end = moved.spokeAt != null ? moved.spokeAt + bufferOf(bufferMs) : moved.at + fallbackMs;
   return startAt <= end ? { to: moved.from, why: "window", ms, spoke: moved.spokeAt != null ? Math.round(startAt - moved.spokeAt) : null } : null;
 }
+
+/** Does this switch (to `to`) open the window: did it stamp the send-to-move record (before: the record
+ *  as the switch began, after: as rapidfire.js latencyAfterMove left it)? Only the move his send caused,
+ *  at the moment it happens. Dec 15, 2026, 10:27 AM: the record of a move 77 s earlier (The Courier to
+ *  The Surveyor) is kept for its latency log; he went to The Courier by row and back to The Surveyor by
+ *  row, and that return re-opened the window with the old move: the row's name started its 1 s buffer,
+ *  he pressed 1 s later, and his answer for The Surveyor went to The Courier. */
+export function armsWindow(before, after, to) {
+  return Boolean(after?.movedAt && after.to === to && !before?.movedAt);
+}
+
+/** A hold (the on-screen button or a hardware button) belongs to the session on screen when the press
+ *  began, wherever he is at release: a round move, Flow, a mode tap or a row he tapped while holding
+ *  (Dec 16, 2026, about 9:37 AM by his clock: he pressed in PromoBot, opened the list, tapped The
+ *  Surveyor's row while still holding, let go, and his "Sounds good." went to The Surveyor).
+ *  startSid: on screen at the press; activeId: on screen now; known(sid): that session still exists.
+ *  The start session, or null when the session on screen now is the right one. Not for hands-free
+ *  speech, dictation, a text field or a row's own hold (the caller passes only a hold's words). */
+export function pressOwner({ startSid = null, activeId = null, known = () => true } = {}) {
+  if (!startSid || startSid === activeId) return null;
+  return known(startSid) ? startSid : null;
+}

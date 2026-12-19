@@ -6,7 +6,7 @@
 //     words then the dictated ones; release: ONE message, typed + dictated, with the photo; the
 //     field, the tray and the stored draft are empty
 //  2. typed words, a hold, drag down: all of it (typed + dictated) in the field, nothing sent
-//  3. typed words, a hold, swipe up: cancelled, the typed words back in the field untouched
+//  3. words dragged down, a new hold, swipe up: cancelled, the field and the draft empty (Dec 16)
 //  4. a Bluetooth button hold joins them the same way
 //  5. a hands-free message (begun on this session) joins the field's words and the photo
 //  6. a send that is refused: the "Not sent" bubble holds the joined words and the photo; Put
@@ -242,21 +242,25 @@ check("2: nothing sent", (await sends()).length === n0, JSON.stringify((await se
 await shot("2-in-field");
 check("2: logged as the text gesture", (await clog("typed-claim-end")).some((e) => e.gesture === "text" && e.fate === "field"));
 
-// 3. Swipe up: cancelled, the typed words back untouched.
-await ev(`(() => { const f = document.getElementById("typeInput"); f.value = "third typed"; f.dispatchEvent(new Event("input")); f.blur(); return true; })()`);
-await sleep(800);
+// 3. Swipe up deletes it all (Dec 16): the words dragged down in 2 are lifted into the bubble by
+//    a new hold; swiped up, the bubble goes and the field and the draft are empty, nothing sent.
+check("3: the dragged-down words wait in the field", (await field()) === "second typed spoken to edit", await field());
 n0 = (await sends()).length;
 await sttSays("never sent");
 f = await fingerHold(900);
 check("3: claimed", (await field()) === "", await field());
+check("3: the bubble shows the field's words", await waitFor(`document.getElementById("micCard").textContent.startsWith("second typed spoken to edit")`, 9000), JSON.stringify(await card()));
 await f.move(-160);
 await f.lift();
-check("3: the typed words are back, untouched", await waitFor(`document.getElementById("typeInput").value === "third typed"`, 4000), await field());
 await sleep(1500);
+check("3: the field stays empty", (await field()) === "", await field());
 check("3: nothing sent", (await sends()).length === n0);
-check("3: the draft is kept", (await draftOf(A)) === "third typed", await draftOf(A));
+check("3: the draft is cleared too", !(await draftOf(A)), await draftOf(A));
+check("3: logged as dropped", (await clog("typed-claim-dropped")).some((e) => e.why === "cancel" && e.chars === 27), JSON.stringify(await clog("typed-claim-dropped")));
 
 // 4. A Bluetooth button hold joins the same way.
+await sleep(800);
+await ev(`(() => { const f = document.getElementById("typeInput"); f.value = "third typed"; f.dispatchEvent(new Event("input")); f.blur(); return true; })()`);
 await sleep(800);
 await sttSays("from the button");
 n0 = (await sends()).length;

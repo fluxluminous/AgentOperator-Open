@@ -197,6 +197,9 @@ export function loopHold(it, { canGo = () => true, pending = {}, armed = null, n
   return "";
 }
 
+/** A live opening newer than the one of the stop he is on (currentN: that stop's live n, 0 for none). */
+export const laterOpening = (it, currentN = 0) => Boolean(it?.live && currentN > 0 && (Number(it.live_n) || 1) > currentN);
+
 /** The items that join the round now, one per agent (its first in orderItems; its other loops come
  *  after he has answered that one), and the page's reasons for the rest:
  *  no-session (no session of that agent he can be put in), here (the loop stop he is on), in-round (the agent
@@ -211,7 +214,7 @@ export function loopHold(it, { canGo = () => true, pending = {}, armed = null, n
  *  noDue: null (every loop may come) or a Set of the refs without a due date that may (the batch).
  *  items: the bridge's [{ref, id, agent, sid, line, source, due, since, sig, priority}].
  *  queue: the round's own entries (openItems). armed: the loop whose answer is on its way. */
-export function loopEntries(items = [], { activeId = "", canGo = () => true, queue = [], pending = {}, armed = null, now = Date.now(), follow = null, passed = {}, noDue = null, current = "" } = {}) {
+export function loopEntries(items = [], { activeId = "", canGo = () => true, queue = [], pending = {}, armed = null, now = Date.now(), follow = null, passed = {}, noDue = null, current = "", currentN = 0 } = {}) {
   const busy = new Set((queue || []).map((c) => c?.sid).filter(Boolean));
   const taken = new Set();
   const entries = [];
@@ -228,7 +231,10 @@ export function loopEntries(items = [], { activeId = "", canGo = () => true, que
     // asked in
     // place (app.js rapidLoopHere). Until Dec 9 every loop of the agent he was on was left out here
     // unless it followed his answer, so a group round sat silent beside that agent's six loops.
-    else if (sid === activeId && current && it.ref === current) out("here");
+    // A live loop's next opening (its n past the one he is at: the agent chained "a short decline is up
+    // next" on the same loop) is a new stop, asked in place, not the stop he is on (Dec 15, 2026,
+    // 10:16 AM, The Courier: its n 8 sat ready, left out "here", and he heard nothing; laterOpening).
+    else if (sid === activeId && current && it.ref === current && !laterOpening(it, currentN)) out("here");
     else if (busy.has(sid) && !next) out("in-round");
     else if (taken.has(sid)) out("same-agent");
     else {

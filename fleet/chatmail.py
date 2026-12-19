@@ -24,6 +24,11 @@ What it does each turn:
     answer goes back to the chat.
   - every SNAPSHOT_EVERY_S: the names snapshot (spoken name, delivery ref, working, waiting or idle);
     hidden agents and summaries left out.
+  - stage 2 (2026-12-16): a conversation he asked a chat to pass on (kind , 60,000
+    characters at most) is delivered the same way and saved as a file for the agent; an agent's
+    answer to his chat (fleet.py checks it: a chat message reached that agent in the last 48 hours,
+    six an hour, 1,500 characters) waits in chat/outbox.jsonl and goes up at the next turn, where
+    read_inbox shows it.
 The log (chat/log.jsonl) never holds message text.
 
   python3 fleet/fleet.py chat status | setup | on | off | accounts | revoke <label>
@@ -43,6 +48,9 @@ URL_KEY = "chat_relay_url"
 LABELS = ("Personal", "Work", "Shop")
 MAX_ACCOUNTS = 3
 MAX_TEXT = 2000
+MAX_CONVO = 60000
+MAX_REPLY = 1500
+OUTBOX_KEEP_S = 7 * 86400
 SEND_CAP, SEND_WINDOW_S, REPEAT_WINDOW_S = 10, 600, 600
 APPROVAL_TIMEOUT_S = 600
 SNAPSHOT_EVERY_S = 120
@@ -191,6 +199,7 @@ def say_for(status: str, name: str, why: str = "") -> str:
         "mac_offline": f"Not sent: the Mac that runs {n} is not answering. Try again later.",
         "not_approved": "Not sent: this Claude account is not approved on your Macs.",
         "too_long": "Too long: keep it under 2,000 characters. Nothing sent.",
+        "too_long_convo": "Too long for one send: send it in parts of at most 60,000 characters. Nothing sent.",
         "capped": "That is 10 messages in ten minutes from this account; wait a few minutes. Nothing sent.",
         "repeat": f"Already sent that to {n} a moment ago; not sent again.",
         "off": "Chat messages are switched off on your Macs. Nothing sent.",
@@ -243,6 +252,7 @@ class Courier:
         if why:
             return {"skipped": why}
         self.pending_revokes()
+        self.push_replies()
         if self.clock() - self.last_snapshot >= SNAPSHOT_EVERY_S:
             self.snapshot()
         ev = self.relay.post("/mac/poll", {"wait": wait}, timeout=wait + 15)
@@ -313,6 +323,7 @@ class Courier:
         ref = _clean(m.get("to"), 80)
         account = _clean(m.get("account"), 24)
         text = str(m.get("text") or "")
+        convo = m.get("kind") == "conversation"
         st = self._state()
         done = st.get("done") or {}
         if mid in done:  # handed twice (a lease ran out): the same answer, delivered once
@@ -322,8 +333,8 @@ class Courier:
             return self._refuse(m, "off", name)
         if account.casefold() not in {a.get("label", "").casefold() for a in self.accounts()}:
             return self._refuse(m, "not_approved", name)
-        if not text.strip() or len(text) > MAX_TEXT:
-            return self._refuse(m, "too_long", name)
+        if not text.strip() or len(text) > (MAX_CONVO if convo else MAX_TEXT):
+            return self._refuse(m, "too_long_convo" if convo else "too_long", name)
         now = self.clock()
         sends = [s for s in st.get("sends") or [] if now - float(s.get("at") or 0) < max(SEND_WINDOW_S, REPEAT_WINDOW_S)]
         digest = hashlib.sha256(f"{ref.casefold()}\n{text}".encode()).hexdigest()
@@ -333,7 +344,11 @@ class Courier:
         if len([s for s in mine if now - s["at"] < SEND_WINDOW_S]) >= SEND_CAP:
             return self._refuse(m, "capped", name)
         try:
-            r = self.ops.deliver(ref, text, account, mid)
+            if convo:
+                r = self.ops.deliver(ref, text, account, mid, title=_clean(m.get("title"), 120),
+                                     note=_clean(m.get("note"), 500))
+            else:
+                r = self.ops.deliver(ref, text, account, mid)
         except Exception as e:  # noqa: BLE001
             r = {"status": "failed", "why": type(e).__name__}
         status = str(r.get("status") or "failed")
@@ -342,8 +357,46 @@ class Courier:
         st["sends"], st["done"] = sends, dict(list(done.items())[-DONE_KEEP:])
         self._save_state(st)
         self.relay.post("/mac/result", {"id": mid, "status": status, "say": say_for(status, name)})
-        self.log(event="message", id=mid, account=account, to=ref, outcome=status, chars=len(text),
-                 waited_s=round(max(0.0, now - float(m.get("created") or now))))
+        self.log(event="conversation" if convo else "message", id=mid, account=account, to=ref,
+                 outcome=status, chars=len(text), waited_s=round(max(0.0, now - float(m.get("created") or now))))
+
+    # ---- answers from agents (fleet.py _chat_reply checked them; add_reply put them here)
+    def push_replies(self) -> None:
+        rows = _outbox(self.settings)
+        if not rows:
+            return
+        st = self._state()
+        sent = st.get("replied") or []
+        now = self.clock()
+        keep = []
+        for r in rows:
+            rid = _clean(r.get("id"), 64)
+            if not rid or now - float(r.get("at") or now) > OUTBOX_KEEP_S:
+                continue
+            if rid in sent:
+                continue
+            try:
+                res = self.relay.post("/mac/reply", {"id": rid, "text": str(r.get("text") or "")[:MAX_REPLY],
+                                                     "from_name": _clean(r.get("from_name"), 60),
+                                                     "from_ref": _clean(r.get("from_ref"), 80),
+                                                     "account": _clean(r.get("account"), 24)})
+            except Exception as e:  # noqa: BLE001  offline: kept for the next turn
+                self.log(event="reply", id=rid, outcome="error", why=type(e).__name__)
+                keep.append(r)
+                continue
+            if res.get("http_error"):
+                keep.append(r)
+                continue
+            sent.append(rid)
+            self.log(event="reply", id=rid, from_=_clean(r.get("from_ref"), 80), outcome="sent",
+                     chars=len(str(r.get("text") or "")))
+        st["replied"] = sent[-DONE_KEEP:]
+        self._save_state(st)
+        with _OutboxLock(self.settings):  # rows added meanwhile stay
+            now_rows = _outbox(self.settings)
+            done = set(st["replied"])
+            _write_outbox(self.settings, [r for r in now_rows if _clean(r.get("id"), 64) not in done
+                                          and now - float(r.get("at") or now) <= OUTBOX_KEEP_S])
 
     # ---- revoke (asked for by `fleet.py chat revoke`, done by the courier)
     def pending_revokes(self) -> None:
@@ -380,6 +433,76 @@ class Courier:
                     pass
                 sleep(back)
                 back = min(back * 2, 300.0)
+
+
+class _OutboxLock:
+    """Across processes: the courier thread rewrites the outbox while `fleet.py chat reply-in`
+    (another process) may append to it."""
+
+    def __init__(self, settings: Settings):
+        self.p = settings.dir / "outbox.lock"
+
+    def __enter__(self):
+        import fcntl
+        self.p.parent.mkdir(parents=True, exist_ok=True)
+        self.f = open(self.p, "a")
+        fcntl.flock(self.f, fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, *a):
+        import fcntl
+        fcntl.flock(self.f, fcntl.LOCK_UN)
+        self.f.close()
+
+
+def _outbox_file(settings: Settings) -> Path:
+    return settings.dir / "outbox.jsonl"
+
+
+def _outbox(settings: Settings) -> list:
+    try:
+        lines = _outbox_file(settings).read_text().splitlines()
+    except OSError:
+        return []
+    out = []
+    for x in lines:
+        try:
+            v = json.loads(x)
+        except ValueError:
+            continue
+        if isinstance(v, dict):
+            out.append(v)
+    return out
+
+
+def _write_outbox(settings: Settings, rows: list) -> None:
+    """Called with _OutboxLock held."""
+    p = _outbox_file(settings)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write("".join(json.dumps(r) + "\n" for r in rows))
+    os.replace(tmp, p)
+
+
+def add_reply(settings: Settings, text: str, from_name: str, from_ref: str, account: str,
+              clock=time.time) -> dict:
+    """An agent's answer to his chat, already checked by the fleet, queued for the courier
+    (operator Mac only; the file is 0600 and holds the text until it is up, at most 7 days)."""
+    text = str(text or "").strip()[:MAX_REPLY]
+    if not text:
+        return {"ok": False, "why": "empty"}
+    row = {"id": f"{int(clock() * 1000):014d}-{secrets.token_hex(3)}", "at": round(clock(), 3),
+           "text": text, "from_name": _clean(from_name, 60), "from_ref": _clean(from_ref, 80),
+           "account": _clean(account, 24)}
+    p = _outbox_file(settings)
+    with _OutboxLock(settings):
+        p.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a") as f:
+            f.write(json.dumps(row) + "\n")
+    return {"ok": True, "id": row["id"]}
 
 
 def revoke(settings: Settings, label: str) -> dict:

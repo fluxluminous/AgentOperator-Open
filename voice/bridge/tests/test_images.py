@@ -306,6 +306,44 @@ def test_cache_is_pruned(tmp_path, monkeypatch):
     assert sorted(p.name for p in d.iterdir()) == ["2.png", "3.png", "4.png", "5.png"]
 
 
+def test_tokens_survive_a_bridge_restart(client, tmp_path, proj, monkeypatch):
+    """Dec 18: a deploy restarted the bridge and every image already in his chat (Sketch2CNC's
+    board renders) became "Image could not be loaded", Retry included. A token minted before a
+    restart keeps serving its file after it."""
+    c, files = client
+    (proj / "board.png").write_bytes(png(300, 200))
+    files[SID] = write_jsonl(tmp_path / "s.jsonl", [
+        u("show me the board", "2026-12-18T19:30:00.000Z"),
+        a("m1", [tool("t1", "Write", {"file_path": str(proj / "board.png"), "content": ""})], "2026-12-18T19:30:01.000Z"),
+        tr("t1", "ok", "2026-12-18T19:30:02.000Z"),
+        a("m2", [{"type": "text", "text": "Here is board.png."}], "2026-12-18T19:30:03.000Z"),
+        {"type": "system", "subtype": "turn_duration", "timestamp": "2026-12-18T19:30:04.000Z"},
+    ])
+    items = c.get(f"/api/sessions/{SID}/transcript").json()
+    thumb = items[-1]["images"][0]["thumb"].replace("api/", "/api/", 1)
+    assert c.get(thumb).status_code == 200
+    monkeypatch.setattr(images, "REGISTRY", images.Registry())  # the bridge restarts
+    r = c.get(thumb)
+    assert r.status_code == 200 and r.content.startswith(b"\x89PNG")
+    assert c.get(thumb.replace(SID, OTHER)).status_code == 404  # still its own session only
+    store = images.CACHE_DIR / "tokens"
+    assert oct((store / "secret").stat().st_mode & 0o777) == "0o600"
+
+
+def test_registry_store_is_bounded_and_can_be_off(tmp_path):
+    reg = images.Registry(store=tmp_path / "t")
+    reg.STORE_MAX_SESSIONS = 2
+    for s in ("s1", "s2", "s3"):
+        reg.add(s, {"kind": "local", "path": f"/x/{s}.png"})
+        reg.flush(s)
+    assert len(list((tmp_path / "t").glob("*.json"))) == 2
+    off = images.Registry(store=False)
+    tok = off.add("s1", {"kind": "local", "path": "/x/a.png"})
+    off.flush("s1")
+    assert images.Registry(store=False).get("s1", tok) is None
+    assert images.Registry(store=tmp_path / "t").get("../x", "a" * 24) is None
+
+
 def test_registry_is_bounded():
     reg = images.Registry(max_sessions=2, per_session=3)
     toks = [reg.add("s1", {"kind": "local", "path": f"/x/{i}.png"}) for i in range(5)]

@@ -147,7 +147,7 @@ test("the notices are ordered by priority: a prompt, then asks and verdicts, the
 });
 
 test("a question in a turn he started from the Mac reaches the queue and the notices after the wait, unless shown, heard or answered", () => {
-  // in a turn he started on the Mac.
+  // OperatorLab, Dec 5, 10:37 PM: "Which agent should I pass it to?" in a turn he started on the Mac.
   const mac = (minsAgo, extra = {}) => ({ turn_id: "ext-op1", origin: "him", texts: ["The fix is ready.", "Which agent should I pass it to?"], sentences: 2, heard: 0, seen: null, ended: true, t0: (NOW - (minsAgo + 1) * MIN) / 1000, ts: (NOW - minsAgo * MIN) / 1000, ...extra });
   const rows = [{ session_id: "op", last_user_active: NOW - (5 + 1) * MIN }];
   const q = (r) => questions({ now: NOW, rows, receipts: { op: [rcpt("o0", ASK, 30), r] } });

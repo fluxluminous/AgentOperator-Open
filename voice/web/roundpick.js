@@ -46,6 +46,20 @@ export function pickHas(pick, key) {
   return pick.mode === "only" ? pick.keys.has(k) : !pick.keys.has(k);
 }
 
+/** The selection the line follows now (the owner, Dec 18, 2026, at the shop)
+ *  Flow, One and every Lightning round follow
+ *  his saved selection, never chosen being everyone; only a round for one agent has its own wall, and
+ *  with nothing running there is no line. Until Dec 18 a Lightning round outside the selected state
+ *  (resumed from One, or the moment before the selected state was set) ran over everyone.
+ *  on: Flow or a round running; picking: the selected round (rapidAgent "pick"); agentRound: a round
+ *  for one agent; saved: parsePick of the setting. */
+export function pickInForce({ on = false, picking = false, agentRound = false, saved = null } = {}) {
+  const p = saved || { mode: FIRST, keys: new Set() };
+  if (!on || (agentRound && !picking)) return { mode: ALL, keys: new Set() };
+  if (picking) return p;
+  return p.mode === FIRST ? { mode: ALL, keys: new Set() } : p;
+}
+
 /** The agents the sheet lists, once each, in the rows' order: [{key, sid, row}]. skip(row): left out
  *  (the operator while the round leaves it out). */
 export function pickAgents(rows = [], { skip = () => false } = {}) {

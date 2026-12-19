@@ -13,13 +13,13 @@ const S = 1000;
 const held = (turn, texts, at) => texts.map((text, index) => ({ text, meta: { turn_id: turn, index, at }, heard: false }));
 const LONG_NEWS = "The quarterly numbers are in and revenue is up eleven percent on last quarter, mostly from the two new storefronts. Returns fell to under two percent. The full table is in the sheet under the December tab, with a chart per store.";
 
-test("the setting: recent by default, synced for every device, anything else reads as recent", () => {
+test("the setting: line by default (Dec 17), synced for every device, anything else reads as line", () => {
   assert.equal(ORDER_SETTING, "noticeOrder");
-  assert.deepEqual(ORDERS, ["recent", "priority"]);
-  assert.equal(ORDER_DEFAULT, "recent");
+  assert.deepEqual(ORDERS, ["line", "recent", "priority"]);
+  assert.equal(ORDER_DEFAULT, "line");
   assert.equal(SYNCED.noticeOrder, "global");
   assert.equal(RECENT_SHOWN, 1);
-  for (const v of [undefined, null, "", "newest", true, 3]) assert.equal(orderOf(v), "recent");
+  for (const v of [undefined, null, "", "newest", true, 3]) assert.equal(orderOf(v), "line");
   assert.equal(orderOf("priority"), "priority");
   assert.equal(orderOf("recent"), "recent");
 });

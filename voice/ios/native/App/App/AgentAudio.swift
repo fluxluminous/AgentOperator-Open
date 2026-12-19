@@ -126,8 +126,9 @@ public class AgentAudioPlugin: CAPPlugin, CAPBridgedPlugin {
         let mode = call.getString("mode"), input = call.getString("input"), muted = call.getBool("muted")
         let lock = call.getString("lock") // the audio lock (build 18): call | callSolo | callPlain | music | musicSolo
         let why = call.getString("why") ?? "page"
+        let background = call.getBool("storeBackground") // a store copy: "Listen with the app closed" (StoreRules.micForegroundOnly)
         DispatchQueue.main.async {
-            OwnMicLink.shared.configure(mode: mode, input: input, muted: muted, lock: lock, why: why)
+            OwnMicLink.shared.configure(mode: mode, input: input, muted: muted, lock: lock, background: background, why: why)
             call.resolve(OwnMicLink.shared.status())
         }
     }

@@ -196,9 +196,13 @@ export function followItems(again = [], sid = "") {
 
 /** Is this queue item the holder's own words (a reply sentence or its opening), not the
  *  app's lines (its name, the guard's line)? */
+// The bridge's plain line on a cold handoff (livehandoff.py COMING_LINE): said in the agent's
+// voice while it wakes, never its first words (the dead-air guard keeps watching).
+export const COMING_SUFFIX = "-coming";
 export function isHolderWords(meta, sid) {
   if (!meta || !sid || meta.sid !== sid) return false;
   if (meta.handoffOpening) return true;
+  if (String(meta.turn_id ?? "").endsWith(COMING_SUFFIX)) return false;
   return meta.turn_id != null && !meta.system && !meta.sysVoice;
 }
 

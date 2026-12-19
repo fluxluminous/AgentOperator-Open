@@ -19,6 +19,7 @@
 import { PALETTE, ORDER } from "./palette.js";
 import { ROUND_END_SOUNDS, cueName as endCue, renderRoundEndSound } from "./roundend.js";
 import { ROUND_SOUNDS, cueName as doneCue, renderRoundSound, TOGGLE_SOUNDS, toggleCueName, renderToggleSound } from "./roundsound.js";
+import { MESSAGE_SENT_SOUNDS, MESSAGE_SENT_DEFAULT, eventCueName, renderEventSound } from "./eventsounds.js";
 
 export const MAX_ITEMS = 6;
 export const MAX_TOTAL_MS = 20000;
@@ -38,6 +39,10 @@ export function soundCatalog() {
   for (const [v, c] of Object.entries(ROUND_END_SOUNDS)) out.push({ name: endCue(v), label: c.label, group: "round end", setting: "roundEndSound", value: v, ms: c.ms });
   for (const [v, c] of Object.entries(ROUND_SOUNDS)) out.push({ name: doneCue(v), label: c.label, group: "round cleared", setting: "roundCompleteSound", value: v, ms: c.ms });
   for (const [v, c] of Object.entries(TOGGLE_SOUNDS)) out.push({ name: toggleCueName(v), label: c.label, group: "round on or off", setting: "roundToggleSound", value: v, ms: c.ms });
+  // An agent's own event sounds (eventsounds.js, play_sound): message_sent plays the default candidate.
+  const def = MESSAGE_SENT_SOUNDS[MESSAGE_SENT_DEFAULT];
+  out.push({ name: eventCueName(), label: "Message sent", group: "event", ms: def.ms });
+  for (const [v, c] of Object.entries(MESSAGE_SENT_SOUNDS)) out.push({ name: eventCueName(v), label: c.label, group: "event", ms: c.ms });
   return out;
 }
 
@@ -47,6 +52,8 @@ export const soundNames = () => soundCatalog().map((s) => s.name);
 /** The samples of a sound the cue player does not make by itself (the round sounds), or null for a
  *  palette cue (cues.chime makes those). */
 export function renderFor(name) {
+  const ev = renderEventSound(name);
+  if (ev) return ev;
   const m = /^round_(end|complete|toggle)_([a-z])$/.exec(String(name || ""));
   if (!m) return null;
   if (m[1] === "end") return renderRoundEndSound(m[2]);
@@ -59,7 +66,8 @@ export const labelMs = (text) => (String(text || "").trim() ? 500 + 65 * String(
 
 const clean = (s) => String(s ?? "").replace(/[\x00-\x1f\x7f]/g, " ").replace(/\s+/g, " ").trim();
 
-/** What to do with a command now. facts: {deviceId, now, hidden, talking, muted, speaking, busy}.
+/** What to do with a command now. facts: {deviceId, now, hidden, talking, muted, speaking, busy, cuesOff}.
+ *  ev.cue: an agent's own event sound (play_sound, one item, no label): also refused with sounds off.
  *  hidden: the app is not in front (in the background or locked): refused, never played later.
  *  -> {act: "ignore" | "refuse" | "wait" | "play", why, items, ms}. busy: another sequence plays. */
 export function planPlay(ev, facts = {}) {
@@ -81,6 +89,7 @@ export function planPlay(ev, facts = {}) {
   if (ms > MAX_TOTAL_MS) return { act: "refuse", why: "too_long", ms };
   if (facts.hidden) return { act: "refuse", why: "away" };
   if (facts.muted) return { act: "refuse", why: "muted" };
+  if (e.cue && facts.cuesOff) return { act: "refuse", why: "cues_off" }; // an agent's event sound (play_sound) keeps his sounds-off setting
   if (facts.talking) return { act: "refuse", why: "talking" };
   if (facts.busy) return { act: "refuse", why: "busy" };
   if (facts.speaking) return { act: "wait", why: "speaking", items, ms };
@@ -120,6 +129,7 @@ export const WHY_WORDS = {
   unknown_sound: "One of the sounds is not a name the app has (use the list mode).",
   away: "His app is not in front (in the background or the phone is locked), so nothing was played.",
   muted: "His app is muted, so nothing was played.",
+  cues_off: "His app sounds are turned off, so nothing was played.",
   talking: "He is talking right now, so nothing was played. Try again after he has finished.",
   busy: "Another set of sounds is playing.",
   speaking: "A reply was still being said after 20 seconds, so nothing was played.",

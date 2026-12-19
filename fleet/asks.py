@@ -262,12 +262,13 @@ def is_hard(rec: dict) -> bool:
 
 def queue(ledger: dict, now: float, c: dict = None) -> list:
     """What may be raised with the owner now (owner_asks): open asks that are checked (by the
-    asking agent, or verified by the fleet itself), fresh, not deferred, and not a duplicate
+    asking agent, or verified by the fleet itself), fresh, not deferred, not of a muted session
+    ("muted": its project leader has it, or it stays quietly on its row; F-178, mute.py), and not a duplicate
     of another such ask (the older one stays). Hard blocks and priority 3 first, then higher
     priority, then oldest."""
     c = c or DEFAULTS
     rows = [r for r in ((ledger or {}).get("asks") or {}).values()
-            if isinstance(r, dict) and ready(r, now, c)
+            if isinstance(r, dict) and ready(r, now, c) and not r.get("muted")
             and (r.get("checked") or r.get("source") in FLEET_VERIFIED)]
     rows.sort(key=lambda r: float(r.get("created") or 0))
     kept = []
@@ -326,22 +327,66 @@ def public(rec: dict, now: float) -> dict:
 
 
 def hook_text(rows: list, now: float) -> str:
-    """The operator's per-turn line (operator-next) for the queue; '' when nothing waits."""
+    """The operator's per-turn line (operator-next) for the queue; '' when nothing waits. Since
+    Dec 17 (L-299) the operator never carries another agent's ask to him: each ask reaches him
+    from its own agent in his line, so the line only says what waits and what to chase."""
     if not rows:
         return ""
-    r = rows[0]
     n = len(rows)
-    head = (f"[operator queue] {n} ask{'s' if n != 1 else ''} checked and fresh "
-            f"wait{'s' if n == 1 else ''} on the owner.")
-    kind = "Hard block" if r.get("kind") == "hard_block" else "Next"
-    checked = "; ".join(r.get("checked") or [])
-    parts = "".join(f" {label}: {one_line(r.get(k), 200)}." for label, k in
-                    (("Did", "did"), ("Proposes", "proposes")) if r.get(k))
-    return (f"{head} {kind}: {r.get('id')} from {r.get('agent') or 'an agent'} "
-            f"({verified_text(r, now)}{', checked: ' + one_line(checked, 160) if checked else ''}): "
-            f"'{one_line(r.get('text'), 240)}'.{parts} If you end with a question for him, it is "
-            f"this one; record his answer with owner_answered(\"{r.get('id')}\", his words). Raise "
-            "nothing that is not in owner_asks(). " + CLARIFY_OPERATOR_LINE.format(id=r.get("id")))
+    who = []
+    for r in rows:
+        a = str(r.get("agent") or "an agent")
+        if a not in who:
+            who.append(a)
+    names = ", ".join(who[:6]) + (f" and {len(who) - 6} more" if len(who) > 6 else "")
+    return (f"[operator queue] {n} ask{'s' if n != 1 else ''} wait{'s' if n == 1 else ''} on the "
+            f"owner, from {names}. " + RELAY_RULE_LINE)
+
+
+# The operator's role (the owner, Dec 17, 6:10 PM, L-299): it never carries another agent's
+# question or need to him; the agent asks him itself, so it is in his line under its own name.
+RELAY_RULE_LINE = ("Each reaches him from its own agent in his line: never raise, repeat or "
+                   "summarise another agent's ask to him, and never end your reply with one. If he "
+                   "asks what waits, name who. Chase only what is stuck (a dead or deaf session, an "
+                   "ask long unanswered, a dialog waiting on a Mac).")
+POKE_SENDER = "operator"
+
+
+def relay_of(text: str, ledger: dict, op_sid: str = "", c: dict = None):
+    """The open ask of another session that text repeats (the operator about to ask the owner
+    what another agent already asks him), or None. Matched like a cross-session repeat
+    (same(): prefix, or word overlap of at least cross_overlap). op_sid: the operator's own
+    session, whose own asks never count as a relay."""
+    c = c or DEFAULTS
+    for r in sorted(((ledger or {}).get("asks") or {}).values(),
+                    key=lambda r: -float(r.get("created") or 0)):
+        if not isinstance(r, dict) or r.get("state") != "open":
+            continue
+        if op_sid and r.get("sid") == op_sid:
+            continue
+        if same(r.get("text"), text, c.get("cross_overlap", 0.8)):
+            return r
+    return None
+
+
+def relay_refusal(r: dict) -> dict:
+    """ask_owner's refusal of the operator's relay of r (another agent's open ask)."""
+    a = r.get("agent") or "its agent"
+    return {"ok": False, "refused": "relay",
+            "why": (f"{a} already asks him this ({r.get('id')}): it reaches him from {a} in his "
+                    f"line, so you do not carry it. If {a} is stuck (dead or deaf session, long "
+                    "unanswered), chase it; the operator's own asks are for its own content only."),
+            "earlier": {"id": r.get("id"), "agent": a, "ask": r.get("text") or ""}}
+
+
+def poke_text(about: str) -> str:
+    """The operator's poke to an agent that needs the owner: ask him yourself (L-299)."""
+    about = one_line(about, 300)
+    return ("[operator: ask the owner yourself] The owner needs to hear this from you, not from "
+            f"the operator: {about} Check your records first; if it still needs him, put it to "
+            "him yourself with ask_owner (blocked_on_owner when your work is fully stopped), in "
+            "your own words, so it reaches him in his line under your name. The operator no "
+            "longer carries it to him. If it is settled already, close it and reply in one line.")
 
 
 def prior(rec: dict) -> dict:

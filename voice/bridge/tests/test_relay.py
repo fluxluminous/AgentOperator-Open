@@ -316,11 +316,14 @@ async def test_relay_waits_only_for_typed_text_not_busy(tmp_path):
     m = make_mgr(tmp_path, tmux, status="busy")
     q = m.subscribe("relay-1")
     await m.send("relay-1", "what is the board status")
-    await asyncio.sleep(1.2)
-    assert tmux.log == []  # human text in the box: nothing typed
+    await asyncio.sleep(4.0)  # the bounded tries to clear it come first
+    # Text in the box that will not clear (Dec 15 reversal: it is cleared, never typed over): only
+    # the line-kill keys, nothing typed
+    assert not [x for x in tmux.log if x[0] == "text"]
+    assert {x[2] for x in tmux.log if x[0] == "key"} <= {"C-u", "C-k"}
     tmux.screen = OPERATOR_BUSY  # box empty, session mid-turn: type now, CLI queues it
     evs = await collect(q, lambda ev, _: ev["type"] == "turn_end", timeout=8)
-    assert tmux.log[0][3] == OPERATOR_BUSY
+    assert [x for x in tmux.log if x[0] == "text"][0][3] == OPERATOR_BUSY
     states = [(e["type"], e.get("state"), e.get("busy")) for e in evs
               if e["type"] in ("status", "typed")]
     assert states == [("status", "waiting", None), ("typed", None, True),

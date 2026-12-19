@@ -37,10 +37,14 @@ struct ContentView: View {
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .minimumScaleFactor(0.7)
-            NavigationLink("Probe") { ProbeView() }
-                .font(.footnote)
-                .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
+            // A store copy (watch Info.plist AOStoreBuild, patch-native.py with AO_STORE_BUILD=1) has no
+            // Probe: it is a test screen (App Store prep, StoreRulesPure.swift on the phone).
+            if !(Bundle.main.infoDictionary?["AOStoreBuild"] as? Bool ?? false) {
+                NavigationLink("Probe") { ProbeView() }
+                    .font(.footnote)
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.secondary)
+            }
         }
         .padding(.horizontal, 4)
         .navigationTitle(link.reachable ? "Operator" : "Operator (no iPhone)")

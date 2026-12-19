@@ -120,6 +120,14 @@ export const api = {
     if (cwd) body.cwd = cwd;
     return req("POST", "api/sessions", { json: body });
   },
+  /** Mute or unmute a session (mute.js; bridge main.py mute_session, fleet mute.py): {ok, muted, leader, note}. */
+  muteSession(id, muted) {
+    return req("POST", `api/sessions/${enc(id)}/mute`, { json: { muted: Boolean(muted) }, signal: timeoutSignal(65000) });
+  },
+  /** Poke agents (poke.js; bridge poke.py): {group, left_out} -> {ok, poked, recent, skipped}. */
+  poke(body) {
+    return req("POST", "api/poke", { json: body, signal: timeoutSignal(10000) });
+  },
   attach(id) {
     // boot() waits for this when it reopens his last session: never forever (Dec 10)
     return req("POST", `api/sessions/${enc(id)}/attach`, { signal: timeoutSignal(GET_TIMEOUT_MS) });
@@ -172,6 +180,10 @@ export const api = {
   /** since: the newest item the page keeps (its ts): only the items from that one on (histcache.js). */
   async transcript(id, limit = 50, since = null) {
     return list(await req("GET", `api/sessions/${enc(id)}/transcript?limit=${limit}${since ? `&since=${encodeURIComponent(since)}` : ""}`));
+  },
+  /** The Grok Bot chat for the Grokbot stop (bridge app/grokchat.py): {on, found, name, open, items}. */
+  grokChat() {
+    return req("GET", "api/grok/chat");
   },
   async voices() {
     const data = await req("GET", "api/voices");
@@ -383,8 +395,10 @@ export const api = {
   },
   /** Text to speech. Returns an audio Blob. said: the spoken log's id of the line it is for (the
    *  bridge's record of the clip carries it, spokenlog.js), when known. */
-  async tts(text, voice, speed, signal, said = null) {
-    const res = await req("POST", "api/tts", { json: { text, voice, speed, path: said ? "page" : "page-ahead", ...(said ? { said } : {}) }, signal, raw: true });
+  // cause: why the iPhone app asked the Mac (phonetts.js macAskCause), kept in the path.
+  async tts(text, voice, speed, signal, said = null, cause = null) {
+    const path = (said ? "page" : "page-ahead") + (cause ? `:${cause}` : "");
+    const res = await req("POST", "api/tts", { json: { text, voice, speed, path: path.slice(0, 40), ...(said ? { said } : {}) }, signal, raw: true });
     const blob = await res.blob();
     try {
       // How long the Mac took and whether it was made, joined or kept (proxy.py synth).

@@ -545,7 +545,7 @@ def test_owner_wait_wake_skips_agent_loop_limits(monkeypatch, tmp_path):
     assert fleet._auto_wake("OP", reason="owner-wait", driven=fleet.OWNER_WAIT_DRIVEN)["status"] == "woken"
     monkeypatch.setattr(fleet, "_pane_wake_state", lambda pane, confirm_idle=False: ("typed", "x"))
     r = fleet._auto_wake("OP", reason="owner-wait", driven=fleet.OWNER_WAIT_DRIVEN)
-    assert r["status"] == "queued_unsent_text"
+    assert r["status"] == "woken"  # leftover text is sent (ours) or cleared when typing (F-021)
 
 
 # ------------------------------------------------------------------ classifier, no MCP

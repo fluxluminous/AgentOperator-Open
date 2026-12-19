@@ -56,7 +56,8 @@
 //    Without ph (or if they fail) the phone reads the text with its own step, as before.
 //  event "engine" {state, progress, error, ...}: unsupported, absent, downloading, downloaded
 //  (on disk, not loaded), loading, ready, failed.
-// BgVoice (page away): NativeSpeaker.backgroundClip, nil means "ask the bridge as before".
+// BgVoice (page away), button names, Action button and Push to Talk replies: NativeSpeaker.localClip,
+// on the phone only since 2026-12-17 (nil: the phone could not make it; nothing asks the Mac).
 
 import Capacitor
 import FluidAudio
@@ -259,10 +260,10 @@ actor NativeSpeaker {
     static var held: Bool { crashedLastRun && !holdResumed }
 
     /// The mode to speak with now: his setting, or the Mac while held. His setting is never changed here.
-    static var mode: String {
-        if held { return "mac" }
-        return UserDefaults.standard.string(forKey: modeKey) == "phone" ? "phone" : "mac"
-    }
+    /// Phone only since 2026-12-17 (his rule)
+    /// always "phone", whatever an older page stored and after a crash too (the page no
+    /// longer holds on the Mac either, phonetts.js effectiveMode). The stored setting is kept, unused.
+    static var mode: String { "phone" }
 
     static var britishMac: Bool { UserDefaults.standard.string(forKey: britishKey) == "mac" }
 
@@ -835,58 +836,74 @@ actor NativeSpeaker {
         return (NativeSpeakerPure.wav(samples: samples, sampleRate: rate), ms, sec, v, g2p)
     }
 
-    // MARK: BgVoice (the page is away)
+    // MARK: the shell's own speech (the page is away, buttons, Push to Talk)
 
-    /// One sentence for BgVoice, made on the phone when Settings > Voice says so and it can:
-    /// done(wav) on any thread, or done(nil): ask the bridge as before (the setting is "mac",
-    /// a foreign voice or a blend it cannot make, the model not loaded, an error, or slower than 10 s).
+    /// One sentence for BgVoice: made on the phone, never the Mac (2026-12-17). done(nil): the
+    /// phone could not make it (logged tts-phone-only-failed); the caller moves on.
     nonisolated static func backgroundClip(text: String, voice: String?, speed: Double, done: @escaping (Data?) -> Void) {
-        guard case .phone(let v) = NativeSpeakerPure.route(mode: mode, state: "ready", voice: voice, britishMac: britishMac,
-                                                           blend: recipe(for: voice)) else {
-            return done(nil)
-        }
-        let lock = NSLock()
-        var fired = false
-        let once: (Data?) -> Void = { d in
-            lock.lock(); let f = fired; fired = true; lock.unlock()
-            if !f { done(d) }
-        }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 10) { once(nil) }
-        Task {
-            let r = try? await shared.synthesize(text: text, voice: v, speed: speed, background: true)
-            once(r?.wav)
-        }
+        localClip(text: text, voice: voice, speed: speed, path: "native-bgvoice", done: done)
     }
 
-    /// No service (2026-11-13, driving): BgVoice could not get a sentence from the Mac, so it is
-    /// made here when the phone voice is on the phone, whatever the setting (the same model and
-    /// voice ids, so the voice does not change). A model on disk but not loaded is loaded for it.
-    /// done(nil) when it cannot (not downloaded, a foreign voice or a blend it cannot make, a failure, 20 s).
-    nonisolated static func offlineClip(text: String, voice: String?, speed: Double, done: @escaping (Data?) -> Void) {
-        guard onDisk(), case .phone(let v) = NativeSpeakerPure.route(mode: "phone", state: "ready", voice: voice, britishMac: false,
-                                                                     blend: recipe(for: voice)) else {
-            return done(nil)
-        }
+    nonisolated(unsafe) private static var downloadAsked = false
+    private static let readyWaitNs: UInt64 = 5_000_000_000 // a model on disk loads in about 0.5 s
+    private static let clipCap: TimeInterval = 12 // as the page's PHONE_TIMEOUT_MS
+
+    func loaded() -> Bool { manager != nil }
+
+    /// Every clip the shell makes by itself (BgVoice, an agent's name on a button switch, the
+    /// Action button, slot words, Push to Talk replies): on the phone only (2026-12-17; until
+    /// then from the Mac's api/tts). A voice the phone cannot make is said in a stand-in
+    /// (NativeSpeakerPure.standIn, logged tts-local-swap). Not in memory: loaded from disk and
+    /// waited for up to 5 s; never downloaded: the download starts (once a launch) and this
+    /// clip fails. path: who asks, logged with the clip (tts-native) or the failure
+    /// (tts-phone-only-failed, why loading|failed|timeout). done on any thread.
+    nonisolated static func localClip(text: String, voice: String?, speed: Double?, path: String, done: @escaping (Data?) -> Void) {
+        let pick = NativeSpeakerPure.standIn(voice: voice, blend: recipe(for: voice))
         let lock = NSLock()
         var fired = false
-        let once: (Data?) -> Void = { d in
+        let t0 = Date()
+        func ms() -> Int { Int(Date().timeIntervalSince(t0) * 1000) }
+        func send(_ ev: String, _ d: [String: Any]) { DispatchQueue.main.async { NativeEventLog.shared.send(ev, d) } }
+        let once: (Data?, String?) -> Void = { d, why in
             lock.lock(); let f = fired; fired = true; lock.unlock()
-            if !f { done(d) }
+            if f { return }
+            if let why {
+                send("tts-phone-only-failed", ["path": path, "why": why, "chars": text.count, "ms": ms(),
+                                               "voice": NativeSpeakerPure.voiceKind(pick.voice) == .blend ? "blend" : pick.voice])
+            }
+            done(d)
         }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 20) { once(nil) }
+        if let was = pick.swapped {
+            send("tts-local-swap", ["path": path, "asked": NativeSpeakerPure.voiceKind(was) == .blend ? "blend" : was, "voice": pick.voice])
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + clipCap) { once(nil, "timeout") }
         Task {
             for attempt in 0..<2 {
                 do {
-                    let r = try await shared.synthesize(text: text, voice: v, speed: speed, background: true)
-                    return once(r.wav)
+                    let r = try await shared.synthesize(text: text, voice: pick.voice, speed: speed, background: true)
+                    send("tts-native", ["path": path, "ms": ms(), "chars": text.count, "where": "phone", "g2p": r.g2p])
+                    return once(r.wav, nil)
                 } catch let e as TtsError where e.code == "ENOTREADY" && attempt == 0 {
-                    try? await Task.sleep(nanoseconds: 8_000_000_000) // loading from disk (synthesize started it)
+                    if !onDisk() {
+                        let first: Bool = { lock.lock(); defer { lock.unlock() }; let f = !downloadAsked; downloadAsked = true; return f }()
+                        if first { await shared.prepare(download: true, voices: [pick.voice], why: "retry") }
+                        return once(nil, "loading")
+                    }
+                    // synthesize started the load from disk: wait for it.
+                    var waited: UInt64 = 0
+                    while waited < readyWaitNs, !(await shared.loaded()) {
+                        try? await Task.sleep(nanoseconds: 250_000_000)
+                        waited += 250_000_000
+                    }
+                } catch let e as TtsError {
+                    return once(nil, e.code == "ENOTREADY" ? "loading" : "failed")
                 } catch {
-                    break
+                    return once(nil, "failed")
                 }
             }
-            once(nil)
+            once(nil, "loading")
         }
     }
+
 }
 

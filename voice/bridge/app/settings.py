@@ -53,8 +53,27 @@ OWNER_NAME = str(site.SITE.get("owner_name") or "").strip()[:40] or NEUTRAL_USER
 BACK_ONLINE_OFF_AT = 1796554800000
 
 SCHEMA: dict[str, dict] = {
-    "rosterSort": {"scope": "global", "type": "enum", "values": ["attention", "recent", "mine", "name", "machine", "loops"],
-                   "default": "attention", "label": "Sessions list order"},
+    "rosterSort": {"scope": "global", "type": "enum",
+                   "values": ["mine", "manual", "attention", "recent", "name", "machine", "loops"],
+                   "default": "mine",
+                   "label": "Sessions list order: mine (shown as Recent: his own last message, newest first), manual "
+                            "(his dragged order, rosterOrder), attention, recent (the agents' own activity), name, "
+                            "machine, loops. Applies inside each bucket when rosterGrouped is on, across the whole "
+                            "list when off ({owner}, Dec 17)"},
+    "rosterGrouped": {"scope": "global", "type": "bool", "default": False,
+                      "label": "Sessions list grouped in buckets (projects with their members, code bases, "
+                               "specialists, services, other); off: one flat list ({owner}, Dec 17)"},
+    "rosterOrder": {"scope": "global", "type": "text", "max": 4000, "default": "",
+                    "label": "Sessions list arranged by hand (asked for on Dec 17). Format: \"sections:project,specialist,service,other; "
+                             "rows:<key>|<key>; flat:<key>|<key>\" (flat: the ungrouped list's own hand order) where a key is the agent's persona (else name) and Mac, lower case, "
+                             "name@mac. A row's place counts among its siblings only (projects among projects, members "
+                             "within their project, agents within their section); rows never placed keep the list's "
+                             "sort after the placed ones. Only the list's order, never next or the line. Set by dragging "
+                             "in the list or arrange_sessions_list (web/roster.js)"},
+    "rosterCollapsed": {"scope": "global", "type": "text", "max": 2000, "default": "none",
+                        "label": "Projects and sections collapsed in the Sessions list: \"name@mac|section:service\" "
+                                 "or none. A collapsed one still shows what its hidden rows need from him "
+                                 "(web/roster.js liftNeeds); set by its arrow or arrange_sessions_list"},
     "showTest": {"scope": "global", "type": "bool", "default": False,
                  "label": "Show test sessions (closed or finished scratch sessions) in the list"},
     "wakeEndPhrases": {"scope": "global", "type": "phrases", "default": ["send it", "over", "that's all", "end message"],
@@ -91,6 +110,11 @@ SCHEMA: dict[str, dict] = {
     "drivingMode": {"scope": "global", "type": "bool", "default": False,
                     "label": "Driving mode: every message from the app asks for spoken replies of at most two "
                              "sentences, and navigation phrases in his dictation are treated as background audio"},
+    # (web/voicepace.js, bridge/app/voicepace.py; factors measured by
+    # voice-service/pace/measure_pace.py).
+    "voicePaceEven": {"scope": "global", "type": "bool", "default": True,
+                      "label": "Same pace in every voice: the one speed sounds equally fast in every voice "
+                               "(each voice's natural pace is evened out); off: each voice at its own natural pace"},
     "drivingAuto": {"scope": "global", "type": "bool", "default": True,
                     "label": "Driving mode follows the iPhone's motion (on by default): the phone turns drivingMode on "
                              "when it is sure the car is moving and off about 5 minutes after parking, or at once on "
@@ -115,10 +139,31 @@ SCHEMA: dict[str, dict] = {
                                    "(not spoken, no notice, folded into one line) or normal; unset: quiet. The first "
                                    "answer to his own exchange minutes after his turn is spoken. An agent's first "
                                    "line [quiet] or [attention] overrides it (quietmode.py)"},
+    # the owner, Dec 18, 2026 (V-182): a blocked agent of his is a red card over whatever he is on, in every
+    # mode and whatever his picked group (web/blockcard.js).
+    "blockCard": {"scope": "global", "type": "bool", "default": True,
+                  "label": "A blocked agent (a prompt on its terminal, a hard block) shows as a red card over "
+                           "whatever session he is on, in every mode and whatever agents are picked; one press "
+                           "answers it and he stays where he is (off: only its pill, as before)"},
+    "blockCardSkip": {"scope": "global", "type": "text", "max": 400, "default": "TeamClip, FelixBot",
+                      "label": "Agents that are not his (another person's), comma separated: they get no block "
+                               "card and keep the pill only"},
     "blockedVoice": {"scope": "global", "type": "bool", "default": True,
                      "label": "Trial: when a session becomes blocked on a permission prompt, the system voice says "
                               "\"<name> is blocked and needs you.\" once, only when nothing else is being said "
                               "(never over a reply or while he talks); not in the Settings screen (web/blockedvoice.js)"},
+    # the owner, Dec 17, 2026: a talk press right after the app moved him must not go into the new
+    # session unannounced (web/namefirst.js).
+    "moveTalkGuardMs": {"scope": "global", "type": "number", "min": 0, "max": 5000, "step": 100, "default": 1500,
+                        "label": "Name before talk after a move: milliseconds after Flow or a round moves me in which "
+                                 "a talk press says the new agent's name first (again if it was cut) before recording; "
+                                 "0: off; not in the Settings screen (web/namefirst.js)"},
+    # the owner, Dec 18, 2026: a talk press right as the app moves him to another agent is meant for the
+    # agent he was on (web/moveback.js).
+    "moveBackSec": {"scope": "global", "type": "number", "min": 0, "max": 10, "step": 0.5, "default": 2,
+                    "label": "Back to my agent when I talk right after an automatic move: seconds after a round, "
+                             "Flow or a handoff moves me in which pressing to talk takes me back to the agent I was "
+                             "on, says its name, and records for it; 0: off"},
     "touchSwitchName": {"scope": "global", "type": "bool", "default": True,
                         "label": "Say the agent's name when I switch (trial): a switch by touch (a Sessions list row, "
                                  "a notice or chip, an edge swipe, a banner) says that agent's name once, in its own "
@@ -173,6 +218,41 @@ SCHEMA: dict[str, dict] = {
                     "label": "Agents can pass me to other agents on their own (live handoff). Off by default: an agent "
                              "puts me through to another agent only when I ask for it or say yes to its offer "
                              "(livehandoff.py ask_refusal, web Settings > Agents)"},
+    # B-070 (docs/features/buttons-hardware.md, his words in docs/private/quotes/buttons-hardware.md): the pinned
+    # lab phone. Routing only: the per phone stop switch and the write allow list stay on each phone.
+    "bleLabDevice": {"scope": "global", "type": "text", "max": 64, "default": None,
+                     "label": "Phone agents use for Bluetooth: a device id (or name) from app_devices. When set, every "
+                              "ble_ command goes to that phone only, never to the phone he is using, and is refused "
+                              "while its app is not open (app/ble.py route). Reset: the phone in use"},
+    # F-182 (docs/features/fleet.md, his words in docs/private/quotes/fleet.md): the Grok experiment's
+    # one off switch, asked for on 2026-12-17.
+    "grokEnabled": {"scope": "global", "type": "bool", "default": False, "fleet": True,  # fleet.py _grok_enabled
+                    "label": "Experiment: Grok. Agents can ask xAI's Grok through its own command line tool, signed in "
+                             "with his account (fleet grok_ask, fleet/tools/grok_relay.py). Off by default: off, every "
+                             "Grok call is refused and nothing starts; not in the Settings screen"},
+    # F-182 voice pipe (his words 2026-12-17): his push to talk
+    # carried live to Grok's own voice mode on this Mac (app/grokpipe.py, web grokvoice.js).
+    "grokVoicePipe": {"scope": "global", "type": "bool", "default": False,
+                      "label": "Experiment: Grok's own voice. The Grokbot stop sends his push to talk live to Grok's "
+                               "voice mode on this Mac and plays Grok's voice back (app/grokpipe.py). Needs "
+                               "grokEnabled too. Off by default; not in the Settings screen"},
+    "grokVoiceIn": {"scope": "global", "type": "text", "max": 80, "default": "BlackHole 2ch",
+                    "label": "Grok voice pipe: the audio device Grok listens to (his voice is played into it). "
+                             "'loopback' tests the pipe with no device"},
+    "grokVoiceOut": {"scope": "global", "type": "text", "max": 80, "default": "BlackHole 16ch",
+                     "label": "Grok voice pipe: the audio device Grok speaks into (captured and sent to his phone; "
+                              "the Mac's output is switched to it during a call)"},
+    # F-183 (docs/features/fleet.md, his words in docs/private/quotes/fleet.md): Grok's read-only
+    # window into the fleet (fleet/grokview.py, its own small MCP server).
+    "grokFleetView": {"scope": "global", "type": "bool", "default": False, "fleet": True,  # fleet/grokview.py
+                      "label": "Experiment: Grok sees the fleet. The Grok Bot app may read which agents exist, "
+                               "their state and who is waiting on him (never send, answer or change anything; "
+                               "what it sees goes to xAI). Needs grokEnabled too. Off by default; not in the "
+                               "Settings screen"},
+    "grokPrivateAgents": {"scope": "global", "type": "text", "max": 400, "fleet": True,
+                          "default": "*",
+                          "label": "Grok fleet view: agents Grok sees by name and state only, never their asks "
+                                   "or summaries (comma list; * means every agent, the default)"},
     # (fleet/reviewlists.py; Settings > Agents and you)
     "somedayReview": {"scope": "global", "type": "enum", "values": ["monthly", "weekly", "never"],
                       "default": "monthly", "fleet": True,  # read by the fleet only (fleet.py _weekly_lists)
@@ -188,8 +268,9 @@ SCHEMA: dict[str, dict] = {
                        "label": "Seconds a notice at the top (\"X has something\") with something new in it stays on "
                                 "top of the others whatever their priority, then takes its place in the "
                                 "priority order; 0: off, priority order only (web/noticemotion.js); not in the UI"},
-    "noticeOrder": {"scope": "global", "type": "enum", "values": ["recent", "priority"], "default": "recent",
-                    "label": "Order of the notices at the top (\"X has something\"). recent (default): newest first by each session's newest reply or question, whatever its "
+    "noticeOrder": {"scope": "global", "type": "enum", "values": ["line", "recent", "priority"], "default": "line",
+                    "label": "Order of the notices at the top (\"X has something\"). line (default, Dec 17): next's own order, "
+                             "the top one is the agent next would take him to, blocked first (web/nextline.js). recent: newest first by each session's newest reply or question, whatever its "
                              "kind, and only the newest one is shown, the rest behind \"+N more\" in the same order. "
                              "priority: as before (needs first, a new one on top for noticeFreshSec, two shown) "
                              "(web/noticeorder.js); not in the UI"},
@@ -201,6 +282,56 @@ SCHEMA: dict[str, dict] = {
                            "on any Mac), says its name, and he hears why; when that agent starts working on his answer "
                            "he goes to the next. Nobody waiting: nothing happens. Never while he talks or has unsent "
                            "text. Off by default (web/rapidfire.js)"},
+    "flowDefault": {"scope": "global", "type": "bool", "default": True,
+                    "label": "Flow is how the app behaves by default ({owner}, Dec 15): with no Lightning round running "
+                             "the app follows whoever he talks to and whoever needs him, moves him only on his send or "
+                             "skip, rings a soft bell once when another agent is ready while he is busy, and after a "
+                             "minute of quiet takes him there. Nobody is asked to prepare anything. Off: the bolt as "
+                             "before (off, on, the selected agents) (web/flow.js); not in the UI"},
+    # Flow's timing and switches ({owner}, Dec 17, L-299: tune them live). web/flow.js TUNING and
+    # SWITCHES hold the same defaults and ranges; Settings > Agents and you > Flow shows them.
+    "flowStayWaitSec": {"scope": "global", "type": "number", "min": 0, "max": 60, "step": 1, "default": 8,
+                        "label": "Flow: seconds it waits for the agent's answer after he speaks to it, before it "
+                                 "may take him on (0: no wait)"},
+    "flowStayQuietSec": {"scope": "global", "type": "number", "min": 0, "max": 15, "step": 0.5, "default": 2,
+                         "label": "Flow: seconds of quiet after any answer ends before it takes him to the next agent"},
+    "flowBellQuietSec": {"scope": "global", "type": "number", "min": 0, "max": 300, "step": 5, "default": 60,
+                         "label": "Flow: seconds of silence while he only listens before the bell rings and before "
+                                  "it takes him to the agent that is ready (0: as soon as he is quiet)"},
+    "flowStartedMin": {"scope": "global", "type": "number", "min": 0, "max": 480, "step": 5, "default": 60,
+                       "label": "Minutes after he starts with an agent that it may ring the bell or speak up to "
+                                "interrupt him; other agents wait quietly as their names at the top unless they "
+                                "mark something important (0: only important ones)"},
+    "flowOlderEvery": {"scope": "global", "type": "number", "min": 0, "max": 50, "step": 1, "default": 10,
+                       "label": "Flow: every this many moves to another agent, go instead to the agent that has "
+                                "waited on him longest, so older ones get a turn (0: off)"},
+    "flowBell": {"scope": "global", "type": "bool", "default": True,
+                 "label": "Flow: the soft bell when another agent is ready (off: no bell; the names at the top "
+                          "still show who is ready)"},
+    "flowCarry": {"scope": "global", "type": "bool", "default": True,
+                  "label": "Flow may take him to the next agent by itself (off: he is never moved on his own; "
+                           "the names at the top and the bell still tell him)"},
+    "flowHoldOnQuestion": {"scope": "global", "type": "bool", "default": True,
+                           "label": "Flow: when the agent he is with asked him something, never move him by "
+                                    "itself; he leaves by answering or by his own next (off: 30 s of silence "
+                                    "as for any reply)"},
+    "poolUnheardReplies": {"scope": "global", "type": "bool", "default": True,
+                           "label": "A reply he moved away from with less than half heard still needs him "
+                                    "(off: leaving a stop settles what it presented, the Dec 6 rule)"},
+    "visitNeedsStay": {"scope": "global", "type": "bool", "default": True,
+                       "label": "TRIAL: passing through an agent by a swipe, a tap or a wake name counts as a visit only "
+                                "after visitStaySec there, half of its reply heard, or a message sent; his next always "
+                                "counts (off: every leave counts, as before)"},
+    "visitStaySec": {"scope": "global", "type": "number", "min": 0, "max": 300, "step": 1, "default": 20,
+                     "label": "TRIAL: seconds with an agent that make a pass through it a visit (visitNeedsStay)"},
+    "flowOneQuickSec": {"scope": "global", "type": "number", "min": 1, "max": 10, "step": 0.5, "default": 3,
+                        "label": "One: seconds for the quick second tap on the mode button that goes on to the "
+                                 "other mode"},
+    "roundFace": {"scope": "global", "type": "enum", "values": ["flow", "one"], "default": "flow",
+                  "label": "The button's face with no Lightning round running: flow (the wave, everyone or the picked "
+                           "agents) or one (the 1: he stays with the agent he is on, nobody else rings or pulls him). "
+                           "A tap cycles Flow, Lightning round, One. Back to flow after 30 minutes without him "
+                           "(web/flow.js NARROW_IDLE_MS); not in the UI"},
     "rapidAgent": {"scope": "global", "type": "text", "max": 80, "default": "off",
                    "label": "The selected agents' Lightning round (the bolt's second state, {owner}, Dec 8; until then "
                             "the single-agent round, Dec 6): a session id while it runs over one agent (its loops "
@@ -261,12 +392,15 @@ SCHEMA: dict[str, dict] = {
                                "notice, unseen, a round stop, played on his visit. Each one is logged "
                                "reply-kind-upgraded. Off: an [ack] of any length is shown only, as before "
                                "(bridge quietmode.long_ack); not in the Settings screen"},
-    "rapidExcludeOperator": {"scope": "global", "type": "bool", "default": True,
-                             "label": "Lightning round leaves the operator out (on by default; {owner}, Dec 6: \"Operator "
-                                      "should not be in the running for lightning round since it is an aggregator of "
-                                      "other people's needs\"): never a stop, never the next agent, not in the bolt's "
-                                      "number. Its notices, prompt card, owed answers, its loops in the open loops list "
-                                      "and a round for one agent on it stay (web/rapidfire.js withoutOperator)"},
+    "rapidExcludeOperator": {"scope": "global", "type": "bool", "default": False,
+                             "label": "Leave the operator out of his line entirely: never a stop, never the next agent, "
+                                      "not in the bolt's number (off by default since Dec 17, L-299). Off: the operator "
+                                      "counts only with its own content (its own ask_owner ask, hard block, terminal prompt "
+                                      "or loops), never with a stop made only of its replies, where a relay of another "
+                                      "agent's need would show (asked by {owner} on Dec 17: the operator is heard when it "
+                                      "brings its own content, not a relay of another session's). On was the default from Dec 6 to Dec 17. Its notices, prompt card, owed "
+                                      "answers, its loops in the open loops list and a round for one agent on it stay "
+                                      "(web/rapidfire.js withoutOperator)"},
     "roundCompleteSound": {"scope": "global", "type": "enum", "values": ["a", "b", "c", "d", "e", "f", "g", "h", "off"], "default": "off",
                            "label": "The sound when Lightning round is complete (back down to zero; he stays on the "
                                     "session and nothing is spoken, {owner}, Dec 6): off by default (\"not just yet\"), "
@@ -276,7 +410,7 @@ SCHEMA: dict[str, dict] = {
                                     "tiny grumble, g a cartoon double crack and an upward flick, h a crack, a rumble and one "
                                     "soft bell ping. Never when "
                                     "talk-back is muted (web/roundsound.js); not in the Settings screen"},
-    "roundToggleSound": {"scope": "global", "type": "enum", "values": ["e", "i", "j", "k", "l", "off"], "default": "j",
+    "roundToggleSound": {"scope": "global", "type": "enum", "values": ["e", "i", "j", "k", "l", "m", "n", "o", "p", "off"], "default": "j",
                          "label": "The sound when he turns Lightning round on or off himself (the bolt, a button, the "
                                   "triple press, an agent at his word), never a bell or chime ({owner}, Dec 10: \"just the "
                                   "thunder clap, but not the chime\"; the round-cleared sound stays roundCompleteSound): "
@@ -346,6 +480,11 @@ SCHEMA: dict[str, dict] = {
                     "label": "Pop-ups for attention alerts (priority 2 and 3) on this device: who it is from and a short "
                              "line, a tap opens that session. Silent: never a sound or a voice. In quiet hours "
                              "only priority 3; priority 2 waits until 8 AM (phonealerts.py)"},
+    # Demo mode (web/demotouch.js), per device; an agent may switch it on his word (Dec 16, 3:35 PM: an
+    # agent could not turn it on for his demo).
+    "demoTouches": {"scope": "device", "type": "bool", "default": False,
+                    "label": "Demo mode: draws each touch on the screen (a dot, a comet trail for swipes, a line "
+                             "for two fingers) so a recording or a shared screen shows what he does"},
     "pressSounds": {"scope": "device", "type": "bool", "default": True,
                     "label": "Remote buttons (Bluetooth, Flic): a short sound when a press and its release are taken, a soft thud when nothing came of it"},
     # Off by default since 2026-12-06 (the owner, Dec 3)
@@ -659,8 +798,9 @@ TALK_HOLDS = {"talk", "quiet"}  # buttonactions.js TALK_IDS: a button whose hold
 
 
 def default_press(n: int, role: str = "talk"):
-    """What n quick presses do by default (buttonactions.js defaultPress): on a talk button n >= 2
-    picks pinned agent n - 1 (the catalogue's defaults.presses, then the rule); on a side button
+    """What n quick presses do by default (buttonactions.js defaultPress): on a talk button a double
+    press goes to the next agent (nextUrgent, Dec 17; the catalogue's defaults.presses), n >= 3
+    picks pinned agent n - 1; on a side button
     (its hold does not talk) every count is nothing until set (2026-11-19)."""
     if role != "talk":
         return None

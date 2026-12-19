@@ -91,7 +91,7 @@ test("nothing counts as heard when no clip of the stop sounded (A3: rapid-news-h
 
 test("the app asks the guards: the round's list, the arrival before it lands, kept answers, and logs arrival-silent", () => {
   const q = app.slice(app.indexOf("function rapidQueue("), app.indexOf("function rapidNoOperator("));
-  assert.match(q, /filter\(\(c\) => rapidPresents\(c\)\.ok\)/, "the list (and the bolt's count) drops a stop with nothing that would play");
+  assert.match(q, /filter\(\(c\) => (!c\.heard && )?rapidPresents\(c\)\.ok( && !askOnceOnly\(c\))?( && !c\.skipped)?\)/, "the list (and the bolt's count) drops a stop with nothing that would play");
   const say = app.slice(app.indexOf("async function rapidSayQuestion("), app.indexOf("function sayKeptFirst("));
   const refuse = say.indexOf("rapidRefused(sid, turn");
   assert.ok(refuse > 0 && refuse < say.indexOf("landOnReply(sid, { turn, text, at }"), "refused before the view lands on it");

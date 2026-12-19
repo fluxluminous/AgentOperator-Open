@@ -388,6 +388,10 @@ public class BLELabPlugin: CAPPlugin, CAPBridgedPlugin {
         let args = plain(call.getObject("args"))
         let agent = call.getString("agent") ?? ""
         let source = call.getString("source") ?? "agent"
+        // A store copy: agents cannot drive the lab (StoreRulesPure.swift); the lab screen's own scan still works.
+        guard StoreRules.bleLabAllows(op: op, source: source, store: ShellSettings.storeBuild) else {
+            return call.resolve(["ok": false, "code": "store", "message": StoreRules.bleLabRefusal])
+        }
         DispatchQueue.main.async {
             self.engine.run(op: op, args: args, agent: agent, source: source) { r in
                 switch r {

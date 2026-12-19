@@ -33,7 +33,9 @@ import subprocess
 import time
 
 SERVER_AFTER_S = 6 * 3600   # a command running this long, with no job shape, is a server
-JOB_WAIT_S = 60 * 60        # an approved clear waits at most this long for jobs to finish
+JOB_WAIT_S = 20 * 60        # an approved clear waits at most this long for jobs to finish
+                            # (Dec 19, 2026: 60 silent minutes on a dead task; his approval now
+                            # carries over to the next request instead, fleet._self_clear_carry)
 LSOF = "/usr/sbin/lsof"
 NOTE_MAX = 8                # items listed in a note
 
@@ -64,7 +66,7 @@ _SERVER = re.compile(
 
 
 def settings(cfg: dict) -> tuple:
-    """(job_wait_s, server_after_s) from fleet/config.json "clear": {"job_wait_minutes": 60,
+    """(job_wait_s, server_after_s) from fleet/config.json "clear": {"job_wait_minutes": 20,
     "server_after_hours": 6}; bad or missing values keep the defaults."""
     c = (cfg or {}).get("clear") if isinstance(cfg, dict) else None
     c = c if isinstance(c, dict) else {}

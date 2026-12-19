@@ -197,9 +197,9 @@
     </div>
   </div>
   <div id="roundPickSheet" class="sheet" hidden>
-    <div class="sheet-card round-pick" role="dialog" aria-label="Lightning round">
-      <div class="sheet-head"><h2>Lightning round</h2><button id="roundPickClose" class="btn ghost small" type="button">Done</button></div>
-      <div class="round-pick-top"><button id="roundPickAll" class="btn ghost small" type="button">Select all</button></div>
+    <div class="sheet-card round-pick hold-ctl" role="dialog" aria-label="Lightning round">
+      <div class="sheet-head"><h2 id="roundPickTitle">Lightning round</h2><button id="roundPickClose" class="btn ghost small" type="button">Done</button></div>
+      <div class="round-pick-top"><button id="roundPickAll" class="btn ghost small" type="button">Select all</button><button id="roundPickEveryone" class="btn ghost small" type="button">Everyone</button><button id="roundPickLoops" class="btn ghost small" type="button">All open loops</button><button id="roundPickPoke" class="btn ghost small" type="button">Poke agents</button></div>
       <div id="roundPickList" class="round-pick-list"></div>
     </div>
   </div>
@@ -266,6 +266,7 @@
           <p class="hint">In hands-free and after "Hey" and a name.</p>
           <div class="toggles">
             <label class="check"><input id="dictInButtonToggle" type="checkbox" checked> Show dictation in the button</label>
+            <label class="check"><input id="demoTouchesToggle" type="checkbox"> Demo mode: show my touches on screen (this device)</label>
           </div>
         </section>
         <section id="dictSection">
@@ -348,6 +349,37 @@
             <select id="somedayReviewSel"><option value="monthly">Once a month</option><option value="weekly">Every week</option><option value="never">Never</option></select></div>
           <p class="hint">Things you put off with no date, brought back in the weekly review.</p>
         </section>
+        <section id="flowSection">
+          <h3>Flow</h3>
+          <label class="check"><input id="flowCarryToggle" type="checkbox" checked> Flow may take me to the next agent by itself</label>
+          <p class="hint">Off: you are never moved on your own. The bell and the names at the top still tell you who is ready.</p>
+          <label class="check"><input id="flowBellToggle" type="checkbox" checked> Soft bell when another agent is ready</label>
+          <div class="voice-row">
+            <label for="flowStayWaitRange">Wait for the agent's answer after I speak <output id="flowStayWaitOut">8 s</output></label>
+            <div class="speed-ctl"><input id="flowStayWaitRange" type="range" min="0" max="60" step="1" value="8"></div>
+          </div>
+          <div class="voice-row">
+            <label for="flowStayQuietRange">Quiet after an answer before moving me <output id="flowStayQuietOut">2 s</output></label>
+            <div class="speed-ctl"><input id="flowStayQuietRange" type="range" min="0" max="15" step="0.5" value="2"></div>
+          </div>
+          <div class="voice-row">
+            <label for="flowBellQuietRange">Silence before the bell and the move while I listen <output id="flowBellQuietOut">60 s</output></label>
+            <div class="speed-ctl"><input id="flowBellQuietRange" type="range" min="0" max="300" step="5" value="60"></div>
+          </div>
+          <div class="voice-row">
+            <label for="flowOneQuickRange">Time for a quick second tap in One <output id="flowOneQuickOut">3 s</output></label>
+            <div class="speed-ctl"><input id="flowOneQuickRange" type="range" min="1" max="10" step="0.5" value="3"></div>
+          </div>
+          <div class="voice-row">
+            <label for="flowStartedRange">Agents I started with may ring or speak for <output id="flowStartedOut">60 min</output></label>
+            <div class="speed-ctl"><input id="flowStartedRange" type="range" min="0" max="480" step="5" value="60"></div>
+          </div>
+          <div class="voice-row">
+            <label for="flowOlderRange">Give the agent waiting longest a turn <output id="flowOlderOut">every 10th move</output></label>
+            <div class="speed-ctl"><input id="flowOlderRange" type="range" min="0" max="50" step="1" value="10"></div>
+          </div>
+          <p class="hint">Other agents wait quietly as their names at the top, unless they mark something important.</p>
+        </section>
       </details>
       <details id="sgButtons" class="dev-box settings-fold">
         <summary><span class="sg-name">Buttons</span><span class="sg-attn" hidden></span><span class="hint sg-note">Bluetooth buttons, connect a button, Action button, outside the app</span></summary>
@@ -360,7 +392,7 @@
           <div class="voice-row" id="audioLockRow" hidden><label for="audioLockSel">Audio mode</label>
             <select id="audioLockSel"><option value="call">Standard</option><option value="callPlain">No echo cancelling</option><option value="callSolo">Call mode, app audio only</option></select></div>
           <p class="hint" id="audioLockDetail"></p>
-          <p class="hint">Always-on mic: once you have opened the app, your Bluetooth button records at once with the phone locked or another app in front, with no Apple chimes. Its sound stays on the phone and is dropped unless you press or turn on a listening mode. The orange mic dot stays on and it uses some battery. Mute turns it off.</p>
+          <p class="hint" id="alwaysOnHint">Always-on mic: once you have opened the app, your Bluetooth button records at once with the phone locked or another app in front, with no Apple chimes. Its sound stays on the phone and is dropped unless you press or turn on a listening mode. The orange mic dot stays on and it uses some battery. Mute turns it off.</p>
           <p class="hint" id="alwaysOnState"></p>
         </section>
       </details>
@@ -369,7 +401,7 @@
         <section id="placesSection" hidden></section>
       </details>
       <details id="sgDevices" class="dev-box settings-fold">
-        <summary><span class="sg-name">Phones and Macs</span><span class="sg-attn" hidden></span><span class="hint sg-note">this device, pairing, connect an iPhone, Mac names, updates</span></summary>
+        <summary><span class="sg-name">Phones and Macs</span><span class="sg-attn" hidden></span><span class="hint sg-note">this device, Bluetooth for agents, pairing, connect an iPhone, Mac names, updates</span></summary>
         <section id="deviceSection">
           <div class="voice-row"><label for="deviceName">Device name</label>
             <input id="deviceName" type="text" maxlength="20" placeholder="iPhone" autocomplete="off"></div>
@@ -414,9 +446,9 @@
   </div>
   <header class="topbar">
     <button id="rosterToggle" class="btn ghost" aria-controls="roster" aria-expanded="false">Sessions</button>
-    <div class="active-name" id="activeName">Agent Operator</div>
+    <div class="active-name" id="activeName"><span class="an-text">Agent Operator</span><span id="rapidAgentCount" class="rapid-count rapid-agent" aria-hidden="true" hidden></span></div>
     <button id="activeCtl" class="btn ghost ctl-open" type="button" aria-label="Session controls: voice, speed, compact, clear, model, effort"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
-    <button id="rapidFireBtn" class="btn ghost rapid-btn" type="button" aria-pressed="false" aria-label="Lightning round: off" title="Lightning round: off"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 2 4.5 13.5h6.2L9.8 22l9.7-12.3h-6.4z"/></svg><span class="rapid-badges" aria-hidden="true"><span id="rapidCount" class="rapid-count" hidden></span><span id="rapidAgentCount" class="rapid-count rapid-agent" hidden></span></span><span id="rapidOne" class="rapid-count rapid-one" aria-hidden="true" hidden>1&thinsp;<span class="rapid-bot">&#x1F916;</span></span></button>
+    <button id="rapidFireBtn" class="btn ghost rapid-btn hold-ctl" type="button" aria-pressed="false" aria-label="Lightning round: off" title="Lightning round: off"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 2 4.5 13.5h6.2L9.8 22l9.7-12.3h-6.4z"/></svg><span class="rapid-badges" aria-hidden="true"><span id="rapidCount" class="rapid-count" hidden></span></span><span id="rapidOne" class="rapid-count rapid-one" aria-hidden="true" hidden>1&thinsp;<span class="rapid-bot">&#x1F916;</span></span></button>
     <button id="mirrorBtn" class="btn ghost mirror-btn" type="button" aria-pressed="false" aria-label="Mirror iPhone: off" title="Mirror iPhone: off" hidden></button>
     <span id="drivingPill" class="driving-pill" title="Driving mode: short spoken replies" hidden>Driving</span>
     <span id="netPill" class="net-pill" hidden>reconnecting</span>
@@ -426,6 +458,18 @@
     <span id="mockBadge" class="mock-badge" hidden>MOCK</span>
   </header>
   <div id="linkBanner" class="link-banner" role="status" aria-live="polite" hidden></div>
+  <script>
+    // An update in progress (updatehold.js): "Updating" from this page's first paint, no gap.
+    (function () {
+      try {
+        var v = JSON.parse(sessionStorage.getItem("fleetvoice.updateHold") || "null");
+        if (!v || typeof v.since !== "number" || Date.now() - v.since >= 90000) return;
+        var b = document.getElementById("linkBanner");
+        b.textContent = "Updating. Back in a moment";
+        b.hidden = false;
+      } catch (_) {}
+    })();
+  </script>
 
   <div class="layout">
     <aside id="roster" class="roster" aria-label="Sessions">
@@ -440,16 +484,22 @@
           <button id="rosterSearchClear" class="btn ghost small" type="button" aria-label="Clear search" hidden>Clear</button>
         </div>
       </div>
-      <label class="sort-row">Sort
-        <select id="rosterSort" aria-label="Sort sessions">
-          <option value="attention">Needs attention</option>
-          <option value="recent">Recent</option>
-          <option value="mine" hidden>My latest interaction</option>
-          <option value="name">Name</option>
-          <option value="machine">Machine</option>
-          <option value="loops">Open loops</option>
-        </select>
-      </label>
+      <div class="sort-row">
+        <label class="group-tog"><input id="rosterGroupedToggle" type="checkbox"> Grouped</label>
+        <label class="sort-pick">Sort
+          <select id="rosterSort" aria-label="Sort sessions">
+            <option value="mine">Recent</option>
+            <option value="manual">Manual</option>
+            <optgroup label="More">
+              <option value="attention">Needs attention</option>
+              <option value="recent">Agents' activity</option>
+              <option value="name">Name</option>
+              <option value="machine">Machine</option>
+              <option value="loops">Open loops</option>
+            </optgroup>
+          </select>
+        </label>
+      </div>
       <div class="new-session"><button id="newAgentBtn" class="btn" type="button">New agent</button><button id="addMacBtn" class="btn ghost" type="button">Add a Mac</button></div>
       <ul id="sessionList" class="session-list"></ul>
     </aside>
@@ -474,6 +524,7 @@
               <label for="voiceSpeed">Speed</label>
               <select id="voiceSpeed"></select>
             </div>
+            <label class="check"><input id="voicePaceEvenToggle" type="checkbox" checked> Same pace in every voice</label>
             <div class="voice-actions">
               <button id="previewBtn" class="btn" type="button">Preview</button>
               <span class="voice-hint">Saved per session. Say "speak faster" or "use voice Nova".</span>
@@ -516,14 +567,14 @@
         <div class="mic-row">
           <!-- The words being dictated, in the talk button's own frame while a hold talks (dictcard.js). -->
           <div id="micCard" class="mic-card" aria-hidden="true"><div class="mic-card-text"><span></span></div></div>
-          <button id="micBtn" class="mic" type="button" data-on="false" data-mode="off">
+          <button id="micBtn" class="mic hold-ctl" type="button" data-on="false" data-mode="off">
             <span class="mic-label" id="micLabel">Starting...</span>
             <span class="mic-sub" id="micSub">Hold to talk.</span>
             <span class="mic-countdown" aria-hidden="true"></span>
             <canvas id="micMeter" class="mic-meter" aria-hidden="true"></canvas>
           </button>
           <button id="cancelBtn" class="cancel-bar" type="button" tabindex="-1" aria-hidden="true">Listening, tap to discard</button>
-          <button id="muteBtn" class="mute" type="button" aria-pressed="false">
+          <button id="muteBtn" class="mute hold-ctl" type="button" aria-pressed="false">
             <span class="mute-label" id="muteLabel">Mic and voice on</span>
             <span class="mute-sub">Hold to mute</span>
           </button>

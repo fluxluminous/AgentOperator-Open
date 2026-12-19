@@ -60,10 +60,10 @@ const skipFeed = async () => {
 test("the operator's own loops: not in the round, the batch or the bolt; the count equals what the round offers", async () => {
   const feed = await skipFeed();
   feed.newRound();
-  const q = withoutOperator(feed.merge([], { activeId: "dev" }), ROWS, isOp).list;
+  const q = withoutOperator(feed.merge([], { activeId: "dev" }), ROWS, isOp, { all: true }).list;
   assert.equal(feed.state.batch, null, "no batch (the live round)");
   assert.deepEqual(q.map((c) => c.loop.ref), ["coinbot@redmac/L-26", "TeamClip@greenmac/L-7"]);
-  const counted = withoutOperator(feed.count({ activeId: "dev", here: true }), ROWS, isOp).list;
+  const counted = withoutOperator(feed.count({ activeId: "dev", here: true }), ROWS, isOp, { all: true }).list;
   assert.equal(roundCounts({ items: counted, rows: ROWS }).stops, q.length, "the bolt counts exactly the round's stops");
   assert.equal(counted.some((c) => c.sid === "op"), false);
   const next = feed.merge([], { activeId: "dev", guard: false, log: false });

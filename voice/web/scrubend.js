@@ -30,3 +30,24 @@ export function scrubLabel(steps) {
   if (!n) return "This sentence";
   return `${steps < 0 ? "Back" : "Ahead"} ${n} sentence${n === 1 ? "" : "s"}`;
 }
+
+/** Turns a scrub ahead skipped past: held in the queue before the release, gone from it after
+ * (the read on from the scrubbed-to sentence carries the rest). His slide ahead is his choice, so
+ * their unheard sentences are settled as skipped, never offered again later (2026-12-17 12:30 PM,
+ * The Examiner: a slide ahead skipped the end of an owed earlier reply, the latest reply played to
+ * its end, and the once-a-second safety net then played the skipped end: "it finished its voice
+ * dictation and then jumped back to something earlier, unprompted").
+ * before, after: queue items ({ sid?, meta: { turn_id, sid?, system? } }); a slide back skips
+ * nothing. Returns turn ids as strings. */
+export function scrubSkippedTurns(before = [], after = [], steps = 0, sid = null) {
+  if (!(steps > 0)) return [];
+  const turnOf = (x) => (x?.meta && x.meta.turn_id != null && !x.meta.system ? String(x.meta.turn_id) : null);
+  const ofSid = (x) => sid == null || (x.sid ?? x.meta?.sid ?? sid) === sid;
+  const kept = new Set((after || []).map(turnOf).filter(Boolean));
+  const out = [];
+  for (const x of before || []) {
+    const t = turnOf(x);
+    if (t && ofSid(x) && !kept.has(t) && !out.includes(t)) out.push(t);
+  }
+  return out;
+}

@@ -8,6 +8,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         ShellSettings.registerDefaults()
+        StoreInstall.clearOldKeysOnce() // a store copy: keys left by a deleted earlier install are forgotten (StoreRulesPure.swift)
         LinkRuntime.shared.launch() // "Connect without Tailscale (test)": the local proxy, only when switched on (LinkShell.swift)
         AudioSessionGuard.shared.start() // playAndRecord (mixable until claimed) before WebKit touches audio
         PhoneWatchLink.shared.activate() // Apple Watch messages and the lock probe (PhoneWatchLink.swift)
@@ -46,9 +47,28 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      configurationForConnecting connectingSceneSession: UISceneSession,
                      options: UIScene.ConnectionOptions) -> UISceneConfiguration {
-        let config = UISceneConfiguration(name: "Default Configuration",
-                                          sessionRole: connectingSceneSession.role)
+        // One page, on the phone only (ScenePage, MicRecoveryPure.swift): an external display
+        // (an HDMI adapter) gets a scene with no delegate and no window, so iOS mirrors the phone.
+        let role = connectingSceneSession.role
+        guard ScenePage.opensPage(role: role.rawValue) else { return UISceneConfiguration(name: nil, sessionRole: role) }
+        let config = UISceneConfiguration(name: "Default Configuration", sessionRole: role)
         config.delegateClass = SceneDelegate.self
         return config
+    }
+}
+
+/// A store copy's first launch after an install: the Keychain outlives a deleted app, so the link's
+/// device key and the bridge device token of an earlier install are deleted before anything reads
+/// them (LinkShell.swift LinkStore, PTTReplyPush.swift). UserDefaults, deleted with the app, holds
+/// the flag. His own copy: nothing happens.
+enum StoreInstall {
+    static let services = ["com.example.agentoperator.link", "agentoperator.bridge-device-token"] // LinkStore.service, PTTReplyPush.service
+    static func clearOldKeysOnce() {
+        let d = UserDefaults.standard
+        guard StoreRules.clearKeychainAtLaunch(installedFlag: d.bool(forKey: StoreRules.installedKey), store: ShellSettings.storeBuild) else { return }
+        for s in services {
+            SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: s] as CFDictionary)
+        }
+        d.set(true, forKey: StoreRules.installedKey)
     }
 }

@@ -4,6 +4,8 @@
 #   ios/scripts/build.sh --sim    Debug for the simulator      -> ios/build/sim/Build/Products/Debug-iphonesimulator/App.app
 # Only needed when native code, plugins or capacitor.config.json change. Web changes
 # (web/ in the repo) reach the phone on the next app load: the shell loads the bridge URL.
+# A store copy (AO_STORE_BUILD=1) is the exception: its page is built in, so a web change reaches
+# it only with a new build.
 set -euo pipefail
 IOS="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD="$IOS/build"
@@ -21,6 +23,9 @@ cd "$IOS"
 python3 scripts/patch-native.py --no-icon >/dev/null
 ao_pod_mirrors "$IOS"
 scripts/fetch-iroh.sh                # iroh's Swift binding for the link (pinned, checksummed; a no-op once fetched)
+# A store copy carries the web page inside the app and the Mac sends data only (bundle-web.mjs,
+# LinkBundle in LinkPure.swift); his own copy has no www/app and loads the page live from his Mac.
+if [ "${AO_STORE_BUILD:-}" = 1 ]; then node scripts/bundle-web.mjs "$IOS/../web" "$IOS/www/app"; else node scripts/bundle-web.mjs --clean "$IOS/www/app"; fi
 npx cap sync ios >/dev/null; ao_no_swiftpm "$IOS"  # www/, capacitor.config.json, pod install (plugins build from node_modules)
 # The Apple Watch app (target AgentOperatorWatch, voice/ios/watch). Embedded in App.app only
 # with AO_WATCH=1 or site.json "ios": {"watch": true}: device signing needs a registered watch.

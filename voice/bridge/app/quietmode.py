@@ -55,7 +55,7 @@ _DEFAULT_MARKS = {"quiet": ["[quiet]"], "attention": ["[attention]", "[for {name
 FOR_HIM = ("attention", "needs", "news")  # shown and spoken even in a turn he did not start
 KINDS = ("needs", "news", "ack")  # a reply kind the agent declared (web/replykind.js)
 SETTING = "backgroundReplies"
-NOT_HIS = ("agent", "routine")
+NOT_HIS = ("agent", "routine", "relay")  # "relay": The Mailman's errand for agents (transcript.relay_turn)
 
 
 def load_marks(path: Path = _MARKS_JS) -> dict:
@@ -307,6 +307,8 @@ def decide(origin: str | None, mark: str | None, policy: bool, followup: bool = 
     a [quiet] marker always; an [attention] marker never; else a turn he did not start (origin
     agent or routine, not a follow-up the caller still lifts) in a session whose policy is quiet;
     an answer hop ("answer") only in the operator; a report on work he started ("result") never."""
+    if origin == "relay":  # The Mailman's errand for other agents: they present it (item 17)
+        return True
     if needs:
         return False
     if mark == "quiet":
@@ -375,6 +377,10 @@ class TurnMode:
             self.mark, self.quiet = "quiet", True
             return text
         mark, text = parse_marker(text, self.name)
+        if self.origin == "relay":  # quiet whatever it says: never lifted, no kind, no attention
+            if self.quiet is None:
+                self.mark, self.quiet = "quiet", True
+            return text
         mark = self._ack_upgrade(mark, text)
         needs = None if self.handed else needs_him(text, self.name)
         if self.quiet is None:

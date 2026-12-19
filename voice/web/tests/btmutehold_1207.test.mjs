@@ -1,7 +1,8 @@
 // Run: node web/tests/btmutehold_1207.test.mjs
 // Muted, a Bluetooth talk button's hold is the mute button's hold (Casey, 2026-12-07)
-// Part 1: mutehold.js down/up on a fake button (short times). Part 2: buttonmap.js onButton with
-// a fake ButtonLink: a muted talk button drives ctx.muteHold and nothing else.
+// Since 2026-12-16 a hold in mute never unmutes: part 1 checks mutehold.js down declines. Part 2: buttonmap.js onButton with
+// a fake ButtonLink: a muted talk button drives ctx.muteHold and nothing else (app.js mutedButtonDown/Up: the
+// talk button's buildup, then a talk that stays muted; browser check mutetalk.check.mjs step 5).
 import assert from "node:assert/strict";
 import { bindMuteHold } from "../mutehold.js";
 import { mountButtonMap } from "../buttonmap.js";
@@ -65,42 +66,17 @@ function rig({ muted = true } = {}) {
   return { btn, s, ctl };
 }
 
-await test("muted, a Bluetooth hold to the threshold: the same bar and pulses, then it unmutes and the strong tap", async () => {
+// 2026-12-16: a hold in mute never unmutes; only the mute button does. The Bluetooth hold declines
+// (down is false), so buttonmap.js runs the button's own press (refused while muted).
+await test("muted, a Bluetooth hold declines: no bar, no pulses, never unmutes", async () => {
   const { btn, s, ctl } = rig();
-  assert.equal(ctl.down("d1|ptt"), true);
-  assert.equal(btn.dataset.holding, "on", "the bar grows");
-  assert.deepEqual(s.feel, ["start"], "the pulses start at the down");
-  await sleep(HOLD / 2);
-  assert.deepEqual(s.sets, [], "nothing yet");
-  await sleep(HOLD / 2 + 20);
-  assert.deepEqual(s.sets, [false], "unmuted while still held, as the screen's hold");
-  assert.deepEqual(s.feel, ["start", "done"]);
-  assert.equal(btn.dataset.holding, "done");
-  assert.ok(s.logs.some(([ev, d]) => ev === "mute-hold" && d.via === "button" && d.to === false));
+  assert.equal(ctl.down("d1|ptt"), false);
+  assert.equal(btn.dataset.holding, undefined);
+  assert.deepEqual(s.feel, []);
+  await sleep(HOLD * 2);
   ctl.up("d1|ptt");
-  assert.deepEqual(s.sets, [false], "the release changes nothing more");
-});
-
-await test("muted, a short Bluetooth press does nothing: the bar drains, the pulses stop, the hint shows", async () => {
-  const { btn, s, ctl } = rig();
-  ctl.down("d1|ptt");
-  await sleep(HOLD / 2);
-  ctl.up("d1|ptt");
-  assert.equal(btn.dataset.holding, undefined, "drains");
-  assert.deepEqual(s.feel, ["start", "stop"]);
-  assert.equal(btn.dataset.hint, "true", "the same hint as a tap on the screen's button");
-  await sleep(HOLD + 20);
-  assert.deepEqual(s.sets, [], "never unmuted");
-});
-
-await test("held on past the unmute, a Bluetooth hold does not talk (the screen's does)", async () => {
-  const { s, ctl } = rig();
-  ctl.down("d1|ptt");
-  await sleep(HOLD + GRACE * 3);
-  assert.deepEqual(s.sets, [false]);
+  assert.deepEqual(s.sets, [], "still muted");
   assert.equal(s.begins.length, 0, "no talk");
-  ctl.up("d1|ptt");
-  assert.equal(s.ends.length, 0);
 });
 
 await test("not muted: a Bluetooth press never starts the hold (it never mutes)", () => {
@@ -108,24 +84,6 @@ await test("not muted: a Bluetooth press never starts the hold (it never mutes)"
   assert.equal(ctl.down("d1|ptt"), false);
   assert.equal(btn.dataset.holding, undefined);
   assert.deepEqual(s.feel, []);
-});
-
-await test("a finger already on the button: the Bluetooth press does not start a second hold", () => {
-  const { btn, ctl } = rig();
-  btn.fire("pointerdown");
-  assert.equal(ctl.down("d1|ptt"), false);
-  ctl.up("d1|ptt"); // not its press: the finger's hold goes on
-  assert.equal(btn.dataset.holding, "on");
-});
-
-await test("another press's up, or a lost link (cancel), never mistaken: a cancel drains with no hint", () => {
-  const { btn, ctl } = rig();
-  ctl.down("d1|ptt");
-  ctl.up("d1|other");
-  assert.equal(btn.dataset.holding, "on", "another button's up: still held");
-  ctl.up("d1|ptt", { cancel: true });
-  assert.equal(btn.dataset.holding, undefined);
-  assert.equal(btn.dataset.hint, undefined, "a lost link is no tap: no hint");
 });
 
 // ---------- part 2: buttonmap.js routes a muted talk button to the mute hold ----------

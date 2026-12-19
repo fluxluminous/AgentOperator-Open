@@ -43,6 +43,14 @@ export function heldSpeaks(it = {}, now = Date.now()) {
   const born = it.order ?? it.created;
   return born == null || now - born <= HELD_FRESH_MS;
 }
+// spoken log 9:26:20 to 9:26:29 AM: the line three
+// times in nine seconds. A Lightning round stop said it on its own (rapidArrivePlanned) right after
+// the open session's announcement (promptOnce) had said it, and both were about a menu he had
+// answered on its card 1.5 s before (the roster row lagged). Now every prompt line, the round's too,
+// asks due() and marks what it says, and a roster key ("at:<need_at>") from before his last answer
+// on that session is a prompt he answered: never said. JUST_SAID_MS: a line queued this recently
+// still counts as the stop's words (it is playing).
+export const JUST_SAID_MS = 5000;
 export const KNOCK_GAP_MS = 15000; // no second knock this soon (the send's own needs-you bell included)
 const DONE_MAX = 100;
 
@@ -69,10 +77,12 @@ export class PromptAnnouncer {
     this.deferred = []; // { sid, key, text, why, id, at }: words waiting for his release
     this.held = new Map(); // delivery id -> { sid, code, at, said }
     this.knockAt = -Infinity;
+    this.answeredAt = new Map(); // sid -> when he last answered or closed its card
   }
 
   /** Is this prompt still to be announced? key: "fp:<fingerprint>" or "at:<need_at>". */
   due(sid, key) {
+    if (this.answeredBefore(sid, key)) return false;
     const d = this.done.get(sid);
     if (!d) return true;
     if (d.keys.has(key)) return false;
@@ -96,6 +106,22 @@ export class PromptAnnouncer {
   settle(sid) {
     const d = this.done.get(sid);
     if (d) d.settled = true;
+    if (sid) this.answeredAt.set(sid, this.now());
+    if (this.answeredAt.size > DONE_MAX) this.answeredAt.delete(this.answeredAt.keys().next().value);
+  }
+
+  /** A roster key ("at:<need_at>", seconds) for a prompt that came before his last answer there. */
+  answeredBefore(sid, key) {
+    const a = this.answeredAt.get(sid);
+    if (a == null || kindOf(key) !== "at") return false;
+    const need = Number(String(key).slice(3)) * 1000;
+    return Number.isFinite(need) && need <= a;
+  }
+
+  /** Was a line marked for this session in the last ms (it is still being said)? */
+  saidWithin(sid, ms = JUST_SAID_MS) {
+    const d = this.done.get(sid);
+    return Boolean(d && this.now() - d.at < ms);
   }
 
   /** This prompt was announced (here, or by another path: the blocked line, Lightning round). */

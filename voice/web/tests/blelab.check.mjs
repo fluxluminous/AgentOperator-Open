@@ -157,7 +157,7 @@ check("2: and the lab's live log", /seen {2}Test Ring/.test(await ev(`document.g
 // 3. The header indicator
 await ev(`(document.getElementById("settingsClose").click(), true)`);
 check("3: indicator shown", await waitFor(`!!document.getElementById("bleBanner") && !document.getElementById("bleBanner").hidden`, 3000));
-check("3: its words", (await ev(`document.querySelector("#bleBanner .ble-banner-text").textContent`)) === "operator is using this iPhone's Bluetooth");
+check("3: its words", (await ev(`document.querySelector("#bleBanner .ble-banner-text").textContent.replace(/\u00a0/g, " ")`)) === "operator is using this iPhone's Bluetooth");
 check("3: one line", await ev(`(() => { const t = document.querySelector("#bleBanner .ble-banner-text"); return t.getBoundingClientRect().height < 24 && t.getBoundingClientRect().right <= innerWidth; })()`));
 check("3: Dismiss within the screen and labelled", await ev(`(() => { const d = document.querySelector("#bleBanner .ble-banner-dismiss"); const r = d.getBoundingClientRect(); return r.width >= 30 && r.right <= innerWidth && d.getAttribute("aria-label").startsWith("Dismiss"); })()`));
 check("3: right under the header", await ev(`(() => { const b = document.getElementById("bleBanner"); const h = document.querySelector(".topbar"); return b.getBoundingClientRect().top >= h.getBoundingClientRect().bottom - 1 && b.getBoundingClientRect().top < h.getBoundingClientRect().bottom + 40; })()`));

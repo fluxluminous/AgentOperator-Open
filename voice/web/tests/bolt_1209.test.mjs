@@ -86,7 +86,7 @@ test("app.js: every switch of his own starts the 10 s (bolt, button, a row's bol
 });
 
 test("the hardware button action: with the round on, a press turns it off (the same as the bolt past 10 s)", () => {
-  assert.match(app, /rapidFire: \(\) => \(rapidSet\(!state\.rapid\.on, "button"\)/);
+  assert.match(app, /rapidFire: \(\) => \(rapidSet\(!state\.rapid\.round, "button"\)/);
 });
 
 test("no voice command toggles the round (nothing to keep in step)", () => {

@@ -71,8 +71,12 @@ final class OwnMicLink {
     static var liveNow: Bool { lock.lock(); defer { lock.unlock() }; return liveFlag }
     private static func setLive(_ on: Bool) { lock.lock(); liveFlag = on; lock.unlock() }
 
-    static var mode: OutsideCapture { OutsideCapture.parse(UserDefaults.standard.string(forKey: OutsideCapture.key)) }
+    static var mode: OutsideCapture { OutsideCapture.parse(StoreRules.outsideCapture(UserDefaults.standard.string(forKey: OutsideCapture.key), store: ShellSettings.storeBuild)) }
     static var input: StandbyInput { StandbyInput.parse(UserDefaults.standard.string(forKey: StandbyInput.key)) }
+    /// A store copy without "Listen with the app closed": the mic runs only in front (StoreRules.micForegroundOnly).
+    static var foregroundOnly: Bool {
+        StoreRules.micForegroundOnly(backgroundOn: UserDefaults.standard.bool(forKey: StoreRules.backgroundMicKey), store: ShellSettings.storeBuild)
+    }
     /// Muted (the page's talk-back button, "Muted: mic and voice off"), as the page last said;
     /// before it ever did, the talk-back flag it gave the Action button settings.
     static var muted: Bool {
@@ -93,7 +97,7 @@ final class OwnMicLink {
         guard !launched else { return }
         launched = true
         UIDevice.current.isBatteryMonitoringEnabled = true
-        plan = StandbyPlan(mode: Self.mode, muted: Self.muted, permitted: AVAudioApplication.shared.recordPermission != .denied)
+        plan = StandbyPlan(mode: Self.mode, muted: Self.muted, permitted: AVAudioApplication.shared.recordPermission != .denied, foregroundOnly: Self.foregroundOnly)
         press = OwnMicPress(mode: plan.mode)
         lastSettings = settingsKey()
         let nc = NotificationCenter.default
@@ -139,7 +143,7 @@ final class OwnMicLink {
         schedulePoll()
     }
 
-    private func settingsKey() -> String { "\(Self.mode.rawValue)/\(Self.input.rawValue)/\(Self.muted)/\(AudioSessionGuard.shared.lock.rawValue)" }
+    private func settingsKey() -> String { "\(Self.mode.rawValue)/\(Self.input.rawValue)/\(Self.muted)/\(AudioSessionGuard.shared.lock.rawValue)/\(Self.foregroundOnly)" }
     private var lastLock: AudioLock = .call
 
     /// The setting or mute changed (UserDefaults: iOS Settings, the page through the plugin).
@@ -150,6 +154,7 @@ final class OwnMicLink {
         lastSettings = k
         let m = Self.mode
         if m != plan.mode { event(.mode(m), why: why) }
+        if Self.foregroundOnly != plan.foregroundOnly { event(.foregroundOnly(Self.foregroundOnly), why: why) }
         if Self.muted != plan.muted { setMuted(Self.muted, why: why) }
         let lock = AudioSessionGuard.shared.lock
         if lock != lastLock {
@@ -183,8 +188,10 @@ final class OwnMicLink {
     }
 
     /// The page's settings (plugin alwaysOn): any of mode, input, muted.
-    func configure(mode: String?, input: String?, muted: Bool?, lock: String? = nil, why: String) {
+    func configure(mode: String?, input: String?, muted: Bool?, lock: String? = nil, background: Bool? = nil, why: String) {
         let d = UserDefaults.standard
+        // background: "Listen with the app closed" (a store copy's page only; his copy never sends it).
+        if let b = background, ShellSettings.storeBuild, d.bool(forKey: StoreRules.backgroundMicKey) != b { d.set(b, forKey: StoreRules.backgroundMicKey) }
         if let l = lock, AudioLock(rawValue: l) != nil, d.string(forKey: AudioLock.key) != l { d.set(l, forKey: AudioLock.key) }
         if let m = mode, OutsideCapture(rawValue: m) != nil, d.string(forKey: OutsideCapture.key) != m { d.set(m, forKey: OutsideCapture.key) }
         if let i = input, StandbyInput(rawValue: i) != nil, d.string(forKey: StandbyInput.key) != i { d.set(i, forKey: StandbyInput.key) }

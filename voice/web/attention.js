@@ -12,6 +12,9 @@
 // It is said through the page's own speak path in the operator's voice (app.js), so every rule
 // that holds for a line holds for it. The ones said stay as notices above the transcript: a tap
 // opens that session, the X dismisses it; both are kept on the bridge (never said again).
+// Since Dec 17 (L-299) every request is a pill at once, and only one that may interrupt him
+// (interrupt.js: Important high, or an agent he started with in the last hour) is said, after its
+// pill is on screen; the line is no longer written into the chat on screen.
 // Setting "attentionVoice" (global): "on" (default), "urgent" (urgent only) or "off".
 // Pure apart from what it is given; node tested (tests/attention.test.mjs).
 
@@ -58,9 +61,11 @@ export function wantSay(listing, f = {}, mode = "on") {
   return { routine: routineOk };
 }
 
-/** The notices to show: requests already said that he has neither opened nor dismissed. */
+/** The notices to show: every request he has neither opened nor dismissed, said or not (Dec 17,
+ *  L-299: the pill comes first, the line after it, and a request that may not interrupt him waits
+ *  only as its pill). One folded away unsaid (its agent was announced recently) still waits. */
 export function notices(listing) {
-  return (listing?.items || []).filter((it) => it && it.said > 0 && !it.done);
+  return (listing?.items || []).filter((it) => it && (!it.done || it.done === "folded"));
 }
 
 /** "FitBot would like to talk" and its headline, for a notice. */

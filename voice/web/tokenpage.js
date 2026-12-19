@@ -7,6 +7,8 @@
 // sheet with a sandboxed frame (the page's own CSP sandboxes it too), so it works over
 // Tailscale and over the phone's link alike (Safari outside the app cannot reach the link).
 
+import { bundleInfo } from "./bundlefit.js";
+
 export const NEWEST_PATH = "api/reports/tokens/newest";
 export const PAGE_PATH = "api/reports/tokens";
 
@@ -33,7 +35,10 @@ export function showEntry(button, day) {
 }
 
 /** Check the bridge and set the entry (each time the Plan usage sheet opens). */
-export async function refreshEntry(button, fetchImpl = globalThis.fetch) {
+// A store copy's page, built into the app, never shows a page from the Mac (App Store 2.5.2; the
+// in-app proxy refuses it too, LinkBundle in LinkPure.swift): no entry there.
+export async function refreshEntry(button, fetchImpl = globalThis.fetch, doc = globalThis.document) {
+  if (bundleInfo(doc)) return showEntry(button, null);
   return showEntry(button, await newestDay(fetchImpl));
 }
 

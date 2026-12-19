@@ -1014,7 +1014,7 @@ enum ButtonCue {
 }
 
 /// The by-ear confirmation of a selection: the agent's spoken name in its own voice (a clip
-/// fetched from the bridge's api/tts once and cached on disk, so it plays at once and offline),
+/// made on the phone once (NativeSpeaker, since 2026-12-17) and cached on disk, so it plays at once and offline),
 /// else n - 1 beeps; the "no such agent" tone; vibration when audio cannot start.
 /// Locked: the app has the few seconds a Bluetooth notification gives it, and starts its own
 /// audio (a mixable playback session when nothing else configured one).
@@ -1040,16 +1040,31 @@ final class ButtonSay: NSObject, AVAudioPlayerDelegate {
         for p in pins { fetch(p) }
     }
 
+    /// Names waiting to be made, one at a time (on the phone since 2026-12-17: a list of pins at
+    /// once would queue on the one speech engine and hit each clip's 12 s cap). Main thread.
+    private var waiting: [(ButtonPin, URL)] = []
+    private var making = false
+
     private func fetch(_ p: ButtonPin) {
         let url = file(p)
         guard !p.name.isEmpty, !FileManager.default.fileExists(atPath: url.path), !fetching.contains(p.clipKey),
               let base = NativeEventLog.shared.baseURL else { return }
         fetching.insert(p.clipKey)
+        waiting.append((p, url))
+        makeNext(base)
+    }
+
+    private func makeNext(_ base: URL) {
+        guard !making, !waiting.isEmpty else { return }
+        making = true
+        let (p, url) = waiting.removeFirst()
         PTTHTTP.tts(base: base, text: "\(p.name).", voice: p.voice, speed: p.speed, path: "native-name-clip") { data in
             DispatchQueue.main.async {
                 self.fetching.remove(p.clipKey)
                 if let data, (try? NativeAudio.decode(data)) != nil { try? data.write(to: url, options: .atomic) }
-                PushToTalkLink.tele("button-name-clip", ["ok": data != nil])
+                PushToTalkLink.tele("button-name-clip", ["ok": data != nil, "where": "phone"])
+                self.making = false
+                self.makeNext(base)
             }
         }
     }

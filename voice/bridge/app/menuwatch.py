@@ -10,6 +10,19 @@ pane that shows a menu with options, or asks for a password or code, marks its r
 needs_attention (apply(), in the roster pass) with need_at the time that prompt was first seen,
 so the card, the Sessions list and the blocked line treat it as any other prompt, once. Read
 only: nothing here presses a key. A row whose pane is no longer read (FRESH_S) is left as it was.
+A session the fleet started that stopped at a screen before it reported in (starting()) is read
+too, live or not, so a startup menu reaches him at once as a card (Dec 15).
+
+One block, one need_at (the owner, 2026-12-15)
+The bridge log that night:
+the same account menus "new" again and again while nobody answered them (SproutBot 17 times from
+4:00 to 9:26 AM; eight sessions at once at 6:12 PM, four at once at 8:38 and 8:40 PM), each time
+with a new need_at, so every page took it for a new prompt and said and showed it again. A row
+that left the sweep for a moment (one roster pass without it, a state flicker) or one read that
+did not show the menu forgot it, and the next read was "fresh". Now a prompt that goes is kept
+REMEMBER_S: the same prompt key back on that session within it, with no answer of his between
+(answered(), the card's answer and key routes), is the same block and keeps its first time.
+A different prompt, or the same one after he answered, is new.
 """
 
 from __future__ import annotations
@@ -24,10 +37,16 @@ from .paneprompts import Target, prompt_key, scrub
 
 log =logging.getLogger("fleetvoice.menuwatch")
 
-SWEEP_S = 20.0
+# Dec 18, 2026 (V-182): 20 s until then. ZESTFX's permission prompt at 3:06 PM reached the bridge about
+# 17 s after the fleet's hook fired. At 5 s a prompt is found within 5 s (2.5 s on average). Cost: four
+# times the reads of quiet panes (one tmux capture per idle relay pane on this Mac, one ssh over the
+# shared connection per other Mac), at most MAX_PANES per pass; busy panes are never read.
+SWEEP_S = 5.0
 FRESH_S = 75.0
 QUIET_STATES = ("idle", "done")
 MAX_PANES = 40  # per sweep, at most
+REMEMBER_S = 2 * 3600.0  # a prompt that went and came back within this, unanswered, is the same block
+GONE_MAX = 200
 
 
 def asking(v: dict) -> bool:
@@ -52,6 +71,7 @@ class MenuWatch:
     def __init__(self, now=time.time):
         self.now = now
         self.seen: dict[str, dict] = {}  # sid -> {fp, at (first seen), checked, need}
+        self.gone: dict[str, dict] = {}  # sid -> {fp, at, gone}: a prompt no longer seen, not answered
         self.held: set[str] = set()  # sessions holding a message of his behind a screen (delivery "menu")
 
     def note(self, sid: str, v: dict | None, held: bool = False) -> bool:
@@ -62,7 +82,7 @@ class MenuWatch:
         t = self.now()
         unread = bool(v) and held and v.get("state") == "none" and not asking(v)
         if not v or not (asking(v) or unread):
-            self.seen.pop(sid, None)
+            self.forget(sid)
             return False
         old = self.seen.get(sid)
         # The prompt's stable key (paneprompts.prompt_key, what closed cards are keyed on), never
@@ -70,10 +90,28 @@ class MenuWatch:
         # moving above it made it "new" and it was announced again (review fix, 2026-12-09).
         # An unreadable screen keeps one key while it stands (its lines move on).
         key = "held-unread" if unread else (v.get("prompt_key") or prompt_key(v))
+        if not old:
+            g = self.gone.pop(sid, None)
+            if g and g["fp"] == key and t - g["gone"] < REMEMBER_S:
+                old = {"fp": key, "at": g["at"]}  # the same block back: its first time, not news
         fresh = not old or old["fp"] != key
         self.seen[sid] = {"fp": key, "at": t if fresh else old["at"], "checked": t,
                           "need": need_words(v)}
         return fresh
+
+    def forget(self, sid: str) -> None:
+        """No longer seen asking (or out of the sweep): kept a while as gone, unless answered."""
+        s = self.seen.pop(sid, None)
+        if s:
+            self.gone.pop(sid, None)
+            self.gone[sid] = {"fp": s["fp"], "at": s["at"], "gone": self.now()}
+            while len(self.gone) > GONE_MAX:
+                self.gone.pop(next(iter(self.gone)))
+
+    def answered(self, sid: str) -> None:
+        """He answered or pressed a key on this session's prompt: whatever it asks next is new."""
+        self.gone.pop(sid, None)
+        self.seen.pop(sid, None)
 
     def apply(self, rows: list[dict]) -> None:
         """Rows that say idle or done (or hold a message of his) but whose pane was just seen
@@ -81,19 +119,29 @@ class MenuWatch:
         t = self.now()
         for r in rows:
             s = self.seen.get(r.get("session_id"))
-            if not s or t - s["checked"] > FRESH_S or not r.get("live"):
+            if not s or t - s["checked"] > FRESH_S or not (r.get("live") or starting(r)):
                 continue
-            if r.get("state") in QUIET_STATES or r.get("menu_waiting") or r.get("session_id") in self.held:
+            if (r.get("state") in QUIET_STATES or r.get("menu_waiting") or r.get("session_id") in self.held
+                    or starting(r)):
                 r["state"] = "needs_attention"
                 r["need"] = s["need"]
                 r["need_at"] = s["at"]
                 r["menu_waiting"] = True
 
     def candidates(self, rows: list[dict], here: str) -> list[dict]:
-        out = [r for r in rows if r.get("live") and r.get("pane") and r.get("mode") == "relay"
-               and not r.get("not_answering") and (r.get("state") in QUIET_STATES or r.get("menu_waiting")
-                                                   or r.get("session_id") in self.held)]
+        out = [r for r in rows if r.get("pane") and r.get("mode") == "relay" and not r.get("not_answering")
+               and (starting(r) or (r.get("live") and (r.get("state") in QUIET_STATES or r.get("menu_waiting")
+                                                       or r.get("session_id") in self.held)))]
         return out[:MAX_PANES]
+
+
+def starting(r: dict) -> bool:
+    """A session the fleet started that stopped at a screen before Claude reported in (moves.py
+    starting_row: the development channels warning, a folder trust question), its pane still up.
+    Read like an idle row (Dec 15, 10:42 PM: TideOS sat at the development channels warning after a
+    restart and no card reached him; its row was not live, so this watch never read its pane)."""
+    st = r.get("starting")
+    return bool(st) and not (isinstance(st, dict) and st.get("ended"))
 
 
 def held_sessions(m) -> set[str]:
@@ -143,7 +191,7 @@ async def sweep(m, watch: MenuWatch, read, ssh) -> list[str]:
     cands = watch.candidates(rows, m.machine)
     wanted = {r["session_id"] for r in cands}
     for sid in [s for s in watch.seen if s not in wanted]:
-        watch.seen.pop(sid, None)  # working again, gone, or answered: the hook state speaks again
+        watch.forget(sid)  # working again, gone, or answered: the hook state speaks again
     new: list[str] = []
     local = [r for r in cands if (r.get("machine") or m.machine) == m.machine]
     for r in local:

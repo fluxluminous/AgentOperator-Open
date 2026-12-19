@@ -1,6 +1,6 @@
 // Run: node web/tests/quota.test.mjs
 import assert from "node:assert/strict";
-import { pillText, pillTextCompact, pillTitle, topWindow, level, spokenUsage, contextText, tokens, statusLevel, pillLevel, burnText, contextPct, contextUsedText, pctLevel, asOfText, ageShort, isStale, rowAsOf, livePct } from "../quota.js";
+import { pillText, pillTextCompact, pillTitle, topWindow, level, spokenUsage, contextText, tokens, statusLevel, pillLevel, burnText, contextPct, contextUsedText, pctLevel, asOfText, ageShort, isStale, rowAsOf, livePct, hasAccounts, accountsPct, accountsPillText, accountsTitle, accountsLevel, accountsStaleText, accountResetText } from "../quota.js";
 import { parseVoiceCommand } from "../commands.js";
 
 const Q = { rows: [
@@ -108,10 +108,10 @@ test("stale after 20 minutes, per row", () => {
   assert.equal(rowAsOf(MIXED.rows[0], MIXED, NOW), "");
 });
 test("pill, title and speech say how old a stale number is", () => {
-  assert.equal(pillText(MIXED, NOW), "7d 51% · Fable 37% (19h ago)");
+  assert.equal(pillText(MIXED, NOW), "7d 51% · Fable 37%"); // no age beside the number (2026-12-15)
   assert.equal(pillTextCompact(MIXED, NOW), "7d 51%");
   const old = { ...MIXED, rows: [{ ...MIXED.rows[0], as_of: MIXED.rows[1].as_of }, MIXED.rows[1]] };
-  assert.equal(pillTextCompact(old, NOW), "7d 51% (19h ago)");
+  assert.equal(pillTextCompact(old, NOW), "7d 51%");
   assert.equal(pillTitle(old, NOW), "Plan usage. 7 day: All models 51%, the highest limit, as of 6:32 PM yesterday");
   assert.equal(pillTitle(MIXED, NOW), "Plan usage. 7 day: All models 51%, the highest limit");
   assert.equal(spokenUsage(MIXED, NOW), "All models: 51 percent of the week. Fable: 37 percent of the week, as of 6:32 PM yesterday.");
@@ -141,12 +141,43 @@ test("an expired window is not current, whatever the fleet sends", () => {
 test("a stale scope gives way to a newer All models number", () => {
   const stale = { ...OLD_FABLE, seven_day: { pct: 37, resets_at: iso(NOW + 86400000) } };
   assert.equal(pillTextCompact({ rows: [LIVE_ALL, stale] }, NOW), "7d 17%");
-  assert.equal(pillText({ rows: [LIVE_ALL, stale] }, NOW), "7d 17% · Fable 37% (3d ago)");
+  assert.equal(pillText({ rows: [LIVE_ALL, stale] }, NOW), "7d 17% · Fable 37%");
   const oldAll = { ...LIVE_ALL, as_of: iso(NOW - 2 * 3600000) };
-  assert.equal(pillTextCompact({ rows: [oldAll, stale] }, NOW), "7d 17% (2h ago)", "its own age when it is old too");
+  assert.equal(pillTextCompact({ rows: [oldAll, stale] }, NOW), "7d 17%", "no age when it is old too");
   const fresh = { ...stale, as_of: iso(NOW - 5 * 60000) };
   assert.equal(pillTextCompact({ rows: [LIVE_ALL, fresh] }, NOW), "7d 37% Fable", "a fresh Fable number keeps today's display");
-  assert.equal(pillTextCompact({ rows: [{ ...LIVE_ALL, as_of: iso(NOW - 4 * 86400000) }, stale] }, NOW), "7d 37% Fable (3d ago)",
+  assert.equal(pillTextCompact({ rows: [{ ...LIVE_ALL, as_of: iso(NOW - 4 * 86400000) }, stale] }, NOW), "7d 37% Fable",
     "Fable newer than All models: still the freshest");
+});
+
+// Every account together (a local usage source, 2026-12-16)
+const ACC = { rows: [{ scope: "All models", seven_day: { pct: 46 } }], accounts: { stale: false, as_of_text: "as of 6:04 AM",
+  total: { pct: 20, count: 2 },
+  accounts: [
+    { name: "owner@example.com", pct: 1, in_total: true, reset_text: "Wed 2:00 AM" },
+    { name: "Fleet", pct: 39, in_total: true, reset_text: "Fri 10:00 AM" },
+    { name: "g (Antigravity)", pct: 50, in_total: false, rolled_over: true, rolled_over_text: "rolled over Mon 5:07 PM" },
+  ] } };
+test("accounts: the one number is every account together, not Claude's own reading", () => {
+  assert.equal(hasAccounts(ACC), true);
+  assert.equal(hasAccounts(Q), false);
+  assert.equal(accountsPillText(ACC), "7d 20%");
+  assert.equal(accountsTitle(ACC), "Plan usage. 7 day: 20% of 2 accounts together");
+  assert.equal(accountsLevel(ACC), "ok");
+  assert.equal(accountsLevel({ accounts: { ...ACC.accounts, total: { pct: 92, count: 2 } } }), "red");
+});
+test("accounts: no fresh reading shows no number, and says so plainly", () => {
+  const stale = { accounts: { ...ACC.accounts, stale: true, total: null } };
+  assert.equal(accountsPct(stale), null);
+  assert.equal(accountsPillText(stale), "7d ?");
+  assert.equal(accountsStaleText(stale), "No fresh reading. Last one as of 6:04 AM.");
+  assert.equal(accountsStaleText({ accounts: { accounts: [], total: null, stale: true, error: "x" } }), "No reading right now.");
+  assert.equal(accountsStaleText(ACC), "");
+  assert.equal(spokenUsage(stale), "There is no fresh usage reading right now.");
+});
+test("accounts: each account says when it rolls over; the voice reads the total and the counted accounts", () => {
+  assert.equal(accountResetText(ACC.accounts.accounts[1]), "rolls over Fri 10:00 AM");
+  assert.equal(accountResetText(ACC.accounts.accounts[2]), "rolled over Mon 5:07 PM");
+  assert.equal(spokenUsage(ACC), "All accounts together: 20 percent of the week. owner@example.com: 1 percent, rolls over Wed 2:00 AM. Fleet: 39 percent, rolls over Fri 10:00 AM.");
 });
 console.log(`${passed} passed`);

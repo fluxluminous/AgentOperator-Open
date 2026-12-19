@@ -37,6 +37,9 @@ export const CYCLE_MS = 15 * 60 * 1000; // one update, "Updating" to "Updated", 
 export const RELOAD_CYCLE_MS = 12 * 60 * 60 * 1000; // a reload into the new build still to come (hidden app) keeps it open
 export const RESTART_WAIT_MS = 60 * 1000; // "restarting" with no lost stream this long after: the drain was cancelled
 export const SPEAK_CAP_MS = 4000; // the reload waits at most this long for "Updating" to be said
+/** "Updating" and "Updated" stay silent when he has not touched the app (a tap, a key, his voice) for this
+ *  long (Dec 16, about 9:15 AM, his yes): nobody is listening for them then. */
+export const UNTOUCHED_QUIET_MS = 2 * 60 * 60 * 1000;
 
 /** What a line said now would be said over: "idle", "reply", "recording" or "reply+recording". */
 export function overState(f = {}) {
@@ -44,7 +47,8 @@ export function overState(f = {}) {
   return s || "idle";
 }
 
-/** May an update line be said now? f: {enabled, muted, floor, away, route ("headset" | "builtin" |
+/** May an update line be said now? f: {enabled, muted, floor, away, idleMs (since he last touched the
+ *  app or spoke; silent from UNTOUCHED_QUIET_MS), route ("headset" | "builtin" |
  *  "other" | "none"), speakerOk (replies may play on this device's speaker), recording, playing}.
  *  over: true for "Updated", said over a talk or a reply (Dec 8); false for "Updating", which a
  *  talk or a reply still skips. Returns {say, why}. */
@@ -53,6 +57,7 @@ export function announceGate(f = {}, { over = false } = {}) {
   if (f.muted) return { say: false, why: "muted" };
   if (!f.floor) return { say: false, why: "not-floor" };
   if (f.away) return { say: false, why: "away" };
+  if (f.idleMs != null && f.idleMs >= UNTOUCHED_QUIET_MS) return { say: false, why: "untouched" };
   const external = f.route === "headset" || f.route === "other";
   if (!external && !f.speakerOk) return { say: false, why: "route" };
   if (!over && f.recording) return { say: false, why: "recording" };

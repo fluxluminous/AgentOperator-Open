@@ -49,3 +49,16 @@ export function applyVoiceEvent(voiceBy, ev, opts = {}) {
   if (voiceBy[ev.session_id] === null) delete voiceBy[ev.session_id];
   return out;
 }
+
+/** The one speed every agent speaks at (the owner, 2026-12-17)
+ *  as the bridge's rows carry it: the first finite row speed, or null
+ *  while this page has a voice save of its own the rows may not have seen (any edit at or after
+ *  askedAt, or in flight). */
+export function bridgeSpeed(rows, { askedAt, editedAt = {}, clamp = (s) => s } = {}) {
+  if (Object.values(editedAt).some((t) => t >= askedAt)) return null;
+  for (const r of rows || []) {
+    const n = Number(r?.speed);
+    if (r?.speed != null && Number.isFinite(n)) return clamp(n);
+  }
+  return null;
+}

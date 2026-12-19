@@ -3,7 +3,8 @@
 # macOS: a silent (all-zero) input climbs restart, rebuild, then on the phone's own mic gives
 # up; on a headset it is lost (cue once) and retried with a backoff, never the phone's mic
 # (V-068); sound or a press ends an episode; a muted input is reported, never repaired; a
-# headset that left the route lets the phone's mic record (HeadsetRoute).
+# headset that left the route lets the phone's mic record (HeadsetRoute); only the phone's
+# application scene opens a page, an external display mirrors it (ScenePage).
 #   ios/scripts/test-micrecovery.sh
 set -euo pipefail
 IOS="$(cd "$(dirname "$0")/.." && pwd)"
@@ -16,6 +17,12 @@ import Foundation
 var fails = 0
 var n = 0
 func check(_ ok: Bool, _ what: String) { n += 1; print((ok ? "ok   " : "FAIL ") + what); if !ok { fails += 1 } }
+
+// MARK: one page, on the phone only (an HDMI adapter's display mirrors the phone, L-312)
+check(ScenePage.opensPage(role: "UIWindowSceneSessionRoleApplication"), "scene: the phone's application scene opens the page")
+check(!ScenePage.opensPage(role: "UIWindowSceneSessionRoleExternalDisplayNonInteractive"), "scene: an external display gets no second page (mirrored)")
+check(!ScenePage.opensPage(role: "UIWindowSceneSessionRoleExternalDisplay"), "scene: the older external display role gets no page either")
+check(!ScenePage.opensPage(role: "CPTemplateApplicationSceneSessionRoleApplication") && !ScenePage.opensPage(role: ""), "scene: any other role gets no page")
 
 // Run the ladder once a second from `from` to `to` (inclusive), all silent; the actions seen.
 func run(_ l: inout SilentInputLadder, _ from: Int, _ to: Int, capturing: Bool = true, headset: Bool = true, muted: Bool = false,

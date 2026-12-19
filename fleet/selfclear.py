@@ -24,7 +24,9 @@ Flow (fleet.py glue, this file holds the pure decisions):
      handoff note lists what is still running"): a server does not hold the clear and is left
      running untouched; a job does, for at most the job wait (bgwork.JOB_WAIT_S, setting
      "clear": {"job_wait_minutes"}). Not idle within 20 minutes (or the job wait, once a job
-     held it): cancelled, the agent and the operator are told. The clear start message
+     held it): cancelled, the agent and the operator are told; when a job held it, his
+     approval carries over to the agent's next request_clear for 2 hours (no second card,
+     Dec 19, 2026). The clear start message
      (clearstart.py) then starts the fresh session on its handoff and lists what still runs.
 
 Pure: no I/O here.
@@ -232,10 +234,46 @@ CLEAR_NEGATIONS = {"not", "don't", "dont", "never", "no", "without", "stop", "sh
 CLEAR_ADJECTIVE_BEFORE = {"it", "is", "be", "was", "were", "are", "very", "so", "crystal",
                           "more", "really", "pretty", "quite", "all"}
 NEGATION_SPAN = 5   # words before the verb searched for a negation
+# "clear yourself" (CoinBot, Dec 16, 2026: his round answer "Yeah, go ahead and clear yourself."
+# went to the card): the agent he is talking to, so it counts only in his own turn to that agent
+# (hit "you"), never for words another agent relays.
+CLEAR_YOU = {"yourself", "yourselves"}
+# "You may clear.", "Go ahead and clear.", "Feel free to clear now." (TheCurator, Dec 19,
+# 2026): permission to clear with no object, said to the agent he is talking to. Counts as hit
+# "you" (his own turn only) when the verb ends the sentence (after it at most BARE_TAIL words)
+# and a permission phrase comes right before it.
+BARE_PERMIT = (("you", "may"), ("you", "can"), ("you're", "free", "to"), ("you", "are", "free", "to"),
+               ("feel", "free", "to"), ("go", "ahead", "and"), ("ok", "to"), ("okay", "to"),
+               ("fine", "to"), ("allowed", "to"), ("please",), ("you", "should"))
+BARE_SKIP = {"now", "just", "also", "go", "ahead", "and"}
+BARE_TAIL = {"now", "please", "away", "then", "too", "anytime", "whenever"}
+# A standing allowance (Dec 16): his words, or the question his plain yes answered, say the agent
+# need not ask him each time.
+STANDING_PHRASES = ("without asking", "without checking", "no need to ask", "don't need to ask",
+                    "dont need to ask", "do not need to ask", "don't have to ask", "dont have to ask",
+                    "do not have to ask", "never need to ask", "any time", "anytime", "whenever",
+                    "from now on", "every time", "each time", "standing", "always", "on your own")
+PLAIN_YES = ("yes", "yeah", "yep", "yup", "sure", "ok", "okay", "go ahead", "please do", "do it",
+             "absolutely", "definitely", "of course", "that's fine", "thats fine", "fine by me",
+             "sounds good", "you may", "you can", "correct", "affirmative")
+# A hedge is not a plain yes for a standing allowance: "I think so." stays a question for him.
+HEDGES = ("i think", "i guess", "maybe", "probably", "perhaps", "not sure", "might", "possibly",
+          "let me think", "hmm", "kind of", "sort of")
+
+
+# A note the voice app adds to his message ("[Driving mode: he is driving ...]", driving.js) is
+# not his words (Dec 19, 2026: TheCurator's plus that note was judged
+# and went to the card). A bracketed block that starts with a capitalised
+# label and a colon is such a note; dictation never writes square brackets.
+APP_NOTE = re.compile(r"\[[A-Z][A-Za-z0-9 '-]{1,40}:[^\[\]]*\]")
+
+
+def strip_app_notes(text) -> str:
+    return APP_NOTE.sub(" ", str(text or ""))
 
 
 def _fold(text) -> str:
-    s = str(text or "").translate(str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"'}))
+    s = strip_app_notes(text).translate(str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"'}))
     return " ".join(s.casefold().split())
 
 
@@ -285,16 +323,21 @@ def clear_order(text: str, own_names=(), other_names=()) -> dict:
                 continue
             if i and toks[i - 1] in CLEAR_ADJECTIVE_BEFORE:
                 continue
+            if _bare_permit(toks, i) and not (sent.endswith("?") and not polite_ask(sent)) \
+                    and not set(toks[max(0, i - NEGATION_SPAN):i]) & CLEAR_NEGATIONS:
+                hits.add("you")
+                continue
             j = i + 1
             while j < len(toks) and j - i <= 4 and toks[j] in CLEAR_FILLERS and not _name_at(toks, j, own | other):
                 j += 1
             if j >= len(toks) or j - i > 4:
                 continue
             kind = ("self" if _name_at(toks, j, own) else "other" if _name_at(toks, j, other)
-                    else "generic" if toks[j] in CLEAR_OBJECTS else "")
+                    else "generic" if toks[j] in CLEAR_OBJECTS else "you" if toks[j] in CLEAR_YOU
+                    else "")
             if not kind:
                 continue
-            if sent.endswith("?"):
+            if sent.endswith("?") and not polite_ask(sent):
                 why = "his words were a question, not an order"
                 continue
             if set(toks[max(0, i - NEGATION_SPAN):i]) & CLEAR_NEGATIONS:
@@ -302,6 +345,188 @@ def clear_order(text: str, own_names=(), other_names=()) -> dict:
                 continue
             hits.add("other" if kind == "generic" and names_other else kind)
     return {"hits": hits, "why": "" if hits else why}
+
+
+def _bare_permit(toks: list, i: int) -> bool:
+    """Is toks[i] (a clear verb) a bare permission to clear: nothing after it but BARE_TAIL
+    words, and a BARE_PERMIT phrase right before it ("you may now clear")?"""
+    if toks[i] not in ("clear", "reset", "wipe") or any(t not in BARE_TAIL for t in toks[i + 1:]):
+        return False
+    before = toks[:i]
+    while before and before[-1] in ("now", "just", "also"):
+        before = before[:-1]
+    for p in BARE_PERMIT:
+        if tuple(before[-len(p):]) == p:
+            return True
+    return False
+
+
+def _has_phrase(text: str, phrases) -> bool:
+    w = " " + " ".join(re.findall(r"[a-z0-9']+", _fold(text))) + " "
+    return any(" " + p + " " in w for p in phrases)
+
+
+def standing_words(text: str) -> bool:
+    """Do these words say the agent need not ask each time ("without asking first")?"""
+    return _has_phrase(text, STANDING_PHRASES)
+
+
+def plain_yes(text: str) -> bool:
+    """A plain yes with no hedge and no no: "Yes.", "Sure, go ahead." ("I think so." is not)."""
+    w = _fold(text)
+    if _has_phrase(w, HEDGES) or _has_phrase(w, ("no", "not", "don't", "dont", "never", "nope")):
+        return False
+    toks = " ".join(re.findall(r"[a-z0-9']+", w))
+    return any(toks == p or toks.startswith(p + " ") for p in PLAIN_YES)
+
+
+def standing_grant(his: str, asked: str, own_names=()) -> dict:
+    """May his words (confirmed his by the fleet) to this agent set its standing self clear?
+    {"ok", "how": "his_words"|"his_yes", "why"}. His own words order a clear of this agent and
+    say standing; or they are a plain yes to the agent's own question (read by the fleet from the
+    transcript) asking to clear itself without asking him each time. Unsure: refused."""
+    if _has_phrase(his, HEDGES):
+        return {"ok": False, "why": "his words were not a plain yes (a hedge such as 'I think so')"}
+    order = clear_order(his, own_names)
+    if {"self", "generic", "you"} & order["hits"] and "other" not in order["hits"] \
+            and standing_words(his):
+        return {"ok": True, "how": "his_words", "why": ""}
+    if not plain_yes(his):
+        return {"ok": False, "why": "his words neither say standing nor are a plain yes"}
+    q = _fold(asked)
+    if not q:
+        return {"ok": False, "why": "his yes answered no question the fleet could read"}
+    asks_clear = any(v in re.findall(r"[a-z']+", q) for v in ("clear", "reset", "wipe"))
+    asks_self = _has_phrase(q, ("myself", "my context", "my own context", "my session", "me"))
+    if not (asks_clear and asks_self and standing_words(q)):
+        return {"ok": False, "why": "the question his yes answered does not ask to clear itself "
+                                    "without asking each time"}
+    return {"ok": True, "how": "his_yes", "why": ""}
+
+
+# Dec 17, 2026: he told CoinBot by voice, twice, about its open
+# request and nothing was approved. His own confirmed words in his own turn to the asking agent
+# now approve that agent's open request (approve_open_request).
+APPROVE_VERBS = {"approve", "approved", "approving", "accept", "accepted", "allow", "allowed",
+                 "grant", "granted", "confirm", "confirmed"}
+APPROVE_OBJECTS = {"clear", "clearing", "request", "it", "that", "this"}
+
+
+def approve_open_request(text: str, asked: str = "", own_names=(), other_names=()) -> dict:
+    """Do his words (confirmed his, in his own turn to the asking agent) plainly approve its OPEN
+    clear request? {"ok", "how": "his_order"|"his_approval"|"his_yes", "why"}. A hedge ("I think
+    so."), a question, a no, or words naming another agent never count; a bare yes counts only
+    when the question the fleet read just before his turn is about clearing. Unsure: not approved."""
+    w = _fold(text)
+    if not w:
+        return {"ok": False, "why": "no words of his"}
+    if _has_phrase(w, HEDGES):
+        return {"ok": False, "why": "his words were not a plain yes (a hedge such as 'I think so')"}
+    order = clear_order(w, own_names, other_names)
+    if "other" in order["hits"]:
+        return {"ok": False, "why": "his words name another agent"}
+    if {"self", "generic", "you"} & order["hits"]:
+        return {"ok": True, "how": "his_order", "why": ""}
+    other = {_compact(n) for n in other_names if _compact(n)} - {_compact(n) for n in own_names}
+    for sent in re.split(r"(?<=[.!?;])\s+|\n+", w):
+        toks = re.findall(r"[a-z0-9']+", sent)
+        if any(_name_at(toks, j, other) for j in range(len(toks))):
+            continue
+        for i, t in enumerate(toks):
+            if t not in APPROVE_VERBS:
+                continue
+            if sent.strip().endswith("?") or set(toks[max(0, i - NEGATION_SPAN):i]) & CLEAR_NEGATIONS:
+                continue
+            after = [x for x in toks[i + 1:i + 6] if x not in CLEAR_FILLERS]
+            if "clear" in after[:2] or "clearing" in after[:2] or ("request" in after[:2] and _mentions_clear(asked + " " + sent)):
+                return {"ok": True, "how": "his_approval", "why": ""}
+    if plain_yes(w) and _mentions_clear(asked):
+        return {"ok": True, "how": "his_yes", "why": ""}
+    y = yes_to_clear(text, asked, own_names, other_names)
+    if y["ok"]:
+        return y
+    return {"ok": False, "why": "his words do not plainly approve the clear request"}
+
+
+def _mentions_clear(text: str) -> bool:
+    toks = re.findall(r"[a-z']+", _fold(text))
+    for i, t in enumerate(toks):
+        if t in ASKED_CLEAR_WORDS:
+            if t == "clear" and i and toks[i - 1] in CLEAR_ADJECTIVE_BEFORE | {"that", "very", "not"}:
+                continue  # "is that clear?", "make it clear": the adjective
+            return True
+        if t == "fresh" and i + 1 < len(toks) and toks[i + 1] in ("start", "session", "context"):
+            return True
+    return False
+
+
+# Dec 17, 2026 : he says to the agent that just asked him
+# whether to clear, and the card came anyway ("clear it" names no context, and a plain yes was
+# weighed only on an open request). A clear is not a send, a spend or a deletion (the
+# transcript is kept), so his yes that answers the agent's own question about clearing counts.
+ASKED_CLEAR_WORDS = {"clear", "cleared", "clearing", "clears", "reset", "wipe", "wiped"}
+POLITE_ASKS = ("can you", "could you", "would you", "will you", "can we", "could we",
+               "would you please", "please")
+YES_MORE = ("go for it", "let's do it", "lets do it", "do that", "please", "yes please",
+            "alright", "all right", "approved", "go", "clear it", "clear away", "proceed")
+YES_STOP = ("no", "not", "don't", "dont", "never", "nope", "wait", "hold", "later", "stop",
+            "cancel", "until", "after", "before", "first", "but")
+YES_WHOLE_MAX_WORDS = 12   # a longer turn counts only as a plain order ("clear your context")
+
+
+def polite_ask(sentence: str) -> bool:
+    """"Can you clear your context?": his polite request, an order, not a real question."""
+    toks = " ".join(re.findall(r"[a-z0-9']+", _fold(sentence)))
+    return any(toks == p or toks.startswith(p + " ") for p in POLITE_ASKS)
+
+
+def asks_clear(reply: str) -> bool:
+    """Is the end of the agent's reply (what his turn answered) its own question about
+    clearing? The last question in it must be about clearing; with no question, its last
+    sentence must be."""
+    sents = [x.strip() for x in re.split(r"(?<=[.!?])\s+|\n+", _fold(reply)) if x.strip()]
+    if not sents:
+        return False
+    qs = [x for x in sents if x.endswith("?")]
+    return _mentions_clear(qs[-1] if qs else sents[-1])
+
+
+def yes_to_clear(whole: str, asked: str, own_names=(), other_names=()) -> dict:
+    """Does his whole turn say yes to clearing this agent? {"ok", "how", "why"}.
+    his_order: it orders the clear itself ("clear your context", "can you clear your
+    context?"). his_yes: a short yes ("Yeah.", "Go ahead and clear it.") that is his whole
+    reply and answers the agent's own question about clearing (asks_clear). A hedge, a no, a
+    wait, a condition, or another agent's name never counts. Unsure: not approved."""
+    w = _fold(whole)
+    if not w.strip():
+        return {"ok": False, "why": "no words of his"}
+    if _has_phrase(w, HEDGES):
+        return {"ok": False, "why": "his words were not a plain yes (a hedge such as 'I think so')"}
+    order = clear_order(w, own_names, other_names)
+    if "other" in order["hits"]:
+        return {"ok": False, "why": "his words name another agent"}
+    if {"self", "generic", "you"} & order["hits"]:
+        return {"ok": True, "how": "his_order", "why": ""}
+    if order["why"] == "his words say not to clear":
+        return {"ok": False, "why": order["why"]}
+    if not asks_clear(asked):
+        return {"ok": False, "why": "his words do not order a clear, and the question they answered "
+                                    "is not your question about clearing"}
+    toks = re.findall(r"[a-z0-9']+", w)
+    other = {_compact(n) for n in other_names if _compact(n)} - {_compact(n) for n in own_names}
+    if any(_name_at(toks, j, other) for j in range(len(toks))):
+        return {"ok": False, "why": "his words name another agent"}
+    if w.rstrip().endswith("?"):
+        return {"ok": False, "why": "his reply was a question, not a yes"}
+    if len(toks) > YES_WHOLE_MAX_WORDS:
+        return {"ok": False, "why": "his reply was longer than a plain yes; quote the words that order the clear"}
+    if _has_phrase(w, YES_STOP):
+        return {"ok": False, "why": "his reply was not a plain yes (a no, a wait or a condition)"}
+    line = " ".join(toks)
+    if plain_yes(w) or any(line == p or line.startswith(p + " ") for p in YES_MORE) or (
+            set(toks) & (ASKED_CLEAR_WORDS | APPROVE_VERBS)):
+        return {"ok": True, "how": "his_yes", "why": ""}
+    return {"ok": False, "why": "his reply was not a plain yes to your question about clearing"}
 
 
 def title(name: str) -> str:
@@ -473,10 +698,14 @@ def owner_cleared(name: str, waited_s: float) -> str:
     return f"{name} cleared, after waiting {max(1, round(waited_s / 60))} minutes."
 
 
-def owner_timed_out(name: str, items: list, minutes: int) -> str:
+def owner_timed_out(name: str, items: list, minutes: int, carried: bool = False) -> str:
     left = [x["what"] for x in items if not x.get("done")]
     still = "; ".join(left[:3]) if left else f"{name} to be idle"
     still += "" if still.endswith(".") else "."
+    if carried:
+        return (f"{name} was not cleared yet. After {minutes} minutes it was still waiting for "
+                f"{still} Your approval stands: when {name} asks again in the next 2 hours it "
+                "clears with no new card.")
     return (f"{name} was not cleared. After {minutes} minutes it was still waiting for {still} "
             f"Nothing was cleared; once that is done, {name} can ask again, or you can clear it "
             "yourself.")

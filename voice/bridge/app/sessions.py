@@ -124,6 +124,44 @@ def is_hidden_row(row: dict, registry: dict) -> bool:
     return isinstance(e, dict) and bool(e.get("hidden"))
 
 
+SESSION_KINDS = ("project", "codebase", "specialist", "service")
+
+
+def annotate_kinds(rows: list[dict], registries: dict[str, dict]) -> None:
+    """agent_kind and project on the rows of fleet personas whose record names a kind (fleet.py
+    kind, set_session_kind): the app draws its Sessions list in sections from them (PROJECTS with
+    each code base under its project, SPECIALISTS, SERVICES, OTHER). registries: {machine:
+    personas.json}. Only the persona's own session (not a helper run in its folder) and a row of
+    a Mac that answered. The row's own "kind" is Claude's and is left alone."""
+    for r in rows:
+        reg = registries.get(r.get("machine")) or {}
+        if not reg or r.get("persona_main") is False and r.get("session_id") not in reg:
+            continue
+        e = claudeapp._entry_for(r, reg)
+        if not isinstance(e, dict):
+            continue
+        if e.get("muted") is True:
+            # F-178 (fleet/mute.py): muted, so it never reaches out; its needs go to its
+            # project leader (mute_leader) or stay quietly on its row. Every device reads it here.
+            r["muted"] = True
+            p = e.get("project") if e.get("kind") != "project" else None
+            if isinstance(p, str) and p.strip():
+                r["mute_leader"] = p.strip()
+        k = e.get("kind")
+        if k in SESSION_KINDS:
+            r["agent_kind"] = k
+        lead = e.get("leads_project")
+        if isinstance(lead, str) and lead.strip() and k != "project":
+            # an existing session leading a project under the project's name (create_project)
+            r["leads_project"] = lead.strip()
+        elif k != "project" and isinstance(e.get("project"), str) and e["project"].strip():
+            # a member of any kind (move_to_project): its project's head, fleet name plus Mac
+            r["project"] = e["project"].strip()
+            pm = e.get("project_machine")
+            if isinstance(pm, str) and pm.strip():  # the head's Mac (it may not be this one)
+                r["project_machine"] = pm.strip()
+
+
 def public_rows(rows: list[dict]) -> list[dict]:
     """The rows anyone may see or address: without the fleet's hidden agents (hidden_agent).
     The app's session list, the wake-name targets and live handoff all read through this."""
@@ -569,6 +607,24 @@ def _clean_hint(text: str) -> str:
     return re.sub(r"\s+", " ", s).strip()[:200]
 
 
+_FLEET_TEXT = re.compile(r"\s*(\[fleet|<task-notification|<channel|<agent-message|Another Claude session)")
+
+
+def _fold_fleet_wait(waits: dict, sid: str, e: dict) -> None:
+    """As fleet.py _fold_wait: a Stop with wait=yes starts (or renews the ask of) a wait on him; his own
+    prompt (origin human or reply) and SessionEnd end it; a fleet-typed turn leaves it in place."""
+    ev = e.get("event")
+    if ev == "Stop" and e.get("wait") == "yes":
+        w = waits.setdefault(sid, {"since": float(e.get("ts") or 0)})
+        w["ask"] = str(e.get("ask") or w.get("ask") or "")
+    elif ev == "UserPromptSubmit":
+        origin = e.get("origin") or ("fleet" if _FLEET_TEXT.match(str(e.get("hint") or "")) else "human")
+        if origin in ("human", "reply"):
+            waits.pop(sid, None)
+    elif ev == "SessionEnd":
+        waits.pop(sid, None)
+
+
 def fleet_states(status_log: Path, attn_cache: Path, max_bytes: int = 2_000_000) -> dict[str, dict]:
     """{session_id: {"state", "ts", "summary", "hint"}} from the last hook event per session
     in the fleet's status.jsonl (read from the end), refined by attn-cache verdicts
@@ -576,6 +632,7 @@ def fleet_states(status_log: Path, attn_cache: Path, max_bytes: int = 2_000_000)
     permission ask of a Notification); hint: the last prompt or notification text."""
     out: dict[str, dict] = {}
     hints: dict[str, str] = {}
+    waits: dict[str, dict] = {}  # the fleet's own waiting_on_owner per session (_fold_fleet_wait)
     try:
         with open(status_log, "rb") as f:
             f.seek(0, os.SEEK_END)
@@ -597,6 +654,8 @@ def fleet_states(status_log: Path, attn_cache: Path, max_bytes: int = 2_000_000)
             hints[sid] = _clean_hint(str(e["hint"]))  # the CLI's generic idle notice says nothing
         if st == "needs_attention" and "waiting for your input" in str(e.get("hint") or ""):
             st = "idle"  # the CLI's generic 60 s idle notice, not a permission gate (as fleet.py)
+        if sid:
+            _fold_fleet_wait(waits, sid, e)
         if st and sid:
             # event and transcript_path: turnstate.py settles a "working" that outlived its turn
             out[sid] = {"state": st, "ts": float(e.get("ts") or 0), "event": e.get("event"),
@@ -615,10 +674,58 @@ def fleet_states(status_log: Path, attn_cache: Path, max_bytes: int = 2_000_000)
             cur["state"] = v["verdict"]
             if v.get("summary"):
                 cur["summary"] = str(v["summary"])[:300]
+    # The fleet's own rule (fleet.py _is_waiting, the waiting_on_owner tool): a turn whose Stop said
+    # wait=yes waits on him until he himself next prompts that session, whatever the triage cache
+    # says. Until Dec 17 the roster read only the cache, so an ask the cache called "expired" or
+    # "done" (PromoBot, , 6 hours, L-299) was idle here, never a
+    # verdict, while the fleet listed it as waiting.
+    for sid, w in waits.items():
+        cur = out.get(sid)
+        if not cur:
+            continue
+        cur["fleet_waits"] = {"since": w["since"], "ask": w.get("ask") or ""}
+        if cur["state"] in ("idle", "done"):
+            if w.get("ask"):
+                cur["summary"] = w["ask"][:300]  # his question, not the cache's line about the turn
+            cur["state"] = "blocked"
+    # The fleet's ask ledger (Dec 17, 5:07 PM, L-299: PromoBot's open in
+    # the ledger while its later news reply said nothing, so nothing here offered it): an ask open there
+    # keeps its agent waiting on him whatever its later replies were, until the ledger closes it.
+    for sid, a in ledger_open(status_log.parent / "asks.json").items():
+        if sid in out:
+            out[sid]["ledger_ask"] = a
     for sid, h in hints.items():
         if sid in out:
             out[sid]["hint"] = h
     return out
+
+
+def ledger_open(path: Path) -> dict[str, dict]:
+    """{sid: {id, text, at}} of the newest ask open in the fleet's ask ledger per session (state open:
+    not answered, deferred, withdrawn or bounced). Empty when the ledger cannot be read."""
+    try:
+        d = json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return {}
+    asks = (d or {}).get("asks") if isinstance(d, dict) else None
+    out: dict[str, dict] = {}
+    for a in (asks.values() if isinstance(asks, dict) else asks or []):
+        if not isinstance(a, dict) or a.get("state") != "open" or not a.get("sid"):
+            continue
+        at = float(a.get("created") or 0)
+        if a["sid"] not in out or at >= out[a["sid"]]["at"]:
+            out[a["sid"]] = {"id": str(a.get("id") or ""), "text": str(a.get("text") or "")[:300], "at": at}
+    return out
+
+
+def ledger_row(r: dict, ledger: dict) -> None:
+    """An ask open in the fleet's ledger for this row's session, on any Mac (Dec 17, 9:11 PM, L-299):
+    until then only a session with a hook line on THIS Mac got its ledger_ask (fleet_states), so
+    RETRO_CORE on bluemac was open in the
+    ledger while its later news reply asked nothing, and the bridge offered the page nothing."""
+    a = (ledger or {}).get(r.get("session_id"))
+    if a and not r.get("ledger_ask") and r.get("state") != "closed":
+        r["ledger_ask"] = a
 
 
 def attention_state(r: dict, hook: dict | None) -> None:
@@ -638,6 +745,10 @@ def attention_state(r: dict, hook: dict | None) -> None:
     else:
         state = "idle"
     r["state"] = state
+    if hook and hook.get("fleet_waits") and state != "closed":
+        r["fleet_waits"] = hook["fleet_waits"]  # the fleet says it waits on him (GET api/waiters)
+    if hook and hook.get("ledger_ask") and state != "closed":
+        r["ledger_ask"] = hook["ledger_ask"]  # an ask open in the fleet's ledger (web openItems kind "ask")
     r["priority"] = norm_priority((hook or {}).get("priority"))
     # What the owner must do (blocked, needs attention) or what got done: the triage line,
     # else the last prompt or notification. "summary" is taken (the session's topic).
@@ -1263,10 +1374,12 @@ class SessionManager:
         spoken_mod.set_names([r.get("name") for r in rows] + [r.get("machine") for r in rows]
                              + [self.machine, *self.hosts_loader(), *display.values()])
         hooks = await asyncio.to_thread(fleet_states, self.status_log, self.attn_cache)
+        ledger = await asyncio.to_thread(ledger_open, self.status_log.parent / "asks.json")
         for r in rows:
             r["machine_emoji"] = emoji.get(r["machine"], "")
             r["machine_display"] = display.get(r["machine"], r["machine"])
             attention_state(r, hooks.get(r["session_id"]))
+            ledger_row(r, ledger)
             moves_mod.state(r)  # waiting at a question before it starts: the card shows it
             # "working" only while a turn runs: an interrupt fires no Stop hook, and the CLI says
             # busy while background work runs (turnstate.py)
@@ -1299,6 +1412,7 @@ class SessionManager:
                           {m: d.get("personas") or [] for m, d in self.remote_cache.items() if d.get("ok")})
         await asyncio.to_thread(self._annotate_claude_app, rows)
         await asyncio.to_thread(self._annotate_hidden, rows)
+        await asyncio.to_thread(self._annotate_kinds, rows)
         self._annotate_clearing(rows)
         return rows
 
@@ -1322,6 +1436,20 @@ class SessionManager:
                     r["internal"] = True
         except Exception as e:  # noqa: BLE001
             log.warning("hidden annotate failed: %r", e)
+
+    def _annotate_kinds(self, rows: list[dict]) -> None:
+        """Each persona row's kind for the Sessions list sections (annotate_kinds). Never fails
+        the roster."""
+        try:
+            regs = {self.machine: claudeapp.load_registry(self.personas_path)}
+            for m, d in self.remote_cache.items():
+                if m != self.machine:
+                    # a Mac that missed this check keeps its rows as last seen: its kinds too
+                    d = d if d.get("ok") else (getattr(self, "_remote_good", {}) or {}).get(m) or {}
+                    regs[m] = d.get("registry") or {}
+            annotate_kinds(rows, regs)
+        except Exception as e:  # noqa: BLE001
+            log.warning("kind annotate failed: %r", e)
 
     def _annotate_clearing(self, rows: list[dict]) -> None:
         """An approved self clear still waiting: what for, since when, gives up when, on its
@@ -3237,6 +3365,16 @@ class SessionManager:
                 if getattr(s, "_trails", None)  # a reply still followed while a later message waits
                 or ((s.turn is not None or not s.queue.empty()) and not getattr(s, "blocked", False))]
 
+    def busy_for_restart(self) -> list[str]:
+        """After his Update now: the turns a restart would cut. A relay agent runs in its own terminal
+        and its transcript is on disk, so the restarted bridge follows its reply again and its turn in
+        flight does not hold his press (Dec 16, 12:12 PM: a relay turn held his Update now for the
+        whole 60 s drain). A relay message not yet typed into its terminal and an in-process turn
+        still get their bounded wait."""
+        return [sid for sid in self.busy_sessions()
+                if not getattr(self.sessions.get(sid), "relay", False)
+                or not self.sessions[sid].queue.empty()]
+
     def conversation_left(self) -> float:
         """Seconds left of the conversation window (0: none): he sent a message in the last
         convo_sent_s and the last voice moment of any page (talking, sending, a reply playing) was
@@ -3505,8 +3643,10 @@ class SessionManager:
         if quiet > 0:
             self._deploy_wait_end("released" if freed else "quiet")
         # After his release only his open recording holds the finish: a reply playing or a wait for
-        # one does not (he pressed it himself); turns in flight still get their bounded wait.
+        # one does not (he pressed it himself), nor a relay agent's turn (busy_for_restart); an
+        # in-process turn or an untyped relay message still gets its bounded wait.
         rec_now = self.talk_clients if freed else self.voice_clients if by_gap else self.recording_clients
+        busy_now = self.busy_for_restart if freed else self.busy_sessions
         until = time.monotonic() + max(hold, timeout + 5)
         self.draining_until = until
         t0 = time.monotonic()
@@ -3516,7 +3656,7 @@ class SessionManager:
         # the refusal is lifted at once and put back only when he stops (2026-12-06: a --now
         # deploy held his sends for a minute, "Not sent yet: the Mac is updating", then
         # deferred anyway, because an open hands-free mic counts as recording).
-        while (self.busy_sessions() or rec_now()) and time.monotonic() - t0 < timeout:
+        while (busy_now() or rec_now()) and time.monotonic() - t0 < timeout:
             if rec_now():
                 if self.draining_until:
                     self.undrain()

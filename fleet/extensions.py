@@ -77,6 +77,17 @@ DATA_KEYS = (
     "otheragents.quotes",        # the owner's words after three rules: {"Q1".."Q3": text}
     "testphone.owner_phones",    # the owner's own phones, never a test target: [{"name",
                                  # "identifier", "udid"}] (testphone._owner_phones)
+    "quota.usage_source",        # a local usage source when no setting names one: a command
+                                 # line, {"command": [argv]} or {"file": path}
+                                 # (fleet.py _usage_source_spec)
+    "grokview.private_default",  # the Grok fleet view's private agents when no setting names
+                                 # them: a comma list (grokview.private_default; none: every agent)
+    "fleet.mailman_personas",    # persona names of the agent whose relay turns are errands for
+                                 # other agents: [names] (fleet.py _mailman_personas; none: no agent)
+    "outsidework.secret_env",    # extra words that mark an environment variable as secret for
+                                 # outside workers: [words] (outsidework._secret_env)
+    "outsidework.trailers",      # the commit trailer per outside engine: {"codex", "gemini"}
+                                 # (outsidework.trailer; default: the engine's name only)
 )
 
 

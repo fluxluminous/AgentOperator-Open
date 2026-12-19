@@ -1007,6 +1007,10 @@ def _mgr(request: Request):
 
 
 def _notify(m, sid: str, what: str) -> None:
+    if what == "answered":  # his answer: the next prompt there is new (menuwatch.py, Dec 15)
+        mw = getattr(m, "__dict__", {}).get("menu_watch")
+        if mw is not None:
+            mw.answered(sid)
     m.broadcast(sid, {"type": "pane_prompt", "session_id": sid, "event": what})
 
 

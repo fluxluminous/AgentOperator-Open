@@ -218,8 +218,8 @@ test("wiring: selectSession keeps the cut, the leave passes jump, the guards rea
   const sel = app.slice(app.indexOf("async function selectSession("), app.indexOf("async function attachAndStream("));
   assert.ok(sel.indexOf("keepCutByJump(state.activeId, id, by)") > 0 && sel.indexOf("keepCutByJump(state.activeId, id, by)") < sel.indexOf("queue.flush()"), "kept before the flush");
   assert.ok(sel.indexOf("leftVisit = {") < sel.indexOf("arrivalHeard.clear()"), "the left visit is kept before the clear");
-  assert.match(app, /rapidLeaveLog\(left, id, by === "rapid" \? r\.leaveWhy \|\| "rapid" : by, \{ jump: isJump\(by\) \}\)/);
-  assert.match(app, /leaveSettles\(\{ how, jump, presented: v\.presented, heard: \(t\) => turnHeardThrough\(v\.sid, t\) \}\)/);
+  assert.match(app, /rapidLeaveLog\(left, id, by === "rapid" \? r\.leaveWhy \|\| "rapid" : by, \{ jump: isJump\(by\)(, settle: !pass)? \}\)/); // settle: the visitNeedsStay trial (Dec 17)
+  assert.match(app, /leaveSettles\(\{ how, jump, presented: v\.presented, heard: \(t\) => turnHeardThrough\(v\.sid, t\), half \}\)/);
   assert.match(app, /const spokenHere = \(t, i\) => heardEndHere\(t, i\);/);
   assert.match(app, /heardEnd: heardEndHere/);
   assert.match(app, /noteCutSentence\(item, heard\)/);

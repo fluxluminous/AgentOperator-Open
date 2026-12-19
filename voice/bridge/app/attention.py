@@ -129,7 +129,7 @@ class Store:
 
 def _public(it: dict) -> dict:
     return {k: it.get(k) for k in ("id", "sid", "agent", "machine", "tier", "headline", "why", "hard_block",
-                                   "status", "said", "next_at", "done")}
+                                   "important", "status", "said", "next_at", "done")}
 
 
 def listing(store: Store, now: float, setting: str = "on", here: str = "") -> dict:
@@ -148,9 +148,10 @@ def listing(store: Store, now: float, setting: str = "on", here: str = "") -> di
 
 
 def say(store: Store, now: float, setting: str = "on", routine: bool = False, here: str = "",
-        device: str = "") -> dict:
+        device: str = "", ids: list | None = None) -> dict:
     """Claim what is due now and return its line ('' when nothing is). The state is written
-    before the page speaks, so a second device (or a retry) never says it again."""
+    before the page speaks, so a second device (or a retry) never says it again. ids: only these
+    may be said (the page's interrupt rule and the pills it shows, Dec 17); None: any."""
     at = _load("attention")
     c = at.cfg(_config().get("attention"))
     if setting == "off":
@@ -160,7 +161,7 @@ def say(store: Store, now: float, setting: str = "on", routine: bool = False, he
     def mutate(d):
         at.prune(d, [r.get("id") for r in rows], now, c)
         return at.take(rows, d, now, c, quiet_now(now), routine_ok=routine and setting == "on",
-                       urgent_ok=True, here=here)
+                       urgent_ok=True, here=here, only=None if ids is None else set(ids))
 
     out = store.edit(mutate)
     said = [_public(i) for i in out["items"]]
@@ -195,11 +196,12 @@ class SayReq(BaseModel):
     device: str = Field(default="", max_length=80)
     here: str = Field(default="", max_length=80)
     routine: bool = False
+    ids: list[str] | None = Field(default=None, max_length=50)
 
 
 @router.post("/api/attention/say")
 async def post_say(request: Request, body: SayReq):
-    return say(_store(request), time.time(), mode(request), body.routine, body.here, body.device)
+    return say(_store(request), time.time(), mode(request), body.routine, body.here, body.device, body.ids)
 
 
 class CloseReq(BaseModel):

@@ -86,39 +86,36 @@ export function rowAsOf(row, q, now = Date.now()) {
   return isStale(row, q, now) ? asOfText(asOfMs(row, q), now) : "";
 }
 
-/** " (19h ago)" after a stale row's number in the pill, else "". */
-function ageTag(row, q, now) {
-  return isStale(row, q, now) ? ` (${ageShort(asOfMs(row, q), now)})` : "";
-}
+// The pill shows no age (the owner, 2026-12-15: there is no room for beside the
+// number). The tooltip and the usage sheet still say how old a stale number is (rowAsOf).
 
 /** "7d 95% Fable": the number, plus the scope when it is not All models. */
 function winText(label, t) {
   return `${label} ${Math.round(t.pct)}%${t.all ? "" : ` ${t.scope}`}`;
 }
 
-/** Wide screens: the highest 5h and 7d, then each other scope's own number. A stale
- *  number carries its age ("Fable 37% (19h ago)"). */
+/** Wide screens: the highest 5h and 7d, then each other scope's own number, no age. */
 export function pillText(q, now = Date.now()) {
   const five = topWindow(q, "five_hour", now), week = topWindow(q, "seven_day", now);
   const parts = [];
-  if (five) parts.push(winText("5h", five) + (five.row !== week?.row ? ageTag(five.row, q, now) : ""));
-  if (week) parts.push(winText("7d", week) + ageTag(week.row, q, now));
+  if (five) parts.push(winText("5h", five));
+  if (week) parts.push(winText("7d", week));
   const shown = (week || five)?.row;
   for (const r of q?.rows || []) {
     if (r === shown) continue;
     const p = livePct(r.seven_day, now) ?? livePct(r.five_hour, now);
-    if (p != null) parts.push(`${r.scope} ${Math.round(p)}%${ageTag(r, q, now)}`);
+    if (p != null) parts.push(`${r.scope} ${Math.round(p)}%`);
   }
   return parts.join(" · ") || "usage ?";
 }
 
 /** Phone width: just the highest 7-day share ("7d 70%", or "7d 95% Fable" when a model's
- *  own limit is higher), with its age when stale ("7d 43% (19h ago)"). */
+ *  own limit is higher), no age. */
 export function pillTextCompact(q, now = Date.now()) {
   const week = topWindow(q, "seven_day", now);
-  if (week) return winText("7d", week) + ageTag(week.row, q, now);
+  if (week) return winText("7d", week);
   const five = topWindow(q, "five_hour", now);
-  return five ? winText("5h", five) + ageTag(five.row, q, now) : "usage ?";
+  return five ? winText("5h", five) : "usage ?";
 }
 
 /** The pill's tooltip: which limit the 7 day number is, and how old it is when stale. */
@@ -197,6 +194,7 @@ export function level(q) {
  *  12 of five hours."), with the age when stale (", as of 6:32 PM yesterday."). The sheet has
  *  the reset times. */
 export function spokenUsage(q, now = Date.now()) {
+  if (hasAccounts(q)) return spokenAccounts(q);
   const lines = [];
   for (const r of q?.rows || []) {
     const wk = livePct(r.seven_day, now), fh = livePct(r.five_hour, now);
@@ -265,4 +263,66 @@ export function paceBlock(doc, p) {
   b.append(sum, burnText(p));
   box.append(s, b);
   return box;
+}
+
+// ---------- every account together (a local usage source, fleet.py _usage_accounts) ----------
+// When the fleet has a local usage source, /api/quota carries `accounts`: {accounts: [{name, pct,
+// in_total, resets_at, reset_text, rolled_over_text}], total: {pct, count} | null, stale, as_of,
+// as_of_text, error}. The one number is then the total of every account (the used share of their
+// weekly allowances together), and the sheet lists each account. No fresh reading: "7d ?", never
+// an old number.
+
+/** True when the body comes from a local usage source (every account together). */
+export function hasAccounts(q) {
+  return Boolean(q?.accounts && Array.isArray(q.accounts.accounts));
+}
+
+/** The all-accounts percent, or null when there is no fresh total. */
+export function accountsPct(q) {
+  const t = q?.accounts?.total;
+  return !q?.accounts?.stale && t?.pct != null && Number.isFinite(t.pct) ? t.pct : null;
+}
+
+/** The pill: "7d 20%" for every account together, "7d ?" when no fresh reading. */
+export function accountsPillText(q) {
+  const p = accountsPct(q);
+  return p == null ? "7d ?" : `7d ${Math.round(p)}%`;
+}
+
+/** The pill's tooltip. */
+export function accountsTitle(q) {
+  const p = accountsPct(q), n = q?.accounts?.total?.count;
+  return p == null ? "Plan usage: no fresh reading" : `Plan usage. 7 day: ${Math.round(p)}% of ${n} accounts together`;
+}
+
+/** The pill's colour level from the total (ok when unknown). */
+export function accountsLevel(q) {
+  const p = accountsPct(q);
+  return p == null ? "ok" : pctLevel(p);
+}
+
+/** The sheet's line under the total when there is no fresh number, else "". */
+export function accountsStaleText(q) {
+  const a = q?.accounts;
+  if (!a || accountsPct(q) != null) return "";
+  if (a.error || !a.as_of_text) return "No reading right now.";
+  return `No fresh reading. Last one ${a.as_of_text}.`;
+}
+
+/** One account's right-hand text: "rolls over Fri 10:00 AM" / "rolled over Tue 2:00 AM". */
+export function accountResetText(a) {
+  if (a?.rolled_over_text) return a.rolled_over_text;
+  return a?.reset_text ? `rolls over ${a.reset_text}` : "";
+}
+
+/** What the voice command says in accounts mode. */
+export function spokenAccounts(q) {
+  const p = accountsPct(q);
+  if (p == null) return "There is no fresh usage reading right now.";
+  const parts = [`All accounts together: ${Math.round(p)} percent of the week.`];
+  for (const a of q.accounts.accounts.filter((x) => x.in_total)) {
+    const r = accountResetText(a);
+    parts.push(`${a.name}: ${Math.round(a.pct)} percent${r ? `, ${r}` : ""}.`);
+  }
+  return parts.join(" ");
 }

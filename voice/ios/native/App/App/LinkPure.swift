@@ -447,6 +447,121 @@ enum LinkGate {
     """)
 }
 
+// MARK: the bundled page (store copy)
+
+/// A store copy (AO_STORE_BUILD=1) carries the web page inside the app (www/app, written by
+/// ios/scripts/bundle-web.mjs). The proxy then serves every file itself and sends only the data
+/// paths (/api/..., which includes the event streams' websockets) to the Mac, so the page stays
+/// same-origin and no script, stylesheet or HTML ever comes from the Mac (App Store 2.5.2). His own
+/// copy has no bundle and none of this runs: the proxy carries everything, as before.
+enum LinkBundle {
+    enum Route: Equatable {
+        case mac            // data: forwarded to the Mac
+        case file(String)   // a file of the bundled page, relative to its folder
+        case notFound       // anything else (for example /x/ extension pages): never from the Mac
+    }
+
+    /// Method and target of the request line ("GET", "/api/health?x=1").
+    static func requestLine(_ head: Data) -> (method: String, target: String)? {
+        guard let t = String(data: head, encoding: .isoLatin1), let line = t.components(separatedBy: "\r\n").first else { return nil }
+        let p = line.split(separator: " ", omittingEmptySubsequences: false)
+        guard p.count == 3 else { return nil }
+        return (String(p[0]), String(p[1]))
+    }
+
+    /// The one place that decides where a path of the page goes. accept: the request's Accept
+    /// header; a document load (text/html, a frame or a page) is never answered by the Mac, so no
+    /// HTML from the Mac runs in a store copy, even under /api/.
+    static func route(_ target: String, accept: String? = nil) -> Route {
+        let path = String(target.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
+        guard path.hasPrefix("/"), !path.hasPrefix("//") else { return .notFound }
+        if path == "/api" || path.hasPrefix("/api/") { return (accept ?? "").lowercased().contains("text/html") ? .notFound : .mac }
+        guard let decoded = path.removingPercentEncoding else { return .notFound }
+        var rel = String(decoded.dropFirst())
+        if rel.isEmpty || rel.hasSuffix("/") { rel += "index.html" }
+        let parts = rel.split(separator: "/", omittingEmptySubsequences: false)
+        if parts.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." || $0.hasPrefix(".") })
+            || rel.contains("\\") || rel.contains("\0") { return .notFound }
+        return .file(rel)
+    }
+
+    static func mime(_ name: String) -> String {
+        switch (name as NSString).pathExtension.lowercased() {
+        case "html", "htm": return "text/html; charset=utf-8"
+        case "js", "mjs": return "text/javascript; charset=utf-8"
+        case "css": return "text/css; charset=utf-8"
+        case "json", "map": return "application/json"
+        case "webmanifest": return "application/manifest+json"
+        case "wasm": return "application/wasm"
+        case "svg": return "image/svg+xml"
+        case "png": return "image/png"
+        case "jpg", "jpeg": return "image/jpeg"
+        case "gif": return "image/gif"
+        case "ico": return "image/x-icon"
+        case "wav": return "audio/wav"
+        case "mp3": return "audio/mpeg"
+        case "m4a": return "audio/mp4"
+        case "txt": return "text/plain; charset=utf-8"
+        default: return "application/octet-stream"
+        }
+    }
+
+    /// The value of a header in a request head, if present (first one).
+    static func header(_ head: Data, _ name: String) -> String? {
+        guard let t = String(data: head, encoding: .isoLatin1) else { return nil }
+        let want = name.lowercased() + ":"
+        for l in t.components(separatedBy: "\r\n").dropFirst() where l.lowercased().hasPrefix(want) {
+            return l.dropFirst(want.count).trimmingCharacters(in: .whitespaces)
+        }
+        return nil
+    }
+
+    /// "bytes=a-b", "bytes=a-", "bytes=-n" against a size: the bytes asked for, or nil (whole file).
+    static func range(_ value: String?, size: Int) -> ClosedRange<Int>? {
+        guard let v = value?.lowercased(), v.hasPrefix("bytes="), size > 0 else { return nil }
+        let spec = v.dropFirst(6)
+        guard !spec.contains(","), let dash = spec.firstIndex(of: "-") else { return nil }
+        let a = spec[..<dash].trimmingCharacters(in: .whitespaces), b = spec[spec.index(after: dash)...].trimmingCharacters(in: .whitespaces)
+        if a.isEmpty {
+            guard let n = Int(b), n > 0 else { return nil }
+            return max(0, size - n)...(size - 1)
+        }
+        guard let lo = Int(a), lo < size else { return nil }
+        let hi = b.isEmpty ? size - 1 : min(Int(b) ?? -1, size - 1)
+        return hi >= lo ? lo...hi : nil
+    }
+
+    /// The answer for a bundled file. head: true for a HEAD request (no body).
+    static func fileResponse(_ body: Data, name: String, rangeHeader: String?, head: Bool = false) -> Data {
+        var status = "200 OK", extra = "", part = body
+        if let r = range(rangeHeader, size: body.count) {
+            status = "206 Partial Content"
+            extra = "Content-Range: bytes \(r.lowerBound)-\(r.upperBound)/\(body.count)\r\n"
+            part = body.subdata(in: (body.startIndex + r.lowerBound)..<(body.startIndex + r.upperBound + 1))
+        }
+        var d = Data(("HTTP/1.1 \(status)\r\nContent-Type: \(mime(name))\r\nContent-Length: \(part.count)\r\n" + extra +
+                      "Accept-Ranges: bytes\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n").utf8)
+        if !head { d.append(part) }
+        return d
+    }
+
+    static let notFound: Data = LinkGate.response(status: 404, phrase: "Not Found", type: "text/plain; charset=utf-8", body: "not found\n")
+
+    /// The head sent on to the Mac: asks it to close after its answer, so the web view cannot send
+    /// a later request (perhaps for a file) down the same connection to the Mac. A websocket
+    /// upgrade is left as it is. bytes: what was read so far; end: where the head ends.
+    static func closing(_ bytes: Data, end: Int) -> Data {
+        let headData = bytes.prefix(end)
+        guard header(headData, "upgrade") == nil, let t = String(data: headData, encoding: .isoLatin1) else { return bytes }
+        var lines = t.components(separatedBy: "\r\n").filter { !$0.isEmpty }
+        lines.removeAll { let l = $0.lowercased(); return l.hasPrefix("connection:") || l.hasPrefix("keep-alive:") }
+        lines.append("Connection: close")
+        guard var out = (lines.joined(separator: "\r\n") + "\r\n\r\n").data(using: .isoLatin1) else { return bytes }
+        out.append(bytes.dropFirst(end))
+        return out
+    }
+}
+
 // MARK: the Tailscale address
 
 /// Where the Tailscale route connects: host, port and whether it is TLS, from the bridge URL.

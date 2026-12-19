@@ -622,6 +622,22 @@ export class SpeechQueue {
     return [...(this.playing ? [this.playing] : []), ...rest].map(copy);
   }
 
+  /** Drop what waits behind the clip playing, except what keep(item) keeps: copies of the dropped
+   * ones come back, to play again later (namefirst.js: an arrival name plays on under a talk press,
+   * the reply after it waits for the talk's outcome). The clip playing is never touched. */
+  dropQueued(keep = () => false, why = null) {
+    const out = this.items.filter((it) => it !== this.playing && !keep(it));
+    if (!out.length) return [];
+    this._mark(out, "flush", why);
+    this.items = this.items.filter((it) => !out.includes(it));
+    for (const it of out) {
+      it.controller?.abort();
+      this._done(it, false);
+    }
+    this.onChange();
+    return out.map((it) => ({ text: it.text, opts: it.opts, meta: { ...it.meta } }));
+  }
+
   /** Stop playback immediately and drop everything queued. why: for the spoken log (the
    * caller's code path is noted too). */
   flush(why = null) {

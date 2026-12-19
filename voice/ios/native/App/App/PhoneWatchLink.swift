@@ -254,7 +254,7 @@ final class LockProbe {
         syncRemoteCommands()
     }
 
-    private var settingsFlag: Bool { UserDefaults.standard.bool(forKey: "lock_probe") }
+    private var settingsFlag: Bool { StoreRules.lockProbe(UserDefaults.standard.bool(forKey: "lock_probe"), store: ShellSettings.storeBuild) }
 
     /// Main thread: what the phone looks like right now.
     func context() -> [String: Any] {

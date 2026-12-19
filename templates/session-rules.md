@@ -35,7 +35,10 @@ own private files, not in this repo: see "Your private layer" in `README.md`.
   3 break through (production work or a release blocked, deadline within hours, safety or something irreversible at risk).
   Claim what the situation earns; triage corrects over-claims.
 - When you need the owner, end your reply with the ask in one line (a question they can answer,
-  or the decision you need), and also `message_session` the `operator` with that line.
+  or the decision you need), and also register it yourself with `ask_owner` (or `blocked_on_owner`
+  when your work is fully stopped), so it reaches the owner from you. The operator never carries
+  your question to the owner; tell the operator only when something is stuck (a dialog waiting on a
+  Mac, a tool or session that will not work, an ask long unanswered).
 
 ## Quiet and attention replies (the voice app)
 - `[quiet]` alone on the first line makes a reply background: not spoken, folded into one
@@ -148,4 +151,12 @@ own private files, not in this repo: see "Your private layer" in `README.md`.
 
 ## Working with other agents (fleet standard)
 - (The fleet inserts the full block; see `fleet/otheragents.py`.)
+
+## Projects (fleet standard)
+- A question about a project's direction, scope, priorities, client, money or schedule goes to that project's leader by fleet message, not straight to the owner. Hands-on detail of your craft stays direct with the owner; the leader gets one or two lines when something is decided.
+- (The fleet inserts the full block; see `fleet/projects.py`.)
+
+## Field notes (fleet standard)
+- Right after a decision or a correction from the owner, and before a clear, write `.agent/field-notes/YYYY-MM-DD-topic.md` in your own repo for The Curator (one topic, one fact per bullet with source and absolute date, no secrets or working state).
+- (The fleet inserts the full block; see `fleet/fieldnotes.py`.)
 ```

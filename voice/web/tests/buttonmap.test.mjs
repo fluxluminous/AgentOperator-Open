@@ -209,6 +209,9 @@ const SIDE_UNDO = () => ({
   "fleetvoice.buttonMap": JSON.stringify(noDoubles(assign(assign(withDevices(null, [{ id: "d1", buttons: SMART }]), "d1", "ch_up", "press", "cancel"), "d1", "ch_down", "press", "sendQuiet"))),
   "fleetvoice.buttonDefaultsV": "2",
 });
+// A map whose double press he set to pinned agent 1 (the default until Dec 17; the default is now
+// the next agent): the tap tests below are about speech and the Next message switch, not the default.
+const PIN1_MAP = { target: "screen", gapMs: 450, pv: 2, devices: { d1: { name: "", buttons: { ptt: { press: null, hold: "talk", presses: { 2: "pin1" } }, ch_up: { press: "playPrev", hold: null }, ch_down: { press: "playNext", hold: null } } } } };
 function fakePlugin(status) {
   const listeners = {};
   const sent = [];
@@ -318,9 +321,9 @@ await test("Pinned agent K actions exist for press and hold, natively", () => {
 });
 await test("grammarLines: the rule and the numbered pins", () => {
   const g = grammarLines([{ name: "Operator" }, { name: "FitBot" }, { name: "SproutBot" }]);
-  assert.match(g.rule, /^Hold: talk\. One press: unless you change it \(Single above\), pause the agent speaking, or resume it, otherwise play the latest message\. More presses: as set above \(unless you change them, a double press picks pinned agent 1, a triple press picks pinned agent 2, and so on\)\. While an agent is speaking \(not paused\), a double press goes to the next message instead \(the switch below\)\./);
+  assert.match(g.rule, /^Hold: talk\. One press: unless you change it \(Single above\), pause the agent speaking, or resume it, otherwise play the latest message\. More presses: as set above, the same in Lightning round, Flow and One \(by default a double press goes to the next agent, a triple press picks pinned agent 2, four presses pinned agent 3, and so on\)\. While an agent is speaking \(not paused\), a double press goes to the next message instead \(the switch below\)\./);
   assert.doesNotMatch(grammarLines([], { next: false }).rule, /next message/, "the switch off: the rule does not claim it");
-  assert.match(g.rule, /In Lightning round a double press goes to its next agent and a triple press leaves the round\./, "the round's presses (Dec 10)");
+  assert.doesNotMatch(g.rule, /leaves the round/, "no mode forces a count (Dec 17)");
   assert.deepEqual(g.pins, ["Pinned agent 1: Operator", "Pinned agent 2: FitBot", "Pinned agent 3: SproutBot"]);
   assert.match(grammarLines([]).pins[0], /No pinned agents/);
 });
@@ -354,7 +357,7 @@ function mpCtx(calls, agents) {
   };
 }
 await test("multipress shell: pins sent once per change; a pick selects and says; none flashes", async () => {
-  localStorage._ = {};
+  localStorage._ = { "fleetvoice.buttonMap": JSON.stringify(PIN1_MAP) };
   const P = fakePlugin({ supported: true, multipress: { gapMs: 400 }, devices: [{ id: "d1", buttons: SMART }] });
   P.pinsSent = [];
   P.setPins = async (o) => P.pinsSent.push(o.pins);
@@ -369,7 +372,7 @@ await test("multipress shell: pins sent once per change; a pick selects and says
   agents.reverse();
   bm.syncPins();
   assert.equal(P.pinsSent.at(-1)[1].sid, "op", "a reorder is sent (a triple press: pinned agent 2)");
-  assert.equal(P.pinsSent.at(-1)[0].sid, "c", "a double press: pinned agent 1 (a fresh install's default)");
+  assert.equal(P.pinsSent.at(-1)[0].sid, "c", "a double press: pinned agent 1 (as set)");
   await P.listeners.select({ sid: "op", name: "Operator", index: 0, n: 2, say: true });
   assert.deepEqual(calls.at(-1), ["select", { sid: "op", say: true }]);
   assert.equal(P.sent.at(-1).talkTo.sid, "op", "the app's talk target follows the pick");
@@ -543,7 +546,7 @@ function clockCtx() {
   return c;
 }
 await test("old shell (build 2611120258): the page counts his double press and picks pinned agent 1, said; sounds for each", async () => {
-  localStorage._ = {};
+  localStorage._ = { "fleetvoice.buttonMap": JSON.stringify(PIN1_MAP) };
   const P = fakePlugin({ supported: true, multipress: { gapMs: 400, pins: 2 }, devices: [{ id: "d1", buttons: SMART }] });
   P.setPins = async () => {};
   const calls = [];
@@ -631,7 +634,7 @@ await test("sounds: a quick tap with no multi-press is the thud at once; an acti
 
 // --- the single tap (Casey, 2026-11-12): pause a reply being spoken, resume a paused one, else nothing ---
 async function tapRig(status, agents = [{ sid: "op", name: "Operator" }], { map = null, next = "skipped", nextOn = null } = {}) {
-  localStorage._ = map ? { "fleetvoice.buttonMap": JSON.stringify(map) } : {};
+  localStorage._ = { "fleetvoice.buttonMap": JSON.stringify(map || PIN1_MAP) };
   const P = fakePlugin({ supported: true, devices: [{ id: "d1", buttons: SMART }], ...status });
   P.setPins = async () => {};
   const calls = [];
@@ -726,9 +729,9 @@ await test("triple press while speaking: paused at once, not stopped when the ag
 // paused reply is not resumed, so nothing happened at all).
 await test("talkPressAction: a double press while a reply plays is the next message, whatever is set; paused or the setting off: as set", () => {
   assert.equal(talkPressAction(null, 2, "playing"), "msgNext");
-  assert.equal(talkPressAction(null, 2, "paused"), "pin1", "paused counts as not speaking: the double press as set (default pinned agent 1)");
-  assert.equal(talkPressAction(null, 2, "none"), "pin1", "nothing speaking: pinned agent 1, as before");
-  assert.equal(talkPressAction(undefined, 2, undefined), "pin1");
+  assert.equal(talkPressAction(null, 2, "paused"), "nextUrgent", "paused counts as not speaking: the double press as set (default the next agent)");
+  assert.equal(talkPressAction(null, 2, "none"), "nextUrgent", "nothing speaking: the default, the next agent (Dec 17)");
+  assert.equal(talkPressAction(undefined, 2, undefined), "nextUrgent");
   assert.equal(talkPressAction(null, 3, "playing"), "pin2", "a triple press: unchanged");
   assert.equal(talkPressAction(null, 4, "paused"), "pin3");
   assert.equal(talkPressAction({ 2: "swap" }, 2, "playing"), "msgNext", "set to swap, a reply playing: the next message all the same");
@@ -737,7 +740,7 @@ await test("talkPressAction: a double press while a reply plays is the next mess
   assert.equal(talkPressAction({ 2: null }, 2, "playing"), "msgNext", "set to Nothing, playing: still the next message");
   assert.equal(talkPressAction({ 2: null }, 2, "paused"), null, "set to Nothing, paused: Nothing");
   assert.equal(talkPressAction({ 2: "swap" }, 2, "playing", { next: false }), "swap", "the setting off: as set, always");
-  assert.equal(talkPressAction(null, 2, "playing", { next: false }), "pin1");
+  assert.equal(talkPressAction(null, 2, "playing", { next: false }), "nextUrgent");
   const his = { 2: "swap", 3: "pin1", 4: "pin2", 5: "pin3", 6: "pin4", 7: "pin5", 8: "pin6", 9: "pin7", 10: "pin8" };
   for (const speech of ["playing", "paused", "none"]) for (let n = 3; n <= 10; n++) assert.equal(talkPressAction(his, n, speech), `pin${n - 2}`, `his map, ${n} presses (${speech})`);
 });
@@ -1202,8 +1205,8 @@ await test("the defaults move: his paired Pryme with the old Left = Cancel, Righ
 
 // --- press counts (Casey, 2026-11-19): a double press swaps to the previous agent; each count settable ---
 await test("default press counts (version 2): double = pinned agent 1, triple = pinned agent 2, then 3 ... 9", () => {
-  assert.equal(defaultPress(2), "pin1");
-  assert.equal(pressFor(undefined, 2), "pin1");
+  assert.equal(defaultPress(2), "nextUrgent");
+  assert.equal(pressFor(undefined, 2), "nextUrgent");
   assert.equal(pressFor(null, 3), "pin2");
   assert.equal(pressFor({}, 4), "pin3");
   assert.equal(pressFor({}, 10), "pin9");
@@ -1222,7 +1225,7 @@ await test("manual assignment: a count set, Nothing, one agent, back to the defa
   m = assignPress(m, "d1", "ptt", 5, "agent:flow-123");
   assert.deepEqual(m.devices.d1.buttons.ptt.presses, { 2: "swap", 3: "stop", 4: null, 5: "agent:flow-123" });
   assert.equal(pressFor(m.devices.d1.buttons.ptt.presses, 4), null, "Nothing");
-  m = assignPress(m, "d1", "ptt", 2, "pin1");
+  m = assignPress(m, "d1", "ptt", 2, "nextUrgent");
   assert.ok(!("2" in m.devices.d1.buttons.ptt.presses), "the default again: not stored");
   m = assignPress(m, "d1", "ptt", 3, "talk"); // a hold only action: refused
   m = assignPress(m, "d1", "ptt", 3, "agent:bad id");
@@ -1257,11 +1260,12 @@ await test("resolvePick: swap, a pinned agent, next, one agent, the operator; no
   assert.equal(refusalWords("pin4", plEnv()), "No pinned agent 4.");
 });
 await test("pressPlan (the installed app's list): the pins by default, a swap where set; a count that picks nobody holds the current agent", () => {
-  assert.deepEqual(pressPlan(null, plEnv()).map((p) => p.sid), ["p1", "p2", "p3"]);
+  assert.deepEqual(pressPlan(null, plEnv()).map((p) => p.sid), ["flow", "p2", "p3"], "the default double press (the next agent, Dec 17) is the page's: the old app holds the current agent");
+  assert.deepEqual(pressPlan({ 2: "pin1" }, plEnv()).map((p) => p.sid), ["p1", "p2", "p3"]);
   assert.deepEqual(pressPlan({ 2: "swap" }, plEnv()).map((p) => p.sid), ["od", "p2", "p3"], "double set to swap: the previous agent");
   assert.deepEqual(pressPlan({ 2: "swap" }, plEnv({ recent: [] })).map((p) => p.sid), ["flow", "p2", "p3"], "no previous agent yet: triple still picks pinned agent 2");
   assert.deepEqual(pressPlan({ 2: "pin1", 3: "stop" }, plEnv()).map((p) => p.sid), ["p1", "flow", "p3"]);
-  assert.deepEqual(pressPlan({ 3: null, 4: null }, plEnv()).map((p) => p.sid), ["p1"], "trailing counts that pick nobody: left out");
+  assert.deepEqual(pressPlan({ 2: "pin1", 3: null, 4: null }, plEnv()).map((p) => p.sid), ["p1"], "trailing counts that pick nobody: left out");
   assert.deepEqual(pressPlan(null, plEnv({ pins: [], recent: [] })), []);
 });
 const SWAP_MAP = { target: "screen", gapMs: 450, pv: 2, devices: { d1: { name: "", buttons: { ptt: { press: null, hold: "talk", presses: { 2: "swap" } }, ch_up: { press: "playPrev", hold: null }, ch_down: { press: "playNext", hold: null } } } } };
@@ -1376,8 +1380,8 @@ await test("press defaults: a map saved before the change keeps swap; a fresh in
   assert.ok(!r.migrated);
   assert.equal(r.map.pv, PRESS_DEFAULTS_V);
   const fresh = withDevices(r.map, [{ id: "d1", name: "PTT-Z", buttons: SMART }]);
-  assert.equal(pressFor(fresh.devices.d1.buttons.ptt.presses, 2), "pin1", "fresh install: double = pinned agent 1");
-  assert.deepEqual(explicitPresses(null), { 2: "pin1", 3: "pin2", 4: "pin3", 5: "pin4", 6: "pin5", 7: "pin6", 8: "pin7", 9: "pin8", 10: "pin9" });
+  assert.equal(pressFor(fresh.devices.d1.buttons.ptt.presses, 2), "nextUrgent", "fresh install: double = the next agent (Dec 17)");
+  assert.deepEqual(explicitPresses(null), { 2: "nextUrgent", 3: "pin2", 4: "pin3", 5: "pin4", 6: "pin5", 7: "pin6", 8: "pin7", 9: "pin8", 10: "pin9" });
   assert.equal(explicitPresses({ 2: "swap", 4: null })["2"], "swap");
   assert.equal(explicitPresses({ 2: "swap", 4: null })["4"], null);
 });
@@ -1399,7 +1403,7 @@ await test("press defaults: a stored map from before is migrated at load, saved,
   P2.setPins = async () => {};
   const bm2 = mountButtonMap(mpCtx([], [{ sid: "op", name: "Operator" }]), P2, { now: () => 1000, timer: () => {} });
   await bm2.refresh();
-  assert.equal(P2.sent.at(-1).map.devices.d1.buttons.ptt.presses["2"], "pin1");
+  assert.equal(P2.sent.at(-1).map.devices.d1.buttons.ptt.presses["2"], "nextUrgent");
   assert.ok(!JSON.parse(localStorage._["fleetvoice.buttonMap"]).devices.d1.buttons.ptt.presses, "defaults are not stored");
   // A fresh web view whose app kept a copy from before: that copy keeps swap.
   localStorage._ = {};
@@ -1411,65 +1415,56 @@ await test("press defaults: a stored map from before is migrated at load, saved,
   assert.equal(JSON.parse(localStorage._["fleetvoice.buttonMap"]).devices.d1.buttons.ptt.presses["2"], "swap");
 });
 
-// The triple press leaves the round (was its back).
-await test("Lightning round on: a double press is its skip, a triple press leaves it, whatever is set; off: as set", () => {
-  assert.equal(talkPressAction({ 2: "swap", 3: "stop" }, 2, "none", { rapid: true }), "rapidNext");
-  assert.equal(talkPressAction({ 2: "operator", 3: "swap" }, 2, "none", { rapid: true }), "rapidNext", "his own map (2 operator): the round's next, never the operator");
-  assert.equal(talkPressAction({ 2: "swap", 3: "stop" }, 2, "playing", { rapid: true }), "rapidNext", "also while a reply plays (not the next message)");
-  assert.equal(talkPressAction({ 2: "swap", 3: "stop" }, 3, "paused", { rapid: true }), "rapidExit");
-  assert.equal(talkPressAction({ 2: "operator", 3: "swap" }, 3, "none", { rapid: true }), "rapidExit", "his own map (3 swap): leaves the round");
-  assert.equal(talkPressAction({ 2: "operator", 3: "rapidFire" }, 3, "none", { rapid: false }), "rapidFire", "off, set to Lightning round: the triple press enters it");
-  assert.equal(talkPressAction({ 2: "operator", 3: "swap" }, 3, "none", { rapid: false }), "swap", "off: his triple press as set");
-  assert.equal(talkPressAction(null, 4, "none", { rapid: true }), "pin3", "four presses: as set");
-  assert.equal(talkPressAction({ 2: "swap", 3: "stop" }, 2, "none", { rapid: false }), "swap", "off: his double press");
-  assert.equal(talkPressAction({ 2: "swap", 3: "stop" }, 3, "none"), "stop", "off: his triple press");
-  assert.equal(talkPressAction(null, 2, "playing"), "msgNext", "off: the next message while a reply plays, as before");
+// No mode forces a count any more (until then a round forced double = its next, triple = leave).
+await test("every count runs as mapped; the rapid option is gone (Dec 17)", () => {
+  assert.equal(talkPressAction({ 2: "swap", 3: "stop" }, 2, "none", { rapid: true }), "swap", "a round passed in: his double press anyway");
+  assert.equal(talkPressAction({ 2: "operator", 3: "swap" }, 3, "none", { rapid: true }), "swap", "his triple press, not leave the round");
+  assert.equal(talkPressAction({ 2: "operator", 3: "rapidFire" }, 3, "none"), "rapidFire", "set to Lightning round: enter or leave it");
+  assert.equal(talkPressAction(null, 2, "none"), "nextUrgent", "unmapped double press: the next agent");
+  assert.equal(talkPressAction(null, 3, "none"), "pin2");
+  assert.equal(talkPressAction(null, 4, "none"), "pin3", "four presses: as set");
+  assert.equal(talkPressAction(null, 2, "playing"), "msgNext", "the Next message switch on, a reply playing: the next message, as before");
+  assert.equal(talkPressAction(null, 2, "playing", { next: false }), "nextUrgent");
 });
-await test("Lightning round presses through the map: the button and the mic taps; nobody to go to: the nothing sound", async () => {
+// The same press, the same result in Lightning round, Flow and One: a remapped count runs what it is
+// mapped to; an unmapped double press goes to the next agent (in Flow or a round through the round's
+// own skip, so the round keeps its order; in One through Next most urgent agent).
+const MODES = [["Lightning round", { on: true, one: false }], ["Flow", { on: true, one: false }], ["One", { on: true, one: true }]];
+for (const [mode, m] of MODES) {
+  await test(`${mode}: a remapped double press runs the mapped action; an unmapped one goes to the next agent`, async () => {
+    localStorage._ = { "fleetvoice.buttonMap": JSON.stringify({ target: "screen", gapMs: 450, pv: 2, devices: {
+      d1: { name: "", buttons: { ptt: { press: null, hold: "talk", presses: { 2: "stop", 3: "swap" } } } },
+      d2: { name: "", buttons: { ptt: { press: null, hold: "talk" } } } } }) };
+    const stub = fakePlugin({ supported: true, multipress: { gapMs: 450, grammar: 2, plan: 1 }, devices: [
+      { id: "d1", name: "SMART", connected: true, confidence: "guessed", buttons: SMART },
+      { id: "d2", name: "SMART 2", connected: true, confidence: "guessed", buttons: SMART }] });
+    stub.setPins = async () => {};
+    const calls = [];
+    const base = mpCtx(calls, [{ sid: "op", name: "Operator" }]);
+    const ctx = { ...base, rapidOn: () => m.on, oneOn: () => m.one, rapidNextSid: () => "c", doublePressNext: () => false,
+      sounds: { nothing: (why) => calls.push(["nothing", why]) },
+      actions: { ...base.actions, stop: () => calls.push(["stop"]), nextUrgent: () => (calls.push(["nextUrgent"]), "moved"),
+        rapidFire: () => calls.push(["rapidFire"]), rapidNext: () => (calls.push(["rapidNext"]), true), rapidExit: () => (calls.push(["rapidExit"]), true) } };
+    const bm = mountButtonMap(ctx, stub, { now: () => 1000, timer: () => {} });
+    await bm.refresh();
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    const picked = () => calls.filter((c) => ["stop", "select", "nextUrgent", "rapidNext", "rapidExit", "rapidFire"].includes(c[0])).map((c) => c[0]);
+    stub.listeners.presses({ device: "d1", button: "ptt", n: 2 });
+    await tick();
+    assert.deepEqual(picked(), ["stop"], "remapped double press: Stop speaking, never the round's next");
+    calls.length = 0;
+    stub.listeners.presses({ device: "d1", button: "ptt", n: 3 });
+    await tick();
+    assert.deepEqual(picked(), ["select"], "remapped triple press: swap, never leave the round");
+    calls.length = 0;
+    stub.listeners.presses({ device: "d2", button: "ptt", n: 2 });
+    await tick();
+    assert.deepEqual(picked(), [m.one ? "nextUrgent" : "rapidNext"], "unmapped double press: the next agent");
+  });
+}
+await test("Lightning round presses: the next agent with nobody to go to is the round's end sound, else the nothing sound", async () => {
   const stub = { status: async () => ({ supported: false, devices: [] }), addListener: () => {} };
-  localStorage._ = { "fleetvoice.buttonMap": JSON.stringify({ target: "screen", gapMs: 500, devices: { d1: { name: "", buttons: { ptt: { press: null, hold: "talk", presses: { 2: "swap", 3: "stop" } } } } } }) };
-  let on = true;
-  let waiting = true;
-  const calls = [];
-  const base = mpCtx(calls, [{ sid: "op", name: "Operator" }]);
-  const ctx = { ...base, rapidOn: () => on, sounds: { nothing: (why) => calls.push(["nothing", why]) },
-    actions: { ...base.actions, stop: () => calls.push(["stop"]), resumeSpeech: () => calls.push(["resume"]),
-      rapidNext: () => (calls.push(["rapidNext"]), waiting), rapidExit: (o) => (calls.push(["rapidExit", o]), on) } };
-  const bm = mountButtonMap(ctx, stub, { now: () => 1000, timer: () => {} });
-  await bm.refresh();
-  bm.micPresses(2, "none");
-  bm.micPresses(3, "playing");
-  assert.deepEqual(calls, [["rapidNext"], ["rapidExit", { speech: "playing" }]], "skip, then leave (the paused reply is the exit's to resume); no swap, no stop");
-  calls.length = 0;
-  waiting = false;
-  bm.micPresses(2, "playing");
-  assert.deepEqual(calls, [["rapidNext"], ["resume"], ["nothing", "lightning round: nobody else waiting"]], "nobody else: the reply goes on, the nothing sound");
-  calls.length = 0;
-  on = false;
-  bm.micPresses(3, "none");
-  bm.micPresses(2, "none");
-  await new Promise((r) => setTimeout(r, 0));
-  assert.ok(calls.some((x) => x[0] === "stop"), "off: his triple press (Stop speaking)");
-  assert.ok(calls.some((x) => x[0] === "select"), "off: his double press (swap)");
-  assert.ok(!calls.some((x) => x[0] === "rapidNext" || x[0] === "rapidExit"));
-});
-await test("Lightning round's triple press with the round already off elsewhere: the reply goes on, the nothing sound", async () => {
-  const stub = { status: async () => ({ supported: false, devices: [] }), addListener: () => {} };
-  localStorage._ = { "fleetvoice.buttonMap": JSON.stringify({ target: "screen", gapMs: 500, devices: { d1: { name: "", buttons: { ptt: { press: null, hold: "talk", presses: { 2: "operator", 3: "swap" } } } } } }) };
-  const calls = [];
-  const base = mpCtx(calls, [{ sid: "op", name: "Operator" }]);
-  const ctx = { ...base, rapidOn: () => true, sounds: { nothing: (why) => calls.push(["nothing", why]) },
-    actions: { ...base.actions, resumeSpeech: () => calls.push(["resume"]), rapidExit: () => (calls.push(["rapidExit"]), false) } };
-  const bm = mountButtonMap(ctx, stub, { now: () => 1000, timer: () => {} });
-  await bm.refresh();
-  bm.micPresses(3, "playing");
-  assert.deepEqual(calls, [["rapidExit"], ["resume"], ["nothing", "lightning round: already off"]]);
-});
-// H-046 (Dec 8): his next at the round's end answers with the round's end sound (actions.roundEnd
-// true), never the thud as well; off or muted (roundEnd false): the thud as before. Back is unchanged.
-await test("Lightning round's end: next with nobody to go to plays the end sound, not the thud", async () => {
-  const stub = { status: async () => ({ supported: false, devices: [] }), addListener: () => {} };
-  localStorage._ = { "fleetvoice.buttonMap": JSON.stringify({ target: "screen", gapMs: 500, devices: { d1: { name: "", buttons: { ptt: { press: null, hold: "talk", presses: { 2: "swap", 3: "stop" } } } } } }) };
+  localStorage._ = { "fleetvoice.buttonMap": JSON.stringify({ target: "screen", gapMs: 500, devices: { d1: { name: "", buttons: { ptt: { press: null, hold: "talk", presses: { 2: "nextUrgent", 3: "stop" } } } } } }) };
   let handled = true;
   const calls = [];
   const base = mpCtx(calls, [{ sid: "op", name: "Operator" }]);
@@ -1489,16 +1484,15 @@ await test("Lightning round's end: next with nobody to go to plays the end sound
   bm.micPresses(2, "none");
   assert.deepEqual(calls, [["rapidNext"], ["roundEnd", "button-presses"], ["nothing", "lightning round: nobody else waiting"]], "off or muted: the thud as before");
   calls.length = 0;
-  handled = true;
   bm.micPresses(3, "none");
-  assert.deepEqual(calls, [["rapidExit"]], "the triple press at the end: leaves the round, no end sound, no thud (its own sound is the round's, app.js rapidSet)");
+  assert.ok(calls.some((c) => c[0] === "stop") && !calls.some((c) => c[0] === "rapidExit"), "the triple press: as mapped (Stop speaking)");
 });
 // The mic button's taps share the talk key's press counts (decision 2, 2026-11-19): one map, two inputs.
 await test("mic taps: the talk button's counts, through runPress, also without the ButtonLink plugin", async () => {
   const stub = { status: async () => ({ supported: false, devices: [] }), addListener: () => {} };
   const ctxOf = (calls, agents) => {
     const base = mpCtx(calls, agents);
-    return { ...base, recent: () => [{ sid: "a", name: "A" }, { sid: "op", name: "Operator" }], actions: { ...base.actions, stop: () => calls.push(["stop"]), refuse: (w, o) => calls.push(["refuse", w, o]), resumeSpeech: () => calls.push(["resume"]) } };
+    return { ...base, recent: () => [{ sid: "a", name: "A" }, { sid: "op", name: "Operator" }], actions: { ...base.actions, stop: () => calls.push(["stop"]), refuse: (w, o) => calls.push(["refuse", w, o]), resumeSpeech: () => calls.push(["resume"]), nextUrgent: () => (calls.push(["nextUrgent"]), "moved") } };
   };
   // His map (saved before the change: double = swap) on a browser with no plugin.
   localStorage._ = { "fleetvoice.buttonMap": JSON.stringify({ target: "screen", gapMs: 500, devices: { d1: { name: "", buttons: { ptt: { press: null, hold: "talk", presses: { 3: "stop" } } } } } }) };
@@ -1511,14 +1505,14 @@ await test("mic taps: the talk button's counts, through runPress, also without t
   assert.deepEqual(calls.filter((x) => x[0] === "select"), [["select", { sid: "op", say: true }]], "double tap: swap to the previous agent, its name said");
   bm.micPresses(3, "playing");
   assert.ok(calls.some((x) => x[0] === "stop"), "triple tap: his Stop speaking");
-  // A fresh install: double tap = pinned agent 1.
+  // A fresh install: double tap = the next agent (Dec 17).
   localStorage._ = {};
   calls = [];
   bm = mountButtonMap(ctxOf(calls, [{ sid: "c", name: "Cee" }, { sid: "op", name: "Operator" }]), stub, { now: () => 1000, timer: () => {} });
   await bm.refresh();
   bm.micPresses(2, "none");
   await new Promise((r) => setTimeout(r, 0));
-  assert.deepEqual(calls.filter((x) => x[0] === "select"), [["select", { sid: "c", say: true }]], "fresh: pinned agent 1");
+  assert.deepEqual(calls.filter((x) => x[0] === "select" || x[0] === "nextUrgent").map((x) => x[0]), ["nextUrgent"], "fresh: the next agent");
   calls.length = 0;
   bm.micPresses(5, "playing");
   assert.ok(calls.some((x) => x[0] === "flash" || x[0] === "refuse") || calls.some((x) => x[0] === "resume"), "no pinned agent 4: nothing switched");
@@ -1542,8 +1536,8 @@ await test("side keys keep their press counts (default Nothing) and a talk key i
   m = assignPress(m, "d1", "ch_up", 3, "swap");
   m = assignPress(m, "d1", "ch_up", 4, null);
   assert.deepEqual(m.devices.d1.buttons.ch_up.presses, { 2: "stop", 3: "swap" }, "Nothing is a side key's default: not stored");
-  m = assignPress(m, "d1", "ptt", 2, "pin1");
-  assert.equal(m.devices.d1.buttons.ptt.presses, undefined, "the talk key's default (pinned agent 1): not stored");
+  m = assignPress(m, "d1", "ptt", 2, "nextUrgent");
+  assert.equal(m.devices.d1.buttons.ptt.presses, undefined, "the talk key's default (the next agent): not stored");
   assert.deepEqual(normalizeMap(m).devices.d1.buttons.ch_up.presses, { 2: "stop", 3: "swap" });
 });
 await test("page: Left and Right speaking skip and step the speed; a hold steps every 0.8 s; the release sounds as taken", async () => {
@@ -1873,7 +1867,7 @@ await test("single press: stored as presses[\"1\"] on a talk button only; Nothin
   assert.ok(!m.devices.d1.buttons.ptt.presses, "back to the built-in rule");
   m = assignPress(m0, "d1", "ch_up", 1, "stop");
   assert.ok(!m.devices.d1.buttons.ch_up.presses, "a side key's single press is its press slot");
-  assert.deepEqual(cleanPresses({ 1: "msgNext", 2: "pin1" }), { 1: "msgNext" }, "2 = pin1 is the default; 1 kept");
+  assert.deepEqual(cleanPresses({ 1: "msgNext", 2: "nextUrgent" }), { 1: "msgNext" }, "2 = nextUrgent is the default; 1 kept");
   assert.equal(cleanPresses({ 1: "talk" }), null, "a hold-only action cannot go on a press");
   assert.ok(!("1" in explicitPresses({ 1: "swap" })), "the app's copy (counts 2 up) is unchanged until its own build");
 });
@@ -1900,48 +1894,47 @@ await test("single press set: the button runs it (as a press count), the mic tap
   assert.deepEqual(r3.speechCalls(), ["resume"], "unset: the built-in rule");
 });
 
-await test("Lightning round away from the app: the app's map carries the round's presses (Dec 13: a double press on the home screen went to the operator)", async () => {
-  localStorage._ = { "fleetvoice.buttonMap": JSON.stringify({ target: "screen", gapMs: 450, devices: { d1: { name: "", buttons: { ptt: { press: null, hold: "talk", presses: { 2: "operator", 3: "pin2" } } } } } }) };
+await test("Lightning round away from the app: only counts mapped to the next agent pick the round's next by name (Dec 17)", async () => {
+  localStorage._ = { "fleetvoice.buttonMap": JSON.stringify({ target: "screen", gapMs: 450, pv: 2, devices: { d1: { name: "", buttons: { ptt: { press: null, hold: "talk", presses: { 3: "stop", 4: "operator" } } } } } }) };
   const P = fakePlugin({ supported: true, multipress: { gapMs: 450, grammar: 2, plan: 1 }, devices: [{ id: "d1", name: "SMART", connected: true, confidence: "guessed", buttons: SMART }] });
   P.pinsSent = [];
   P.setPins = async (o) => P.pinsSent.push(o);
   let on = false;
+  let one = false;
   let next = "c";
   const calls = [];
   const base = mpCtx(calls, [{ sid: "op", name: "Operator" }]);
-  const ctx = { ...base, rapidOn: () => on, rapidNextSid: () => next, doublePressNext: () => true, roleAgent: (r) => (r === "operator" ? { sid: "op", name: "Operator" } : null),
+  const ctx = { ...base, rapidOn: () => on, oneOn: () => one, rapidNextSid: () => next, doublePressNext: () => true, roleAgent: (r) => (r === "operator" ? { sid: "op", name: "Operator" } : null),
     sounds: { nothing: (why) => calls.push(["nothing", why]) },
-    actions: { ...base.actions, rapidNext: () => (calls.push(["rapidNext"]), true), rapidExit: () => (calls.push(["rapidExit"]), true) } };
+    actions: { ...base.actions, stop: () => calls.push(["stop"]), rapidNext: () => (calls.push(["rapidNext"]), true), rapidExit: () => (calls.push(["rapidExit"]), true) } };
   const bm = mountButtonMap(ctx, P, { now: () => 1000, timer: () => {} });
   await bm.refresh();
   const ptt = () => P.sent.at(-1).map.devices.d1.buttons.ptt.presses;
-  assert.equal(ptt()["2"], "operator", "round off: his double press (the operator), unchanged");
-  assert.equal(ptt()["3"], "pin2", "round off: his triple press, unchanged");
-  assert.equal(P.sent.at(-1).doublePressNext, true, "round off: his Next message switch, unchanged");
+  assert.equal(ptt()["2"], "nextUrgent", "round off: the default double press, the next agent");
+  assert.equal(ptt()["3"], "stop");
+  assert.equal(P.sent.at(-1).doublePressNext, true, "his Next message switch");
   on = true;
   const n = P.sent.length;
   bm.roundChanged();
   assert.equal(P.sent.length, n + 1, "the round on: the app's copy is sent at once");
-  assert.equal(ptt()["2"], "agent:c", "round on (background, locked): a double press picks the round's next agent");
-  assert.equal(ptt()["3"], "rapidFire", "round on: a triple press is the round's (the app's failure thud away), never pinned agent 2");
-  assert.equal(P.sent.at(-1).doublePressNext, false, "round on: a double press over a reply is the round's skip, as in front");
+  assert.equal(ptt()["2"], "agent:c", "round on (background, locked): the next agent by name");
+  assert.equal(ptt()["3"], "stop", "round on: his triple press unchanged");
+  assert.equal(ptt()["4"], "operator", "round on: his four presses unchanged");
+  assert.equal(P.sent.at(-1).doublePressNext, true, "his Next message switch in every mode");
   assert.ok(P.pinsSent.at(-1).agents.some((a) => a.sid === "c"), "the round's next agent is one the app may pick");
-  bm.roundChanged();
-  assert.equal(P.sent.length, n + 1, "unchanged: not sent again");
   next = "";
   bm.roundChanged();
   assert.equal(ptt()["2"], null, "nobody ready: Nothing (never the operator)");
   next = "c";
+  one = true;
   bm.roundChanged();
-  // In front the page decides the run (the app hands it over): the round's own skip and exit.
+  assert.equal(ptt()["2"], "nextUrgent", "One: Next most urgent agent as mapped");
+  one = false;
+  bm.roundChanged();
   P.listeners.presses({ device: "d1", button: "ptt", n: 2 });
   P.listeners.presses({ device: "d1", button: "ptt", n: 3 });
-  assert.deepEqual(calls.filter((c) => c[0] === "rapidNext" || c[0] === "rapidExit" || c[0] === "select"), [["rapidNext"], ["rapidExit"]], "round on, in front: skip, then leave; no operator");
-  on = false;
-  bm.roundChanged();
-  assert.equal(ptt()["2"], "operator", "round off again: his double press back");
-  assert.equal(ptt()["3"], "pin2");
-  assert.equal(P.sent.at(-1).doublePressNext, true);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(calls.filter((c) => ["rapidNext", "rapidExit", "stop", "select"].includes(c[0])).map((c) => c[0]), ["rapidNext", "stop"], "in front: the round's skip, then his triple press");
 });
 if (failed) {
   console.log(`\n${failed} failed`);

@@ -81,7 +81,7 @@ test("app.js wires it: the hold and the speech keep where they began, the move a
   const src = readFileSync(new URL("../app.js", import.meta.url), "utf8");
   assert.match(src, /startedAt: Date\.now\(\) - Math\.max\(0, performance\.now\(\) - pressAt\),\n\s+startSid: state\.activeId \|\| null,/);
   assert.match(src, /startAt: h\.startedAt, startSid: h\.startSid/);
-  assert.match(src, /const sid0 = to \|\| after\?\.to \|\| state\.activeId;/);
+  assert.match(src, /const sid0 = to \|\| after\?\.to \|\| pressedIn \|\| state\.activeId;/);
   assert.match(src, /afterthought\.moved\(\{ from: r\.lat\.from, to: id, at: r\.lat\.movedAt/);
   assert.match(src, /if \(item\?\.meta\?\.sid\) afterthought\.spoke\(item\.meta\.sid\)/);
   assert.match(src, /clog\(after \? "afterthought-sent" : "late-transcript-to-own-session"/);
@@ -98,4 +98,28 @@ test("the setting is synced, on by default, with the buffer at 1000 ms", () => {
   const py = readFileSync(new URL("../../bridge/app/settings.py", import.meta.url), "utf8");
   assert.match(py, /"afterthought": \{"scope": "global", "type": "bool", "default": True,/);
   assert.match(py, /"afterthoughtMs": \{"scope": "global", "type": "number", "min": 0, "max": 10000, "default": 1000,/);
+});
+
+// Dec 16, 2026: a hold begun in PromoBot, a row tapped while holding (The Surveyor), released:
+// his "Sounds good." went to The Surveyor. A hold belongs to the session he pressed in.
+import { pressOwner } from "../afterthought.js";
+
+test("a hold goes to the session on screen at the press when he is elsewhere at release", () => {
+  assert.equal(pressOwner({ startSid: "marketing", activeId: "surveyor" }), "marketing");
+});
+
+test("released where he pressed: nothing to change", () => {
+  assert.equal(pressOwner({ startSid: "marketing", activeId: "marketing" }), null);
+  assert.equal(pressOwner({ startSid: null, activeId: "marketing" }), null);
+});
+
+test("the session he pressed in is gone: the one on screen now", () => {
+  assert.equal(pressOwner({ startSid: "closed", activeId: "surveyor", known: () => false }), null);
+});
+
+test("app.js routes a hold by its press session, and only a hold", () => {
+  const src = readFileSync(new URL("../app.js", import.meta.url), "utf8");
+  assert.match(src, /const pressedIn = !to && !dict && !intoField && !stats && uid && !after\?\.to/);
+  assert.match(src, /const sid0 = to \|\| after\?\.to \|\| pressedIn \|\| state\.activeId;/);
+  assert.match(src, /startAt: h\.startedAt, startSid: h\.startSid/);
 });

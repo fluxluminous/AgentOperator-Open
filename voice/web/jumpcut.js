@@ -76,8 +76,15 @@ export function cutByJump({ by = "tap", from = "", to = "", items = [], playing 
  *  jump: the leave was his own switch (isJump); presented: the turns the stop presented;
  *  heard(turn): heard to its very end. His next and his send settle all as before; his own jump
  *  settles only what he heard to its end, the rest stays owed. */
-export function leaveSettles({ how = "switch", jump = false, presented = [], heard = () => true } = {}) {
+export function leaveSettles({ how = "switch", jump = false, presented = [], heard = () => true, half = null } = {}) {
   const all = [...new Set((presented || []).filter((t) => t != null).map(String))];
+  // Dec 17 (L-299, poolUnheardReplies, on by default): a reply he left by next or a switch with less than
+  // half heard is not settled (it stays in his pool); his send there answers it and settles all.
+  // half(t): at least half of turn t was heard. Without half: the Dec 6 rule (everything presented).
+  if (half && how !== "send" && !(how === "switch" && jump)) {
+    const settle = all.filter((t) => half(t));
+    return { settle, owed: [], open: all.filter((t) => !settle.includes(t)) };
+  }
   if (how !== "switch" || !jump) return { settle: all, owed: [] };
   const settle = [];
   const owed = [];

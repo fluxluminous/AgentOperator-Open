@@ -23,8 +23,8 @@ const web = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PATHS = [
   { re: /new Audio\(/, allowed: { "native-engine.js": "makeAudio itself and HybridAudio's inner WebKit element (callers gate the wrapper)", "cues.js": "the default createAudio; app.js passes a gated one", "audio.js": "the queue's default createAudio; app.js passes a gated one" } },
   { re: /makeAudio\(\)/, allowed: { "native-engine.js": "its own definition" } },
-  { re: /AudioContext\b/, allowed: { "vad.js": "the microphone's analysis context: no output" } },
-  { re: /createOscillator|createBufferSource|speechSynthesis\.speak/, allowed: {} },
+  { re: /AudioContext\b/, allowed: { "vad.js": "the microphone's analysis context: no output", "grokvoice.js": "GrokCall._play asks its gate first (app.js passes routeWatch.allows)" } },
+  { re: /createOscillator|createBufferSource|speechSynthesis\.speak/, allowed: { "grokvoice.js": "GrokCall._play asks its gate first (app.js passes routeWatch.allows)" } },
   { re: /bgLink\.arm\(|Plugins\?\.BgVoice/, allowed: { "bgvoice.js": "BgVoiceLink.arm checks its gate first" } },
 ];
 const GATED = /routeWatch\.gate\(|routeWatch\.allows\(|shellMaySpeak\(|createAudio: \(\) => routeWatch\.gate|gate: \(\) => routeWatch\.allows/;

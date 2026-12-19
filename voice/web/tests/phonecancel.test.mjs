@@ -73,13 +73,12 @@ await test("a sentence nobody stops is made as before, with an id the shell can 
   assert.equal(ev("tts-local").length, 1);
 });
 
-await test("(a) past the cap: the Mac is asked once and the phone stops making it", async () => {
+await test("(a) past the cap: the phone stops making it and the clip fails as one phone failure, never the Mac (2026-12-17)", async () => {
   shell.ms = 300;
   _setPhoneTimeout(80);
   let mac = 0;
-  const b = await phoneOrMac("Slow on the phone.", O, async () => (mac++, "MAC"));
-  assert.equal(b, "MAC");
-  assert.equal(mac, 1);
+  await assert.rejects(phoneOrMac("Slow on the phone.", O, async () => (mac++, "MAC")), (e) => e.code === "EPHONEVOICE" && e.why === "failed");
+  assert.equal(mac, 0);
   await tick(10);
   assert.deepEqual(shell.cancels, [shell.args[0].id], "the phone request was cancelled at the cap");
   assert.equal(ev("tts-local-failed").length, 1, "the timeout is logged as before");
@@ -140,7 +139,7 @@ await test("a joined second ask (the budget's) still gets the clip; stopping is 
   assert.deepEqual(shell.cancels, []);
 });
 
-await test("old build (no fvNative.tts.cancel): no id, no cancel, an abort is ignored, the cap goes to the Mac as before", async () => {
+await test("old build (no fvNative.tts.cancel): no id, no cancel, an abort is ignored, the cap fails on the phone (never the Mac)", async () => {
   tts.cancel = undefined;
   assert.equal(phoneCancel(), false);
   shell.ms = 60;
@@ -156,8 +155,8 @@ await test("old build (no fvNative.tts.cancel): no id, no cancel, an abort is ig
   assert.ok(!("id" in shell.args[0]), "the shell gets exactly the old arguments");
   shell.ms = 300;
   _setPhoneTimeout(80);
-  const c = await phoneOrMac("Old shell slow.", O, async () => (mac++, "MAC"));
-  assert.equal(c, "MAC");
+  await assert.rejects(phoneOrMac("Old shell slow.", O, async () => (mac++, "MAC")), (e) => e.code === "EPHONEVOICE");
+  assert.equal(mac, 0);
   await tick(10);
   assert.deepEqual(shell.cancels, [], "cancel never called");
   assert.equal(ev("tts-local-cancelled").length, 0);
@@ -177,12 +176,13 @@ await test("a shell with the flag but no cancel method, or the method but no fla
   assert.equal(phoneCancel(), true);
 });
 
-await test("on the Mac (his setting): the signal changes nothing, the phone is not asked", async () => {
+await test("a stored Mac setting counts as the phone: made on the phone with its id (2026-12-17)", async () => {
   store.set("fleetvoice.ttsMode", '"mac"');
+  shell.ms = 20;
   const ctl = new AbortController();
   const b = await phoneOrMac("Mac sentence.", O, async () => "MAC", { signal: ctl.signal });
-  assert.equal(b, "MAC");
-  assert.equal(shell.args.length, 0);
+  assert.equal(b.type, "audio/wav");
+  assert.equal(shell.args.length, 1);
   store.set("fleetvoice.ttsMode", '"phone"');
 });
 

@@ -50,6 +50,13 @@ export function failText(img, status) {
   return "Image could not be loaded";
 }
 
+/** A token the bridge no longer knows (one minted before a restart, kept in the page or its
+ *  history cache): the same URL can never load, so the history is asked for again instead. */
+export const staleToken = (status, detail) => status === 404 && detail === "unknown image";
+
+/** Event the page answers by reading the open chat's history again in full (fresh tokens). */
+export const STALE_EVENT = "agent-images-stale";
+
 /** Tokens already in a bubble's strip (a repeated "images" event changes nothing). */
 export function sameImages(a, b) {
   return a.length === b.length && a.every((x, i) => x.token === b[i].token);
@@ -205,11 +212,19 @@ function thumbTile(doc, list, i, copy) {
 
 async function showFail(doc, tile, img, retry) {
   let status = 0;
+  let detail = "";
   try {
     const r = await fetch(img.thumb, { cache: "no-store" });
     status = r.status;
     if (r.ok) status = 0;
+    else detail = (await r.json().catch(() => ({})))?.detail || "";
   } catch {}
+  // Dec 18 (Sketch2CNC's board renders): a deploy restarted the bridge and the tiles kept tokens
+  // it no longer knew, Retry included. Such a tile asks the page for fresh ones by itself once,
+  // and Retry asks again.
+  const stale = staleToken(status, detail);
+  const ask = (force) => doc.defaultView?.dispatchEvent(new CustomEvent(STALE_EVENT, { detail: { force } }));
+  if (stale) ask(false);
   tile.classList.add("failed");
   tile.textContent = "";
   const box = doc.createElement("div");
@@ -220,9 +235,79 @@ async function showFail(doc, tile, img, retry) {
   b.type = "button";
   b.className = "aimg-retry";
   b.textContent = "Retry";
-  b.addEventListener("click", (e) => (e.stopPropagation(), retry()));
+  b.addEventListener("click", (e) => (e.stopPropagation(), stale ? ask(true) : retry()));
   box.append(t, b);
   tile.append(box);
+}
+
+// ---------- save or share (Dec 17) ----------
+// Dec 16, 3:35 PM: an agent's title image showed in his chat but he could not get it onto the phone.
+// The viewer's Share button hands the picture to the phone's share sheet (Save Image, Messages, Files,
+// AirDrop): an image an agent sent on purpose goes as its original file (v=orig), any other as the
+// full view. Where no share sheet takes files (a desktop browser) it downloads instead.
+
+/** The file name the picture is shared as: its own name with an extension that fits its type. */
+export function shareName(name, type) {
+  const ext = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp",
+                "image/heic": "heic", "image/tiff": "tiff", "image/bmp": "bmp" }[type] || "";
+  const base = String(name || "image").replace(/[\\/:*?"<>|]+/g, "_").slice(0, 120) || "image";
+  if (!ext || base.toLowerCase().endsWith(`.${ext}`) || (ext === "jpg" && /\.jpe?g$/i.test(base))) return base;
+  return `${base.replace(/\.[a-z0-9]{2,5}$/i, "")}.${ext}`;
+}
+
+/** The address the Share button takes a picture from: a sent image's original, else its full view. */
+export const shareUrl = (img) => img?.orig || img?.full || img?.thumb || "";
+
+/** The picture's bytes for Share, fetched once per address (the viewer starts it when a picture
+ *  shows, so his tap reaches the share sheet without a wait: iOS wants the share call close to the
+ *  tap). Resolves to a Blob or null. */
+export function fetchForShare(img, win = globalThis, cache = new Map()) {
+  const url = shareUrl(img);
+  if (!url) return Promise.resolve(null);
+  if (!cache.has(url)) {
+    const p = Promise.resolve()
+      .then(() => win.fetch(url, { credentials: "same-origin" }))
+      .then((r) => (r.ok ? r.blob() : null))
+      .catch(() => null);
+    p.then((b) => (p.blob = b));
+    cache.set(url, p);
+  }
+  return cache.get(url);
+}
+
+/** Share (or download) one picture of the viewer. Returns "shared", "downloaded", "cancelled",
+ *  "again" (the share sheet refused a call that came too long after the tap: the next tap goes)
+ *  or "failed". win: the window (fetch, navigator, document, URL). */
+export async function shareImage(img, win = globalThis, cache = new Map()) {
+  const p = fetchForShare(img, win, cache);
+  const blob = p.blob !== undefined ? p.blob : await p; // already here: no wait between tap and sheet
+  if (!blob) return "failed";
+  const name = shareName(img.name, blob.type);
+  const nav = win.navigator;
+  try {
+    const file = new win.File([blob], name, { type: blob.type || "image/png" });
+    if (nav?.canShare?.({ files: [file] }) && nav.share) {
+      await nav.share({ files: [file] });
+      return "shared";
+    }
+  } catch (e) {
+    if (e?.name === "AbortError") return "cancelled"; // he closed the share sheet
+    if (e?.name === "NotAllowedError") return "again";
+  }
+  try {
+    const doc = win.document;
+    const href = win.URL.createObjectURL(blob);
+    const a = doc.createElement("a");
+    a.href = href;
+    a.download = name;
+    doc.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => win.URL.revokeObjectURL(href), 60000);
+    return "downloaded";
+  } catch {
+    return "failed";
+  }
 }
 
 // ---------- the full-screen viewer ----------
@@ -241,6 +326,7 @@ export function openViewer(list, index = 0, { doc = document, copy, from = null 
   root.setAttribute("aria-label", "Image viewer");
   root.innerHTML =
     '<div class="iv-bar"><div class="iv-title"><span class="iv-name"></span><span class="iv-count"></span></div>' +
+    '<button type="button" class="iv-share">Share</button>' +
     '<button type="button" class="iv-copy">Copy path</button>' +
     '<button type="button" class="iv-close" aria-label="Close">\u00d7</button></div>' +
     '<div class="iv-stage"><img class="iv-img" alt="" draggable="false"><div class="iv-msg" hidden></div></div>' +
@@ -251,6 +337,7 @@ export function openViewer(list, index = 0, { doc = document, copy, from = null 
   const pic = $(".iv-img");
   const msg = $(".iv-msg");
   const v = { i: index, scale: 1, tx: 0, ty: 0, drag: 0, dragX: 0 };
+  const shareCache = new Map(); // address -> the picture's bytes for Share (fetchForShare)
 
   const apply = (animate = false) => {
     pic.style.transition = animate && !reduce() ? "transform 160ms ease-out" : "none";
@@ -269,6 +356,7 @@ export function openViewer(list, index = 0, { doc = document, copy, from = null 
     $(".iv-name").textContent = img.name || "";
     $(".iv-count").textContent = list.length > 1 ? `${v.i + 1} of ${list.length}` : "";
     $(".iv-copy").hidden = !img.path;
+    fetchForShare(img, win, shareCache); // ready before his tap on Share
     for (const b of root.querySelectorAll(".iv-nav")) b.hidden = list.length < 2;
     apply();
   };
@@ -386,6 +474,15 @@ export function openViewer(list, index = 0, { doc = document, copy, from = null 
   $(".iv-close").addEventListener("click", close);
   $(".iv-prev").addEventListener("click", () => show(v.i - 1));
   $(".iv-next").addEventListener("click", () => show(v.i + 1));
+  $(".iv-share").addEventListener("click", async (e) => {
+    const b = e.currentTarget;
+    if (b.disabled) return;
+    b.disabled = true;
+    const out = await shareImage(list[v.i], win, shareCache);
+    b.disabled = false;
+    const say = out === "failed" ? "Could not share" : out === "again" ? "Tap Share again" : "";
+    if (say) (b.textContent = say), setTimeout(() => (b.textContent = "Share"), 2500);
+  });
   $(".iv-copy").addEventListener("click", (e) => {
     const p = list[v.i]?.path;
     if (p) (copy || ((t) => win.navigator?.clipboard?.writeText?.(t)))(p, e.currentTarget);

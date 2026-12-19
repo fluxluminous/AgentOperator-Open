@@ -11,6 +11,14 @@
 // a clip sends that clip the old way (audio to the Mac), and says so once. A bridge without
 // the text path (older build) gets the audio too.
 //
+// Only on the phone (the owner, 2026-12-17)
+// in the iPhone app (phoneOnly) no microphone audio goes to the Mac for transcription.
+// No "On the Mac" choice (a stored "mac" counts as Parakeet), no fallback, no Mac check of short
+// clips, no compare, kept clips off unless he turned them on. An engine still loading is waited
+// for a moment; one that is not there fails the clip with PhoneSttError (status 425: not a
+// network error), and the page says so plainly. Every place that used to upload audio goes
+// through sttWakeAudio / sttAudio (below), which transcribe on the phone in the iPhone app.
+//
 // Shells without AgentSTT (the build on his phone before this, browsers, the Mac app): no
 // setting, nothing changes.
 import { api } from "./api.js";
@@ -60,15 +68,44 @@ export function phoneSttAvailable() {
   return Boolean(typeof window !== "undefined" && window.fvNative?.stt?.version >= 1 && plugin());
 }
 
+/** The iPhone app with the phone engines: transcription happens here only (2026-12-17). */
+export function phoneOnly() {
+  return phoneSttAvailable();
+}
+
+/** The phone modes Settings offers (no "On the Mac" in the iPhone app). */
+export const PHONE_STT_MODES = ["parakeet", "apple"];
+
 export function sttMode() {
   if (!phoneSttAvailable()) return "mac";
   try {
-    const v = JSON.parse(localStorage.getItem(KEY) || '"mac"');
-    return STT_MODES.includes(v) ? v : "mac";
+    const v = JSON.parse(localStorage.getItem(KEY) || '"parakeet"');
+    return PHONE_STT_MODES.includes(v) ? v : "parakeet"; // a stored "mac" counts as the phone
   } catch {
-    return "mac";
+    return "parakeet";
   }
 }
+
+/** A clip the phone could not transcribe (its engine not there or failing). status 425: the
+ *  page's network retry and replay never treat it as the Mac being away. */
+export class PhoneSttError extends Error {
+  constructor(why) {
+    super(why === "loading" ? "voice to text is still loading on this phone" : "voice to text failed on this phone");
+    this.name = "PhoneSttError";
+    this.code = "EPHONESTT";
+    this.why = why;
+    this.status = 425;
+  }
+}
+/** The line on his bubble for a recording the phone could not transcribe. Pure. */
+export function phoneSttLine(why) {
+  return why === "loading" ? "Not sent: voice to text is still loading on this phone. Say it again in a moment." : "Not sent: this phone couldn't turn it into text. Say it again or type it.";
+}
+/** Why the phone has no words right now: "failed" (the engine failed or cannot run here) or "loading". */
+export function phoneSttWhy() {
+  return ["failed", "unsupported"].includes(engines[sttMode()]?.state) ? "failed" : "loading";
+}
+const READY_WAIT_MS = 5000; // a model on the phone loads in about 0.5 s (Dec 17 log)
 
 function saveMode(m) {
   try {
@@ -96,11 +133,29 @@ export function routeFor(mode, eng) {
 /** Plain words for an engine that is not ready, for the one-time note and Settings. */
 export function notReadyText(engine, st) {
   const name = engine === "parakeet" ? "Parakeet" : "Apple speech";
-  if (st === "downloading") return `${name} is still downloading. Using the Mac for now.`;
-  if (st === "loading" || st === "downloaded") return `${name} is loading. Using the Mac for now.`;
-  if (st === "unsupported") return `${name} doesn't work on this phone. Using the Mac.`;
-  if (st === "failed") return `${name} isn't working. Using the Mac.`;
-  return `${name} isn't downloaded yet. Using the Mac.`;
+  if (st === "downloading") return `${name} is still downloading on this phone.`;
+  if (st === "loading" || st === "downloaded") return `${name} is loading on this phone.`;
+  if (st === "unsupported") return `${name} doesn't work on this phone. Pick the other one in Settings.`;
+  if (st === "failed") return `${name} isn't working. Tap Retry in Settings.`;
+  return `${name} isn't downloaded yet. It is downloading now.`;
+}
+
+/** Float32 samples from a 16-bit PCM WAV Blob (what the outbox keeps). */
+export async function pcmFromWav(wav) {
+  const buf = new DataView(await wav.arrayBuffer());
+  let off = 12;
+  while (off + 8 <= buf.byteLength) {
+    const id = String.fromCharCode(buf.getUint8(off), buf.getUint8(off + 1), buf.getUint8(off + 2), buf.getUint8(off + 3));
+    const len = buf.getUint32(off + 4, true);
+    if (id === "data") {
+      const n = Math.floor(Math.min(len, buf.byteLength - off - 8) / 2);
+      const out = new Float32Array(n);
+      for (let i = 0; i < n; i++) out[i] = buf.getInt16(off + 8 + 2 * i, true) / 32768;
+      return out;
+    }
+    off += 8 + len + (len & 1);
+  }
+  return new Float32Array(0);
 }
 
 /** Float32 samples in [-1, 1] to base64 Int16 little endian (what AgentSTT takes). */
@@ -230,7 +285,14 @@ export function phoneReady() {
 export async function phoneText(pcm, { uid = null, partial = false, quiet = false } = {}) {
   const mode = sttMode();
   if (mode === "mac" || !pcm?.length) return null;
-  const r = routeFor(mode, engines);
+  let r = routeFor(mode, engines);
+  if (!r.engine && !partial && phoneOnly() && ["downloaded", "loading", "absent"].includes(r.why)) {
+    // The iPhone app has no Mac to fall back on: load (or fetch) it and wait a moment.
+    if (r.why !== "loading") prepare(mode, r.why === "absent");
+    const t0 = Date.now();
+    while (Date.now() - t0 < READY_WAIT_MS && ["downloaded", "loading"].includes(engines[mode].state)) await new Promise((ok) => setTimeout(ok, 150));
+    r = routeFor(mode, engines);
+  }
   if (!r.engine) {
     if (!partial) {
       deps.log("stt-local-fallback", { uid, engine: mode, why: r.why });
@@ -268,12 +330,33 @@ export async function phoneText(pcm, { uid = null, partial = false, quiet = fals
     if (code === "ENOTREADY") engines[r.engine].state = "loading"; // it said so; events bring the real state
     if (!toldFallback) {
       toldFallback = true;
-      deps.flash("Phone transcription failed. Using the Mac.", 4000);
+      deps.flash(phoneOnly() ? "Phone transcription failed." : "Phone transcription failed. Using the Mac.", 4000);
     }
     return null;
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** sttWake for a recording, on the phone in the iPhone app (never the audio to the Mac): its
+ *  words from the phone engine, matched for wake phrases by the bridge on the text. Nothing
+ *  heard: {text: ""}. Engine not there or failing: PhoneSttError. wav: a WAV Blob or Float32 PCM. */
+export async function phoneSttWake(wav, { meta = null, purpose = null, wake = null, uid = null } = {}) {
+  const pcm = wav instanceof Float32Array ? wav : await pcmFromWav(wav);
+  const local = await phoneText(pcm, { uid, quiet: purpose === "wake" });
+  if (!local) throw new PhoneSttError(phoneSttWhy());
+  const none = { text: "", wake: null, near: null, relay: null };
+  if (!local.text) return none;
+  return (await matchText(local, { meta, purpose, wake })) || { ...none, text: local.text };
+}
+
+/** The one door for a recording's words with wake matching: the phone in the iPhone app, else the Mac. */
+export function sttWakeAudio(wav, opts = {}) {
+  return phoneOnly() ? phoneSttWake(wav, opts) : api.sttWake(wav, opts);
+}
+/** The same for plain words (api.stt). */
+export function sttAudio(wav, signal, meta = null, purpose = null) {
+  return phoneOnly() ? phoneSttWake(wav, { meta, purpose }).then((r) => r.text) : api.stt(wav, signal, meta, purpose);
 }
 
 /** api.sttWake's answer for words from the phone: the bridge matches wake phrases and relays
@@ -297,7 +380,7 @@ export async function matchText(local, { meta = null, purpose = null, wake = nul
 /** Compare mode (localStorage fleetvoice.sttCompare = "on"): the audio goes to the Mac too, in
  * the background, and only whether the two texts match and both timings are logged. */
 export function maybeCompare(uid, pcm, local) {
-  if (!local || !compareOn()) return;
+  if (!local || !compareOn() || phoneOnly()) return; // the iPhone app: no audio to the Mac (2026-12-17)
   const t0 = performance.now();
   api.stt(wavBlob(pcm, 16000))
     .then((mac) => {
@@ -321,6 +404,8 @@ export const keepGate = new KeepGate({ busy: () => deps.keepBusy(), sounding: ()
 export function keepOn() {
   try {
     const v = localStorage.getItem(KEEP_KEY);
+    // The iPhone app (2026-12-17): off unless he turned it on himself.
+    if (phoneOnly()) return v === "on" || v === '"on"';
     return v !== "off" && v !== '"off"';
   } catch {
     return true;
@@ -396,7 +481,7 @@ export function renderSettings() {
     if (listening) listening.after(sec);
     else card.appendChild(sec);
     const sel = sec.querySelector("#sttMode");
-    for (const m of STT_MODES) {
+    for (const m of phoneOnly() ? PHONE_STT_MODES : STT_MODES) {
       const o = document.createElement("option");
       o.value = m;
       o.textContent = STT_LABELS[m];

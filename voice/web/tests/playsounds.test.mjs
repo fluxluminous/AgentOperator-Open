@@ -110,3 +110,23 @@ const f = (over = {}) => ({ deviceId: "phone1", now: 2000, ...over });
   assert.deepEqual(r4, { played: [], stopped: "speaking" });
 }
 console.log("playsounds ok");
+
+// play_sound (L-299, Dec 16): an agent's own event sound, message_sent and its three candidates,
+// no label; also refused when his app sounds are off (a plain play_sounds is not).
+{
+  const names = soundNames();
+  for (const n of ["message_sent", "message_sent_a", "message_sent_b", "message_sent_c", "message_sent_d", "message_sent_e", "message_sent_f", "message_sent_g"]) {
+    assert.ok(names.includes(n), n);
+    const r = renderFor(n);
+    assert.ok(r && r.samples.length > 0, n);
+    let pk = 0;
+    for (const x of r.samples) pk = Math.max(pk, Math.abs(x));
+    assert.ok(pk > 0.01 && pk < 1, n);
+  }
+  const cue = { id: "c1", device: "phone1", at: 1000, cue: true, items: [{ sound: "message_sent", label: "" }] };
+  assert.equal(planPlay(cue, f()).act, "play");
+  assert.deepEqual(planPlay(cue, f({ cuesOff: true })), { act: "refuse", why: "cues_off" });
+  assert.equal(planPlay({ ...cue, cue: undefined }, f({ cuesOff: true })).act, "play");
+  assert.equal(planPlay(cue, f({ muted: true })).why, "muted");
+  assert.equal(planPlay(cue, f({ hidden: true })).why, "away");
+}

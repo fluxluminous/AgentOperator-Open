@@ -254,4 +254,44 @@ await test("a deferred start gets the longer wait; paused, held and looping clip
   d.pause();
 });
 
+// 2026-12-16 (L-312): with a wired display the shell ran two pages and sent the "player" events
+// to the other one; the page that played a reply saw no beat and failed it ("audio playback
+// failed" at 19:16:22) while the shell played it. Both pages also named clips a1, a2...
+await test("no beats reach this page but the shell says it plays: no failure, ended when it stops", async () => {
+  script = ["mute"];
+  let asks = 0;
+  fake.position = () => Promise.resolve(++asks <= 2 ? { time: 0.02 * asks, playing: true } : { time: 0.05, playing: false });
+  const a = new ne.HybridAudio();
+  const seen = events(a);
+  a.src = "blob:elsewhere";
+  await a.play();
+  await sleep(2600);
+  delete fake.position;
+  assert.equal(fired().length, 0, "never a watchdog failure");
+  assert.equal(logs.filter((l) => l.ev === "player-beats-elsewhere").length, 1);
+  assert.equal(plays(), 1, "never played twice");
+  assert.deepEqual(seen, ["ended"]);
+});
+
+await test("no beats and the shell says it is not playing: retried as before", async () => {
+  script = ["mute", "end"];
+  fake.position = () => Promise.resolve({ time: 0, playing: false });
+  const a = new ne.HybridAudio();
+  const seen = events(a);
+  a.src = "blob:mute2";
+  await a.play();
+  await sleep(700);
+  delete fake.position;
+  assert.equal(fired().length, 1);
+  assert.equal(plays(), 2);
+  assert.deepEqual(seen, ["ended"]);
+});
+
+await test("player ids carry a page tag, so two pages never share one", async () => {
+  const a = new ne.HybridAudio();
+  const b = new ne.HybridAudio();
+  assert.match(a._id, /^a\d+-[a-z0-9]+$/);
+  assert.notEqual(a._id, b._id);
+});
+
 console.log(`clipwatchdog: ${passed} passed`);

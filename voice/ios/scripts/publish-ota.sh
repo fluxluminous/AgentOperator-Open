@@ -33,6 +33,7 @@ cd "$IOS"
 python3 scripts/patch-native.py --no-icon >/dev/null
 ao_pod_mirrors "$IOS"
 scripts/fetch-iroh.sh                # iroh's Swift binding for the link (pinned, checksummed; a no-op once fetched)
+node scripts/bundle-web.mjs --clean "$IOS/www/app"  # his copy: never a store build's bundled page
 npx cap sync ios >/dev/null
 ao_no_swiftpm "$IOS"
 

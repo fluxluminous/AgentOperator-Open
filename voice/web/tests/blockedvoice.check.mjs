@@ -157,6 +157,7 @@ const FAKE = `(() => {
     let rows;
     try { rows = await r.clone().json(); } catch { return r; }
     if (!Array.isArray(rows)) return r;
+    for (const row of rows) row.attachable = true; // every agent the app can open: each has its pill (Dec 17)
     for (const row of rows) if (row.session_id in B) { row.state = "needs_attention"; row.need = "Claude needs your permission to use Bash"; row.need_at = B[row.session_id]; }
       else if (row.state === "needs_attention" || row.state === "blocked") row.state = "idle";
     return new Response(JSON.stringify(rows), { status: 200, headers: { "content-type": "application/json" } });
@@ -170,12 +171,32 @@ await cdp("Page.addScriptToEvaluateOnNewDocument", { source: FAKE });
 await cdp("Page.navigate", { url: `${BASE}/?mock=1` });
 check("page loads with the fake shell", await waitFor("!!window.__fv && !!__fv.blockedWatch && __fv.state.sessions.length > 3", 15000));
 const [A] = await ev("__fv.state.sessions.filter((s) => s.attachable !== false).map((s) => s.session_id)");
-const [B, C, D] = await ev(`__fv.state.sessions.filter((s) => s.session_id !== ${JSON.stringify(A)} && (s.name || s.summary)).map((s) => s.session_id)`);
+// Agents the app can open: only those have a pill, and nothing is said without its pill (Dec 17).
+const [B, C, D] = await ev(`__fv.state.sessions.filter((s) => s.session_id !== ${JSON.stringify(A)} && s.attachable !== false && (s.name || s.summary) && !(s.aliases || []).includes("operator")).map((s) => s.session_id)`);
+// Who may interrupt him (interrupt.js, Dec 17): B, C and D are agents he started with himself just now;
+// In case 9 his start with C is gone, so its block waits silently as its red pill.
+await ev(`(localStorage.setItem("fleetvoice.startedByHim", JSON.stringify({ [${JSON.stringify(B)}]: Date.now(), [${JSON.stringify(C)}]: Date.now(), [${JSON.stringify(D)}]: Date.now() })), true)`);
 await ev(`__fv.selectSession(${JSON.stringify(A)}).then(() => true)`);
 await sleep(800);
 const nameOf = (sid) => ev(`(() => { const s = __fv.state.sessions.find((x) => x.session_id === ${JSON.stringify(sid)}); return s.name || s.summary || ""; })()`);
 const NB = await nameOf(B), NC = await nameOf(C), ND = await nameOf(D);
 const lineOf = (n) => `${n} is blocked and needs you.`;
+// The red pill first, then the line (Dec 17): every 20 ms, the first moment each line is queued and
+// whether its agent's pill was on screen at that moment.
+const SIDS = { [NB]: B, [NC]: C, [ND]: D };
+await ev(`(() => {
+  window.__pillFirst = {};
+  const sids = ${JSON.stringify(SIDS)};
+  setInterval(() => {
+    const q = __fv.queue;
+    for (const x of [...(q.playing ? [q.playing] : []), ...q.items]) {
+      const m = /^(.*) is blocked and needs you\.$/.exec(x.text || "");
+      if (!m || !sids[m[1]] || x.text in __pillFirst) continue;
+      __pillFirst[x.text] = !!document.querySelector('#heldChips .held-chip-wrap[data-sid="' + sids[m[1]] + '"][data-blocked]');
+    }
+  }, 20);
+  return true;
+})()`);
 
 const inject = (e) => ev(`(__fv.onStreamEvent(${JSON.stringify(e)}, __fv.state.stream), true)`);
 const ttsLog = async () => (await (await fetch(`${BASE}/mock/tts-log`)).json());
@@ -212,9 +233,10 @@ await block(B, 1001);
 check("1: said in a gap", await waitFor(`__fv.queue.history.some((x) => x.text === ${JSON.stringify(lineOf(NB))})`, 8000), JSON.stringify(await ev("__fv.queue.history.map((x) => x.text)")));
 await idle();
 const entry = (await ttsLog()).slice(t0).find((x) => x.text === lineOf(NB));
-const sysV = await ev(`localStorage.getItem("fleetvoice.systemVoice") ? JSON.parse(localStorage.getItem("fleetvoice.systemVoice")) : (__fv.state.systemVoiceBridge || "bm_fable")`);
+const opV = await ev(`__fv.state.sessions.find((s) => (s.aliases || []).includes("operator"))?.voice`);
 const opt = await ev(`__fv.queue.history.find((x) => x.text === ${JSON.stringify(lineOf(NB))})?.opts?.voice`);
-check("1: in the system voice", (entry ? entry.voice === sysV : true) && opt === sysV, JSON.stringify({ entry, opt, sysV }));
+check("1: in the operator's voice (Dec 17)", opV && (entry ? entry.voice === opV : true) && opt === opV, JSON.stringify({ entry, opt, opV }));
+check("1: its red pill was on screen before the line", (await ev(`__pillFirst[${JSON.stringify(lineOf(NB))}]`)) === true, JSON.stringify(await ev("__pillFirst")));
 check("1: nothing marked heard or unheard by it", (await unheardN()) === u0);
 await sleep(1500);
 await ev("__fv.loadSessions().then(() => true)");
@@ -297,6 +319,19 @@ check("8: muted: not spoken", (await ev(`__fv.queue.history.filter((x) => x.text
 await ev("(__fv.state.talkMuted = false, true)");
 await sleep(3500);
 check("8: unmuted: not said late", (await ev(`__fv.queue.history.filter((x) => x.text === ${JSON.stringify(lineOf(ND))}).length`)) === 0);
+
+// 9. An agent he never started with and no Important high: its block is its red pill only, never said.
+const E = C, NE = NC;
+await unblock(C);
+await sleep(3000);
+await ev(`(localStorage.setItem("fleetvoice.startedByHim", JSON.stringify({ [${JSON.stringify(B)}]: Date.now() })), true)`);
+await idle();
+const n9 = await clogN("blocked-voice-say");
+const h9 = await said(lineOf(NE));
+await block(E, 9001);
+check("9: not started by him: a red pill", await waitFor(`!!document.querySelector('#heldChips .held-chip-wrap[data-sid="${E}"][data-blocked]')`, 8000));
+check("9: and no line", await waitFor(`(window.__clogData || []).some((e) => e.ev === "interrupt-held" && e.by === "blocked" && "${E}".startsWith(e.sid))`, 8000) && (await clogN("blocked-voice-say")) === n9 && (await said(lineOf(NE))) === h9,
+  JSON.stringify(await ev("(window.__clogData || []).filter((e) => /interrupt|blocked/.test(e.ev)).slice(-5)")));
 
 check("no page errors", errors.length === 0, errors.join(" | "));
 console.log(fails ? `${fails} FAILED` : "all ok");

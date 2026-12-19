@@ -266,3 +266,20 @@ def test_a_busy_mac_that_looks_late_loses_no_retry_and_does_not_give_up_early():
     grace = ps.GIVE_UP_AFTER - ps.PATIENT_RETRY_AT[-1]
     assert sub.step(last + grace - 1, V("ours"), False) != ps.GAVE_UP
     assert sub.step(last + grace + 1, V("ours"), False) == ps.GAVE_UP
+
+
+def test_leftover_ours_knows_fleet_typed_placeholders_and_our_digests():
+    # Dec 15 reversal (F-021): ours is sent first, anything else cleared.
+    d = lambda s: "D:" + s  # noqa: E731
+    assert ps.leftover_ours("[fleet] You have 1 unread fleet inbox message")
+    assert ps.leftover_ours("[Pasted text #1 +12 lines]")
+    assert ps.leftover_ours("check the build", {"D:check the build"}, d)
+    assert not ps.leftover_ours("half a thought", {"D:other"}, d)
+    assert not ps.leftover_ours("half a thought")
+    assert not ps.leftover_ours("")
+
+
+def test_clear_key_switches_to_ctrl_k_when_ctrl_u_did_nothing():
+    assert ps.clear_key("C-u", "abc", "") == "C-u"
+    assert ps.clear_key("C-u", "abc", "abc") == "C-k"
+    assert ps.clear_key("C-k", "abc", "abc") == "C-u"

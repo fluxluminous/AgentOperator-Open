@@ -16,6 +16,14 @@ the page's first answer (playing, waiting for a reply to end, or refused and why
 end (DONE_WAIT_S), so the agent's own reply comes after the sounds, never over them. No answer in
 WAIT_S: the app is in the background or the phone is locked; the page never plays a command older
 than 15 s, so nothing surprises him later. Changes no setting.
+
+    POST /api/play_sound             {sound, by, event_id?, session_id?, name?, device?}
+
+One named sound on an event of the agent's own (L-299, Dec 16, 2026: the fleet tool play_sound; first
+use: The Mailman plays message_sent once per confirmed send). No spoken label, and allowed on a turn
+he did not start (no RECENT_S check). The same page path and refusals (mute, app not in front, he is
+talking), but the call returns at the page's first answer, never waiting for the end. One sound per
+agent (by) per CUE_GAP_S, and an event_id plays at most once (the last EVENT_KEEP kept).
 """
 
 from __future__ import annotations
@@ -44,6 +52,9 @@ SOUND_NAMES = (
     "round_complete_a", "round_complete_b", "round_complete_c", "round_complete_d", "round_complete_e",
     "round_complete_f", "round_complete_g", "round_complete_h",
     "round_toggle_e", "round_toggle_i", "round_toggle_j", "round_toggle_k", "round_toggle_l",
+    "round_toggle_m", "round_toggle_n", "round_toggle_o", "round_toggle_p",
+    "message_sent", "message_sent_a", "message_sent_b", "message_sent_c", "message_sent_d",
+    "message_sent_e", "message_sent_f", "message_sent_g",
 )
 SETTINGS = {"round_end_": "roundEndSound", "round_complete_": "roundCompleteSound", "round_toggle_": "roundToggleSound"}
 MAX_ITEMS = 6
@@ -51,11 +62,14 @@ LABEL_MAX = 40
 RECENT_S = 5 * 60.0   # he spoke to the caller this recently: it may play to him
 WAIT_S = 3.0          # the page's first answer
 DONE_WAIT_S = 45.0    # its end: up to 20 s waiting for a reply to end, up to 20 s of sounds
+CUE_GAP_S = 5.0       # play_sound: at most one sound per agent in this many seconds
+EVENT_KEEP = 2000     # play_sound: event ids remembered, so the same event never plays twice
 _DEV = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
 
 WHY_WORDS = {
     "away": "His app is not in front (in the background or the phone is locked), so nothing was played.",
     "muted": "His app is muted, so nothing was played.",
+    "cues_off": "His app sounds are turned off, so nothing was played.",
     "talking": "He is talking right now, so nothing was played. Try again after he has finished.",
     "busy": "Another set of sounds is playing.",
     "speaking": "A reply was still being said after 20 seconds, so nothing was played.",
@@ -63,6 +77,8 @@ WHY_WORDS = {
     "too_many": f"At most {MAX_ITEMS} sounds at a time.",
     "unknown_sound": "One of the sounds is not a name the app has (list them first).",
     "no_items": "No sounds were given.",
+    "too_soon": f"One sound per agent every {int(CUE_GAP_S)} seconds; this one was skipped.",
+    "already_played": "That event_id was already played once; it is never played twice.",
 }
 
 
@@ -104,6 +120,62 @@ class SoundBook:
         self.broadcast, self.active_device, self.with_him = broadcast, active_device, with_him
         self.wait, self.done_wait = wait, done_wait
         self.cmds: dict[str, dict] = {}  # id -> {device, first: Future, done: Future}
+        self.cue_last: dict[str, float] = {}  # play_sound: agent -> when its last sound was taken
+        self.events: dict[str, float] = {}  # play_sound: "agent|event_id" -> when (insertion order, capped)
+        self.clock = time.monotonic
+
+    async def cue(self, sound: str, by: str, event_id: str = "", sid: str = "", name: str = "",
+                  device: str = "") -> tuple[int, dict]:
+        """One named sound, no label, on the agent's own event (play_sound). Returns at the page's first
+        answer: {ok, status: playing | waiting} or a refusal {code, message}."""
+        clean, err = check_items([{"sound": str(sound or "").strip()}])
+        if err:
+            return 400, {"ok": False, **err}
+        who = _clip(by, 80)
+        if not who:
+            return 400, {"ok": False, "code": "bad_args", "message": "Identify yourself: pass by (your name)."}
+        key = who.casefold()
+        ev_key = f"{key}|{_clip(event_id, 200)}" if str(event_id or "").strip() else ""
+        if ev_key and ev_key in self.events:
+            return 200, {"ok": False, "code": "already_played", "message": WHY_WORDS["already_played"]}
+        now = self.clock()
+        if now - self.cue_last.get(key, -1e9) < CUE_GAP_S:
+            return 429, {"ok": False, "code": "too_soon", "message": WHY_WORDS["too_soon"]}
+        dev = str(device or "").strip() or str((self.active_device() or {}).get("id") or "")
+        if not dev:
+            return 409, {"ok": False, "code": "no_device", "message": "No device is in use right now."}
+        if not _DEV.match(dev):
+            return 400, {"ok": False, "code": "bad_args", "message": "bad device id"}
+        self.cue_last[key] = now
+        if ev_key:
+            self.events[ev_key] = now
+            while len(self.events) > EVENT_KEEP:
+                self.events.pop(next(iter(self.events)))
+        cid = secrets.token_hex(8)
+        loop = asyncio.get_running_loop()
+        rec = {"device": dev, "first": loop.create_future(), "done": loop.create_future()}
+        self.cmds[cid] = rec
+        ev = {"type": "play_sounds", "id": cid, "device": dev, "items": clean, "sid": _clip(sid, 128), "by": who,
+              "name": _clip(name, 80), "cue": True, "at": int(time.time() * 1000)}
+        try:
+            n = self.broadcast(ev) or 0
+            log.info("cue %s for %s by %s%s: %s: %d pages", cid, dev, who, f" (event {event_id})" if ev_key else "",
+                     clean[0]["sound"], n)
+            if not n:
+                return 409, {"ok": False, "code": "no_page", "message": "His app is not open on any device right now."}
+            try:
+                first = await asyncio.wait_for(asyncio.shield(rec["first"]), self.wait)
+            except asyncio.TimeoutError:
+                return 409, {"ok": False, "code": "no_answer",
+                             "message": "The app did not answer: it is probably in the background or the phone is "
+                                        "locked. Nothing will play later."}
+            if first.get("status") == "refused":
+                why = str(first.get("why") or "refused")
+                return 409, {"ok": False, "code": why, "message": WHY_WORDS.get(why, "The app refused it.")}
+            return 200, {"ok": True, "status": "done" if first.get("status") == "done" else str(first.get("status") or "playing"),
+                         "sound": clean[0]["sound"], "device": dev}
+        finally:
+            self.cmds.pop(cid, None)
 
     async def play(self, items, sid: str = "", by: str = "", name: str = "", device: str = "") -> tuple[int, dict]:
         clean, err = check_items(items)
@@ -216,6 +288,16 @@ async def play_sounds_post(request: Request):
     code, out = await request.app.state.sounds.play(b.get("items"), sid=str(b.get("session_id") or ""),
                                                     by=str(b.get("by") or ""), name=str(b.get("name") or ""),
                                                     device=str(b.get("device") or ""))
+    return JSONResponse(status_code=code, content=out)
+
+
+@router.post("/api/play_sound")
+async def play_sound_post(request: Request):
+    b = await _body(request)
+    code, out = await request.app.state.sounds.cue(str(b.get("sound") or ""), by=str(b.get("by") or ""),
+                                                   event_id=str(b.get("event_id") or ""),
+                                                   sid=str(b.get("session_id") or ""), name=str(b.get("name") or ""),
+                                                   device=str(b.get("device") or ""))
     return JSONResponse(status_code=code, content=out)
 
 

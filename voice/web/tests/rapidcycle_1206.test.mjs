@@ -1,5 +1,5 @@
 // rapidcycle_1206.test.mjs: the cycle guard and the leave reasons of Lightning round (Dec 6 about
-// 5:40 PM, "Lightning mode just keeps cycling between agents"). Fails before the fix: rapidfire.js had
+// 5:40 PM, ). Fails before the fix: rapidfire.js had
 // no cycleRefuses, cycleAdd or leaveWhy.
 import test from "node:test";
 import assert from "node:assert/strict";

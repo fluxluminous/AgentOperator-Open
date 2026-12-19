@@ -169,6 +169,23 @@ function rumble(o, r, { at = 0, dur = 0.7, amp = 1, seed = 1, from = 450, to = 2
   }
 }
 
+/** The boom under a close strike (Dec 16, his ask for
+ *  a sine falling f0 -> f1 Hz with a quick attack and an exponential fall, a little second
+ *  harmonic so a phone speaker still hints at it. */
+function thump(o, r, { at = 0, dur = 0.6, amp = 1, f0 = 90, f1 = 50, attack = 0.006, tau = 0.18 }) {
+  const i0 = Math.round(at * r);
+  const n = Math.min(Math.round(dur * r), o.length - i0);
+  const na = Math.round(attack * r), nr = Math.round(0.05 * r);
+  let ph = 0;
+  for (let k = 0; k < n; k++) {
+    const t = k / r;
+    const f = f0 * Math.pow(f1 / f0, t / (n / r));
+    ph += (TAU * f) / r;
+    const env = rcos(k, na) * Math.exp(-Math.max(0, t - attack) / tau) * rcos(n - 1 - k, nr);
+    o[i0 + k] += amp * env * (Math.sin(ph) + 0.3 * Math.sin(2 * ph));
+  }
+}
+
 /** Nothing under about 40 Hz in the whole sound (two 45 Hz high-passes), in place. */
 function lowCut(o, r) {
   const a = svf(r), b = svf(r);
@@ -429,7 +446,7 @@ export const TOGGLE_SETTING = "roundToggleSound";
 /** j: the crack and thunder of his round-cleared sound h with the bell taken off, so the two read as
  *  one family (the bell alone says "cleared"). The closest to "just the thunder clap". */
 export const TOGGLE_DEFAULT = "j";
-export const TOGGLE_CHOICES = ["e", "i", "j", "k", "l", "off"];
+export const TOGGLE_CHOICES = ["e", "i", "j", "k", "l", "m", "n", "o", "p", "off"];
 /** Each one short: never more than this (the lower exit variant included). */
 export const TOGGLE_MAX_MS = 1200;
 
@@ -487,6 +504,59 @@ export const TOGGLE_SOUNDS = {
       crack(o, r, { at: 0, dur: 0.05, amp: 0.7, seed: 501, from: 2600, to: 800, flicker: 0.012, tau: 0.01 });
       crack(o, r, { at: 0.085, dur: 0.07, amp: 1, seed: 502, from: 3400, to: 750, flicker: 0.016, tau: 0.014 });
       rumble(o, r, { at: 0.11, dur: 0.48, amp: 0.55, seed: 521, from: 450, to: 230, attack: 0.05, tau: 0.16, release: 0.12 });
+      lowCut(o, r);
+    },
+  },
+  // m to p (Dec 16, candidates for him to hear;
+  // Each one strike: a sharp crack, then a short bass rumble with
+  // a falling boom under it, from restrained (m) to heavy (p), each at most TOGGLE_MAX_MS.
+  m: {
+    label: "Strike, low roll",
+    metaphor: "one sharp crack and a short low roll after it, restrained",
+    ms: 900,
+    bolt: true,
+    build(o, r) {
+      crack(o, r, { at: 0, dur: 0.07, amp: 1, seed: 901, from: 3000, to: 650, flicker: 0.015, tau: 0.013 });
+      rumble(o, r, { at: 0.03, dur: 0.85, amp: 0.45, seed: 911, from: 320, to: 140, attack: 0.05, tau: 0.25, release: 0.15 });
+      thump(o, r, { at: 0.01, dur: 0.5, amp: 0.12, f0: 95, f1: 60, tau: 0.12 });
+      lowCut(o, r);
+    },
+  },
+  n: {
+    label: "Strike and boom",
+    metaphor: "a crack with a round bass boom right under it, then a short rumble",
+    ms: 1050,
+    bolt: true,
+    build(o, r) {
+      crack(o, r, { at: 0, dur: 0.08, amp: 1, seed: 1001, from: 3200, to: 600, flicker: 0.017, tau: 0.015, body: 0.55 });
+      thump(o, r, { at: 0.012, dur: 0.7, amp: 0.25, f0: 88, f1: 52, tau: 0.2 });
+      rumble(o, r, { at: 0.04, dur: 1.0, amp: 0.5, seed: 1011, from: 280, to: 120, attack: 0.06, tau: 0.3, release: 0.18 });
+      lowCut(o, r);
+    },
+  },
+  o: {
+    label: "Close strike",
+    metaphor: "a bolt close by: a loud crack, a spark, a deep boom and a rolling rumble",
+    ms: 1150,
+    bolt: true,
+    build(o, r) {
+      crack(o, r, { at: 0, dur: 0.1, amp: 1, seed: 1101, from: 3400, to: 550, flicker: 0.02, tau: 0.02, body: 0.7 });
+      crack(o, r, { at: 0.05, dur: 0.016, amp: 0.25, seed: 1111, from: 5000, to: 2500, flicker: 0.006, tau: 0.004, body: 0 });
+      thump(o, r, { at: 0.01, dur: 0.8, amp: 0.35, f0: 82, f1: 48, tau: 0.25 });
+      rumble(o, r, { at: 0.05, dur: 1.1, amp: 0.6, seed: 1121, from: 260, to: 100, attack: 0.05, tau: 0.35, release: 0.2 });
+      lowCut(o, r);
+    },
+  },
+  p: {
+    label: "Heavy strike",
+    metaphor: "the heaviest: a hard crack straight into a big low boom that shakes and rolls away",
+    ms: 1200,
+    bolt: true,
+    build(o, r) {
+      crack(o, r, { at: 0, dur: 0.11, amp: 1, seed: 1201, from: 3200, to: 500, flicker: 0.022, tau: 0.022, body: 0.8 });
+      thump(o, r, { at: 0.008, dur: 0.95, amp: 0.5, f0: 75, f1: 44, tau: 0.32 });
+      rumble(o, r, { at: 0.03, dur: 1.15, amp: 0.7, seed: 1221, from: 240, to: 90, attack: 0.04, tau: 0.42, release: 0.22 });
+      rumble(o, r, { at: 0.3, dur: 0.85, amp: 0.3, seed: 1231, from: 200, to: 90, attack: 0.1, tau: 0.3, release: 0.2 });
       lowCut(o, r);
     },
   },

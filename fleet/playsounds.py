@@ -5,6 +5,12 @@ a spoken label in its own voice, so he can choose a sound hands-free.
 The voice bridge does the work (voice/bridge/app/playsounds.py, POST /api/play_sounds) and the page on
 his device plays it (voice/web/playsounds.js). Registered by fleet.py build_mcp(), like errandstools.py;
 `fleet.py play-sounds` is the same from a shell.
+
+play_sound (L-299, Dec 16, 2026): one named sound on an event of the agent's own, no spoken label, on
+a turn he did not start (first use: The Mailman plays message_sent once per confirmed send). Bridge
+POST /api/play_sound: respects mute and his sounds-off setting, skipped with the app in the
+background, one sound per agent every 5 seconds, an event_id plays at most once. From a shell or a
+daemon: `fleet.py play-sounds --cue message_sent --sender NAME [--event ID]`.
 """
 
 from __future__ import annotations
@@ -13,7 +19,8 @@ import json
 from typing import Any, Callable
 
 USAGE = ("usage: fleet.py play-sounds --list | fleet.py play-sounds [--sender NAME] [--device D] "
-         "SOUND[=LABEL] ... (for example round_end_a='Option A' round_end_b='Option B')")
+         "SOUND[=LABEL] ... (for example round_end_a='Option A' round_end_b='Option B') | "
+         "fleet.py play-sounds --cue SOUND --sender NAME [--event ID] [--device D] (one sound, no label)")
 
 
 def _j(o) -> str:
@@ -64,6 +71,25 @@ def play(http, caller: Callable[[str], dict], items, sender: str, device: str = 
     return out
 
 
+def cue(http, caller: Callable[[str], dict], sound: str, sender: str, event_id: str = "", device: str = "") -> dict:
+    """play_sound's work: one named sound, no label, on the agent's own event."""
+    if not str(sender or "").strip():
+        return {"ok": False, "code": "bad_args", "message": "Identify yourself: pass sender (your persona name)."}
+    me = caller(sender) or {}
+    who = str(me.get("name") or me.get("title") or sender).strip()[:80]
+    body = {"sound": str(sound or "").strip(), "by": who, "event_id": str(event_id or "").strip()[:200],
+            "session_id": str(me.get("session_id") or ""), "name": who, "device": str(device or "").strip()}
+    out = http("POST", "/api/play_sound", body, 15)
+    if not isinstance(out, dict):
+        return {"ok": False, "code": "bad_answer", "message": "The bridge gave no answer."}
+    if "code" in out and "message" not in out and "detail" in out:
+        out = dict(out, ok=False, message=out["detail"])
+    if out.get("code") in ("http_404", "http_405"):
+        return {"ok": False, "code": "bridge_needs_update",
+                "message": "The voice bridge does not have play_sound yet (it updates with the next deploy)."}
+    return out
+
+
 def register(mcp, http, caller: Callable[[str], dict]):
     """http(method, path, body, timeout): the bridge call (fleet.py _ble). caller(sender): who is calling."""
 
@@ -86,13 +112,29 @@ def register(mcp, http, caller: Callable[[str], dict]):
             return _j(play(http, caller, None, sender, list_only=True))
         return _j(play(http, caller, items, sender, device))
 
+    @mcp.tool()
+    def play_sound(sender: str, sound: str, event_id: str = "", device: str = "") -> str:
+        """Play the owner one named app sound, with no spoken label, on the device he is using, when
+        something of yours happens (for example message_sent when a message you sent for him is
+        confirmed sent). Allowed on a turn he did not start. Skipped (a plain refusal, nothing later)
+        when the app is muted, his app sounds are off, the app is in the background or the phone is
+        locked, or he is talking; waits for a reply being said to end. One sound per agent every 5
+        seconds (more are skipped, code too_soon). event_id (optional, your own id for the event, for
+        example the message id): the same event_id never plays twice. Names: play_sounds
+        list_only=true. Returns as soon as the app has it (status playing or waiting)."""
+        return _j(cue(http, caller, sound, sender, event_id, device))
+
 
 def cmd(argv: list, http, caller: Callable[[str], dict]) -> int:
     """fleet.py play-sounds: --list, or SOUND[=LABEL] ... [--sender NAME] [--device D]."""
-    args, sender, device = [], "", ""
+    args, sender, device, cue_name, event_id = [], "", "", "", ""
     it = iter(argv)
     for a in it:
-        if a == "--sender":
+        if a == "--cue":
+            cue_name = next(it, "")
+        elif a == "--event":
+            event_id = next(it, "")
+        elif a == "--sender":
             sender = next(it, "")
         elif a == "--device":
             device = next(it, "")
@@ -101,6 +143,10 @@ def cmd(argv: list, http, caller: Callable[[str], dict]) -> int:
             return 0
         else:
             args.append(a)
+    if cue_name:
+        out = cue(http, caller, cue_name, sender, event_id, device)
+        print(_j(out))
+        return 0 if out.get("ok") else 1
     if "--list" in args:
         out = play(http, caller, None, sender, list_only=True)
         if out.get("names"):

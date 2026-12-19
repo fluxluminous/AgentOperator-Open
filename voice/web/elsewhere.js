@@ -2,7 +2,7 @@
 // terminal): the bridge's receipts show them as "ext-" turns of origin "him". Until Dec 5 such a
 // reply counted as read there, and nothing before it counted either (rapidfire.js latestForHim,
 // catchup.js awayReplies). But he often writes to an agent from the Mac and walks away: Dec 5,
-// 10:37 PM OperatorLab asked in a Mac-started turn, and
+// 10:37 PM OperatorLab asked "Which agent should I pass it to?" in a Mac-started turn, and
 // Lightning round never offered it; it sat unanswered for 42 minutes.
 //
 // The rule now (pure; the page's hooks are described in the Dec 5 handoff): such a reply counts

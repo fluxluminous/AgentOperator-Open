@@ -1,15 +1,15 @@
-// Headless check: muted, the mic and mute buttons are one surface (mutehold.js; Casey 2026-11-23:
-// "it merges into one single button with the mic button ... one big surface to press and hold to
-// unmute, and ... if you press and hold to unmute and then keep holding past the unmute, it should
-// be listening"). Real touch input through CDP at phone width, fake media devices, mock bridge:
-//   1  muted: no mic button, the red mute button is the whole row
-//   2  a hold shorter than 1 s does nothing (still muted, the hint shows, no talk)
-//   3  a hold to 1 s, let go within the grace: unmuted only (no listening sound, nothing sent),
-//      and the row is back exactly as it was before muting
-//   4  held on past 1 s + the grace: the listening sound, the mic button shows Holding; the
-//      release sends what was said, once
-//   5  held on and slid up: cancelled as on the mic (nothing sent, the cancel cue)
-//   6  a hold that MUTES, held on: mutes only (no talk)
+// Headless check: muted, the talk button held talks and it stays muted (mutehold.js
+// mutedTalkHold;
+// Replaces the one surface of 2026-11-23. Real touch input through CDP
+// at phone width, fake media devices, mock bridge:
+//   1  muted: both buttons stay side by side (the mute button is the only thing that unmutes)
+//   2  the talk button held under 1 s: still muted, no talk
+//   3  held past the 1 s buildup: the mic's own hold, still muted; the release sends, still muted
+//   4  held past the buildup and slid up: cancelled as on any hold (nothing sent)
+//   5  a Bluetooth talk button (the page's muted button path, __fv.mutedButtonDown/Up): the same
+//      buildup, talks while down, sends at the release, still muted; a short press does nothing
+//   6  a hold that MUTES on the mute button, held on: mutes only (no talk)
+//   7  the mic held when something else mutes: the finger's lift never unmutes
 // Muted Chrome, mock server. Needs Chrome and node 22.
 //   node web/tests/mutetalk.check.mjs
 import { freePort, startMock, launchChrome, checkTemp } from "./harness.mjs";
@@ -24,8 +24,8 @@ const check = (name, ok, extra = "") => {
   console.log(`${ok ? "ok  " : "FAIL"} ${name} ${extra}`);
   if (!ok) fails++;
 };
-const HOLD = 1000; // MUTE_HOLD_MS
-const GRACE = 300; // MUTE_TALK_GRACE_MS
+const HOLD = 1000; // MUTED_TALK_HOLD_MS
+const MUTE_HOLD = 500; // MUTE_HOLD_MS
 
 const PORT = await freePort();
 const DBG = await freePort();
@@ -103,118 +103,104 @@ await sleep(800);
 await ev("(__fv.queue.flush?.(), __fv.stopPlayback?.(), true)");
 const before = await boxes();
 check("unmuted: the mic button and the mute button side by side", before.mic.w > 150 && before.mute.w > 60 && before.mute.x > before.mic.x + before.mic.w - 1, JSON.stringify(before));
+const micCenter = async () => { const b = (await boxes()).mic; return { x: b.x + b.w / 2, y: b.y + b.h / 2 }; };
+const holdGone = () => ev(`!__fv.state.hold || __fv.state.hold.released`);
+const waitSend = async (n0) => { for (let i = 0; i < 100 && sends().length === n0; i++) await sleep(150); }; // generous: the Mac is shared
 
-// 1. Muted: one surface.
+// 1. Muted: both buttons stay.
 await muteNow();
 const m1 = await boxes();
-check("muted: no mic button (unseen, and a touch where it was lands on the mute button)",
-  (await ev(`getComputedStyle(document.getElementById('micBtn')).visibility`)) === "hidden"
-  && (await ev(`(() => { const r = document.getElementById('micBtn').getBoundingClientRect(); const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return document.getElementById('muteBtn').contains(el); })()`)));
-check("muted: the mute button is the whole row", Math.abs(m1.mute.w - m1.row.w) <= 1 && m1.mute.x === m1.row.x, JSON.stringify(m1));
-check("muted: same height and place as before (nothing moves)", m1.mute.h === before.mute.h && m1.mute.y === before.mute.y, JSON.stringify([m1.mute, before.mute]));
-check("muted: it reads as muted (red, the muted words, the hint)",
-  (await ev(`getComputedStyle(document.getElementById('muteBtn')).backgroundColor`)) === "rgb(179, 38, 43)"
-  && (await ev(`document.getElementById('muteLabel').textContent`)) === "Muted: mic and voice off"
-  && (await ev(`document.querySelector('#muteBtn .mute-sub').textContent`)) === "Hold to unmute");
+check("muted: the talk button stays, visible, where it was", (await ev(`getComputedStyle(document.getElementById('micBtn')).visibility`)) === "visible"
+  && m1.mic.w === before.mic.w && m1.mic.x === before.mic.x, JSON.stringify(m1));
+check("muted: the mute button stays to its right", m1.mute.x > m1.mic.x + m1.mic.w - 1 && m1.mute.w > 60, JSON.stringify(m1));
 await settle();
 
-// 2. A hold shorter than 1 s does nothing.
-await clearChimes();
-let p = await muteCenter();
-await touch("touchStart", p.x, p.y);
-await sleep(600);
-await touch("touchEnd");
-await sleep(500);
-check("held 0.6 s: still muted", (await muted()) === true);
-check("held 0.6 s: no talk, no listening sound", (await ev(`!__fv.state.hold`)) && !(await chimes()).includes("listen_start"), JSON.stringify(await chimes()));
-check("held 0.6 s: the hint is emphasised", (await ev(`document.getElementById('muteBtn').dataset.hint`)) === "true");
-await settle();
-
-// 3. Held to 1 s, let go within the grace: unmuted only.
+// 2. The talk button held under the buildup: nothing.
 await clearChimes();
 let n0 = sends().length;
-p = await muteCenter();
+let p = await micCenter();
 await touch("touchStart", p.x, p.y);
-await sleep(HOLD + 120);
-check("held 1 s: unmuted while still down", (await muted()) === false);
+await sleep(500);
 await touch("touchEnd");
-await sleep(GRACE + 700);
-check("let go within the grace: unmuted only, no talk", (await muted()) === false && (await ev(`!__fv.state.hold || __fv.state.hold.released`)));
-check("let go within the grace: no listening sound, nothing sent", !(await chimes()).includes("listen_start") && sends().length === n0, JSON.stringify(await chimes()));
-await waitFor("__fv.state.micOn && __fv.state.standby", 8000);
-await sleep(300);
-const after = await boxes();
-check("unmuted: the row is exactly as before muting", JSON.stringify(after) === JSON.stringify(before), JSON.stringify([before, after]));
+await sleep(600);
+check("talk held 0.5 s: still muted, no talk, nothing sent", (await muted()) === true && (await holdGone()) && sends().length === n0);
 await settle();
 
-// 4. Held on past the grace: listening, and the release sends.
-await muteNow();
-await settle();
-await clearChimes();
-await stt("Hello from the mute button");
+// 3. Held past the buildup: talks, stays muted, sends at the release.
+await stt("Hello while muted");
 n0 = sends().length;
-p = await muteCenter();
+p = await micCenter();
 await touch("touchStart", p.x, p.y);
-await sleep(HOLD + GRACE + 600);
-// The browser's mic may still be coming up from the unmute (a loaded Mac): the talk starts when it is.
+await sleep(HOLD + 300);
 await waitFor(`!!__fv.state.hold?.confirmed`, 8000);
-const mid =await ev(`({ hold: !!__fv.state.hold && !__fv.state.hold.released, confirmed: !!__fv.state.hold?.confirmed, label: document.getElementById('micLabel').textContent,
-  micShown: getComputedStyle(document.getElementById('micBtn')).visibility === 'visible' })`);
-check("held on: listening (the mic's own hold, confirmed)", mid.hold && mid.confirmed, JSON.stringify(mid));
-check("held on: the listening sound, as a hold on the mic", (await chimes()).includes("listen_start"), JSON.stringify(await chimes()));
-check("held on: the mic button is back and shows the hold", mid.micShown && mid.label === "Holding", JSON.stringify(mid));
-check("held on: unmuted", (await muted()) === false);
+check("held past 1 s: the mic's own hold, confirmed", await ev(`!!__fv.state.hold && !__fv.state.hold.released && !!__fv.state.hold.confirmed`));
+check("held past 1 s: still muted", (await muted()) === true);
+check("held past 1 s: no sounds in mute (every cue is hushed)", (await ev(`__fv.cues.hushed()`)) === true, JSON.stringify(await chimes()));
 await sleep(900);
 await touch("touchEnd");
-await waitFor(`${n0} < 999 && document.querySelectorAll('#transcript .msg.user').length > 0`, 3000);
-for (let i = 0; i < 100 && sends().length === n0; i++) await sleep(150); // generous: the Mac is shared
-if (sends().length === n0) console.log("   (no send; log tail)", JSON.stringify(await ev(`(window.__clogData || []).slice(-25).map((e) => e.ev + (e.why ? ':' + e.why : '') + (e.reason ? ':' + e.reason : ''))`)));
-check("released: sent once, his words", sends().length === n0 + 1 && /mute button/.test(sends().at(-1) || ""), JSON.stringify(sends().slice(n0)));
+await waitSend(n0);
+check("released: sent once, his words", sends().length === n0 + 1 && /while muted/.test(sends().at(-1) || ""), JSON.stringify(sends().slice(n0)));
 await sleep(500);
-check("released: the hold is over", await ev(`!__fv.state.hold || __fv.state.hold.released`));
-await sleep(4000); // the reply plays out
-await ev("(__fv.queue.flush?.(), __fv.stopPlayback?.(), true)");
-
-// 5. Held on, then slid up: cancelled as on the mic.
-await muteNow();
+check("released: still muted, the hold is over", (await muted()) === true && (await holdGone()));
+await sleep(3000);
 await settle();
-await clearChimes();
+
+// 4. Held past the buildup, slid up: cancelled.
 await stt("This one is cancelled");
 n0 = sends().length;
-p = await muteCenter();
+p = await micCenter();
 await touch("touchStart", p.x, p.y);
-await sleep(HOLD + GRACE + 500);
+await sleep(HOLD + 300);
 await waitFor(`!!__fv.state.hold?.confirmed`, 8000);
 for (let i = 1; i <= 8; i++) { await touch("touchMove", p.x, p.y - i * 20); await sleep(30); }
 await sleep(200);
 const armed = await ev(`__fv.state.hold?.gesture`);
-check("held on, slid up: cancel armed (the mic's slides)", armed === "cancel", String(armed));
+check("held on, slid up: cancel armed", armed === "cancel", String(armed));
 await touch("touchEnd");
 await sleep(2500);
-check("slid up and let go: nothing sent, the cancel cue", sends().length === n0 && (await chimes()).includes("cancel"), JSON.stringify([sends().slice(n0), await chimes()]));
+check("slid up and let go: nothing sent, still muted", sends().length === n0 && (await muted()) === true, JSON.stringify(sends().slice(n0)));
+await settle();
+
+// 5. A Bluetooth talk button in mute: the same buildup, talk, still muted.
+check("button: a short press takes the press", (await ev(`__fv.mutedButtonDown("d1|ptt")`)) === true);
+await sleep(400);
+await ev(`(__fv.mutedButtonUp("d1|ptt"), true)`);
+await sleep(600);
+check("button: a short press in mute does nothing (still muted, no talk)", (await muted()) === true && (await holdGone()));
+await stt("Hello from the button");
+n0 = sends().length;
+check("button: held, the press is the muted talk's", (await ev(`__fv.mutedButtonDown("d1|ptt")`)) === true);
+await sleep(HOLD + 300);
+await waitFor(`!!__fv.state.hold?.confirmed`, 8000);
+check("button: held past 1 s, it talks and stays muted", (await ev(`!!__fv.state.hold?.confirmed && !__fv.state.hold.released`)) && (await muted()) === true);
+await sleep(900);
+await ev(`(__fv.mutedButtonUp("d1|ptt"), true)`);
+await waitSend(n0);
+check("button: released, sent once", sends().length === n0 + 1 && /the button/.test(sends().at(-1) || ""), JSON.stringify(sends().slice(n0)));
+await sleep(500);
+check("button: still muted after the release", (await muted()) === true && (await holdGone()));
+await sleep(3000);
 await settle();
 
 // 6. A hold that mutes, held on: mutes only.
 if (await muted()) await ev(`(document.getElementById('muteBtn').click(), true)`);
-await waitFor("!__fv.state.talkMuted && __fv.state.micOn", 8000);
+await waitFor("!__fv.state.talkMuted", 8000);
 await settle();
-await clearChimes();
 p = await muteCenter();
 await touch("touchStart", p.x, p.y);
-await sleep(HOLD + GRACE + 600);
-check("a hold that mutes, held on: muted, no talk", (await muted()) === true && (await ev(`!__fv.state.hold`)) && !(await chimes()).includes("listen_start"), JSON.stringify(await chimes()));
+await sleep(MUTE_HOLD + 1000);
+check("a hold that mutes, held on: muted, no talk", (await muted()) === true && (await ev(`!__fv.state.hold`)));
 await touch("touchEnd");
 await sleep(300);
 check("still muted after the release", (await muted()) === true);
-
 await settle();
 
-// 7. The mic held when something else mutes (a voice command, the Mac's menu bar): the mute
-// button now covers the row under that finger, and its lift is never a click that unmutes.
+// 7. The mic held when something else mutes (a voice command, the Mac's menu bar): the lift
+// never unmutes.
 await ev(`(document.getElementById('muteBtn').click(), true)`);
 await waitFor("!__fv.state.talkMuted && __fv.state.micOn", 8000);
 await settle();
-const mc = await ev(`(() => { const r = document.getElementById("micBtn").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+const mc = await micCenter();
 await touch("touchStart", mc.x, mc.y);
 await waitFor(`!!__fv.state.hold?.confirmed`, 8000);
 await ev(`(document.getElementById('muteBtn').click(), true)`);
@@ -222,7 +208,7 @@ check("7: muted while the mic is held", (await muted()) === true);
 await sleep(300);
 await touch("touchEnd");
 await sleep(800);
-check("7: the finger's lift over the mute button does not unmute", (await muted()) === true);
+check("7: the finger's lift does not unmute", (await muted()) === true);
 await settle();
 
 check("no page errors", errors.length === 0, JSON.stringify(errors.slice(0, 3)));

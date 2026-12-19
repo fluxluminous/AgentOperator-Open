@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { roundTogglePlan, playRoundToggle, toggleChoice, TOGGLE_DEFAULT, warmRoundToggle, toggleCueName as cueName, renderToggleSound } from "../roundsound.js";
-import { talkPressAction, RAPID_NEXT, RAPID_EXIT } from "../buttonmap.js";
+import { talkPressAction } from "../buttonmap.js";
 import { CATALOGUE } from "../buttonactions.js";
 
 const app = readFileSync(new URL("../app.js", import.meta.url), "utf8");
@@ -81,27 +81,27 @@ test("warmRoundToggle renders ahead, so the switch never waits on it", () => {
   assert.deepEqual(warmRoundToggle(both, "i", "lower"), [cueName("i"), cueName("i", true)], "the lower exit too when chosen");
 });
 
-test("the triple press in a round leaves it; the double press is the round's next (never the operator)", () => {
-  const his = { 2: "operator", 3: "swap" }; // his talk buttons' map on Dec 10
-  assert.equal(talkPressAction(his, 2, "none", { rapid: true }), RAPID_NEXT);
-  assert.equal(talkPressAction(his, 3, "none", { rapid: true }), RAPID_EXIT);
-  assert.equal(talkPressAction({ ...his, 3: "rapidFire" }, 3, "none", { rapid: false }), "rapidFire", "outside a round, set to Lightning round: enters it");
-  assert.equal(talkPressAction(his, 2, "none", { rapid: false }), "operator", "outside a round: as set");
+test("no mode forces a press count (Dec 17): in a round too, double and triple do what they are set to", () => {
+  const his = { 2: "operator", 3: "swap" };
+  assert.equal(talkPressAction(his, 2, "none", { rapid: true }), "operator");
+  assert.equal(talkPressAction(his, 3, "none", { rapid: true }), "swap");
+  assert.equal(talkPressAction({ ...his, 3: "rapidFire" }, 3, "none"), "rapidFire", "set to Lightning round: enters or leaves it");
+  assert.equal(talkPressAction({}, 2, "none"), "nextUrgent", "unset: the next agent");
 });
 
 test("app.js: every switch goes through rapidSet, which plays the sound first, before the round's own work", () => {
   const f = body("function rapidSet(");
   const i = f.indexOf("playRoundToggle(");
-  assert.ok(i > f.indexOf("if (r.on === on && why !== \"init\") return renderRapid();"), "only on a real change");
-  assert.ok(f.lastIndexOf('if (why !== "init") {', i) > 0, "never on a reload");
+  assert.ok(i > f.indexOf("if (Boolean(r.round) === on && why !== \"init\") return renderRapid();"), "only on a real change");
+  assert.ok(f.lastIndexOf('if (why !== "init" && why !== "idle") {', i) > 0, "never on a reload");
   assert.ok(i < f.indexOf("rapidFirstAction("), "before anything else of the round");
   assert.ok(i < f.indexOf("rapidLiveBegin(why)"), "before the live round begins");
   assert.ok(i < f.indexOf("rapidScan(\"enter\")"), "before the backlog scan");
   assert.doesNotMatch(f, /stale: state\.rapid\.on !== on/, "no waiting, so nothing to go stale");
   assert.match(f, /muted: mutedBlocks\(state\.talkMuted\)/);
   assert.match(f, /here: speakHere\(\)/);
-  assert.match(app, /rapidExit: \(\{ speech = "none" \} = \{\}\) => \{\n\s+if \(!state\.rapid\?\.on\) return false;\n\s+rapidSet\(false, "button-triple"\);/);
-  assert.match(app, /rapidFire: \(\) => \(rapidSet\(!state\.rapid\.on, "button"\)/, "the button action: the same rapidSet");
+  assert.match(app, /rapidExit: \(\{ speech = "none" \} = \{\}\) => \{\n\s+if \(!state\.rapid\?\.round\) return false;[^\n]*\n\s+rapidSet\(false, "button-triple"\);/);
+  assert.match(app, /rapidFire: \(\) => \(rapidSet\(!state\.rapid\.round, "button"\)/, "the button action: the same rapidSet");
 });
 
 test("the button action reads plainly: Lightning round, enter or exit", () => {

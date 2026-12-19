@@ -16,7 +16,7 @@ import fleet  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 PRODUCT_KEYS = {"handoff", "open_loops", "human_files", "screen_control", "reply_kinds", "git_repos",
-                "speak_first", "system_asks", "other_agents"}
+                "speak_first", "system_asks", "other_agents", "projects", "field_notes"}
 SETTINGS = {"FLEET_OWNER_NAME": "Jordan", "FLEET_GTD_LOOP_RULE": "1", "FLEET_TASK_LOOP_RULE": "1",
             "FLEET_GIT_REPOS_RULE": "1"}
 

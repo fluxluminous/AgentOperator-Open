@@ -5,7 +5,7 @@
 //  2. a selection in the middle, a hold, drag down: the words in its place in the field, the caret
 //     after them, and Undo brings back the replaced words
 //  3. the caret inside the text, a Bluetooth button hold: the words go in at the caret
-//  4. a selection, a hold, swipe up: the text and the selection back as they were
+//  4. a selection, a hold, swipe up: all of it deleted (Dec 16), nothing sent
 //  5. a selection kept when the field lost focus, then a hold: replaced
 //  6. a selection at the start, a hold that hears nothing: nothing replaced, nothing sent
 //  7. no selection (caret at the end): appended, as before
@@ -252,7 +252,7 @@ await sleep(250);
 await ev("(__fake.amp = 0, true)");
 check("3: inserted at the caret", await sentText(n0, "Check the logs on redmac and report"), JSON.stringify((await sends()).slice(n0)));
 
-// 4. A selection; a hold; swipe up: the text and the selection back as they were.
+// 4. A selection; a hold; swipe up: all of it deleted (Dec 16: swipe up deletes it all).
 await sleep(800);
 await typeWords("keep every word here");
 check("4: selected", await selectIn("", "every"));
@@ -262,12 +262,14 @@ f = await fingerHold(900);
 check("4: claimed", (await field()) === "", await field());
 await f.move(-160);
 await f.lift();
-check("4: the words are back, untouched", await waitFor(`document.getElementById("typeInput").value === "keep every word here"`, 4000), await field());
-check("4: the selection is back too", await ev(`(() => { const f = document.getElementById("typeInput"); return f.selectionStart === 5 && f.selectionEnd === 10; })()`), JSON.stringify(await ev(`[document.getElementById("typeInput").selectionStart, document.getElementById("typeInput").selectionEnd]`)));
+await sleep(800);
+check("4: the field stays empty", (await field()) === "", await field());
 await sleep(1500);
 check("4: nothing sent", (await sends()).length === n0);
 
-// 5. The same selection kept when the field lost focus; a hold: replaced.
+// 5. A selection kept when the field lost focus; a hold: replaced.
+await typeWords("keep every word here");
+check("5: selected", await selectIn("", "every"));
 await ev(`(document.getElementById("typeInput").blur(), true)`);
 await sleep(800);
 await sttSays("each");

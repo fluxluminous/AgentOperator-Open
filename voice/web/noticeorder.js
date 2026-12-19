@@ -1,6 +1,9 @@
 // noticeorder.js: the order of the notices at the top ("X has something", app.js renderHeldChips).
 //
-// Setting noticeOrder (synced, global; bridge settings.py): "recent" (the default) or "priority".
+// Setting noticeOrder (synced, global; bridge settings.py): "line" (the default), "recent" or "priority".
+//   line (Dec 17, 12:58 PM, L-299: one order for next and the pills): the pills in next's own order
+//     (nextline.js pillsInLine): the top pill is the agent the next-agent button would take him to in
+//     the mode he is in, the rest follow that line, blocked first; shown as recent (only the top one).
 //   recent: newest first by when each session's newest reply or question came, whatever its kind
 //     or priority (ties keep the priority order); one per session; only the newest is shown, the
 //     rest wait behind "+N more" in the same order, as notices past the visible ones always have.
@@ -11,8 +14,8 @@
 // whatever it is given. Pure, node tested (tests/noticeorder.test.mjs).
 
 export const ORDER_SETTING = "noticeOrder";
-export const ORDERS = ["recent", "priority"];
-export const ORDER_DEFAULT = "recent"; // on by default
+export const ORDERS = ["line", "recent", "priority"];
+export const ORDER_DEFAULT = "line"; // next's order, the default since Dec 17 (recent until then)
 export const RECENT_SHOWN = 1; // only the newest session's request pops up
 
 /** The setting's mode: anything else reads as the default. */

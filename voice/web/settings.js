@@ -21,12 +21,16 @@ export const DEFAULTS_KEY = "fleetvoice.settingsDefaults";
 /** Synced keys and their scope kind (the bridge's SCHEMA says the same). */
 export const SYNCED = {
   rosterSort: "global",
+  rosterOrder: "global", // the Sessions list arranged by hand: sections and rows (roster.js parseArrange; Dec 17); dragging in the list, or arrange_sessions_list
+  rosterGrouped: "global", // the Sessions list in buckets (on) or one flat list (off, the default; Dec 17)
+  rosterCollapsed: "global", // projects and sections he collapsed (roster.js parseCollapsed), or "none"
   showTest: "global",
   developerMode: "global", // shows the technical items ([data-dev]; devmode.js); off for a new install, on for one that existed (bridge settings.py)
   shareSeenStateWithAgents: "global", // tell agents what he saw or heard (receipts.py); off by default
   showWorkTimer: "global", // the working timer and the stalled / Anthropic trouble sign (workclock.js); off by default
   drivingMode: "global", // driving mode (driving.js): short spoken replies; the phone's motion, a Shortcut or an agent switch it
   drivingAuto: "global", // the phone's motion detector owns drivingMode while on (default; bridge driving.py)
+  voicePaceEven: "global", // one speed sounds the same pace in every voice (voicepace.js); on by default
   wakeEndPhrases: "global",
   wakeLeavePhrases: "global",
   userName: "global",
@@ -39,7 +43,11 @@ export const SYNCED = {
   viewReturnSec: "global", // seconds his own scroll holds the view before a spoken reply comes back (viewfollow.js)
   scrubHoldMs: "device", // ms a still press on the playing reply holds before the sentence scrub arms; 0: a clear swipe (scrubhold.js)
   scrubBuzz: "device", // how strong the scrub's buzz per sentence is: light, medium, strong (default; scrubhold.js)
+  blockCard: "global", // a blocked agent of his as a red card over any session, every mode (blockcard.js, Dec 18)
+  blockCardSkip: "global", // agents that are not his: no block card (default "TeamClip, FelixBot")
   blockedVoice: "global", // trial: the system voice says a session is blocked on a prompt, in a gap (blockedvoice.js)
+  moveTalkGuardMs: "global", // ms after an automatic move in which a talk press says the new name first if he did not hear it (namefirst.js)
+  moveBackSec: "global", // seconds after an automatic move in which a talk press takes him back to his agent; 0: off (moveback.js, Dec 18)
   touchSwitchName: "global", // trial, on by default: a switch by touch says the agent's name first (blindname.js TOUCH)
   updateAnnounce: "global", // "Updating, one moment." and "Updated." said aloud on headphones or a speaker he hears (updatevoice.js); on by default
   menuCardPlain: "global", // trial, off by default: a terminal menu card shows the screen's own words as text (needsyou.js); not in the UI
@@ -51,13 +59,33 @@ export const SYNCED = {
   macDialogCards: "global", // macOS system dialogs waiting on a Mac shown as cards (bridge macdialogs.py, macdialogs.js); on by default since Dec 9
   macDialogPress: "global", // the dialog's own buttons on its card: his tap has Fleet Helper press it (bridge macdialogs.py); on by default
   handoffAuto: "global", // agents may pass him to another agent on their own; off: only when he asks (bridge livehandoff.py)
+  grokEnabled: "global", // experiment: agents may ask Grok (fleet grok_ask); off by default; not in the UI
+  grokVoicePipe: "global", // experiment: the Grokbot stop pipes push to talk to Grok's own voice (grokvoice.js)
+  grokVoiceIn: "global", // the Mac device Grok listens to
+  grokVoiceOut: "global", // the Mac device Grok speaks into
+  grokFleetView: "global", // experiment: the Grok Bot app may read the fleet, read only (fleet/grokview.py); off by default; not in the UI
+  grokPrivateAgents: "global", // agents the Grok fleet view shows by name and state only (fleet/grokview.py)
   somedayReview: "global", // how often someday items come back to him in the weekly review: monthly (default), weekly, never (fleet/reviewlists.py)
   feedbackSession: "global", // who gets his feedback notes (a hold on the agent's name in the header; feedback.js, bridge feedback.py); empty: the hold does nothing; not in the UI
   fastAck: "global", // the quick acknowledgement: one short line in the agent's voice the moment he sends (bridge fastack.py, fastack.js); on by default
   fastAckDelayMs: "global", // the quick line waits at least this long after his send (bridge fastack.py floor_ms, default 1500); not in the UI
   noticeFreshSec: "global", // a notice with something new sits on top this many seconds, then takes its priority place (noticemotion.js; default 20, 0 off); not in the UI
-  noticeOrder: "global", // the notices' order: recent (default: newest first, only the newest shown) or priority (as before; noticeorder.js); not in the UI
+  noticeOrder: "global", // the notices' order: line (default: next's order, nextline.js), recent (newest first, only the newest shown) or priority (as before; noticeorder.js); not in the UI
   rapidFire: "global", // Lightning round (first called rapid fire mode): the app takes him from one agent that has something for him to the next (rapidfire.js); off by default
+  flowDefault: "global", // Flow is the default (flow.js, Dec 15): the round's moves with no priming, the bell, the one-minute carry; off: the bolt as before; not in the UI
+  flowStayWaitSec: "global", // Flow: seconds it waits for the agent's answer after his send (default 8, 0 to 60; flow.js TUNING), Settings > Agents and you > Flow
+  flowStayQuietSec: "global", // Flow: seconds of quiet after any answer ends before it moves him (default 2, 0 to 15)
+  flowBellQuietSec: "global", // Flow: seconds of silence before the bell and the carry while he only listens (default 60, 0 to 300, 0: as soon as quiet)
+  flowOneQuickSec: "global", // One: seconds for the quick second tap on the mode button (default 3, 1 to 10)
+  flowStartedMin: "global", // minutes an agent he started with may ring or speak (default 60, 0 to 480; interrupt.js STARTED_MS)
+  flowOlderEvery: "global", // every Nth move the line makes goes to the agent waiting longest (default 10, 0 to 50, 0 off; olderturn.js)
+  flowBell: "global", // Flow's soft bell on or off (default on)
+  flowHoldOnQuestion: "global", // Flow never moves him by itself while the agent he is with asked him something (default on; Dec 17, 5:14 PM)
+  visitNeedsStay: "global", // TRIAL (Dec 17): a swipe, tap or wake pass counts as a visit only after visitStaySec, half its reply heard, or a send (default on; visitstay.js)
+  visitStaySec: "global", // TRIAL: seconds with an agent that make a pass a visit (default 20, 0 to 300)
+  poolUnheardReplies: "global", // a reply left with less than half heard stays in his pool (default on; off: the Dec 6 settled rule)
+  flowCarry: "global", // Flow may move him by itself (default on; off: never carried, the pills and bell still tell him)
+  roundFace: "global", // the button's face with no Lightning round: flow (the wave) or one (the 1: only the agent on screen); back to flow after 30 minutes without him (flow.js); not in the UI
   rapidAgent: "global", // the selected agents' round (the bolt's second state, H-048): a session id (one agent, agentround.js), "pick" (several, roundpick.js), or "off"; not in the UI
   roundPick: "global", // who is in the selected round: first (the agent on screen), all, only:..., except:... (roundpick.js); the sheet the bolt's hold opens in that state
   afterthought: "global", // Lightning round: a message he starts right after his send moved him goes to the agent he answered (afterthought.js; on by default, Dec 10); not in the UI
@@ -67,13 +95,14 @@ export const SYNCED = {
   rapidLoops: "global", // Lightning round also brings open loops that wait on him: off, due (only loops due within dueSoonDays), all (default since Dec 6, 9:47 AM; loopround.js, bridge loopfeed.py); not in the UI
   dueSoonDays: "global", // a loop's due date is urgent only this close (default 7): overdue, today, tomorrow, within it (loopslist.js dueTier, fleet loopfeed.py due_tier); not in the UI
   contextFilter: "global", // Lightning round and the list round bring only loops whose Context: fits where he is (bridge herenow.py, loopround.js ctxHeld; on by default, GTD pass 1b); not in the UI
-  rapidExcludeOperator: "global", // Lightning round leaves the operator out: never a stop, the next agent or in the bolt's number (rapidfire.js withoutOperator; on by default); not in the UI
+  rapidExcludeOperator: "global", // on: the operator is left out of his line entirely; off (default since Dec 17, L-299): only its own items count, never a relay (rapidfire.js withoutOperator); not in the UI
   roundCompleteSound: "global", // the sound when Lightning round is complete: a to h or off (default off; roundsound.js); not in the UI
-  roundToggleSound: "global", // the sound when he turns Lightning round on or off: e, i, j, k, l or off (default j; roundsound.js, Dec 10); Settings > Sounds plays and picks it
+  roundToggleSound: "global", // the sound when he turns Lightning round on or off: e, i to p or off (default j; roundsound.js, Dec 10; m to p the Dec 16 thunder candidates); Settings > Sounds plays and picks it
   roundToggleExit: "global", // the switch sound on exit: same (default) or lower (roundsound.js); not in the UI
   roundListWeave: "global", // no effect since Dec 9, 7:55 PM: no list item is a round stop (its agent prepares); until then Lightning round wove his lists in (listweave.js, H-047); not in the UI
   roundEndSound: "global", // his next in Lightning round with stops still counted and nobody to go to at that instant: a, b, c or off (default a; roundend.js, H-046); a cleared round plays roundCompleteSound instead (Dec 10); not in the UI
   phoneAlerts: "device", // silent pop-ups for the fleet's priority 2 and 3 alerts (phonealerts.js)
+  demoTouches: "device", // demo mode: touches drawn on the screen (demotouch.js); an agent may set it per device
   pressSounds: "device", // a remote button's press and release sounds (presssound.js)
   doublePressNext: "device", // while a reply plays, a double press is the next message (buttonmap.js talkPressAction)
   pauseOtherMedia: "device", // away from the app, a single tap pauses another app's music or video (the app's SingleTap)

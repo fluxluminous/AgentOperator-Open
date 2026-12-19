@@ -66,7 +66,9 @@ pattern with one fewer moving part. See "Bundled mode" below if that ever change
   back the one-line hooks: `AppDelegate.swift` calls `ShellSettings.registerDefaults()`,
   `AudioSessionGuard.shared.start()` and `PhoneWatchLink.shared.activate()`;
   `SceneDelegate.swift` uses `FleetVoiceViewController()` and applies keep-awake in
-  `sceneDidBecomeActive`.
+  `sceneDidBecomeActive`. Both open a page only for the phone's application scene
+  (`ScenePage.opensPage`): an external display (an HDMI adapter) gets no delegate and no
+  window, so iOS mirrors the phone instead of running a second page (2026-12-16, L-312).
 - Apple Watch app (2026-11-10): sources in `ios/watch/`, target `AgentOperatorWatch` added by
   `ios/scripts/add-watch-target.rb` (build.sh runs it after `cap sync`; idempotent). The
   iPhone app embeds it only with `AO_WATCH=1` or site.json `"ios": {"watch": true}`, because

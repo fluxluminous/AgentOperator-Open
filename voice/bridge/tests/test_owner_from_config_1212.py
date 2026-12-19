@@ -63,8 +63,10 @@ def test_bluetooth_refusals_name_him():
     assert ble.no_phone() == ("No iPhone with the Bluetooth lab is connected. Casey needs Agent Operator open in "
                               "front on his iPhone, on a build that has the Bluetooth lab (Settings shows "
                               "'Bluetooth lab').")
-    assert ble.stopped() == ("Casey stopped Bluetooth for agents on the phone. He can turn it back on in "
-                             "Settings > Bluetooth lab; until then every command is refused.")
+    assert ble.stopped() == ("Casey stopped Bluetooth for agents on the phone. He turns it back on in the voice "
+                             "app: Settings > Phones and Macs > Bluetooth for agents, switch 'Agents may use "
+                             "Bluetooth'. Or, when he asks an agent in his own words, ble_resume(owner_quote) "
+                             "turns it back on; until then every command is refused.")
 
 
 def test_settings_refusals_and_labels_name_him():

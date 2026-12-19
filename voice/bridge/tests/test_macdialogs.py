@@ -256,7 +256,9 @@ def test_press_runs_only_for_a_known_button_and_resolves_when_pressed(tmp_path):
     assert out["state"] == "changed" and calls == []  # never a label the dialog does not have
     out = asyncio.run(b.press(rid, "Allow", dev))
     assert out == {"ok": True, "state": "pressed"}
-    assert calls == [("goldmac", "a" * 16, "Allow", {"device": "iPhone", "id": "dev1"})]
+    # the session whose work raised it goes along, so the fleet tells it what his tap did
+    assert calls == [("goldmac", "a" * 16, "Allow", {"device": "iPhone", "id": "dev1",
+                                                     "session": CAUSE["session_id"]})]
     assert evs[-1] == {"type": "mac_dialog_resolved", "id": rid, "machine": "goldmac", "why": "pressed"}
     assert b.pending() == []
     press_row = [json.loads(x) for x in j.read_text().splitlines()][-2]
@@ -315,3 +317,26 @@ def test_press_over_http_needs_a_paired_device(client, monkeypatch):  # noqa: F8
     assert c.get("/api/macdialogs").json() == {"dialogs": []}
     d = c.post(f"/api/macdialogs/{rid}/describe", json={"meaning": "m", "why": "", "by": "x"})
     assert d.status_code == 404  # gone: nothing to describe
+
+
+def test_run_press_passes_the_waiting_session_to_the_fleet(monkeypatch):
+    seen = {}
+
+    class P:
+        async def communicate(self):
+            return b'{"ok": true, "state": "pressed"}', b""
+
+    async def fake_exec(*args, **kw):
+        seen["args"] = args
+        return P()
+
+    async def fake_comm(p, timeout):
+        return await p.communicate()
+    import app.procs as procs
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+    monkeypatch.setattr(procs, "communicate", fake_comm)
+    out = asyncio.run(mdb.run_press("goldmac", "a" * 16, "Allow", {"device": "iPhone", "id": "d", "session": "54feedb7-x"}))
+    assert out == {"ok": True, "state": "pressed"}
+    args = list(seen["args"])
+    assert args[-2:] == ["--for-session", "54feedb7-x"]
+    assert json.loads(args[args.index("--by-json") + 1]) == {"device": "iPhone", "id": "d"}

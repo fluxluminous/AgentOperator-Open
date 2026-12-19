@@ -107,7 +107,7 @@ await open();
 check("after a reload: still the agent's sort", (await ev(`__fv.state.rosterSort`)) === "machine");
 await agentPut("global", { rosterSort: null });
 await nudge();
-check("reset: page back to its default sort", (await ev(`__fv.state.rosterSort`)) === "attention" && (await ls("rosterSort")) === null);
+check("reset: page back to its default sort", (await ev(`__fv.state.rosterSort`)) === "mine" && (await ls("rosterSort")) === null);
 b = await bridge();
 check("reset: nothing pushed back", b.global.rosterSort.value === null && b.global.rosterSort.by === "agent:operator");
 

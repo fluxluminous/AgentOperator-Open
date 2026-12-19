@@ -307,17 +307,15 @@ export function singleSet(presses) {
 // copy (ButtonLinkCore.swift) follows what the page sends.
 export const DOUBLE_PRESS_NEXT_DEFAULT = false;
 
-export function talkPressAction(presses, n, speech, { next = true, rapid = false } = {}) {
-  // Lightning round on (the owner, Dec 5, 11:15 PM)
-  // the double press is the round's skip, whatever it is set
-  // to. The triple press leaves the round (Dec 10, about 9:30 AM)
-  // from Dec 5 until then it was the round's back). With the mode off his
-  // own settings apply unchanged.
-  if (rapid && n === 2) return RAPID_NEXT;
-  if (rapid && n === 3) return RAPID_EXIT;
+export function talkPressAction(presses, n, speech, { next = true } = {}) {
+  // Every mode the same (the owner, Dec 17)
+  // Lightning round, Flow and One run the counts as mapped. Until
+  // then a round forced the double press to its next agent (Dec 5) and the triple press out of the
+  // round (Dec 10). The default double press is Next most urgent agent (buttonactions.js
+  // defaults.presses); in Flow or a round it runs as the round's skip (runPress).
   return n === 2 && next && speech === "playing" ? "msgNext" : pressFor(presses, n);
 }
-/** The press-count overrides while Lightning round is on (not actions he can map). */
+/** Kept for old callers: no press count is forced to these any more (Dec 17). */
 export const RAPID_NEXT = "rapidNext";
 export const RAPID_EXIT = "rapidExit";
 
@@ -612,7 +610,7 @@ export function grammarLines(agents = [], { next = true } = {}) {
   const lines = agents.slice(0, 9).map((a, i) => `Pinned agent ${i + 1}: ${a.name || "?"}`);
   const dbl = next ? " While an agent is speaking (not paused), a double press goes to the next message instead (the switch below)." : "";
   return {
-    rule: `Hold: talk. One press: unless you change it (Single above), pause the agent speaking, or resume it, otherwise play the latest message. More presses: as set above (unless you change them, a double press picks pinned agent 1, a triple press picks pinned agent 2, and so on).${dbl} In Lightning round a double press goes to its next agent and a triple press leaves the round. Presses then a hold: pick that agent and talk to it. A switch says the agent's name.`,
+    rule: `Hold: talk. One press: unless you change it (Single above), pause the agent speaking, or resume it, otherwise play the latest message. More presses: as set above, the same in Lightning round, Flow and One (by default a double press goes to the next agent, a triple press picks pinned agent 2, four presses pinned agent 3, and so on).${dbl} Presses then a hold: pick that agent and talk to it. A switch says the agent's name.`,
     pins: lines.length ? lines : ["No pinned agents yet: pin some in the sessions list (Pin to top)."],
   };
 }
@@ -798,28 +796,38 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
     for (const d of Object.values(m.devices)) for (const b of Object.values(d.buttons)) if (TALK_ACTIONS.has(b.hold)) b.presses = roundPresses(explicitPresses(b.presses), round);
     return m;
   }
+  /** The round's machinery runs Next most urgent agent now (as its skip): Flow or a Lightning round.
+   *  Not in One (single agent mode): there his own counts run, as mapped (the owner, Dec 17, 12:15 PM:
+   *  Flow keeps state.rapid.on true in One too, so the page says which face it is (oneOn). */
+  function roundPressesOn() {
+    return Boolean(ctx.rapidOn?.()) && !ctx.oneOn?.();
+  }
   /** Lightning round as the app must see it (the owner, 2026-12-13, about 9:42 AM, home screen:
    *  his double press away
    *  from the app picked the operator, his double press setting, because the app only had his map).
    *  on: the round is on; next: the sid his double press goes to now (rapidSkipTarget), "" none. */
   function roundNow() {
     try {
-      if (!ctx.rapidOn?.()) return { on: false, next: "" };
+      if (!roundPressesOn()) return { on: false, next: "" };
       const next = String(ctx.rapidNextSid?.() || "");
       return { on: true, next: next && agentInfo(next) ? next : "" };
     } catch {
       return { on: false, next: "" };
     }
   }
-  /** The app's copy of a talk button's counts while the round is on (talkPressAction's rule, for the
-   *  app acting with the page in the background or the phone locked): a double press picks the
-   *  round's next agent (the app says its name; the page follows when it wakes), with nobody ready
-   *  Nothing (a reply it paused goes on; never his own double press, never the operator); a triple
-   *  press is "Lightning round", which away from the app is the failure thud and leaves the round on
-   *  (the app cannot end it; never his own triple press). Off: his counts unchanged. */
+  /** The app's copy of a talk button's counts while the round is on (for the app acting with the
+   *  page in the background or the phone locked): a count mapped to Next most urgent agent picks
+   *  the round's next agent by name (the app says it; the page follows when it wakes), with nobody
+   *  ready Nothing (a reply it paused goes on). Every other count runs as he mapped it (Dec 17;
+   *  until then a round forced double to its next and triple to "Lightning round"). */
   function roundPresses(p, round) {
     if (!round.on) return p;
-    return { ...p, 2: round.next ? AGENT_PREFIX + round.next : null, 3: "rapidFire" };
+    const out = { ...p };
+    // Only counts he mapped to Next most urgent agent (the default double press, Dec 17): away
+    // from the app they pick the round's next agent by name (nobody ready: Nothing). Every other
+    // count stays as he set it.
+    for (const [k, v] of Object.entries(out)) if (v === NEXT_URGENT) out[k] = round.next ? AGENT_PREFIX + round.next : null;
+    return out;
   }
   let roundSent = "";
   /** The round went on or off, or its next agent changed: the app's copy follows (once per change). */
@@ -859,11 +867,10 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
     // listening: words are being taken (a "Hey" message...): a single press away from the page
     // only cancels it, no play (the app's ButtonRunner; an older app ignores it).
     listeningSent = { on: listeningNow(), at: now() };
-    // The round on: a double press is its skip even over a reply playing (talkPressAction), so the
-    // app's Next message switch is off for it.
+    // The Next message switch applies in every mode (Dec 17: no mode overrides his presses).
     const round = roundNow();
     roundSent = JSON.stringify(round);
-    P.setMap?.({ map: appMap(), talkTo: { mode: map.target, sid: sid || "", name: sid ? ctx.nameOf?.(sid) || "" : "" }, agents, pressSounds: soundsOn(), doublePressNext: nextOn() && !round.on, pauseOtherMedia: othersOn(), holdBackSec: holdBackSecNow(), slipWindowSec: slipSecNow(), listening: listeningSent.on, ...(top ? { top } : {}), ...(topSid ? { topSid } : {}), ...(clear ? { clearParked: true } : {}) }).catch?.(() => {});
+    P.setMap?.({ map: appMap(), talkTo: { mode: map.target, sid: sid || "", name: sid ? ctx.nameOf?.(sid) || "" : "" }, agents, pressSounds: soundsOn(), doublePressNext: nextOn(), pauseOtherMedia: othersOn(), holdBackSec: holdBackSecNow(), slipWindowSec: slipSecNow(), listening: listeningSent.on, ...(top ? { top } : {}), ...(topSid ? { topSid } : {}), ...(clear ? { clearParked: true } : {}) }).catch?.(() => {});
   }
   let listeningSent = { on: false, at: 0 };
   /** The page's listening changed (app.js renderMic): the app's copy follows; while on, renewed
@@ -1066,21 +1073,12 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
   /** n quick presses of a talk button ended, the page awake: what that count is set to.
    *  presses: the counts to use (the mic button's taps use the talk button's, talkSlots). */
   function runPress(dev, key, n, speech, presses = slots(dev, key).presses) {
-    const rapid = Boolean(ctx.rapidOn?.());
-    const a = talkPressAction(presses, n, speech, { next: nextOn(), rapid }); // a double press while a reply plays: the next message
-    const round = a === RAPID_NEXT || a === RAPID_EXIT;
+    const a = talkPressAction(presses, n, speech, { next: nextOn() }); // a double press while a reply plays: the next message
+    // Next most urgent agent in Flow or a running round (not One): the round's own skip, so the
+    // round keeps its order and stops (Dec 17: the count is his map's, the skip is how it runs).
+    const round = a === NEXT_URGENT && roundPressesOn();
     log("button-presses", { key, n, action: a || "none", ...(round ? { rapid: true } : a !== pressFor(presses, n) ? { speaking: true } : {}),
       ...(!round && n === 2 && speech === "playing" ? { nextSwitch: nextOn() } : {}) }); // off: a double press over speech does its set action
-    if (a === RAPID_EXIT) {
-      // The round off, as the bolt (its sound: app.js rapidSet); a reply the run's first down
-      // paused goes on after that sound (actions.rapidExit). Already off: the nothing sound.
-      const went = ctx.actions.rapidExit?.({ speech });
-      if (!went) {
-        if (speech === "playing") ctx.actions.resumeSpeech?.();
-        ctx.sounds?.nothing?.("lightning round: already off");
-      }
-      return went ? "rapid" : "";
-    }
     if (round) {
       // The round's skip (as the amber Next and the right-edge swipe). Nobody to go to: the press's
       // nothing-happened sound; a reply the run's first down paused goes on. Next with nobody to go
@@ -1316,11 +1314,12 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
     }
   };
 
-  // ---- muted: a talk button's hold is the mute button's hold (the owner, 2026-12-07) ----
-  // (ctx.muteHold: mutehold.js down/up). Only a
-  // button whose hold talks (a muted talk press records nothing anyway); side keys keep their
-  // own gestures. The press is the mute hold's alone: no press or release sound, no talk, no
-  // single tap rule, and the app's count or pick for it is not applied (muteSkip).
+  // ---- muted: a talk button's hold is the screen's talk button hold in mute (2026-12-16) ----
+  // The same buildup, then it talks while down and stays muted (ctx.muteHold: app.js
+  // mutedButtonDown/Up; 2026-12-07 to 2026-12-16 it was the mute button's hold and unmuted). Only
+  // a button whose hold talks; side keys keep their own gestures. The press is the muted talk's
+  // alone: no press or release sound (muted), no single tap rule, and the app's count or pick for
+  // it is not applied (muteSkip).
   const muteKeys = new Map(); // "dev|key" -> { key, up }: up null while held, else its release time
   const MUTE_SKIP_MS = 1500; // the app's "presses" and "select" for that run come within this
   function muteDown(dev, key, b) {
@@ -1391,7 +1390,7 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
       try {
         ctx.buttonPressed?.("down");
       } catch {}
-      if (muteDown(dev, key, b)) return; // muted: the mute button's hold (above)
+      if (muteDown(dev, key, b)) return; // muted: the muted talk's hold (above)
       if (ghosts.has(key)) {
         ghosts.delete(key); // the device says talk is down again: it never went up
         log("button-ghost", { key, act: "still held" });
@@ -1466,7 +1465,7 @@ export function mountButtonMap(ctx, P = globalThis.window?.Capacitor?.Plugins?.B
       // The cap's timer never keeps a node test alive for 30 minutes (a browser's id has no unref).
       if (held?.talking) timer(() => capCheck(dev, key, held), stuckCapMs())?.unref?.();
     } else if (ev.phase === "up") {
-      if (muteUp(dev, key)) return; // the mute hold's release: it unmuted, or drains (mutehold.js)
+      if (muteUp(dev, key)) return; // the muted talk's release: sends, or the buildup drains
       if (ignoreUp.delete(key)) return; // the device's own re-down, now up: nothing
       if (absorbed.has(key)) {
         // A side key that decided a talk whose up came first: he may still hold talk, which the

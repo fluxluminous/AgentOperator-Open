@@ -85,11 +85,16 @@ body:not(.dev-mode) [data-dev] { display: none !important; }
   font-weight: 600;
   font-size: 16px;
   line-height: 1.2;
-  overflow: hidden;
   white-space: nowrap;
-  text-overflow: ellipsis;
+  /* Dec 16: the name and the machine line each cut themselves with an ellipsis; the box itself does
+     not clip, so the loops badge after the name (raised, upper right) always shows whole, any count. */
+  display: grid;
+  grid-template-columns: minmax(0, max-content) max-content 1fr;
+  align-items: start;
 }
-.active-name .an-machine { display: block; font-size: 12px; font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.active-name > .an-text { grid-column: 1; grid-row: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.active-name > .rapid-agent { grid-column: 2; grid-row: 1; }
+.active-name .an-machine { grid-column: 1 / -1; grid-row: 2; display: block; font-size: 12px; font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
 .topbar > .btn, .topbar > .net-pill, .topbar > .health { flex: 0 0 auto; }
 .topbar > .quota-pill { flex: 0 0 auto; }
 .btn.ctl-open { width: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
@@ -101,6 +106,14 @@ body:not(.dev-mode) [data-dev] { display: none !important; }
    edges are the button's own (the owner, Dec 9 about 7:11 AM)
    until then
    top: 1px; right: 1px, inside the 1px border). Since Dec 12 (H-066) it is at the top left, below. */
+/* Press-and-hold controls and the menus they pop (holdselect.js; the owner, Dec 17: a long press on
+   the Flow button "triggers a selection"): never the system's text selection, loupe or callout.
+   Early in the sheet on purpose: content inside them that is marked selectable later still is.
+   .hold-press is content with a hold (the name at the top, a notice): selectable, never a callout.
+   body.hold-pressing: while such a press is down nothing on the page selects. */
+.hold-ctl, .hold-ctl * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.hold-press, .hold-press * { -webkit-touch-callout: none; }
+body.hold-pressing, body.hold-pressing * { -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none !important; }
 .btn.ghost.rapid-btn { width: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); position: relative; }
 .rapid-count { position: absolute; top: -1px; right: -1px; min-width: 15px; height: 15px; padding: 0 3px; box-sizing: border-box; border-radius: 8px; background: var(--warn); color: #1a1406; font-size: 10px; font-weight: 700; line-height: 15px; text-align: center; pointer-events: none; }
 .rapid-count[hidden] { display: none; }
@@ -111,9 +124,13 @@ body:not(.dev-mode) [data-dev] { display: none !important; }
    evenly past both sides, so they never overlap each other. The agent's badge is the app's own light
    text colour on the page's dark: lighter than the amber, clear on the round's gold, off and over the
    green caught-up outline. Hidden with the Sessions list open (no agent shown then). */
-.rapid-badges { position: absolute; top: -1px; left: 50%; transform: translateX(-50%); min-width: calc(100% + 2px); width: max-content; display: flex; gap: 1px; pointer-events: none; }
+.rapid-badges { position: absolute; top: -1px; left: 50%; transform: translateX(-50%); min-width: calc(100% + 2px); width: max-content; display: flex; justify-content: flex-end; gap: 1px; pointer-events: none; }
 .rapid-badges > .rapid-count { position: static; }
-.rapid-count.rapid-agent { margin-left: auto; background: var(--text); color: var(--bg); }
+/* Since Dec 16 (H-071): the total is back at the bolt's top right (justify-content above), and the open
+   agent's own badge sits at the upper right of the agent's name in the header, right after the name
+   (inline, raised to the top of the name's line; the machine line under it is unchanged). */
+.rapid-count.rapid-agent { position: relative; top: -3px; display: inline-block; vertical-align: top; margin-left: 3px; background: var(--text); color: var(--bg); }
+.rapid-count.rapid-agent[hidden] { display: none; }
 body.roster-open .rapid-count.rapid-agent { display: none; }
 /* The selected agents' round (H-048, Dec 8; one agent only until then, agentround.js, Dec 6): how many
    agents are in, the badge's colours and font, as a pill under the bolt: "2 agents" (the owner, Dec 9
@@ -130,6 +147,14 @@ body.roster-open .rapid-count.rapid-agent { display: none; }
 .rapid-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
 .btn.ghost.rapid-btn[aria-pressed="true"] { color: var(--warn); border-color: #8a6420; background: #3a2f12; }
 .rapid-btn[aria-pressed="true"] svg { fill: currentColor; }
+/* Flow (Dec 15): the wave is a line, never filled. Nothing beside the button: a narrowing shows as the
+   pill under it (.rapid-one), the button never moves (the chip went the same evening, at his word). */
+.rapid-btn[data-face="flow"] svg { fill: none; stroke-width: 2; stroke-linecap: round; }
+/* One (Dec 16): a single filled dot in the middle, the same in every state. */
+.rapid-btn[data-face="one"] svg { fill: currentColor; }
+/* The next-agent button in Flow (Dec 16): the wave in the bolt's place, a line like the Flow face. */
+.tp-agent .tp-wave { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.round-pick-top { gap: 8px; }
 /* Caught up (H-046; the owner, Dec 8): on, with
    nothing left, the bolt keeps its amber and gets a green outline; gone the moment something waits. */
 .btn.ghost.rapid-btn[aria-pressed="true"].caught-up { border-color: var(--round-caught-up); box-shadow: 0 0 0 1px var(--round-caught-up); }
@@ -162,6 +187,7 @@ body.roster-open .rapid-count.rapid-agent { display: none; }
    only while the mode is on and another agent waits; the pill gives up the room (with-agent). */
 .tp-btn.tp-agent { color: var(--warn); }
 .tp-btn.tp-agent[hidden] { display: none; }
+.tp-btn.tp-agent.blocked { color: var(--bad); } /* the agent next would take him to is blocked: the red pill's red (Dec 17, nextline.js nextRed) */
 /* Nobody to go to (H-046, Dec 8)
    gone from sight but its place kept, so nothing under his finger moves. */
 .tp-btn.tp-agent.vacant { visibility: hidden; pointer-events: none; }
@@ -316,6 +342,7 @@ html:not(.kb-open) .status-row[data-hand="left"].stack .transport { justify-cont
 .q-bar > i[data-level="amber"] { background: #f5b546; }
 .q-bar > i[data-level="red"] { background: #ff6b6b; }
 .q-foot { font-size: 12px; color: var(--faint); margin-top: 10px; }
+#quotaBody { -webkit-user-select: text; user-select: text; } /* every word in the usage sheet can be selected */
 .token-page-btn { margin-top: 12px; }
 .sheet.token-page { align-items: stretch; z-index: 90; }
 .sheet.token-page .sheet-card { width: 100%; max-height: none; height: 100%; display: flex; flex-direction: column; overflow: hidden;
@@ -390,7 +417,13 @@ html:not(.kb-open) .status-row[data-hand="left"].stack .transport { justify-cont
    of the line under it, beside the state and age. No folder, model or context line. */
 .session .s-top { display: flex; align-items: center; gap: 2px 8px; flex-wrap: wrap; }
 .session .s-name { font-weight: 600; flex: 1 0 auto; max-width: calc(100% - 17px); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A muted session (F-178, mute.js): dimmed, a small speaker-off mark after its name; still opens. */
+#sessionList li[data-muted="1"] .session { opacity: 0.55; }
+#sessionList li[data-muted="1"] .session .s-name::after { content: ""; display: inline-block; width: 11px; height: 11px; margin-left: 5px; vertical-align: -1px; background: currentColor; opacity: 0.8;
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M2 6h3l4-3v10l-4-3H2z'/><path d='M11 5l4 6M15 5l-4 6' stroke='black' stroke-width='1.6' fill='none'/></svg>") center / contain no-repeat;
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M2 6h3l4-3v10l-4-3H2z'/><path d='M11 5l4 6M15 5l-4 6' stroke='black' stroke-width='1.6' fill='none'/></svg>") center / contain no-repeat; }
 .session .s-draft { flex: 0 0 auto; margin-left: 6px; font-size: 11px; font-style: italic; color: var(--muted); }
+.session .s-name .s-leader { font-size: 12px; font-weight: 400; color: var(--muted); }
 .session .s-away { flex: 0 0 auto; margin-left: 6px; font-size: 11px; font-style: italic; color: var(--muted); }
 .session .s-tags { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
 .session .s-tags .machine-tag { margin-left: 0; }
@@ -401,6 +434,9 @@ html:not(.kb-open) .status-row[data-hand="left"].stack .transport { justify-cont
 .test-toggle { font-size: 13px; color: var(--muted); margin: 0 0 2px; padding: 0 12px; display: flex; }
 .sort-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); margin: 0 0 4px; padding: 0 12px; }
 .sort-row select { flex: 1; min-height: 36px; }
+/* Grouped on or off and the sort beside it (Dec 17). */
+.sort-row .group-tog { display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; }
+.sort-row .sort-pick { display: flex; align-items: center; gap: 8px; flex: 1; }
 .state-dot { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; background: var(--faint); display: inline-block; }
 .state-dot[data-state="blocked"], .state-dot[data-state="needs_attention"] { background: var(--bad); box-shadow: 0 0 0 3px #e5484d33; }
 .state-dot[data-state="working"] { background: var(--accent); }
@@ -459,6 +495,9 @@ html:not(.kb-open) .status-row[data-hand="left"].stack .transport { justify-cont
    fits the 44 px button in a one-line bubble; an explicit min height would let the transcript
    (a flex column) shrink a bubble, hence no shrink. */
 .msg.assistant { max-width: min(100%, 860px); }
+/* A reply the phone could not say (phonevoicemark.js, 2026-12-17): small, plain, with Retry. */
+.msg .voice-mark { margin-top: 6px; font-size: 12px; color: var(--muted, #888); display: flex; align-items: center; gap: 8px; }
+.msg .voice-mark-retry { font: inherit; font-size: 12px; padding: 2px 10px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: inherit; }
 .msg.assistant:has(> .replay-rail) { padding-right: 58px; min-height: 58px; flex-shrink: 0; }
 .transcript > .line, .transcript > .msg.system, .transcript > .compact-note { max-width: min(85%, calc(100% - 112px)); }
 .msg .who { display: block; font-size: 11px; font-weight: 600; letter-spacing: 0.02em; margin-bottom: 3px; color: var(--muted); white-space: normal; }
@@ -468,6 +507,16 @@ html:not(.kb-open) .status-row[data-hand="left"].stack .transport { justify-cont
 .msg.live::after { content: " \25CF"; color: var(--accent); animation: pulse 1s infinite; }
 .msg .ts { display: block; font-size: 11px; color: var(--faint); margin-top: 4px; }
 .msg.user .ts { color: #dbe7ff; opacity: 0.75; text-align: right; }
+/* The Grok Bot chat on the Grokbot stop (grokchat.js): his turns and Grok's, drawn like the
+   bubbles of any conversation, plain selectable text, never .msg (never unread, never spoken). */
+.gchat { max-width: min(85%, 820px); padding: 10px 14px; border-radius: var(--radius); white-space: pre-wrap; word-wrap: break-word;
+  -webkit-user-select: text; user-select: text; }
+.gchat-him { align-self: flex-end; background: var(--accent-2); color: #fff; border-bottom-right-radius: 5px; }
+.gchat-grok { align-self: flex-start; max-width: min(100%, 860px); background: var(--assistant); border: 1px solid var(--line); border-bottom-left-radius: 5px; }
+.gchat-note { opacity: 0.8; font-size: 14px; }
+.gchat .who { display: block; font-size: 11px; font-weight: 600; letter-spacing: 0.02em; margin-bottom: 3px; color: var(--muted); white-space: normal; }
+.gchat-him .who, .gchat-him .ts { color: #dbe7ff; text-align: right; }
+.gchat .ts { display: block; font-size: 11px; color: var(--faint); margin-top: 4px; }
 /* Context compaction: a collapsed centred note; tap to read Claude Code's summary. */
 .compact-note { align-self: center; max-width: 85%; display: flex; flex-direction: column; align-items: center; }
 .compact-head { background: none; border: 0; color: var(--faint); font: inherit; font-size: 12px; padding: 4px 8px; cursor: pointer; }
@@ -689,6 +738,10 @@ textarea.places-note { flex: 1; min-width: 0; font: inherit; color: inherit; res
 .transcript:not(.pressing):not(.read-mode):not(.scrubbing) .msg.assistant .md-body blockquote,
 .transcript:not(.pressing):not(.read-mode):not(.scrubbing) .msg.assistant .md-body .md-copy {
   -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+/* Paused: no long-press read then (bindReplayGestures), so every reply, the one being read too, is
+   selectable on the phone with the system's Copy (app.js syncBubbleFace sets speech-held). */
+.transcript.speech-held:not(.pressing):not(.read-mode):not(.scrubbing) .msg.assistant {
+  -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 .msg .snt.reading { background: #2b3f63; border-radius: 4px; box-shadow: 0 0 0 2px #2b3f63; }
 /* the sentence of a live reply being spoken (a <mark> placed by app.js while it plays) */
 /* "Jump to current": only while his own scroll holds the view (placed by app.js, viewApply). */
@@ -736,6 +789,12 @@ textarea.places-note { flex: 1; min-width: 0; font: inherit; color: inherit; res
 .mute[aria-pressed="true"] { border-color: var(--bad); background: #b3262b; color: #fff; }
 .mute-label { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; } /* icon over the words: one line */
 .mute-label svg { width: 22px; height: 22px; fill: currentColor; flex: 0 0 auto; }
+/* The words wrap inside the button, never clipped (Dec 16, 11:19 PM: muted it showed "ed: mic and
+   voice"). "Mic and voice on" stays one line; "Muted: mic and voice off" takes two. Same size. */
+.mute-label { max-width: 100%; padding: 0 4px; box-sizing: border-box; }
+.mute-label > span { white-space: normal; text-wrap: balance; overflow-wrap: break-word; line-height: 1.15; }
+.mute[aria-pressed="true"] .mute-label > span { font-size: 14px; } /* two lines in a 30% wide button */
+.mute-sub { max-width: 100%; padding: 0 4px; box-sizing: border-box; text-align: center; }
 .mute[aria-pressed="true"] .mute-sub { color: #ffd9d9; }
 /* Hold to mute or unmute (mutehold.js): a bar fills the button with the colour it is about to
    become (red to mute, the plain button colour to unmute), full at --hold-ms. Transform only, so
@@ -756,12 +815,11 @@ textarea.places-note { flex: 1; min-width: 0; font: inherit; color: inherit; res
 @media (prefers-reduced-motion: reduce) {
   .mute[data-holding="on"] .mute-hold { transition: transform var(--hold-ms, 1000ms) linear !important; }
 }
-/* Muted: one surface (mutehold.js). No mic button; the red mute button is the whole row. The mic
-   keeps its place unseen (no touches, no focus), so the row keeps its height and nothing above it
-   moves at mute or unmute. Hold to unmute, hold on to talk: its slides are the talk's (cancel,
-   text, confirm only), never a pan. */
-.mic-row[data-muted="true"] .mic { visibility: hidden; }
-.mic-row[data-muted="true"] .mute { position: absolute; inset: 0; min-height: 0; touch-action: none; }
+/* Muted: both buttons stay (2026-12-16; the one surface of 2026-11-23 is gone). The talk button
+   shows the same filling bar while its buildup runs (mutehold.js mutedTalkHold), then listens. */
+.mic > .mute-hold { background: #b3262b; opacity: 0.55; }
+.mic[data-holding="on"] > .mute-hold { transform: scaleX(1); transition: transform var(--hold-ms, 1000ms) linear; }
+.mic[data-holding="done"] > .mute-hold { transition: none; }
 .muted-banner { background: #b3262b; color: #fff; font-size: 13px; font-weight: 600; text-align: center; padding: 4px 8px; }
 .muted-banner[hidden] { display: none; }
 .mic-sub { font-size: 13px; color: var(--muted); }
@@ -831,8 +889,8 @@ textarea.places-note { flex: 1; min-width: 0; font: inherit; color: inherit; res
 .icon-btn svg { width: 18px; height: 18px; fill: currentColor; }
 .sheet-card.settings section { padding: 10px 0; border-bottom: 1px solid var(--line); }
 /* Who is in the selected Lightning round (H-048): the Settings sheet's own check rows, one per agent, its Mac tag beside the name. */
-.sheet-card.round-pick { user-select: text; -webkit-user-select: text; }
-.round-pick-top { display: flex; justify-content: flex-start; padding: 6px 0; }
+/* .round-pick is a menu a hold opens (hold-ctl): its rows are controls, not selectable (Dec 17). */
+.round-pick-top { display: flex; flex-wrap: wrap; justify-content: flex-start; padding: 6px 0; }
 .round-pick-list { display: flex; flex-direction: column; }
 .round-pick-row { display: flex; color: var(--text); border-bottom: 1px solid var(--line); }
 .round-pick-row .round-pick-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -957,7 +1015,10 @@ body.pin-drag, body.pin-drag * { -webkit-user-select: none !important; user-sele
   border-radius: 0 0 16px 16px; padding-bottom: 12px; max-height: 60vh; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
 .fb-input { min-height: 88px; padding: 10px 12px; resize: none; line-height: 1.35; }
 .fb-tray { margin: 2px 0 4px; }
+.fb-pics { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+.fb-pics > .fb-tray { flex-wrap: wrap; overflow-x: visible; }
 .fb-shot img { object-position: top center; } /* the automatic screenshot: its top, where the header is */
+.fb-shot-frame { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; background: var(--bg); } /* the saved page itself, scaled (feedback.js shotFrame) */
 .fb-shot-plain { display: flex; align-items: center; justify-content: center; padding: 4px; font-size: 11px; text-align: center; color: var(--muted); }
 .fb-makers { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 6px; font-size: 14px; }
 .fb-makers-note { flex-basis: 100%; color: var(--muted); font-size: 12px; }
@@ -1079,6 +1140,11 @@ body.pin-drag, body.pin-drag * { -webkit-user-select: none !important; user-sele
 /* Each chip can be put away: the X (36 px target, a 20 px circle drawn) or a sideways swipe. */
 .held-chip-wrap { pointer-events: auto; position: relative; max-width: 100%; touch-action: pan-y; }
 .held-chip-wrap .held-chip { width: 100%; padding-right: 40px; }
+/* Blocked on him: the pill is red, the one place a block shows (Dec 17, L-299). */
+.held-chip-wrap[data-blocked] .held-chip { background: #3a1616; border-color: var(--bad); color: #fff; }
+.held-chip-wrap[data-blocked] .held-chip span { color: #f3c9c9; }
+/* An ask his next passed (Dec 17): the calm form, still a tap away. */
+.held-chip-wrap[data-skipped] .held-chip { opacity: 0.6; }
 .notice-x { position: absolute; top: 4px; right: 4px; width: 36px; height: 36px; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer;
   display: grid; place-items: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 .notice-x::before { content: "\00d7"; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line); background: var(--bg, var(--panel)); font-size: 15px; line-height: 1; }
@@ -1305,7 +1371,7 @@ body.pin-drag, body.pin-drag * { -webkit-user-select: none !important; user-sele
 .iv-title { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; user-select: text; -webkit-user-select: text; }
 .iv-name { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .iv-count { font-size: 12px; color: #fffa; }
-.iv-copy, .iv-close { flex: 0 0 auto; min-height: 40px; border-radius: 10px; border: 1px solid #fff3; background: #ffffff14; color: #fff; font: inherit; font-size: 14px; padding: 0 12px; cursor: pointer; }
+.iv-share, .iv-copy, .iv-close { flex: 0 0 auto; min-height: 40px; border-radius: 10px; border: 1px solid #fff3; background: #ffffff14; color: #fff; font: inherit; font-size: 14px; padding: 0 12px; cursor: pointer; }
 .iv-close { width: 44px; padding: 0; font-size: 24px; line-height: 1; }
 .iv-stage { position: relative; flex: 1 1 auto; overflow: hidden; display: flex; align-items: center; justify-content: center; touch-action: none; cursor: zoom-in; }
 .iv-img { max-width: 100%; max-height: 100%; object-fit: contain; transform-origin: center center; user-select: none; -webkit-user-select: none; will-change: transform; }
@@ -1564,3 +1630,96 @@ aside .new-session #addMacBtn { flex: 0 0 auto; }
 .toast.dict-offer { display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 12px; }
 .toast.dict-offer span { flex: 1 1 auto; }
 .toast.dict-offer .dict-offer-yes { flex: 0 0 auto; min-width: 64px; }
+
+/* Demo mode (demotouch.js): touches drawn over everything, never taking one. */
+.demo-touches { position: fixed; inset: 0; z-index: 2147483000; pointer-events: none; overflow: hidden; }
+.demo-touches[hidden] { display: none; }
+.demo-touches svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.demo-dot, .demo-ring { position: absolute; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; }
+.demo-dot { width: 34px; height: 34px; background: rgba(255, 255, 255, 0.55); box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.35); transition: opacity 0.25s; }
+.demo-ring { width: 34px; height: 34px; border: 3px solid rgba(255, 255, 255, 0.85); animation: demo-ring 0.65s ease-out forwards; }
+.demo-ring-2 { border-color: #ffe27a; border-width: 4px; animation: demo-ring-2 0.7s ease-out forwards; }
+.demo-comets { position: absolute; inset: 0; width: 100%; height: 100%; }
+.demo-arrow { fill: none; stroke: #fff; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; transition: opacity 0.6s; }
+.demo-pair { stroke: rgba(255, 255, 255, 0.7); stroke-width: 2; }
+.demo-out { opacity: 0; }
+@keyframes demo-ring { from { width: 34px; height: 34px; opacity: 1; } to { width: 90px; height: 90px; opacity: 0; } }
+@keyframes demo-ring-2 { from { width: 40px; height: 40px; opacity: 1; } to { width: 130px; height: 130px; opacity: 0; } }
+/* Sidebar sections (Dec 17): small caps headings PROJECTS, SPECIALISTS, SERVICES, OTHER (roster.js
+   rosterSections); a code base sits indented under its project with a thin elbow; a resting row's
+   dot is a moon, as in the approved sketch. Headings are text he can select. */
+#sessionList .kind-head { list-style: none; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em;
+  color: var(--muted); padding: 12px 6px 3px; -webkit-user-select: text; user-select: text; }
+#sessionList .kind-head:first-child { padding-top: 4px; }
+#sessionList li.under-project > .session { padding-left: 30px; }
+#sessionList li.under-project::before { content: ""; position: absolute; left: 15px; top: 6px; z-index: 1; width: 9px; height: 15px;
+  border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); border-bottom-left-radius: 4px; pointer-events: none; }
+.state-dot[data-resting="1"] { width: 11px; height: 11px; background: transparent; border: 0; box-shadow: inset 3px -2px 0 0 var(--faint); }
+.session:has(.state-dot[data-resting="1"]) .s-name { color: var(--muted); font-weight: 500; }
+/* Arranging the list (Dec 17): every row's left edge is its handle (drag it among its siblings; it takes
+   no scroll and never selects text), a project with members has an arrow beside it, a heading's arrow
+   (and name) collapses its section and its handle at the right drags the whole section. A collapsed
+   project or section carries its hidden rows' needs as chips (red: blocked); a tap opens that member. */
+#sessionList li.arr-li > .session { padding-left: 26px; }
+#sessionList li.arr-li.has-members > .session { padding-left: 46px; }
+#sessionList li.arr-li.under-project > .session { padding-left: 60px; }
+#sessionList li.arr-li.under-project::before { left: 44px; }
+.arr-grip.arr-handle { position: absolute; left: 0; top: 0; bottom: 4px; width: 24px; z-index: 2; border: 0; padding: 0;
+  background: transparent; color: var(--faint, var(--muted)); display: inline-flex; align-items: center; justify-content: center;
+  cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; border-radius: 8px; }
+.arr-grip.arr-handle svg { width: 14px; height: 14px; fill: currentColor; opacity: 0.55; }
+.arr-grip.arr-handle:active { background: var(--panel-2); }
+li.under-project > .arr-grip.arr-handle { left: 18px; }
+.arr-tog { position: absolute; left: 22px; top: 2px; width: 24px; height: 40px; z-index: 2; border: 0; padding: 0; background: transparent;
+  color: var(--muted); display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+.arr-tog svg { width: 12px; height: 12px; fill: currentColor; transition: transform 0.15s; }
+.arr-tog[aria-expanded="true"] svg { transform: rotate(90deg); }
+#sessionList .kind-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-right: 32px; min-height: 22px;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#sessionList .kind-head .arr-tog.arr-head { position: static; width: auto; height: 28px; gap: 5px; font: inherit; text-transform: inherit;
+  letter-spacing: inherit; color: inherit; padding: 0 2px; }
+#sessionList .kind-head .arr-grip.arr-handle { left: auto; right: 4px; bottom: 0; width: 28px; }
+#sessionList .kind-head.collapsed { color: var(--text); }
+.s-lifts { display: flex; flex-wrap: wrap; gap: 4px; margin: 3px 0 1px; text-transform: none; letter-spacing: normal; font-weight: 500; }
+.s-lift { font-size: 11px; line-height: 16px; color: var(--warn); border: 1px solid currentColor; border-radius: 9px; padding: 0 7px;
+  white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.s-lift.red { color: var(--bad); }
+.s-lift.more { cursor: default; border-color: transparent; color: var(--muted); }
+
+/* A row's type (Dec 17): a small mark before its name in both views; in the flat list a project member
+   names its project, small and muted. Both are text he can select (the icon has no text). */
+.session .s-type { flex: 0 0 auto; width: 12px; height: 12px; color: var(--muted); display: inline-flex; margin-right: 1px; }
+.session .s-type svg { width: 12px; height: 12px; fill: currentColor; }
+.session .s-proj { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: 6px;
+  font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 8px; padding: 0 6px; line-height: 16px; }
+/* The pinned area (Dec 17): a drag lights it up where a drop pins; a pinned row dragged below it fades (unpins). */
+#sessionList .kind-head.pin-head.pin-drop { color: var(--accent, #4c8dff); background: var(--panel-2); border-radius: 8px; }
+#sessionList .kind-head.pin-hint { border: 1px dashed var(--line); border-radius: 8px; margin: 2px 4px; text-transform: none; letter-spacing: normal; }
+#sessionList li.unpin-drop { opacity: 0.5; }
+
+/* The block cards (blockcard.js, Dec 18, V-181): a blocked agent of his, red, over whatever session he
+   is on. Fixed at the top, oldest first, scrolling inside a box that ends well above the talk controls;
+   under the needs-you card (z-index 35) so the open session's own prompt stays on top. */
+.bc-stack { position: fixed; z-index: 34; left: 50%; transform: translateX(-50%); top: max(56px, calc(env(safe-area-inset-top) + 52px));
+  width: min(520px, calc(100% - 24px)); max-height: min(45vh, 460px); overflow-y: auto; display: flex; flex-direction: column; gap: 8px;
+  pointer-events: none; }
+.bc-stack[hidden] { display: none; }
+.bc-card { pointer-events: auto; background: #2a1212; border: 2px solid var(--bad); border-radius: var(--radius); padding: 10px 12px;
+  box-shadow: 0 8px 28px #000a; color: #fff; }
+.bc-head { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.bc-name { font-weight: 600; }
+.bc-mac { color: #f3c4c4; font-size: 12px; }
+.bc-x { margin-left: auto; min-width: 36px; min-height: 36px; border: 0; background: transparent; color: #fff; font-size: 22px; line-height: 1; }
+.bc-ask { margin: 6px 0; font-size: 14px; overflow-wrap: anywhere; }
+.bc-cmd { display: block; margin: 0 0 6px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; color: #f3d6d6; }
+.bc-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.bc-btn { min-height: 40px; padding: 6px 12px; border-radius: 10px; border: 1px solid #ffffff55; background: #ffffff14; color: #fff; font-size: 14px; text-align: left; }
+.bc-btn.bc-usual { border-color: #fff; }
+.bc-btn.bc-caution { border-color: var(--warn); }
+.bc-btn:disabled { opacity: 0.5; }
+.bc-err { margin: 6px 0 0; font-size: 13px; color: #ffd0d0; }
+.bc-go { margin-top: 6px; border: 0; background: transparent; color: #f3c4c4; font-size: 12px; text-decoration: underline; padding: 4px 0; }
+.bc-chips { pointer-events: auto; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.bc-chip { min-height: 30px; padding: 2px 10px 2px 22px; border-radius: 15px; border: 0; background: var(--bad); color: #fff; font-size: 12px; position: relative; }
+.bc-chip::before { content: ""; position: absolute; left: 9px; top: 50%; width: 7px; height: 7px; margin-top: -3.5px; border-radius: 50%; background: #fff; }

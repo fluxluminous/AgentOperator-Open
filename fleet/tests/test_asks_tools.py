@@ -309,8 +309,9 @@ def test_operator_next_prints_nothing_when_nothing_waits(L, capsys, monkeypatch)
     L.ask()
     out = json.loads(_hook(capsys))["hookSpecificOutput"]
     assert out["hookEventName"] == "UserPromptSubmit"
-    assert out["additionalContext"].startswith("[operator queue] 1 ask checked and fresh")
-    assert "A-1" in out["additionalContext"] and ASK in out["additionalContext"]
+    # Since Dec 17 (L-299) the line names who waits, never the question to carry to him.
+    assert out["additionalContext"].startswith("[operator queue] 1 ask waits on the owner, from sketch2cnc.")
+    assert ASK not in out["additionalContext"]
     assert _hook(capsys, "[fleet inbox] 2 unread") == ""  # a fleet-started turn
     monkeypatch.setattr(fleet.time, "time", lambda: T0 + 31 * 60)
     assert _hook(capsys) == ""  # stale: nothing pushed at him

@@ -303,9 +303,9 @@ def test_thresholds_on_the_audits_real_pairs():
     assert G.similarity(a, b) < 0.6
     assert G.similarity(SUPPLIER, STALL) < 0.3
     # ZestStuff's reworded restatement of its 5:30 PM reply is not caught (words alone cannot tell it)
-    reply = ("Great, your Google sign-in works, so the setup is done. Last step for Donna: in your admin panel, "
+    reply = ("Great, your Google sign-in works, so the setup is done. Last step for Nora: in your admin panel, "
              "make an invite for the health page with her email, then copy the link it shows.")
-    op = ("Your sign-in works. Last step: will you make Donna's account link for the health page in your Flex "
+    op = ("Your sign-in works. Last step: will you make Nora's account link for the health page in your Flex "
           "Stuff admin panel?")
     assert max(G.similarity(op, reply), G.inside(op, reply)) < G.OWN_REPLY
 
@@ -410,3 +410,44 @@ def test_presented_record_reads_the_spoken_log_turn(tmp_path, monkeypatch):
     spokenlog.append(rows, now=now)
     assert G.finished_in_spoken_log("handoff-round-r-x-5", now) == {0, 2, 3}
     assert G.finished_in_spoken_log("handoff-round-r-x-6", now) == set()
+
+
+# ---------------------------------------------------------------- gate 5: the last answered opening never comes back
+# Casey, Dec 15, 6:35 PM (H-064): TideOS's question was heard three times; he had answered it with a question of
+# his own, and each new opening restated the answer and the whole question again.
+FLOW_1 = ("The three simulator pull requests are up and green. May I open the three simulator pull requests now, "
+          "or wait for your feedback first?")
+FLOW_AGAIN = ("They change the simulator layout and fix the two start-up crashes you saw on Monday. May I open the "
+              "three simulator pull requests now, or wait for your feedback first?")
+FLOW_SHORT = ("They change the simulator layout and fix the two start-up crashes you saw on Monday. Still open: now, "
+              "or wait?")
+
+
+def test_tideos_full_re_ask_after_his_question_is_refused(tmp_path):
+    c = Clock(at(18, 0))
+    b = book(tmp_path, c)
+    answered_once(b, c, "fo", "TideOS", FLOW_1, "What do they change?", at(18, 6))
+    c.t = at(18, 7)
+    code, out = b.ready({"session_id": "fo"}, FLOW_AGAIN, "L-70", user="Casey")
+    assert code == 409 and out["code"] == "repeat_last", out
+    assert "What do they change?" in out["detail"] and "Still open" in out["detail"]
+
+
+def test_tideos_answer_plus_short_re_ask_is_one_piece_and_kept(tmp_path):
+    c = Clock(at(18, 0))
+    b = book(tmp_path, c)
+    answered_once(b, c, "fo", "TideOS", FLOW_1, "What do they change?", at(18, 6))
+    c.t = at(18, 7)
+    code, out = b.ready({"session_id": "fo"}, FLOW_SHORT, "L-70")
+    assert code == 200, out
+
+
+def test_a_different_next_question_and_an_old_last_opening_pass_gate_5(tmp_path):
+    c = Clock(at(17, 35))
+    b = book(tmp_path, c)
+    answered_once(b, c, "pb", "CoinBot", SUPPLIER, "Yes, from my phone.", at(17, 37, 33))
+    c.t = at(17, 40)
+    assert G.GateMemory.check(b.gates, "CoinBot", "pb", STALL) is None
+    c.t = at(18, 30)  # past LAST_S: gate 5 no longer looks at it
+    assert b.gates._last_opening("CoinBot", SUPPLIER, c.t) is None
+    assert b.gates._last_opening("CoinBot", SUPPLIER, at(17, 50))["code"] == "repeat_last"

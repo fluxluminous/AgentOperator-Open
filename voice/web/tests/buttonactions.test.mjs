@@ -78,7 +78,7 @@ test("side keys (2026-11-19): counts from 2 up are Nothing by default; speed ste
   assert.equal(defaultPress(2, "side"), null);
   assert.equal(pressFor(undefined, 3, "side"), null);
   assert.equal(pressFor({ 2: "stop" }, 2, "side"), "stop");
-  assert.equal(defaultPress(2), "pin1", "a talk button's double press: pinned agent 1");
+  assert.equal(defaultPress(2), "nextUrgent", "a talk button's double press: the next agent (Dec 17)");
   assert.equal(pressRole("talk"), "talk");
   assert.equal(pressRole("speedUp"), "side");
   assert.equal(pressRole(null), "side");

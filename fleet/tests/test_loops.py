@@ -24,6 +24,8 @@ import screencontrol  # noqa: E402
 import speakfirst  # noqa: E402
 import systemasks  # noqa: E402
 import otheragents  # noqa: E402
+import projects  # noqa: E402
+import fieldnotes  # noqa: E402
 
 # The block as fixed 2026-11-28 with the amendment's first two bullets and the defer bullet,
 # plus (2026-12-02) check your own records before asking the owner, and (2026-12-02)
@@ -35,12 +37,13 @@ import otheragents  # noqa: E402
 # agent's "Who do you mean") the same for any item the app showed him (to-do, ask), and
 # (2026-12-09, L-240) the live Lightning round's prepare message, and (2026-12-10) its opening is
 # something he can settle where he is now, and (2026-12-10, about 12:30 PM) age never hides a loop and
-# an honest "nothing" at the round, and (2026-12-10, about 4:30 PM) the optional Tracks line. Never reword it.
+# an honest "nothing" at the round, and (2026-12-10, about 4:30 PM) the optional Tracks line, and (2026-12-15)
+# the prepare reply is [quiet] and Opening ready. and nothing else. Never reword it.
 ANNOUNCED = """## Open loops (fleet standard)
 - Keep every open item in `OPEN_LOOPS.md` in this folder, in the fleet format: one `### L-<number> <title>` entry per loop with the lines `Waits on:` (Casey, an agent's fleet name, self, or `external: <name>` for an outside party), optional `Blocked by:` (what the one you wait on is waiting for, same form, with a short reason), `Since:`, `Closes when:`, `Status:` (open, or closed <date> by <name>) and dated `Notes:`, plus an optional `Tracks: <agent> L-<n>` on a loop that only follows another agent's loop on the same subject (see Working with other agents), and an optional `List item: <slug>` on a loop about one of Casey's to-do list items (his to-do agent writes the same slug on its own to-do loop; then only your loop reaches him). When he answers a loop that carries `List item:` or that another agent's loop `Tracks:`, the fleet sends each tracking agent his exact words by fleet message: take them as his answer. Open loops go under `## Open`, closed ones under `## Closed`.
 - Add a loop the moment something is left waiting: on Casey, on another agent, on an outside party, or on your own unfinished work. Close it yourself when it is done. Only you close your loops; others may add a dated note, never edit or close.
-- Before you set a loop to wait on Casey or send a question for Casey to the operator, check your own records first (memory, notes, handoffs, loops, chat history, logs) and what other agents' loops already say; if they settle it, answer it yourself and close the loop. Look up old facts Casey is unlikely to remember instead of asking, and say in every question you send that you checked your records.
-- A question for Casey goes through `ask_owner` with what you checked, never only in a reply or a message to the operator; when it is refused, the refusal carries Casey's earlier answer, so use it.
+- Before you set a loop to wait on Casey or ask Casey a question, check your own records first (memory, notes, handoffs, loops, chat history, logs) and what other agents' loops already say; if they settle it, answer it yourself and close the loop. Look up old facts Casey is unlikely to remember instead of asking, and say in every question you send that you checked your records.
+- A question for Casey goes through `ask_owner` with what you checked, never only in a reply or a message to the operator; when it is refused, the refusal carries Casey's earlier answer, so use it. You ask Casey yourself, in your own words: the operator never carries your question or need to him, and when it learns you need him it asks you to put it to him. Tell the operator only when something is stuck (a dialog waiting on a Mac, a tool or session that will not work, an ask long unanswered).
 - When you asked Casey a question and his reply did not answer it (he skipped it, answered only part, or talked about something else), it is still open: keep it as a loop that waits on Casey, with its `Question:` line. Never drop it and never assume an answer.
 - Ask it again at the next natural moment, one question at a time, and say it is a re-ask. Before you re-ask, check your records and the ask ledger (`ask_owner` shows what he already answered) in case he answered elsewhere.
 - The fleet turns an ask left unanswered for two hours into an `Unanswered:` loop in your `OPEN_LOOPS.md`. Keep that loop, never delete it, and close it when he answers.
@@ -51,7 +54,8 @@ ANNOUNCED = """## Open loops (fleet standard)
 - Each open loop that waits on Casey carries a `Question:` line: one sentence he can answer cold by voice, with no other context (Lightning round reads it to him). If you cannot phrase such a question, the loop probably does not wait on Casey: fix `Waits on:` or close it. A message from Casey that starts `[loop L-<n>]` is his answer to that loop. When such a message arrives (or one whose app note names one of your loops), reread that loop before you reply and answer as the one who asked, since the app read him your stored `Question:` line in your name; never reply that you did not ask it, and if his words end in a question mark, answer his question and keep the loop open. The same for any item the app showed him in your name: a message that starts `[todo <id>] said:`, or whose app note names your ask or a line about you, is about that item; look it up by its id and answer about it, never ask him which one he means. One of Casey's own to-dos gets `Kind: to-do` (or a title starting `To-do:`); it goes to its own round, not Lightning round, unless a to-do also has `Shape: quick` (2 minutes or less: one answer or a short talk settles it): then it counts in Lightning round like any loop on Casey, at most 5 of yours a pass, and once he has answered it there it comes back only when its `Deferred until:` or `Due:` date arrives, or after 14 days. Optional: `Estimate: <minutes>`, your guess of Casey's own time to answer or do it (his open loops list sorts by it); never ask him for one. Optional: `Kind: answer` (one reply settles it) or `Kind: conversation` (a back-and-forth with Casey); the app measures his real time on each loop, so read your own history with `loop_times` before you write an `Estimate:`.
 - A loop that waits on Casey stays in his count and his round however old it is: age never hides it, and nothing is closed for its age. When it has no dated note, `Confirmed:` line or `Since:` within the last 3 days, the fleet asks you, not him, at most once a day, to recheck it: recheck your records, then call `loop_confirm` if it still waits on Casey (it writes `- Confirmed: YYYY-MM-DD (by <your name>; checked: <what you checked>)` just before `Status:`; the same line written by hand counts too), close it if it is done, delegated or answered, or give it a `Deferred until:` date if he put it off. A loop with a parking note but no `Deferred until:` date, or an older loop of yours on the same subject as a newer one, is held out of his round until you fix it: give it a date, or merge or close one of the two (a wrong same-subject pairing: confirm it, and it is not held for that again within the 3 days). A message from Casey `[loop L-<n>] No longer relevant` means close that loop or correct who it waits on, then recheck every other loop of yours that waits on him.
 - A `Blocked by:` line keeps a loop out of Casey's round and count only while the block is real. Never write `Blocked by: Casey`: a loop blocked by him waits on him, and it counts; a blocker only Casey can report on (has the delivery come?) is no block either. When a blocked loop has no dated note or `Confirmed:` line within the last 3 days, the fleet asks you once a day to check the blocker: call `loop_confirm` with what you checked if it still stands, or remove the line; unchecked, the loop comes back to him 12 hours after the first ask. When its `Deferred until:` date passes it comes back too, unless you confirmed the block since. A loop (`Blocked by: L-<n>`) or a fleet gate (`Blocked by: gate: <name>`) it names is lifted by the fleet once that loop closes or the gate opens, and you are told.
-- A fleet message that starts `[lightning round: prepare]` means Casey has just started Lightning round: follow it at once. Every loop it names counts on his number until you settle it. Recheck them, close what is settled, then call `round_ready` with one short opening in your own words for the most important thing you need from him that he can settle where he is now (the message says where; never something that needs him elsewhere), leading with a loop marked old. `round_ready(nothing=true)` is only for when none of your loops still counts (each closed, put off with `loop_defer` to a real date and a reason, someday only if he said so, or waiting on someone else); the fleet refuses it otherwise. Reply with `[quiet]` alone on its line and `Opening ready.` under it (never the opening again), and stop. His answer comes as an ordinary message whose app note quotes your opening: talk with him live.
+- A fleet message that starts `[lightning round: prepare]` means Casey has just started Lightning round: follow it at once. Every loop it names counts on his number until you settle it. Recheck them, close what is settled, then call `round_ready` with one short opening in your own words for the most important thing you need from him that he can settle where he is now (the message says where; never something that needs him elsewhere), leading with a loop marked old. `round_ready(nothing=true)` is only for when none of your loops still counts (each closed, put off with `loop_defer` to a real date and a reason, someday only if he said so, or waiting on someone else); the fleet refuses it otherwise. Then your whole reply is `[quiet]` alone on its line and `Opening ready.` under it and nothing else (never the opening again, nothing after it), and stop. Anything you still have to say to him goes into your next opening or a normal reply on his next turn; if a message of his own reaches you during that turn, answer it instead as an ordinary reply with its kind marker. His answer comes as an ordinary message whose app note quotes your opening: talk with him live.
+- A fleet message that starts `[poke: what do you need]` means Casey pressed Poke agents: follow it at once. Recheck your open loops and unfinished work; if anything needs him right now, ask it yourself through `ask_owner` (or `blocked_on_owner` if your work is fully stopped) as one short question he can answer cold by voice; never restate an ask that is already open. If nothing needs him, your whole reply is `[quiet]` alone on its line and `Nothing needed.` under it, and stop.
 """
 
 STANDARD = """# Open loops: OperatorLab
@@ -238,12 +242,12 @@ def test_block_is_the_announced_text_for_the_owner_owner():
 def test_block_names_the_configured_owner_or_the_owner():
     assert "Casey" not in loops.block("Alex") and "on Alex," in loops.block("Alex")
     assert "(the owner, an agent's" in loops.block("")
-    assert "wait on the owner or send a question for the owner" in loops.block("")
+    assert "wait on the owner or ask the owner a question" in loops.block("")
 
 
 def test_block_says_check_your_records_before_asking():
     b = loops.block("Casey")
-    assert b.count("\n- ") == 15 and "\u2014" not in b  # 15 since the Blocked by line (Dec 10; 14 from the live round, Dec 9)
+    assert b.count("\n- ") == 16 and "\u2014" not in b  # 16 since Poke agents (Dec 17); 15 since the Blocked by line (Dec 10; 14 from the live round, Dec 9)
     assert "check your own records first" in b and "you checked your records" in b
 
 
@@ -295,7 +299,7 @@ def test_ensure_standard_rules_creates_both_once(tmp_path, monkeypatch):
                                                            "reply_kinds": "added",
                                                            "speak_first": "added",
                                                            "system_asks": "added",
-                                                           "other_agents": "added"}
+                                                           "other_agents": "added", "projects": "added", "field_notes": "added"}
     assert fleet._ensure_standard_rules(str(tmp_path)) == {"handoff": "present",
                                                            "open_loops": "present",
                                                            "human_files": "present",
@@ -303,12 +307,13 @@ def test_ensure_standard_rules_creates_both_once(tmp_path, monkeypatch):
                                                            "reply_kinds": "present",
                                                            "speak_first": "present",
                                                            "system_asks": "present",
-                                                           "other_agents": "present"}
+                                                           "other_agents": "present", "projects": "present", "field_notes": "present"}
     text = (tmp_path / "CLAUDE.md").read_text()
     assert text == (handoff.RULE_BLOCK + "\n" + ANNOUNCED + "\n" + humanfiles.block("Casey")
                     + "\n" + screencontrol.block("Casey") + "\n" + replykinds.block("Casey")
                     + "\n" + speakfirst.block("Casey") + "\n" + systemasks.block("Casey")
-                    + "\n" + otheragents.block("Casey"))
+                    + "\n" + otheragents.block("Casey") + "\n" + projects.block("Casey")
+                    + "\n" + fieldnotes.block("Casey"))
     bad = fleet._ensure_standard_rules(str(tmp_path / "gone"))
     assert bad["handoff"].startswith("not added") and bad["open_loops"].startswith("not added")
     assert bad["human_files"].startswith("not added")
@@ -317,6 +322,8 @@ def test_ensure_standard_rules_creates_both_once(tmp_path, monkeypatch):
     assert bad["speak_first"].startswith("not added")
     assert bad["system_asks"].startswith("not added")
     assert bad["other_agents"].startswith("not added")
+    assert bad["projects"].startswith("not added")
+    assert bad["field_notes"].startswith("not added")
 
 
 def test_cli_standard_rules(tmp_path, monkeypatch, capsys):
@@ -326,7 +333,7 @@ def test_cli_standard_rules(tmp_path, monkeypatch, capsys):
     assert out["result"] == {"handoff": "created", "open_loops": "added", "human_files": "added",
                              "screen_control": "added", "reply_kinds": "added",
                              "speak_first": "added", "system_asks": "added",
-                             "other_agents": "added"}
+                             "other_agents": "added", "projects": "added", "field_notes": "added"}
 
 
 def test_owner_name_setting_order(monkeypatch):
@@ -474,6 +481,72 @@ def test_rollup_merges_other_macs_and_lists_the_unreachable(fl, monkeypatch):
     assert a[:4] == ["loops", "all", "--machine", "local"] and a[a.index("--owner") + 1] == "Casey"
     assert a[a.index("--waits-on") + 1] == "owner" and a[a.index("--blocked") + 1] == "no"
     assert fl._loops_rollup(machine="nowhere")["error"].startswith("unknown machine")
+
+
+def _stale_part(machine, homes=None):
+    """redmac's answer on Dec 15: the Dec 12 copy of OperatorLab's file, on older code."""
+    p = {"machine": machine, "agents": {"OperatorLab": {"open": 2, "matching": 2}},
+         "missing": [], "unformatted": [], "loops": [
+             {"ref": "OperatorLab/L-200", "machine": machine, "since": "2026-12-11"},
+             {"ref": "OperatorLab/L-257", "machine": machine, "since": "2026-12-12"}],
+         "closed_recent": [{"ref": "OperatorLab/L-150", "agent": "OperatorLab", "machine": machine,
+                            "closed_on": "2026-12-11"}],
+         "graph": {"agents": {"operatorlab": machine}, "names": {"operatorlab": "OperatorLab"},
+                   "open": {"operatorlab/L-200": [], "operatorlab/L-257": []}, "someday": [],
+                   "alias": {}}}
+    if homes is not None:
+        p["homes"] = homes
+    return p
+
+
+def test_rollup_reads_a_moved_agent_only_at_its_home(fl, monkeypatch):
+    """The loop trust audit (Dec 15): OperatorLab moved redmac -> goldmac, redmac kept a
+    persona on its old folder, and its Dec 12 copy counted as a live agent in his round."""
+    (fl.HOSTS).write_text(json.dumps({"redmac": {"ssh": "l"}}))
+    reg = json.loads(fl.PERSONAS.read_text())
+    reg["s1"]["moved_from"] = {"machine": "redmac", "cwd": "/old", "at": 1}
+    fl.PERSONAS.write_text(json.dumps(reg))
+    monkeypatch.setattr(fl, "_live_claude_sessions", lambda: {"s1": {}})
+    monkeypatch.setattr(fl, "_remote", lambda e, a, t=30, cached=True: _stale_part("redmac"))
+    logged = []
+    monkeypatch.setattr(fl, "_loop_gate_log", logged.append)
+    r = fl._loops_rollup("", "", "all", "all", cap=0, keep_graph=True)
+    assert not [x for x in r["loops"] if x["machine"] == "redmac"]
+    assert "OperatorLab@redmac" not in r["summary"] and "OperatorLab@testmac" in r["summary"]
+    assert r["stale_copies"] == ["OperatorLab@redmac (home testmac: its session is live on "
+                                 "testmac)"]
+    assert "operatorlab/L-200" not in r["graph"]["open"]  # a closed loop is not reopened
+    assert r["graph"]["agents"]["operatorlab"] == "testmac"
+    o = fl._loops_rollup("owner", "", "all", "all", cap=0)
+    assert not [x for x in o.get("closed_recent") or [] if x.get("machine") == "redmac"]
+    # logged once, and again only when its home changes
+    assert [x["event"] for x in logged] == ["loop-stale-copy"]
+    assert logged[0]["copy_on"] == "redmac" and logged[0]["home"] == "testmac"
+    # one Mac asked by name still answers for itself
+    assert fl._loops_rollup(machine="redmac")["total"] == 2
+
+
+def test_stale_copies_rule_is_general_and_fails_safe():
+    here = {"machine": "goldmac", "agents": {"OperatorLab": {}, "DemoBot": {}}, "loops": []}
+    # no live facts anywhere: the move record decides (goldmac says it came from redmac)
+    moved = dict(here, homes={"OperatorLab": {"moved_from": "redmac"}})
+    s = fleet._loops_stale_copies([moved, _stale_part("redmac")])
+    assert [(x["agent"], x["machine"], x["home"]) for x in s] == \
+        [("OperatorLab", "redmac", "goldmac")]
+    # live wins over the move record: it went back and runs on redmac now
+    back = _stale_part("redmac", homes={"OperatorLab": {"live": True}})
+    s = fleet._loops_stale_copies([moved, back])
+    assert [(x["machine"], x["home"]) for x in s] == [("goldmac", "redmac")]
+    # undecided (no move record, nothing live, or both live): every copy is kept
+    assert fleet._loops_stale_copies([here, _stale_part("redmac")]) == []
+    both = [dict(here, homes={"OperatorLab": {"live": True}}),
+            _stale_part("redmac", homes={"OperatorLab": {"live": True}})]
+    assert fleet._loops_stale_copies(both) == []
+    # a retired copy that only lists the agent as missing is dropped too
+    gone = {"machine": "oldmac", "agents": {}, "missing": ["OperatorLab"], "loops": []}
+    s = fleet._loops_stale_copies([dict(here, homes={"OperatorLab": {"live": True}}), gone])
+    assert [(x["machine"], x["home"]) for x in s] == [("oldmac", "goldmac")]
+    assert fleet._loops_drop_copy(gone, "OperatorLab")["missing"] == []
 
 
 def test_rollup_caps_rows_oldest_first(fl, monkeypatch):
@@ -879,7 +952,11 @@ FRESH_2026_12_10 = '- A loop that waits on Casey reaches him only while it is fr
 PREPARE_2026_12_10 = '- A fleet message that starts `[lightning round: prepare]` means Casey has just started Lightning round: follow it at once. Recheck the loops it names, close what is settled, then call `round_ready` with one short opening in your own words for the most important thing you need from him that he can settle where he is now (the message says where; never something that needs him elsewhere) (or `round_ready(nothing=true)`), reply with `[quiet]` alone on its line and `Opening ready.` under it (never the opening again), and stop. His answer comes as an ordinary message whose app note quotes your opening: talk with him live.'
 # Before Dec 10, about 2 PM: a Blocked by line hid a loop for good, never rechecked.
 BLOCKED_BULLET_2026_12_10 = "- A `Blocked by:` line keeps"
-ANNOUNCED_2026_12_10_NOON = "".join(ln for ln in ANNOUNCED.splitlines(keepends=True)
+# Before Dec 15, 2026, about 1 PM: the prepare reply was not yet "nothing else" (fb-20261215-102911-67b6).
+POKE_LINE = "- A fleet message that starts `[poke: what do you need]`" + ANNOUNCED.split("`[poke: what do you need]`")[1].split("\n")[0] + "\n"
+ANNOUNCED_2026_12_16 = ANNOUNCED.replace(POKE_LINE, "")  # before Poke agents (Dec 17)
+ANNOUNCED_2026_12_15 = ANNOUNCED_2026_12_16.replace('Then your whole reply is `[quiet]` alone on its line and `Opening ready.` under it and nothing else (never the opening again, nothing after it), and stop. Anything you still have to say to him goes into your next opening or a normal reply on his next turn; if a message of his own reaches you during that turn, answer it instead as an ordinary reply with its kind marker. His answer', 'Reply with `[quiet]` alone on its line and `Opening ready.` under it (never the opening again), and stop. His answer')
+ANNOUNCED_2026_12_10_NOON = "".join(ln for ln in ANNOUNCED_2026_12_15.splitlines(keepends=True)
                                     if not ln.startswith(BLOCKED_BULLET_2026_12_10))
 BLOCK_2026_12_10 = ANNOUNCED_2026_12_10_NOON.replace('- A loop that waits on Casey stays in his count and his round however old it is: age never hides it, and nothing is closed for its age. When it has no dated note, `Confirmed:` line or `Since:` within the last 3 days, the fleet asks you, not him, at most once a day, to recheck it: recheck your records, then call `loop_confirm` if it still waits on Casey (it writes `- Confirmed: YYYY-MM-DD (by <your name>; checked: <what you checked>)` just before `Status:`; the same line written by hand counts too), close it if it is done, delegated or answered, or give it a `Deferred until:` date if he put it off. A loop with a parking note but no `Deferred until:` date, or an older loop of yours on the same subject as a newer one, is held out of his round until you fix it: give it a date, or merge or close one of the two (a wrong same-subject pairing: confirm it, and it is not held for that again within the 3 days). A message from Casey `[loop L-<n>] No longer relevant` means close that loop or correct who it waits on, then recheck every other loop of yours that waits on him.', FRESH_2026_12_10).replace(
     '- A fleet message that starts `[lightning round: prepare]` means Casey has just started Lightning round: follow it at once. Every loop it names counts on his number until you settle it. Recheck them, close what is settled, then call `round_ready` with one short opening in your own words for the most important thing you need from him that he can settle where he is now (the message says where; never something that needs him elsewhere), leading with a loop marked old. `round_ready(nothing=true)` is only for when none of your loops still counts (each closed, put off with `loop_defer` to a real date and a reason, someday only if he said so, or waiting on someone else); the fleet refuses it otherwise. Reply with `[quiet]` alone on its line and `Opening ready.` under it (never the opening again), and stop. His answer comes as an ordinary message whose app note quotes your opening: talk with him live.', PREPARE_2026_12_10)
@@ -911,6 +988,20 @@ def test_ensure_block_updates_an_older_block_in_place(tmp_path):
     assert p.read_bytes().decode() == after
     assert handoff.ensure_rule(tmp_path) == "added"  # the other block is untouched by this
     assert p.read_bytes().decode().startswith(after)
+
+
+def test_prepare_bullet_of_dec_15_updates_in_place(tmp_path):
+    # Dec 15, 2026: after round_ready the whole reply is [quiet] and Opening ready. and nothing else;
+    # anything more waits for his next turn (The Courier's added question was kept silent at 10:28 AM).
+    assert ANNOUNCED_2026_12_15 != ANNOUNCED
+    assert "and nothing else" in ANNOUNCED and "on his next turn" in ANNOUNCED
+    assert "and nothing else" not in ANNOUNCED_2026_12_15
+    p = tmp_path / "CLAUDE.md"
+    p.write_text("# Bot\n\n" + ANNOUNCED_2026_12_15 + "\n\n## After\nkeep\n")
+    assert handoff.ensure_block(tmp_path, loops.block("Casey")) == "updated"
+    assert p.read_text() == "# Bot\n\n" + ANNOUNCED + "\n\n## After\nkeep\n"
+    # The repository's own root CLAUDE.md carries the same line: test_loops_repo_claude.py (private
+    # only, since the root CLAUDE.md never ships).
 
 
 def test_ensure_block_updates_a_block_at_the_end_and_keeps_a_symlink(tmp_path):
@@ -965,7 +1056,7 @@ ASKER_SENTENCE = ("When such a message arrives (or one whose app note names one 
                   "read him your stored `Question:` line in your name; never reply that you did not "
                   "ask it, and if his words end in a question mark, answer his question and keep the "
                   "loop open. ")
-BLOCK_2026_12_08 = ANNOUNCED.replace(ASKER_SENTENCE, "")
+BLOCK_2026_12_08 = ANNOUNCED_2026_12_16.replace(ASKER_SENTENCE, "")
 
 
 def test_standard_rules_add_the_asker_sentence_to_the_2026_12_08_block(tmp_path, monkeypatch):
@@ -973,7 +1064,7 @@ def test_standard_rules_add_the_asker_sentence_to_the_2026_12_08_block(tmp_path,
     # agent treats the stored Question as its own words, rereads the loop and answers as the asker.
     b = loops.block("Casey")
     assert ASKER_SENTENCE in b and ASKER_SENTENCE not in BLOCK_2026_12_08
-    assert BLOCK_2026_12_08 != ANNOUNCED and BLOCK_2026_12_08.count("\n- ") == ANNOUNCED.count("\n- ")
+    assert BLOCK_2026_12_08 != ANNOUNCED and BLOCK_2026_12_08.count("\n- ") == ANNOUNCED.count("\n- ") - 1
     (tmp_path / "CLAUDE.md").write_text("# Mine\n\n" + BLOCK_2026_12_08 + "\n## After\nkept\n")
     monkeypatch.setattr(fleet, "_owner_name", lambda: "Casey")
     assert fleet._ensure_standard_rules(str(tmp_path))["open_loops"] == "updated"
@@ -1007,7 +1098,7 @@ QUICK_TODO_NEW = (", unless a to-do also has `Shape: quick` (2 minutes or less: 
                   "settles it): then it counts in Lightning round like any loop on Casey, at most 5 of yours a "
                   "pass, and once he has answered it there it comes back only when its `Deferred until:` or "
                   "`Due:` date arrives, or after 14 days.")
-BLOCK_2026_12_11 = ANNOUNCED.replace(QUICK_TODO_NEW, ".")  # before quick to-dos joined the round (L-252)
+BLOCK_2026_12_11 = ANNOUNCED_2026_12_16.replace(QUICK_TODO_NEW, ".")  # before quick to-dos joined the round (L-252)
 
 
 def test_standard_rules_add_the_quick_todo_clause_to_the_2026_12_11_block(tmp_path, monkeypatch):
@@ -1054,6 +1145,16 @@ def test_standard_rules_add_the_hard_block_bullet_to_the_2026_12_02_block(tmp_pa
     assert (tmp_path / "CLAUDE.md").read_text().startswith(
         "# Mine\n\n" + ANNOUNCED + "\n## After\nkept\n")  # every other byte kept
     assert fleet._ensure_standard_rules(str(tmp_path))["open_loops"] == "present"
+
+
+def test_standard_rules_add_the_poke_line_to_the_2026_12_16_block(tmp_path, monkeypatch):
+    """Poke agents (Casey, Dec 17, 2026): the block before it updates in place."""
+    import fleet
+    assert "[poke: what do you need]" not in ANNOUNCED_2026_12_16
+    (tmp_path / "CLAUDE.md").write_text("# Mine\n\n" + ANNOUNCED_2026_12_16 + "\n## After\nkept\n")
+    monkeypatch.setattr(fleet, "_owner_name", lambda: "Casey")
+    assert fleet._ensure_standard_rules(str(tmp_path))["open_loops"] == "updated"
+    assert (tmp_path / "CLAUDE.md").read_text().startswith("# Mine\n\n" + ANNOUNCED + "\n## After\nkept\n")
 
 
 def test_standard_rules_add_the_check_records_bullet_to_the_2026_12_01_block(tmp_path, monkeypatch):

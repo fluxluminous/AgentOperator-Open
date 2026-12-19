@@ -405,7 +405,7 @@ final class BLELabEngine: BLETransportDelegate {
     static let stoppedKey = "ble_stopped"
     /// Who acts from the lab screen itself, in the log and in refusals (never a person's name: the app ships to others).
     static let owner = "the owner"
-    static let stopText = "Bluetooth for agents is stopped on the iPhone. The owner can turn it back on in Settings > Bluetooth lab."
+    static let stopText = "Bluetooth for agents is stopped on the iPhone. The owner can turn it back on in Settings > Phones and Macs > Bluetooth for agents."
 
     let transport: BLETransport
     let allow: BLEAllowStore

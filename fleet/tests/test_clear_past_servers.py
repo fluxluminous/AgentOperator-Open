@@ -212,11 +212,11 @@ def test_a_job_holds_the_clear_until_it_ends_then_it_clears_by_itself(fl):
     assert fl._s["typed"] == [("%5", "/clear", SID)]
 
 
-def test_a_job_may_hold_past_20_minutes_up_to_the_job_wait(fl):
+def test_a_job_may_hold_up_to_the_job_wait(fl):
     write_handoff(fl)
     fl._s["held"] = ([], [dict(TESTS)])
     self_clear(fl)
-    fl._self_clear_edit(lambda d: d["Bot"].update(approved=time.time() - 30 * 60))
+    fl._self_clear_edit(lambda d: d["Bot"].update(approved=time.time() - 15 * 60))
     assert fl._self_clear_try("Bot")["state"] == "waiting"
 
 
@@ -225,19 +225,19 @@ def test_job_wait_reached_is_reported_and_nothing_is_typed(fl, monkeypatch):
     write_handoff(fl)
     fl._s["held"] = ([], [dict(TESTS)])
     self_clear(fl)
-    fl._self_clear_edit(lambda d: d["Bot"].update(approved=time.time() - 61 * 60))
+    fl._self_clear_edit(lambda d: d["Bot"].update(approved=time.time() - 21 * 60))
     out = fl._self_clear_try("Bot")
     assert out["state"] == "timed_out" and fl._s["typed"] == []
     told = inbox(fl, SID)[-1]["text"]
-    assert "waited 60 minutes" in told and "bq1" in told and "Nothing was cleared" in told
+    assert "waited 20 minutes" in told and "bq1" in told and "Nothing was cleared" in told
     end = [r for r in sc_log(fl) if r["event"] == "timed_out"][-1]
-    assert end["jobs"][0]["id"] == "bq1" and end["waited_s"] >= 3600
+    assert end["jobs"][0]["id"] == "bq1" and end["waited_s"] >= 1200
     assert end["waiting_for"] == ["a test run Bot started: Run tests"]
     # Casey hears it once through the operator, in plain words: what it still waited for, by
     # its plain name, never a task id (Dec 9).
     text, pri, _k = fl._s["told"][-1]
     assert pri == 2 and "For Casey, once, as [news]" in text  # the owner from settings
-    assert ("Bot was not cleared. After 61 minutes it was still waiting for a test run Bot "
+    assert ("Bot was not cleared. After 21 minutes it was still waiting for a test run Bot "
             "started: Run tests.") in text and "bq1" not in text
 
 
@@ -292,3 +292,51 @@ def test_idle_why_counts_jobs_only():
     assert selfclear.wait_cap(False, 3600) == selfclear.IDLE_WAIT_S
     assert selfclear.wait_cap(True, 3600) == 3600
     assert selfclear.wait_cap(True, 60) == selfclear.IDLE_WAIT_S  # never shorter than idle
+
+
+# ---------------------------------------------------------------- Dec 19: his approval carries
+
+def test_an_approved_clear_that_timed_out_on_a_job_keeps_his_approval(fl, monkeypatch):
+    """TheCurator, Dec 19, 2026: his approved clear waited 60 minutes on a dead task, timed out,
+    and he was asked again for the same clear. Now the hold ends at the job wait and his
+    approval covers the agent's next request_clear (no second card)."""
+    monkeypatch.setenv("FLEET_OWNER_NAME", "Casey")
+    write_handoff(fl)
+    fl._s["held"] = ([], [dict(TESTS)])
+    self_clear(fl)
+    fl._self_clear_edit(lambda d: d["Bot"].update(permission="approval",
+                                                   approved=time.time() - 21 * 60))
+    fl.SELF_CLEAR_ALLOW.write_text(json.dumps({"personas": {}}))  # no standing allowance now
+    assert fl._self_clear_try("Bot")["state"] == "timed_out" and fl._s["typed"] == []
+    told = inbox(fl, SID)[-1]["text"]
+    assert "approval stands" in told and "no new card" in told and "Never ask him again" in told
+    assert "Your approval stands" in fl._s["told"][-1][0]
+    assert [r for r in sc_log(fl) if r["event"] == "approval_carried"]
+    assert fl._json_file(fl.SELF_CLEAR_ONCE)["Bot"]["carried"]
+    # the work ended; the agent asks again: approved at once, no card
+    fl._s["held"] = ([], [])
+    write_handoff(fl)
+    r = fl._self_clear_request({"trust": "verified", "session_id": SID, "name": "Bot",
+                                "machine": "testmac"})
+    assert r["ok"] and r["state"] == "approved" and "carries over" in r["message"], r
+    assert "Bot" not in fl._json_file(fl.SELF_CLEAR_ONCE)  # one use
+
+
+def test_a_standing_clear_that_timed_out_carries_nothing(fl):
+    write_handoff(fl)
+    fl._s["held"] = ([], [dict(TESTS)])
+    self_clear(fl)
+    fl._self_clear_edit(lambda d: d["Bot"].update(approved=time.time() - 21 * 60))
+    assert fl._self_clear_try("Bot")["state"] == "timed_out"
+    assert "Bot" not in fl._json_file(fl.SELF_CLEAR_ONCE)
+
+
+def test_a_long_hold_is_logged_again_every_few_minutes(fl):
+    write_handoff(fl)
+    fl._s["held"] = ([], [dict(TESTS)])
+    self_clear(fl)
+    fl._self_clear_try("Bot")
+    assert len([r for r in sc_log(fl) if r["event"] == "waiting"]) == 1
+    fl._self_clear_edit(lambda d: d["Bot"].update(last_logged=time.time() - 6 * 60))
+    fl._self_clear_try("Bot")
+    assert len([r for r in sc_log(fl) if r["event"] == "waiting"]) == 2

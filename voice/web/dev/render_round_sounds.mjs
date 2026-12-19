@@ -7,7 +7,8 @@ import { writeFileSync, mkdirSync } from "node:fs";
 import { RATE, renderCue, loudnessDb, peakDb } from "../palette.js";
 import { CHIME_BOOST_DB, CUE_PEAK_MAX_DB, EXTRA_BOOST_DB, bake } from "../cues.js";
 import { encodeWav } from "../audio.js";
-import { ROUND_SOUNDS, renderRoundSound } from "../roundsound.js";
+import { ROUND_SOUNDS, renderRoundSound, TOGGLE_SOUNDS, renderToggleSound } from "../roundsound.js";
+import { MESSAGE_SENT_SOUNDS, renderMessageSent } from "../eventsounds.js";
 import { rmsDb, cuePicture } from "./cuestats.mjs";
 
 const out = process.argv[2];
@@ -39,6 +40,22 @@ for (const x of Object.keys(ROUND_SOUNDS)) {
   if (pics) writeFileSync(`${out}/round-complete-${x}.png`, cuePicture(s, RATE));
   row(`${x}: ${ROUND_SOUNDS[x].label}`, s);
   if (envs) console.log(`  envelope, 50 ms steps, dB: ${steps(s).join(" ")}`);
+}
+// The round on or off sounds (roundToggleSound, e and i to p; m to p the Dec 16 thunder candidates):
+// <out>/round-toggle-<x>.wav, as played.
+for (const x of Object.keys(TOGGLE_SOUNDS)) {
+  const s = asPlayed(renderToggleSound(x).samples);
+  writeFileSync(`${out}/round-toggle-${x}.wav`, Buffer.from(encodeWav(s, RATE)));
+  if (pics) writeFileSync(`${out}/round-toggle-${x}.png`, cuePicture(s, RATE));
+  row(`toggle ${x}: ${TOGGLE_SOUNDS[x].label}`, s);
+}
+// An agent's event sound message_sent (eventsounds.js, play_sound; d is the default):
+// <out>/message-sent-<x>.wav, as played.
+for (const x of Object.keys(MESSAGE_SENT_SOUNDS)) {
+  const s = asPlayed(renderMessageSent(x).samples);
+  writeFileSync(`${out}/message-sent-${x}.wav`, Buffer.from(encodeWav(s, RATE)));
+  if (pics) writeFileSync(`${out}/message-sent-${x}.png`, cuePicture(s, RATE));
+  row(`message_sent ${x}: ${MESSAGE_SENT_SOUNDS[x].label}`, s);
 }
 const ref = asPlayed(renderCue("typed").samples, EXTRA_BOOST_DB.typed);
 if (pics) writeFileSync(`${out}/reference-typed.png`, cuePicture(ref, RATE));

@@ -174,6 +174,33 @@ check(P.lookup("From earlier: Hello there.", in: known)?.lead == "From earlier:"
 check(P.lookup("Fable speaking. Hello there.", in: known)?.lead == "Fable speaking.", "lookup: a speaker's name before it")
 check(P.lookup("Hello", in: known) == nil && P.lookup("Say Hello there", in: known) == nil, "lookup: anything else is not known")
 
+// Phone only (2026-12-17): the stand-in voice for one the phone cannot make, as phonetts.js.
+check(P.standIn(voice: "am_michael") == ("am_michael", nil), "a plain American voice is itself")
+check(P.standIn(voice: "bm_george") == ("bm_george", nil), "a British voice is itself")
+check(P.standIn(voice: nil) == ("af_heart", nil), "no voice: the default, not a swap")
+check(P.standIn(voice: "my:sketch-maker", blend: vm) == ("my:sketch-maker", nil), "a known English blend is itself")
+check(P.standIn(voice: "my:unknown") == ("af_heart", "my:unknown"), "an unknown blend: the default, logged as a swap")
+check(P.standIn(voice: "jf_alpha") == ("af_heart", "jf_alpha"), "another language: the default")
+let mixed = [BlendPart(voice: "jf_alpha", weight: 0.6), BlendPart(voice: "bm_george", weight: 0.3), BlendPart(voice: "am_adam", weight: 0.1)]
+check(P.standIn(voice: "my:mixed", blend: mixed) == ("bm_george", "my:mixed"), "a blend with a foreign part: its heaviest English part")
+check(P.standIn(voice: "mix:af_heart=0.6,am_michael=0.4") == ("mix:af_heart=0.6,am_michael=0.4", nil), "an inline English blend is itself")
+
+// The shell's recordings transcribed on the phone (2026-12-17).
+typealias S = PhoneSttPure
+var wv = Data("RIFF".utf8) + Data([0, 0, 0, 0]) + Data("WAVE".utf8)
+wv += Data("fmt ".utf8) + Data([16, 0, 0, 0]) + Data(repeating: 1, count: 16)
+wv += Data("LIST".utf8) + Data([3, 0, 0, 0]) + Data([9, 9, 9, 0]) // odd chunk, padded
+wv += Data("data".utf8) + Data([4, 0, 0, 0]) + Data([1, 2, 3, 4])
+check(S.pcm(fromWav: wv) == Data([1, 2, 3, 4]), "the data chunk is found past other chunks")
+var w0 = wv; w0.replaceSubrange(w0.count - 8..<w0.count - 4, with: Data([0, 0, 0, 0])); w0 += Data([5, 6, 7])
+check(S.pcm(fromWav: w0) == Data([1, 2, 3, 4, 5, 6]), "a data size never fixed: what is there, whole samples")
+check(S.pcm(fromWav: Data("not a wav".utf8)) == nil, "not a WAV: nil")
+check(S.engine(last: nil, parakeet: "ready", apple: "ready") == "parakeet", "Parakeet by default")
+check(S.engine(last: "apple", parakeet: "ready", apple: "ready") == "apple", "the page's last engine when usable")
+check(S.engine(last: "apple", parakeet: "downloaded", apple: "absent") == "parakeet", "Apple chosen but not installed: Parakeet")
+check(S.engine(last: nil, parakeet: "absent", apple: "ready") == "apple", "no Parakeet: Apple")
+check(S.engine(last: nil, parakeet: "downloading", apple: "unsupported") == nil, "neither: nil (kept, never the Mac)")
+
 print(fails == 0 ? "PASS \(n) checks" : "FAIL \(fails) of \(n)")
 exit(fails == 0 ? 0 : 1)
 SWIFT

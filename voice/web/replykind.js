@@ -146,6 +146,22 @@ export function prepareAck(texts = []) {
   return PREPARE_ACK.test(joined(texts));
 }
 
+// Dec 15, 2026, 10:28 AM: The Courier wrote "[quiet]", "Opening ready." and then, in the same reply,
+// (his own message had reached it during the prepare turn). The app took the first line for the
+// whole turn and kept the question silent.
+// The prepare line itself is never said; what follows it in the
+// same reply is a normal reply, judged and spoken by the usual rules.
+/** The reply without its prepare acknowledgement lines (each line or sentence that is one). */
+export function withoutPrepare(texts = []) {
+  const lines = (Array.isArray(texts) ? texts : [texts]).filter(Boolean).flatMap((t) => String(t).split("\n")).filter((l) => /\w/.test(l));
+  if (!lines.some((l) => PREPARE_ACK.test(l))) return lines;
+  return lines.filter((l) => !PREPARE_ACK.test(l) && !/^\s*\[quiet\]\s*$/i.test(l)); // its marker line goes with it
+}
+/** A turn whose first words were the prepare line: still only that (true), or more came (false). */
+export function prepareOnly(sentences = []) {
+  return withoutPrepare(sentences).length === 0;
+}
+
 /** The kind of one reply. texts: its sentences (or its text); declared: the marker's kind (or
  *  null); quiet: the bridge folded it (receipts quiet, a quiet turn); blocked: a permission
  *  prompt, a hard block or an ask_owner ask stands behind it. Returns {kind, declared, fallback,
@@ -153,10 +169,12 @@ export function prepareAck(texts = []) {
  *  declared kind that differs from it). */
 export function replyKind({ texts = [], declared = null, quiet = false, blocked = false, name = "" } = {}) {
   const d = declaredKind(declared);
+  const rest = withoutPrepare(texts); // what follows a prepare line is a normal reply (Dec 15)
+  if (!rest.length && joined(texts)) return { kind: "quiet", declared: d, fallback: fallbackKind(texts, name), why: "prepare" };
+  if (rest.length < joined(texts).split("\n").filter((l) => /\w/.test(l)).length) texts = rest;
   const fallback = fallbackKind(texts, name);
   const asks = fallback === "needs";
   const out = (kind, why) => ({ kind, declared: d, fallback, why });
-  if (prepareAck(texts)) return out("quiet", "prepare"); // the round's prepare acknowledgement
   if (blocked) return out("needs", "blocked");
   if (asks) return out("needs", d && d !== "needs" ? "question-over-label" : d ? "label" : "question");
   if (quiet || d === "quiet") return out("quiet", quiet ? "folded" : "label");

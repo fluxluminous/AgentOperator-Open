@@ -99,6 +99,18 @@ await test("client in the shell: asks the shell, keeps its reply's floor without
   assert.equal(c.grant(), -1);
 });
 
+await test("client in the shell: a replay's next sentence asks no new grant (Dec 17, 8:07 PM)", async () => {
+  const sh = fakeShell();
+  const c = new SpeechOwnerClient({ plugin: sh });
+  const r = await c.claim({ kind: "replay", sid: "s", turn: "" });
+  assert.ok(r.ok);
+  const r2 = await c.claim({ kind: "replay", sid: "s", turn: "" });
+  assert.equal(r2.token, r.token);
+  assert.equal(sh.calls.filter((x) => x[0] === "claim").length, 1, "one grant for the whole replay");
+  c.release("idle");
+  await c.claim({ kind: "replay", sid: "s", turn: "" });
+  assert.equal(sh.calls.filter((x) => x[0] === "claim").length, 2, "after a release: asks again");
+});
 await test("client in the shell: waits while a native voice speaks, refused a reply it started, cancelled by a flush", async () => {
   const sh = fakeShell();
   const c = new SpeechOwnerClient({ plugin: sh, waitMs: 10 });

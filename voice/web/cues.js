@@ -150,7 +150,10 @@ export const THINKING_SOUNDS = {
 };
 
 export class Cues {
-  constructor({ enabled = true, levelDb = -24, sound = "tone", loopDb = 0, createAudio = () => new Audio() } = {}) {
+  // hushed(): muted, no sound effects at all (the owner, 2026-12-16): no chime, press sound, sound
+  // effect or loop starts while it is true, whatever the caller (forced chimes too).
+  constructor({ enabled = true, levelDb = -24, sound = "tone", loopDb = 0, createAudio = () => new Audio(), hushed = () => false } = {}) {
+    this.hushed = hushed;
     this.createAudio = createAudio; // the iPhone app passes native-engine.js makeAudio (native playback)
     this.enabled = enabled;
     this.levelDb = levelDb;
@@ -378,7 +381,7 @@ export class Cues {
 
   /** force: play even with wait sounds off (the wake tone is part of talking, not waiting). */
   async chime(name, { force = false } = {}) {
-    if (!this.enabled && !force) return;
+    if ((!this.enabled && !force) || this.hushed()) return;
     if (!this.raw[name]) {
       if (SYNTH[name]) this.raw[name] = SYNTH[name](); // made in code: at once, no wait on the pads
       else await this._load();
@@ -399,7 +402,7 @@ export class Cues {
    * Not gated by the wait sounds switch: the caller has its own (pressSounds). Returns its
    * length in ms (0: not played). */
   tap(name) {
-    if (!SYNTH[name]) return 0;
+    if (!SYNTH[name] || this.hushed()) return 0;
     this.raw[name] ||= SYNTH[name]();
     const url = this._blob(name);
     if (!url) return 0;
@@ -419,7 +422,7 @@ export class Cues {
    * never cuts a chime or a press sound, nor is cut by one. Not gated by the wait sounds switch:
    * the caller has its own rules. Returns its length in ms (0: not played). */
   sfx(name) {
-    if (!this.raw[name]) return 0;
+    if (!this.raw[name] || this.hushed()) return 0;
     const url = this._blob(name);
     if (!url) return 0;
     const a = this._el("sfxEl"); // not "sfx": that is this method
@@ -429,7 +432,12 @@ export class Cues {
     const r = this.raw[name];
     const ms = Math.round((r.samples.length / r.rate) * 1000);
     this.fxEndsAt = Math.max(this.fxEndsAt || 0, this.lastFxAt + ms); // the noise floor skips until then
-    a.play?.()?.catch?.(() => {});
+    // Refused (Dec 16: the round's start sound must be heard over everything): told (onSfxFail) and
+    // tried once more on the chime player, forced, instead of nothing.
+    a.play?.()?.catch?.((err) => {
+      try { this.onSfxFail?.(name, String(err?.name || err || "")); } catch {}
+      this.chime?.(name, { force: true })?.catch?.(() => {});
+    });
     return ms;
   }
 
@@ -441,7 +449,7 @@ export class Cues {
 
   async startAmbient() {
     this.wantAmbient = true;
-    if (!this.enabled || this.playing) return;
+    if (!this.enabled || this.playing || this.hushed()) return;
     if (!this.raw[this.sound]) {
       await this._load();
       await this._loadOne(this.sound).catch(() => {});
@@ -481,7 +489,7 @@ export class Cues {
   /** The listening loop (statesound.js decides when). No wait for a chime: it must start the
    * moment capture is live; the pad fades in over its first second. */
   async startListen() {
-    if (this.listenOn) return;
+    if (this.listenOn || this.hushed()) return;
     this.listenOn = true;
     if (!this.raw.listening) await this._loadOne("listening").catch(() => {});
     if (!this.listenOn) return; // stopped while loading

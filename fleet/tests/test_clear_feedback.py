@@ -57,7 +57,7 @@ def test_a_held_clear_tells_the_agent_quietly_and_owner_once_in_plain_words(fl, 
     assert fl._self_clear_try("Bot")["state"] == "waiting"
     fl._self_clear_try("Bot")
     assert len(told) == 1 and told[0][1] == 2
-    line = "Approved. Bot clears as soon as its download finishes (up to an hour)."
+    line = "Approved. Bot clears as soon as its download finishes (up to 20 minutes)."
     assert f'"{line}"' in told[0][0] and "b53boqug5" not in told[0][0]
     assert len(inbox(fl)) == 2 and "held by background work" in inbox(fl)[1]["text"]
     hold = fl._json_file(fl.SELF_CLEAR)["Bot"]["hold"]
@@ -65,7 +65,7 @@ def test_a_held_clear_tells_the_agent_quietly_and_owner_once_in_plain_words(fl, 
     assert [(x["what"], x["done"]) for x in hold["items"]] == [
         ("Bot is still finishing its reply", True),
         ("a download Bot started: Fetch full metadata for all channel...", False)]
-    assert hold["gives_up"] - hold["since"] == 3600
+    assert hold["gives_up"] - hold["since"] == 1200
     # 3. the download ends: it clears, and he hears the end of what he was told
     fl._s["held"] = ([], [])
     assert fl._self_clear_try("Bot")["state"] == "cleared"

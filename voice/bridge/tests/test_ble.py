@@ -192,7 +192,7 @@ async def test_stop_on_the_phone_refuses_everything(tmp_path):
     h.hello("dev-phone", "iPhone", {"stopped": True})
     with pytest.raises(BleFail) as e:
         await h.command("scan", {}, "operator")
-    assert e.value.status == 423 and e.value.code == "stopped" and "Bluetooth lab" in e.value.message
+    assert e.value.status == 423 and e.value.code == "stopped" and "Bluetooth for agents" in e.value.message
     h.hello("dev-phone", "iPhone", {"stopped": False})
     out, _ = await run_with_phone(h, "scan", {}, lambda c: {"ok": True, "data": {"devices": []}})
     assert out["ok"]
@@ -393,3 +393,155 @@ def test_http_round_trip_and_allow_file(client, tmp_path):  # noqa: F811
     ble.AllowList(m_dir / "ble-devices.json").add({"name": "Test Ring", "identifier": RING})
     assert c.get("/api/ble/allow").json()["devices"][0]["name"] == "Test Ring"
     assert c.delete("/api/ble/allow", params={"key": RING}).json()["removed"] is True
+
+
+async def test_resume_clears_only_the_stop_and_his_stop_still_wins(tmp_path):
+    h = hub(tmp_path)
+    h.hello("dev-phone", "iPhone", {"stopped": True})
+    task = asyncio.create_task(h.resume("OperatorLab", "turn it on yourself"))
+    cmds = await h.next("dev-phone", "iPhone", wait=5)
+    assert [c["op"] for c in cmds] == ["resume"] and cmds[0]["agent"] == "OperatorLab"
+    assert h.result(cmds[0]["id"], "dev-phone", {"ok": True, "data": {"status": {"stopped": False}}})
+    out = await task
+    assert out == {"ok": True, "data": {"stopped": False}}
+    out, _ = await run_with_phone(h, "scan", {}, lambda c: {"ok": True, "data": {"devices": []}})
+    assert out["ok"]
+    h.hello("dev-phone", "iPhone", {"stopped": True})  # he stops again: it wins
+    with pytest.raises(BleFail) as e:
+        await h.command("scan", {}, "operator")
+    assert e.value.code == "stopped"
+
+
+async def test_resume_needs_a_sender_and_a_phone_and_is_a_no_op_when_on(tmp_path):
+    h = hub(tmp_path)
+    with pytest.raises(BleFail) as e:
+        await h.resume("", "x")
+    assert e.value.code == "bad_args"
+    with pytest.raises(BleFail) as e:
+        await h.resume("OperatorLab", "x")
+    assert e.value.code == "no_phone"
+    h.hello("dev-phone", "iPhone", {"stopped": False})
+    assert (await h.resume("OperatorLab", "x"))["data"] == {"stopped": False, "already": True}
+    assert h.queues.get("dev-phone", []) == []
+
+
+# --- B-070 the pinned lab phone (app setting bleLabDevice) -----------------------------------
+
+LAB = "dev-b20e9f988f12c1a28b1fd326"
+HIS = "dev-927fc226b1bf21a1bfeb9f6f"
+
+
+def lab_hub(tmp_path, setting, clock=None):
+    active = {"id": HIS, "name": "iPhone"}
+    h = BleHub(tmp_path, active_device=lambda: active, now=clock or Clock(), lab_device=lambda: setting["v"])
+    return h, active
+
+
+async def test_lab_phone_gets_every_command_and_his_phone_none(tmp_path):
+    setting = {"v": LAB}
+    h, active = lab_hub(tmp_path, setting)
+    h.hello(HIS, "iPhone", {})
+    h.hello(LAB, "iPhone", {})
+    h.hello(HIS, "iPhone", {})  # his phone is active and heard last: still not the target
+    out, cmds = await run_with_phone(h, "scan", {}, lambda c: {"ok": True, "data": {"devices": []}}, device=LAB)
+    assert out["ok"] and [c["op"] for c in cmds] == ["scan"]
+    assert h.queues.get(HIS, []) == [] and h.session["phone"] == LAB
+    assert active == {"id": HIS, "name": "iPhone"}  # his spoken replies stay on his phone
+    setting["v"] = "dev-b20e9f98"  # the short form resolves too
+    assert h.route() == LAB
+    setting["v"] = ""
+    assert h.route() == HIS  # not set: the phone in use, as before
+
+
+async def test_lab_phone_away_never_falls_back(tmp_path):
+    clock = Clock()
+    setting = {"v": LAB}
+    h, _ = lab_hub(tmp_path, setting, clock)
+    h.hello(LAB, "iPhone", {})
+    clock.t += ble.PRESENT_S + 1
+    h.hello(HIS, "iPhone", {})
+    with pytest.raises(BleFail) as e:
+        await h.command("scan", {}, "BeaconFirmware")
+    assert e.value.status == 503 and e.value.code == "lab_away"
+    assert "lab phone" in e.value.message and "open Agent Operator on that phone" in e.value.message
+    assert h.queues.get(HIS, []) == [] and h.queues.get(LAB, []) == []
+    with pytest.raises(BleFail) as e:
+        await h.resume("BeaconFirmware", "x")
+    assert e.value.code == "lab_away"
+    setting["v"] = "dev-neverheard0"  # set to a phone never heard: refused the same way
+    with pytest.raises(BleFail) as e:
+        await h.command("scan", {}, "BeaconFirmware")
+    assert e.value.code == "lab_away" and h.queues.get(HIS, []) == []
+    st = h.status()
+    assert st["phone"] is None and "lab phone" in st["message"]
+    assert st["lab_phone"]["connected"] is False
+
+
+async def test_device_per_call_overrides_but_not_a_stopped_phone(tmp_path):
+    setting = {"v": LAB}
+    h, active = lab_hub(tmp_path, setting)
+    h.hello(LAB, "iPhone", {})
+    h.hello("dev-third", "Bench phone", {})
+    h.hello(HIS, "iPhone", {"stopped": True})
+    task = asyncio.create_task(h.command("scan", {}, "operator", device="dev-third"))
+    await phone_answers(h, "dev-third", lambda c: {"ok": True, "data": {}})
+    assert (await task)["ok"] and h.queues.get(LAB, []) == []
+    h.hello("dev-third", "Bench phone", {})
+    assert h.route("Bench phone") == "dev-third" == h.route("dev-third")  # by its name or id
+    with pytest.raises(BleFail) as e:
+        await h.command("scan", {}, "operator", device=HIS)
+    assert e.value.status == 423 and e.value.code == "stopped" and h.queues.get(HIS, []) == []
+    with pytest.raises(BleFail) as e:
+        await h.command("scan", {}, "operator", device="nobody")
+    assert e.value.code == "unknown_phone"
+    h.hello(LAB, "iPhone", {"stopped": True})  # the stop switch stays per phone
+    with pytest.raises(BleFail) as e:
+        await h.command("scan", {}, "operator")
+    assert e.value.code == "stopped"
+    assert active["id"] == HIS
+
+
+def test_status_names_the_lab_phone_and_each_phones_state(tmp_path):
+    setting = {"v": LAB}
+    h, _ = lab_hub(tmp_path, setting)
+    h.hello(HIS, "iPhone", {"stopped": True, "radio": "poweredOn", "authorization": "allowedAlways"})
+    h.hello(LAB, "iPhone", {"stopped": False, "radio": "poweredOn"})
+    st = h.status()
+    assert st["lab_phone"]["device"] == LAB and st["lab_phone"]["connected"] is True
+    assert st["phone"]["device"] == LAB and st["message"] is None
+    rows = {p["device"]: p for p in st["phones"]}
+    assert rows[LAB]["lab_phone"] is True and rows[LAB]["stopped"] is False
+    assert rows[HIS]["lab_phone"] is False and rows[HIS]["stopped"] is True
+    assert rows[HIS]["authorization"] == "allowedAlways"
+    setting["v"] = ""
+    assert h.status()["lab_phone"] is None
+
+
+def test_http_lab_setting_routes_and_leaves_the_speaking_device(client):  # noqa: F811
+    c, m = client
+    c.post("/api/device/active", json={"device_id": HIS, "name": "iPhone"})
+    r = c.put("/api/settings", json={"scope": "global", "values": {"bleLabDevice": LAB}, "by": "agent:operator"})
+    assert r.status_code == 200
+    c.post("/api/ble/hello", json={"device": HIS, "name": "iPhone", "status": {}})
+    r = c.post("/api/ble/cmd", json={"op": "scan", "args": {}, "agent": "operator"})
+    assert r.status_code == 503 and r.json()["code"] == "lab_away"
+    assert c.get("/api/ble/status").json()["lab_phone"]["setting"] == LAB
+    assert c.get("/api/device/active").json()["id"] == HIS
+    c.post("/api/ble/hello", json={"device": LAB, "name": "iPhone", "status": {}})
+    out = {}
+
+    def agent():
+        out["r"] = c.post("/api/ble/cmd", json={"op": "scan", "args": {"seconds": 1}, "agent": "operator"})
+
+    t = threading.Thread(target=agent)
+    t.start()
+    cmds = []
+    for _ in range(50):
+        cmds = c.get("/api/ble/next", params={"device": LAB, "wait": 1}).json()["commands"]
+        if cmds:
+            break
+    (cmd,) = cmds
+    assert c.post(f"/api/ble/result/{cmd['id']}", json={"device": LAB, "ok": True, "data": {}}).status_code == 200
+    t.join(5)
+    assert out["r"].status_code == 200
+    assert c.get("/api/device/active").json()["id"] == HIS  # his replies still speak on his phone

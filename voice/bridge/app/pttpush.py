@@ -46,6 +46,7 @@ from pydantic import BaseModel
 
 from . import apns
 from .devices import require_device
+from .voicepace import paced_speed
 
 log = logging.getLogger("fleetvoice.pttpush")
 
@@ -54,7 +55,7 @@ AWAIT_TTL_S = 30 * 60      # an await older than this is forgotten (the reply is
 PRESENCE_GRACE_S = 12.0    # a page alive in front pings every 5 s; this long settles it
 MAX_TURNS = 64             # recent turns kept in memory (sentences for the reply route)
 MAX_SENTENCES = 400
-NOT_HIS = ("routine", "agent")
+NOT_HIS = ("routine", "agent", "relay")
 
 _TOKEN = re.compile(r"^[0-9a-f]{32,256}$")
 _TURN = re.compile(r"^[A-Za-z0-9_-]{4,64}$")
@@ -379,7 +380,7 @@ class ReplyPush:
                "text": "" if muted else t["text"][:8000], **({"muted": True} if muted else {})}
         try:
             v = self.mgr.voices.get(t["sid"], self.mgr.cwd_for(t["sid"]))
-            out.update(voice=v.get("voice"), speed=v.get("speed"))
+            out.update(voice=v.get("voice"), speed=paced_speed(self.mgr, v.get("voice"), v.get("speed")))
         except Exception:  # noqa: BLE001 - the phone falls back to the defaults
             pass
         return out

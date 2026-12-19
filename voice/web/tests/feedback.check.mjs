@@ -125,7 +125,7 @@ const lay = await ev(`(() => { const h = document.querySelector('.topbar').getBo
   return { top: Math.round(b.top), head: Math.round(h.bottom), bottom: Math.round(b.bottom), mic: Math.round(m.top), w: Math.round(b.width) }; })()`);
 check("2: under the header, the talk button still free below it", Math.abs(lay.top - lay.head) <= 1 && lay.bottom <= lay.mic && lay.w <= 390, JSON.stringify(lay));
 check("2: same session", (await ev(`__fv.state.activeId`)) === A);
-check("8: the automatic screenshot shows as a thumbnail with an x", await waitFor(`(() => { const i = document.querySelector('#feedbackShot .fb-shot img'); return Boolean(i && i.complete && i.naturalWidth > 0 && document.getElementById('feedbackShotRemove')); })()`, 3000),
+check("8: the automatic screenshot shows as a thumbnail with an x (the saved page itself, in a frame that runs nothing)", await waitFor(`(() => { const f = document.querySelector('#feedbackShot .fb-shot iframe.fb-shot-frame'); return Boolean(f && f.getAttribute('sandbox') === '' && /Feedback screenshot/.test(f.getAttribute('srcdoc') || '') && /class="topbar/.test(f.getAttribute('srcdoc') || '') && Math.abs(f.getBoundingClientRect().width - 64) < 2 && document.getElementById('feedbackShotRemove')); })()`, 3000),
   await ev(`document.getElementById('feedbackShot')?.outerHTML?.slice(0, 200) || 'none'`));
 check("8: no makers' switch on this install", await ev(`!document.getElementById('feedbackMakers')`));
 if (process.env.FB_SHOT_EMPTY) { // the box as it opens: its title, the placeholder, Cancel, + and Send
@@ -142,6 +142,22 @@ check("3: his words land in the box", await waitFor(`document.getElementById('fe
 await sleep(600);
 check("3: nothing sent to the session", (await getJson("/mock/sends")).length === sends0);
 check("3: Send is ready", await ev(`!document.getElementById('feedbackSend').disabled`));
+
+// 3b. Hold to dictate: his words show live in the box, the final words replace them, a cancel
+// puts the box back (feedback.js live; 2026-12-15).
+{
+  const before = await ev(`document.getElementById('feedbackInput').value`);
+  await ev(`(__fv.fbBoxNow().live("and also"), true)`);
+  check("3b: live words show in the box", (await ev(`document.getElementById('feedbackInput').value`)).endsWith("and also"), await ev(`document.getElementById('feedbackInput').value`));
+  await ev(`(__fv.fbBoxNow().live("and also the sound"), true)`);
+  await ev(`(__fv.fbBoxNow().land("And also the sound."), true)`);
+  const v = await ev(`document.getElementById('feedbackInput').value`);
+  check("3b: the final words replace the live ones, once", v.startsWith(before) && v.endsWith("And also the sound.") && !/and also the sound/.test(v), v);
+  await ev(`(__fv.fbBoxNow().live("gone soon"), __fv.fbBoxNow().live(null), true)`);
+  check("3b: a cancelled talk leaves the box as it was", (await ev(`document.getElementById('feedbackInput').value`)) === v);
+  // Back to his words alone for the steps below.
+  await ev(`(() => { const i = document.getElementById('feedbackInput'); i.value = ${JSON.stringify(before)}; i.dispatchEvent(new Event('input')); return true; })()`);
+}
 
 // 4. A pasted screenshot (the page itself, as a phone screenshot would be) and a picked photo
 const shot = await cdp("Page.captureScreenshot", { format: "png", clip: { x: 0, y: 0, width: 390, height: 844, scale: 0.5 } });

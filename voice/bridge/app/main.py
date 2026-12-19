@@ -23,11 +23,13 @@ from pydantic import BaseModel
 from . import proxy
 from . import images, samples, sttdebug, uploads
 from . import fbscreen  # feedback screenshots kept 30 days (Dec 12)
+from . import reviewscope  # review-code iPhones cannot touch access (Dec 19)
 from . import farfiles  # attachments for a session on another Mac (Dec 10)
 from . import approvals, devices, newagent
 from . import paneprompts, phonemes, procs, restarts, stoptask
 from . import menuwatch
 from . import shownnames
+from . import waiters
 from . import heldnotice
 from . import remote as remote_mod_mw
 from . import addmac
@@ -57,6 +59,7 @@ from . import macdialogs
 from . import attention
 from . import loopfeed
 from . import liveround
+from . import poke
 from . import looptimes
 from . import estimates as estimates_mod  # time estimates in agents' replies, estimates.jsonl (Dec 10)
 from . import extensions
@@ -119,6 +122,11 @@ async def lifespan(app: FastAPI):
     if not hasattr(app.state, "mgr"):
         app.state.mgr = build_manager()
     shownnames.bind(app.state.mgr)  # current names for every agent, at the output boundary (Dec 12)
+    try:  # F-182: a Grok call's device hold killed outright left the Mac on BlackHole: put it back
+        from . import grokpipe
+        grokpipe.restore_leftover()
+    except Exception:
+        pass
     _wire_approvals(app)
     _wire_ble(app)
     _wire_ptt(app)
@@ -152,7 +160,7 @@ async def lifespan(app: FastAPI):
         logwatch = asyncio.create_task(logcap.watch(BRIDGE_DIR / "logs"))  # launchd logs: 20 MB pieces, past 2 days gzipped to logs/archive (logcap.py)
         paneprompts.agent_key()  # agents on this Mac answer terminal menus with it (fleet MCP)
         liveround.quiet_prepared(app)  # Lightning round prepare replies stored as replies to him: quiet (liveround.py)
-        # Sessions stopped at a menu that fires no hook (menuwatch.py): read only, every 20 s.
+        # Sessions stopped at a menu that fires no hook (menuwatch.py): read only, every 5 s (menuwatch.SWEEP_S).
         menus = asyncio.create_task(menuwatch.loop(app.state.mgr, paneprompts.pp.read, remote_mod_mw.ssh), name="menu-watch")
         # A message of his held by a question for 10 minutes: one prompt pop-up (heldnotice.py).
         held = asyncio.create_task(heldnotice.loop(app.state.mgr, _held_alert), name="held-notice")
@@ -243,6 +251,7 @@ app.include_router(phonealerts.router)  # the fleet's priority 2 and 3 alerts as
 app.include_router(attention.router)  # an agent that needs him is announced by voice (attention.py)
 app.include_router(loopfeed.router)  # Lightning round loops: open loops that wait on him (loopfeed.py, setting rapidLoops)
 app.include_router(liveround.router)  # the live Lightning round: agents prepare their own openings (liveround.py, L-240)
+app.include_router(poke.router)  # Poke agents: the Flow button's hold menu asks agents what they need (poke.py)
 app.include_router(looptimes.router)  # loop timers: his measured time per loop, loop-times.jsonl (looptimes.py)
 app.include_router(estimates_mod.router)  # time estimates: the one line and spoken summary (estimates.py)
 app.include_router(listround.router)  # the list round: his own lists, one item at a time (listround.py, setting listRound)
@@ -250,6 +259,7 @@ app.include_router(linkpair.router)  # connect an iPhone by QR code from this Ma
 app.include_router(scoped.router)  # scoped clients (CompanionApp): one agent, four routes, minted only by the owner
 app.include_router(feedback.router)  # feedback notes: a hold on the agent's name, his note to the setting's session (feedback.py)
 app.include_router(cardask.router)  # Ask about this: a text chat with the operator inside a prompt card (cardask.py, L-211)
+app.include_router(waiters.router)  # who waits on him: fleet says waiting vs what this bridge offers (waiters.py, L-299)
 app.include_router(tokenpage.router)  # the token audit page, read only: "Where the usage went" (tokenpage.py, V-157)
 app.include_router(extensions.router)  # GET /api/extensions and each extension's page files at /x/<name>/
 for _r in extensions.routers():  # the routes extensions add (their bridge_ext.py, extensions/README.md)
@@ -325,7 +335,8 @@ def _wire_ptt(app) -> None:
 
 
 def _wire_ble(app) -> None:
-    """Bluetooth lab (ble.py): commands go to the phone the owner is using (the active device)."""
+    """Bluetooth lab (ble.py): commands go to the pinned lab phone (bleLabDevice) when set, else to
+    the phone the owner is using (the active device). Routing never changes the active device."""
     m = app.state.mgr
 
     def active() -> dict:
@@ -336,7 +347,10 @@ def _wire_ble(app) -> None:
             except (OSError, ValueError):
                 rec = {}
         return rec if isinstance(rec, dict) else {}
-    app.state.ble = ble.BleHub(m.config_dir, active_device=active)
+    def lab_device() -> str:  # app setting bleLabDevice: the pinned lab phone (settings.py)
+        from .settings import SettingsStore
+        return str(SettingsStore(Path(m.config_dir) / "settings.json").value("bleLabDevice") or "")
+    app.state.ble = ble.BleHub(m.config_dir, active_device=active, lab_device=lab_device)
     # Which build each device runs (devstatus.py): marks the active one with the same answer.
     app.state.devstatus = devstatus.DeviceStatusBook(m.config_dir / "device_status.json", active_device=active)
     # Remote buttons (remotebutton.py): a Flic press over HTTP runs a button action on the active page.
@@ -468,10 +482,17 @@ def bridge_starting(app_, now: float | None = None) -> bool:
     return resume is not None and not resume.done()
 
 
+# The data API's version, for a store copy of the iPhone app, whose page is built into the app
+# (voice/web/bundlefit.js): it works with a range of these and otherwise asks, in one plain
+# sentence, to update the Mac or the app. Raise it only when a change breaks an older page
+# (a path removed or a field's meaning changed), and raise the page's range with it.
+API_VERSION = 1
+
+
 @app.get("/api/health")
 async def health(request: Request):
     m = request.app.state.mgr
-    return {"bridge": "ok", "voice_service": await proxy.voice_service_ok(),
+    return {"bridge": "ok", "api_version": API_VERSION, "voice_service": await proxy.voice_service_ok(),
             "web_version": web_version(), "web_built": int(_built_at * 1000) or None, "draining": m.draining,
             "web_release": WEB_DIR == RELEASE_WEB, "starting": bridge_starting(request.app)}
 
@@ -737,6 +758,44 @@ async def rename_session(sid: str, req: RenameReq, request: Request, response: R
     if out.get("queued"):
         response.status_code = 202
     return out
+
+
+class MuteReq(BaseModel):
+    muted: bool
+    by: str | None = None
+    device: str | None = None
+
+
+@app.post("/api/sessions/{sid}/mute")
+async def mute_session(sid: str, req: MuteReq, request: Request):
+    """Mute or unmute a session (F-178, fleet/mute.py): the row menu's and the header's Mute /
+    Unmute. Stored on its persona record on its own Mac (fleet.py mute), so every device sees it
+    at its next list read. 404: no such session; 409: not a fleet agent (nothing to store it on)."""
+    m = mgr(request)
+    sid = m.resolve(sid)
+    rows = await m.roster(archived=True)
+    row = next((r for r in rows if r.get("session_id") == sid), None)
+    if row is None:
+        raise BridgeError("no such session", status_override=404)
+    name = str(row.get("persona") or "").strip()
+    if not name:
+        raise BridgeError("only a fleet agent can be muted", status_override=409)
+    args = ["mute", name, "on" if req.muted else "off"]
+    if row.get("machine"):
+        args += ["--machine", str(row["machine"])]
+    try:
+        out = await _fleet(args, 60)
+        res = json.loads(out.strip().splitlines()[-1])
+    except (ValueError, IndexError, asyncio.TimeoutError):
+        res = {"ok": False, "why": "the fleet did not answer"}
+    log.info("mute %s %s by %s: %s", name, req.muted, _who(request, req.by, req.device), res.get("ok"))
+    if res.get("ok"):
+        try:
+            await m.refresh_remote(force=True)
+        except Exception:  # noqa: BLE001  the next list read follows anyway
+            pass
+    return {"ok": bool(res.get("ok")), "session_id": sid, "muted": res.get("muted", req.muted),
+            "leader": res.get("leader"), "note": res.get("note") or res.get("why") or ""}
 
 
 @app.get("/api/sessions/{sid}/rename")
@@ -1289,7 +1348,11 @@ async def get_voice_defaults(request: Request):
 
 @app.put("/api/voices/defaults")
 async def put_voice_defaults(req: DefaultsReq, request: Request):
-    return mgr(request).voices.set_defaults(req.voice, req.speed, req.system_voice)
+    m = mgr(request)
+    out = m.voices.set_defaults(req.voice, req.speed, req.system_voice)
+    if req.speed is not None:  # the one speed for every agent: every open page takes it now
+        m.broadcast_all({"type": "speed_changed", "speed": out.get("speed")})
+    return out
 
 
 class PinsReq(BaseModel):
@@ -1446,6 +1509,41 @@ async def put_voice(sid: str, req: VoiceReq, request: Request):
     return out
 
 
+@app.websocket("/api/grok/voice")
+async def grok_voice(ws: WebSocket):
+    """F-180 Grok voice pipe (app/grokpipe.py): refused unless grokEnabled and grokVoicePipe."""
+    from . import grokpipe
+    from .settings import SettingsStore
+    await ws.accept()
+    store = SettingsStore(Path(mgr(ws).config_dir) / "settings.json")
+    on, why = grokpipe.allowed(store.value)
+    if not on:
+        await ws.send_text(json.dumps({"t": "off", "why": why}))
+        await ws.close()
+        return
+    pipe = grokpipe.Pipe(grokpipe.backend_for(store.value), log=lambda kind, **kw: log.info("%s %s", kind, kw))
+    try:
+        await pipe.run(ws)
+    except Exception as e:  # a device missing, the helper not built: said to the phone plainly
+        try:
+            await ws.send_text(json.dumps({"t": "error", "why": str(e)[:200]}))
+            await ws.close()
+        except Exception:
+            pass
+
+
+@app.get("/api/grok/chat")
+async def grok_chat(request: Request):
+    """The Grok Bot chat, read only from the app's own store on this Mac (app/grokchat.py), for
+    the Grokbot stop: {on, found, name, open, items}. Off unless grokEnabled. Counts only logged."""
+    from . import grokchat
+    from .settings import SettingsStore
+    store = SettingsStore(Path(mgr(request).config_dir) / "settings.json")
+    out = await asyncio.to_thread(grokchat.served, store.value)
+    log.debug("grok-chat items=%d open=%s", len(out.get("items") or []), out.get("open"))
+    return JSONResponse(out, headers={"Cache-Control": "no-store"})
+
+
 @app.websocket("/api/sessions/{sid}/stream")
 async def stream(ws: WebSocket, sid: str):
     await ws.accept()
@@ -1494,6 +1592,7 @@ async def stream(ws: WebSocket, sid: str):
 
 app.add_middleware(sendorigin.Bind)  # the request a send came from, for its record (sendorigin.py, L-203 step 2)
 app.add_middleware(scoped.ScopedClientGate)  # a Client credential reaches only its own routes (scoped.py)
+app.add_middleware(reviewscope.ReviewScopeGate)  # a review-code iPhone cannot touch access (reviewscope.py)
 app.add_middleware(staticgz.StaticGzip)  # the page's own js, css and html gzipped, once per version (staticgz.py)
 app.add_middleware(VersionPrefix)  # outermost: runs before routing and the static mount
 

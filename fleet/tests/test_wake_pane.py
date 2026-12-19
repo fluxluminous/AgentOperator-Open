@@ -139,12 +139,15 @@ def test_stuck_is_left_in_the_box_and_owner_is_alerted(rig):
     assert len(p.pastes()) == 1 and inbox[-1][1] == "second"
 
 
-def test_owners_text_is_never_touched(rig):
+def test_leftover_text_gets_only_the_clear_keys_and_never_a_paste_on_top(rig):
+    # Dec 15 reversal (F-021): text that is not ours is cleared (here the fake box ignores the
+    # keys, so after the tries it falls back to the inbox); never pasted over, never sent.
     make, alerts, inbox, pending = rig
     p = make(box="half a thought")
     r = wake()
     assert r["mode"] == "inbox" and p.box == "half a thought"
-    assert p.pastes() == [] and not any(x[0] == "send-keys" for x in p.log)
+    keys = [x for x in p.log if x[0] == "send-keys"]
+    assert p.pastes() == [] and keys and all(("C-u" in x) or ("C-k" in x) for x in keys)
     assert "sid-1" in pending  # the inbox nudge types it once the box is clear
 
 

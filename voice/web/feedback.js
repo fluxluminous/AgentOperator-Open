@@ -207,6 +207,24 @@ export function bindNameHold(el, { onHold, holdMs = HOLD_MS, movePx = MOVE_PX, h
  * | "files"): the app's own pickers (the owner, 6:15 PM)
  * the tray shows the pictures as the text field's tray does.
  * files(): how many are attached (Send needs words or a picture). One press of Cancel closes it. */
+/** The automatic screenshot in the box: the saved page itself (shot.html, fbsnap.js) drawn in a
+ *  frame that runs nothing (sandbox, and the page's own CSP), scaled to the thumbnail. The same
+ *  page the agent opens, so it looks like what he saw; the older SVG picture (thumbSrc) lost
+ *  most of the screen on the iPhone (2026-12-15: the header, then black). */
+export const SHOT_THUMB_PX = 64; // .att-item's width (styles.css)
+export function shotFrame(doc, { html, w = 390, h = 844 } = {}) {
+  const f = doc.createElement("iframe");
+  f.className = "fb-shot-frame";
+  f.setAttribute("sandbox", "");
+  f.setAttribute("aria-hidden", "true");
+  f.setAttribute("tabindex", "-1");
+  f.setAttribute("scrolling", "no");
+  f.setAttribute("srcdoc", String(html || ""));
+  const k = SHOT_THUMB_PX / Math.max(1, w);
+  f.setAttribute("style", `width:${w}px;height:${h}px;transform:scale(${k.toFixed(4)})`);
+  return f;
+}
+
 export function mountBox(doc, { to = "", words = "", onSend = () => {}, onClose = () => {}, onPick = null, files = () => 0, shot = null, onShotRemove = () => {}, onShotUndrawn = () => {}, makersOffer = false } = {}) {
   const mk = (tag, props = {}) => Object.assign(doc.createElement(tag), props);
   const el = mk("div", { id: "feedbackBox", className: "ctl-sheet fb-sheet" });
@@ -222,18 +240,21 @@ export function mountBox(doc, { to = "", words = "", onSend = () => {}, onClose 
   const tray = mk("div", { id: "feedbackTray", className: "attach-tray fb-tray", hidden: true });
   const row = mk("div", { className: "ctl-row fb-row" });
   let shotEl = null;
-  if (shot && !shot.src) onShotUndrawn("no-picture");
-  if (shot?.src) {
+  if (shot && !shot.src && !shot.html) onShotUndrawn("no-picture");
+  if (shot?.src || shot?.html) {
     shotEl = mk("div", { id: "feedbackShot", className: "attach-tray fb-tray fb-shot-tray" });
     const item = mk("div", { className: "att-item fb-shot" });
-    const img = mk("img", { src: shot.src, alt: "" });
-    img.addEventListener("error", () => {
-      if (!shotEl) return;
-      shotEl.remove();
-      shotEl = null;
-      onShotUndrawn("load-error");
-    });
-    item.append(img);
+    if (shot.html) item.append(shotFrame(doc, shot));
+    else {
+      const img = mk("img", { src: shot.src, alt: "" });
+      img.addEventListener("error", () => {
+        if (!shotEl) return;
+        shotEl.remove();
+        shotEl = null;
+        onShotUndrawn("load-error");
+      });
+      item.append(img);
+    }
     const x = mk("button", { type: "button", className: "att-remove", id: "feedbackShotRemove", textContent: "\u00d7" });
     x.setAttribute("aria-label", TEXT.shotRemove);
     x.addEventListener("click", () => {
@@ -274,9 +295,16 @@ export function mountBox(doc, { to = "", words = "", onSend = () => {}, onClose 
     row.append(plus, menu);
   }
   row.append(send);
-  el.append(head, input, ...(shotEl ? [shotEl] : []), tray, ...(makersWrap ? [makersWrap] : []), row);
+  // The automatic screenshot and his own pictures sit side by side, left to right, wrapping (the
+  // owner, 2026-12-15 9:05 PM: they used to stack, one row each, so he had to scroll).
+  const pics = mk("div", { className: "fb-pics" });
+  pics.append(...(shotEl ? [shotEl] : []), tray);
+  el.append(head, input, pics, ...(makersWrap ? [makersWrap] : []), row);
   let open = true;
   let pending = 0;
+  // His words live while he holds to dictate (2026-12-15): the box as it was before them, and
+  // where they go; the final words replace them (land), a cancel puts the box back (live(null)).
+  let preview = null; // { value, sel }
   const render = () => (send.disabled = pending > 0 || (!input.value.trim() && !files()));
   const close = (why) => {
     if (!open) return;
@@ -289,7 +317,11 @@ export function mountBox(doc, { to = "", words = "", onSend = () => {}, onClose 
   el.addEventListener("click", (e) => menu && !menu.hidden && !e.target.closest?.("#feedbackAttachMenu, #feedbackAttach") && (menu.hidden = true));
   input.addEventListener("input", render);
   let kept = null; // the selection as he left the box (a talk replaces it, V-163)
-  input.addEventListener("blur", () => (kept = { value: input.value, start: input.selectionStart, end: input.selectionEnd }));
+  input.addEventListener("blur", () => !preview && (kept = { value: input.value, start: input.selectionStart, end: input.selectionEnd }));
+  const whereTalkGoes = () => {
+    const focused = doc.activeElement === input;
+    return talkSelection({ focused, value: input.value, live: focused ? { start: input.selectionStart, end: input.selectionEnd } : null, kept });
+  };
   input.addEventListener("keydown", (e) => {
     if (e.key === "Escape") return e.preventDefault(), close("escape");
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) return e.preventDefault(), send.click();
@@ -307,10 +339,30 @@ export function mountBox(doc, { to = "", words = "", onSend = () => {}, onClose 
     words: () => input.value,
     shotKept: () => Boolean(shotEl),
     makers: () => Boolean(makersBox?.checked),
+    /** The words so far of a talk into the box (null: that talk is gone, the box as it was). */
+    live(text) {
+      if (!open) return false;
+      if (text == null) {
+        if (!preview) return false;
+        input.value = preview.value;
+        preview = null;
+        render();
+        return true;
+      }
+      if (!preview) preview = { value: input.value, sel: whereTalkGoes() };
+      input.value = preview.sel ? spliceWords(preview.value, preview.sel, text).text : landWords(preview.value, text);
+      input.scrollTop = input.scrollHeight;
+      render();
+      return true;
+    },
     land(text) {
       if (!open) return false;
-      const focused = doc.activeElement === input;
-      const sel = talkSelection({ focused, value: input.value, live: focused ? { start: input.selectionStart, end: input.selectionEnd } : null, kept });
+      let sel;
+      if (preview) {
+        input.value = preview.value; // the live words make way for the final ones
+        sel = preview.sel;
+        preview = null;
+      } else sel = whereTalkGoes();
       if (!sel) input.value = landWords(input.value, text);
       else {
         const r = spliceWords(input.value, sel, text);
@@ -325,6 +377,7 @@ export function mountBox(doc, { to = "", words = "", onSend = () => {}, onClose 
     },
     pending(n) {
       pending = Math.max(0, pending + n);
+      if (!pending && preview) (input.value = preview.value), (preview = null); // the talk gave no words: as it was
       render();
     },
     busy(on) {

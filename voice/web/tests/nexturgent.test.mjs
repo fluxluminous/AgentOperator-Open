@@ -78,11 +78,13 @@ test("the session on screen is never the target (also a follow-on loop of it)", 
   assert.equal(nextUrgent(q, [], { activeId: "here" }).to.sid, "b");
 });
 
-test("repeated presses walk forward through the whole list, never back to one already visited", () => {
-  const went = walk("here");
+test("repeated presses walk forward through the whole list, then come round again (Dec 17)", () => {
+  const went = walk("here", 10);
   // The session he started on needs him too: once he has left it, it takes its place in the order.
-  assert.deepEqual(went, ["prompt", "ask", "need", "here", "loopDue", "newsNew", "newsOld", "loopNoDue"]);
-  assert.equal(new Set(went).size, went.length);
+  assert.deepEqual(went.slice(0, 8), ["prompt", "ask", "need", "here", "loopDue", "newsNew", "newsOld", "loopNoDue"]);
+  assert.equal(new Set(went.slice(0, 8)).size, 8, "every one once before any comes again");
+  // A visit without an answer never removes it: the one walked longest ago is next
+  assert.deepEqual(went.slice(8), ["prompt", "ask"]);
 });
 
 test("a visited one comes back only when something new arrived there, or after the walk window", () => {
@@ -102,7 +104,8 @@ test("nothing waiting anywhere: no target (the press's nothing sound), and when 
   assert.equal(none.passed, 0);
   const q = [{ sid: "a", keys: ["k"] }];
   const all = nextUrgent(q, walkedAdd([], q[0], NOW), { activeId: "x", now: NOW });
-  assert.equal(all.to, null);
+  assert.equal(all.to.sid, "a", "a visit without an answer never removes it: it comes round again (Dec 17)");
+  assert.equal(all.cycled, true);
   assert.equal(all.passed, 1);
 });
 
@@ -132,8 +135,11 @@ test("an action in the one catalogue: the Settings pickers, press counts, the ma
   assert.ok(okPress(NEXT_URGENT));
   const m = normalizeMap({ devices: { d: { name: "Ring", buttons: { b1: { press: NEXT_URGENT, hold: NEXT_URGENT, presses: { 2: NEXT_URGENT } } } } } });
   assert.deepEqual(m.devices.d.buttons.b1, { press: NEXT_URGENT, hold: NEXT_URGENT, presses: { 2: NEXT_URGENT } });
-  // Not assigned to anything by default.
-  assert.ok(!JSON.stringify(CATALOGUE.defaults).includes(NEXT_URGENT));
+  // Default since 74eb4f8 (press map, Dec 17): a double press goes to the next agent; single press
+  // and hold are never it by default, and a set double press is kept (normalizeMap above).
+  assert.equal(CATALOGUE.defaults.presses["2"], NEXT_URGENT);
+  const { presses, ...single } = CATALOGUE.defaults;
+  assert.ok(!JSON.stringify(single).includes(NEXT_URGENT));
   // The bridge reads the same text (settings.py load_button_catalogue) for app_buttons and set_button_action.
   const js = readFileSync(join(here, "../buttonactions.js"), "utf8").match(/\/\/ catalogue:begin\nexport const CATALOGUE = ([\s\S]*?);\n\/\/ catalogue:end/);
   assert.ok(JSON.parse(js[1]).actions.some((x) => x.id === NEXT_URGENT && x.press && x.hold));

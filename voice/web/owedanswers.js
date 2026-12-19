@@ -28,15 +28,19 @@
 //    a sent message ends the interrupted reply, for that reply only), or skipped (his own next,
 //    skip or a notice's dismiss on it). Also: the turn ended with no words, or a short declared
 //    [ack] (below), or after OWED_MAX_AGE_MS.
-//  - A declared [ack] that is the whole answer stays silent (shown) only when short: at most
-//    ACK_MAX_WORDS words and no question to him. Longer, or asking, it is an answer and spoken
-//    (logged ack-overridden).
+//  - A declared [ack] that is the whole answer stays silent (shown) only when it is a bare
+//    acknowledgement: at most ACK_MAX_WORDS words, one sentence, no question to him ("Got it.",
+//    "Noted, will do.", "Okay, done."). Anything more is content and spoken (logged ack-overridden).
+//    When unsure,
+//    it is spoken. (Dec 6 to Dec 15 the cap was 12 words, any number of sentences.)
 
 import { asksHim, roundAck } from "./replykind.js";
 import { startedElsewhere, elsewhereRead, replyEndedAt, WAIT_MS } from "./elsewhere.js";
 
 export const KIND = "answer";
-export const ACK_MAX_WORDS = 12;
+export const ACK_MAX_WORDS = 5;
+/** How many sentences: pieces ended by . ! ? (or the end) that have a word. */
+const sentences = (texts) => (Array.isArray(texts) ? texts : [texts]).filter(Boolean).join(" ").split(/[.!?;:\u2026]+(?=\s|$)|\n+/).filter((x) => /\w/.test(x)).length;
 export const OWED_MAX_AGE_MS = 48 * 3600 * 1000; // the backlog's reach (rapidfire.js BACKLOG_MS)
 /** Turn ids that are never his own message's turn: Mac-side turns (ext-: the terminal, the fleet,
  *  task notifications), the bridge's own (auto-), the app's lines (say-) and handoff openings. */
@@ -60,14 +64,15 @@ export function owesReply(it = {}) {
 
 const words = (texts) => (Array.isArray(texts) ? texts : [texts]).filter(Boolean).join(" ").replace(/[*_`#>]+/g, " ").split(/\s+/).filter((w) => /\w/.test(w)).length;
 
-/** A declared [ack] answering his message: "silent" when short (at most ACK_MAX_WORDS words, no
- *  question to him), else "overridden" (an answer: spoken, logged ack-overridden). Not a declared
- *  ack: null. texts: the reply's sentences marked [ack] (the headline before it is not counted). */
+/** A declared [ack] answering his message: "silent" when bare (at most ACK_MAX_WORDS words, one
+ *  sentence, no question to him), else "overridden" (content: spoken, logged ack-overridden). Not a
+ *  declared ack: null. texts: the reply's sentences marked [ack] (the headline before it is not counted). */
 export function ackVerdict({ texts = [], declared = null, name = "" } = {}) {
   if (String(declared || "").toLowerCase() !== "ack") return null;
   const n = words(texts);
+  const k = sentences(texts);
   const asks = asksHim((texts || []).filter(Boolean), name);
-  return { verdict: n <= ACK_MAX_WORDS && !asks ? "silent" : "overridden", words: n, question: asks };
+  return { verdict: n <= ACK_MAX_WORDS && k <= 1 && !asks ? "silent" : "overridden", words: n, sentences: k, question: asks };
 }
 /** While a declared [ack]'s sentences still come: may it still be silent (so its sentences wait)? */
 export const ackMayBeSilent = (texts = [], name = "") => ackVerdict({ texts, declared: "ack", name }).verdict === "silent";

@@ -175,6 +175,7 @@ def item(rec: dict) -> dict:
             "agent": one_line(rec.get("agent")) or "An agent", "machine": rec.get("machine") or "",
             "tier": tier(rec), "headline": plain(rec.get("headline"), HEADLINE_MAX),
             "why": plain(rec.get("urgent_why"), URGENT_MAX), "hard_block": rec.get("kind") == "hard_block",
+            "important": one_line(rec.get("important"), 20).lower(),
             "key": agent_key(rec)}
 
 
@@ -306,12 +307,14 @@ def pending(rows: list, state: dict, now: float, c: dict = None, quiet: bool = F
 
 
 def take(rows: list, state: dict, now: float, c: dict = None, quiet: bool = False,
-         routine_ok: bool = True, urgent_ok: bool = True, here: str = "") -> dict:
+         routine_ok: bool = True, urgent_ok: bool = True, here: str = "", only=None) -> dict:
     """What to say now, and the state after saying it (state is changed in place):
     {"line", "items" (said now), "folded" (routine asks folded away for good: their agent was
     announced recently), "opened" (asks of the session on screen: he is there already)}.
     routine_ok: the page found a real pause and the setting allows routine; urgent_ok: the
-    setting allows urgent; here: the session on screen on the page asking."""
+    setting allows urgent; here: the session on screen on the page asking; only: the ids that
+    may be said now (the page's interrupt rule, Dec 17: Important high, or an agent he started
+    with in the last hour, and its pill on screen); None: any. The rest are left as they are."""
     c = c or DEFAULTS
     state.setdefault("items", {})
     state.setdefault("agents", {})
@@ -325,6 +328,8 @@ def take(rows: list, state: dict, now: float, c: dict = None, quiet: bool = Fals
             st.update(done="opened", at=now)  # he is on that session: it reaches him there
             opened.append(it)
             continue
+        if only is not None and it["id"] not in only:
+            continue  # it may not interrupt him: it waits as its pill
         if it["status"] == "agent_gap":
             if routine_ok:
                 st.update(done="folded", at=now)  # never said: its agent was announced recently

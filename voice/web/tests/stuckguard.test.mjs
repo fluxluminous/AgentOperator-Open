@@ -212,6 +212,7 @@ async function rig({ silence = () => ({ via: "vad", voicedMs: 0 }), capMs = null
       pauseSpeech: () => ((speech = "paused"), calls.push(["pause"])),
       resumeSpeech: () => ((speech = "playing"), calls.push(["resume"])),
       msgNext: () => (calls.push(["msgNext"]), "skipped"),
+      nextUrgent: () => (calls.push(["nextUrgent"]), "switched"),
       stop: () => calls.push(["stop"]),
     },
   };
@@ -335,6 +336,7 @@ await test("after the stuck release: the phantom double press 450 ms on does not
   r.listeners.select({ sid: "op", name: "Operator", index: 0, n: 2, say: true });
   assert.equal(r.did("select"), 0, "no agent switch");
   assert.equal(r.did("msgNext"), 0, "no next message");
+  assert.equal(r.did("nextUrgent"), 0, "no next agent");
   assert.ok(r.guardLogs().some((l) => l.act === "presses ignored" && l.n === 2));
   // A hold still talks.
   const b = r.did("begin");
@@ -342,7 +344,8 @@ await test("after the stuck release: the phantom double press 450 ms on does not
   assert.equal(r.did("begin"), b + 1, "hold to talk still works");
   r.ev("up", 47000);
   assert.equal(r.did("end"), 1);
-  // 30 s after the release, double presses work again (nothing speaking: pinned agent 1).
+  // 30 s after the release, double presses work again (nothing speaking: the default double press,
+  // Next most urgent agent since the press map of Dec 17, 74eb4f8; until then pinned agent 1).
   r.speech = "none";
   r.ev("down", 80000);
   r.ev("up", 80090);
@@ -350,7 +353,7 @@ await test("after the stuck release: the phantom double press 450 ms on does not
   r.ev("up", 80390);
   r.c.until(81000);
   r.listeners.presses({ device: "d1", button: "b1", n: 2 });
-  assert.ok(r.calls.some((x) => x[0] === "select" && x[1].sid === "op"), "pinned agent 1 again");
+  assert.equal(r.did("nextUrgent"), 1, "the double press runs again (next agent)");
 });
 await test("a stuck button quiets only itself; his real fast quadruple press (11/24 9:27 PM) on another button still picks", async () => {
   const r = await rig({ capMs: 20_000 });

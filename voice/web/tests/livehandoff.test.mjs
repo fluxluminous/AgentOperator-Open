@@ -110,6 +110,7 @@ test("the holder's own words: its replies and its opening, not the app's lines",
   assert.ok(!isHolderWords({ sid: "s-skt", sysVoice: true }, "s-skt")); // "is still getting ready"
   assert.ok(!isHolderWords({ sid: "s-op", turn_id: "t2" }, "s-skt"));
   assert.ok(!isHolderWords(null, "s-skt"));
+  assert.ok(!isHolderWords({ sid: "s-skt", turn_id: "handoff-abc-coming", index: 0 }, "s-skt")); // the bridge's "is coming" line
 });
 
 // No answer, Nov 29 night: the app in the background, the shell armed for the operator.

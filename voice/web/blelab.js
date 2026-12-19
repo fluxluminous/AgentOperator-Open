@@ -14,6 +14,7 @@
 // Without the plugin (desktop, an older shell) nothing here runs.
 
 export const LAB_TITLE = "Bluetooth lab";
+export const AGENTS_TITLE = "Bluetooth for agents"; // the on/off switch, outside Developer mode
 export const HELLO_MS = 20000;
 export const FLUSH_MS = 2000;
 const LOG_LINES = 80;
@@ -89,6 +90,29 @@ export function statusText(s) {
   return parts.join(" ");
 }
 
+export const LAB_PICK_TITLE = "Phone agents use for Bluetooth";
+export const LAB_SETTING = "bleLabDevice"; // app setting on the bridge (settings.py, B-070)
+
+/** The picker's choices from the bridge's /api/ble/status: the phone in use (no lab phone set),
+ *  then each phone with the lab, this one marked. The set value stays listed even if not heard. */
+export function labOptions(st, thisDevice) {
+  const set = st?.lab_phone?.setting || "";
+  const chosen = st?.lab_phone?.device || set;
+  const out = [{ value: "", label: "The phone in use (default)", selected: !set }];
+  const seen = new Set();
+  for (const p of st?.phones || []) {
+    if (!p?.device || seen.has(p.device)) continue;
+    seen.add(p.device);
+    const bits = [p.name || "iPhone", shortId(p.device.replace(/^dev-/, ""))];
+    if (p.device === thisDevice) bits.push("this phone");
+    if (p.stopped) bits.push("stopped");
+    else if (!p.present) bits.push("app not open");
+    out.push({ value: p.device, label: `${bits[0]} (${bits.slice(1).join(", ")})`, selected: !!set && p.device === chosen });
+  }
+  if (set && !out.some((o) => o.selected)) out.push({ value: set, label: `${set} (not heard yet)`, selected: true });
+  return out;
+}
+
 export function shortId(id) {
   return String(id || "").slice(0, 8);
 }
@@ -136,13 +160,15 @@ export const bridgeApi = {
   result: (id, body) => call("POST", `api/ble/result/${encodeURIComponent(id)}`, body),
   log: (device, entries) => call("POST", "api/ble/log", { device, entries }),
   removeAllow: (key) => call("DELETE", `api/ble/allow?key=${encodeURIComponent(key)}`),
+  labStatus: () => call("GET", "api/ble/status"),
+  setLab: (value, by) => call("PUT", "api/settings", { scope: "global", values: { [LAB_SETTING]: value || null }, by }),
 };
 
 /**
  * The command channel: long-polls the bridge while running, runs each command once in the
  * native module and posts the answer. Returns {start, stop, running, ran}.
  */
-export function createPump({ P, api = bridgeApi, device, name = () => "iPhone", log = () => {}, wait = 25 }) {
+export function createPump({ P, api = bridgeApi, device, name = () => "iPhone", log = () => {}, wait = 25, onResume = null }) {
   let live = false;
   let gen = 0;
   const ran = new Set();
@@ -153,7 +179,10 @@ export function createPump({ P, api = bridgeApi, device, name = () => "iPhone", 
     if (ran.size > 500) ran.delete(ran.values().next().value);
     let r;
     try {
-      r = await P.run({ op: c.op, args: c.args || {}, agent: c.agent || "agent", source: "agent" });
+      // "resume" (fleet ble_resume, on the owner's own words checked by the fleet): only clears
+      // his Stop, through the same switch he uses; his Stop still wins afterwards.
+      if (c.op === "resume") r = onResume ? await onResume(c) : { ok: false, code: "failed", message: "This page cannot resume." };
+      else r = await P.run({ op: c.op, args: c.args || {}, agent: c.agent || "agent", source: "agent" });
     } catch (e) {
       r = { ok: false, code: "failed", message: String(e?.message || e).slice(0, 300) };
     }
@@ -257,7 +286,7 @@ export function mountBleLab(ctx, P = globalThis.window?.Capacitor?.Plugins?.BLEL
   const lines = [];
   let pairingNote = "";
   let lastScan = null;
-  const pump = createPump({ P, api, device, name, log });
+  const pump = createPump({ P, api, device, name, log, onResume: (c) => resumeFor(c) });
   const up = createUploader({ P, api, device, log });
   const gate = createBannerGate();
   const onIPhone = isIPhone();
@@ -267,6 +296,15 @@ export function mountBleLab(ctx, P = globalThis.window?.Capacitor?.Plugins?.BLEL
     if (cls) n.className = cls;
     if (text != null) n.textContent = text;
     return n;
+  }
+
+  /** The agent's shown name (FitBot for "fitbot") when the app knows it, else as sent. */
+  function shownAgent(raw) {
+    try {
+      return ctx.agentName?.(raw) || raw;
+    } catch {
+      return raw;
+    }
   }
 
   function renderBanner() {
@@ -299,8 +337,9 @@ export function mountBleLab(ctx, P = globalThis.window?.Capacitor?.Plugins?.BLEL
       else document.body?.prepend?.(b);
     }
     const [who, rest] = b.firstChild.children;
-    who.textContent = parts.who;
-    rest.textContent = parts.rest;
+    who.textContent = shownAgent(parts.who);
+    // A flex item drops a leading space: a no-break space keeps "FitBot is using" apart (Dec 18).
+    rest.textContent = parts.rest.replace(/^ /, "\u00a0");
     b.firstChild.title = parts.who + parts.rest;
     b.hidden = false;
   }
@@ -311,9 +350,62 @@ export function mountBleLab(ctx, P = globalThis.window?.Capacitor?.Plugins?.BLEL
     renderBanner();
   }
 
+  /** "Bluetooth for agents": the on/off switch on its own, outside Developer mode, so he finds
+   *  it (Dec 18: he could not, it sat in the Developer-only Bluetooth lab). settingsfold.js puts it
+   *  in Phones and Macs. */
+  function renderAgents(card) {
+    let sec = card.querySelector("#bleAgentsSection");
+    if (!sec) {
+      sec = el("section");
+      sec.id = "bleAgentsSection";
+      sec.innerHTML =
+        `<h3>${AGENTS_TITLE}</h3>` +
+        '<label class="check"><input id="bleAgentsToggle" type="checkbox"> Agents may use Bluetooth</label>' +
+        '<p class="hint" id="bleAgentsStatus"></p>' +
+        '<p class="hint">Agents scan and read Bluetooth devices through this iPhone. They write only to devices you allow. Medical devices, locks, cars and payment devices are never connected. Turn this off to stop them at once.</p>' +
+        `<label class="field">${LAB_PICK_TITLE} <select id="bleLabPick"></select></label>` +
+        '<p class="hint">Agents test Bluetooth on the phone picked here only, wherever you are. Your spoken replies stay on the phone you use.</p>';
+      card.appendChild(sec);
+      sec.querySelector("#bleAgentsToggle").addEventListener("change", (e) => setStopped(!e.target.checked));
+      const pick = sec.querySelector("#bleLabPick");
+      pick.addEventListener("focus", () => loadLabPick(pick));
+      pick.addEventListener("change", async (e) => {
+        const v = e.target.value;
+        try {
+          await api.setLab?.(v, device);
+          log("ble-lab-phone", { device: v });
+        } catch {
+          ctx.flash?.("Could not save the Bluetooth phone. Try again.");
+        }
+        loadLabPick(pick);
+      });
+      loadLabPick(pick);
+    }
+    sec.querySelector("#bleAgentsToggle").checked = !status?.stopped;
+    sec.querySelector("#bleAgentsStatus").textContent = statusText(status);
+  }
+
+  async function loadLabPick(pick) {
+    if (!api.labStatus) return;
+    let st = null;
+    try {
+      st = await api.labStatus();
+    } catch {
+      return;
+    }
+    pick.replaceChildren(...labOptions(st, device).map((o) => {
+      const opt = document.createElement("option");
+      opt.value = o.value;
+      opt.textContent = o.label;
+      opt.selected = o.selected;
+      return opt;
+    }));
+  }
+
   function renderLab() {
     const card = ctx.settingsCard?.();
     if (!card) return;
+    renderAgents(card);
     let sec = card.querySelector("#bleLabSection");
     if (!sec) {
       sec = el("section");
@@ -323,7 +415,7 @@ export function mountBleLab(ctx, P = globalThis.window?.Capacitor?.Plugins?.BLEL
         '<p class="hint">Agents can scan and read Bluetooth devices through this iPhone. They write only to devices you allow. Medical devices, locks, cars and payment devices are never connected.</p>' +
         '<p class="hint" id="bleLabStatus"></p>' +
         '<p class="hint ble-attention" id="bleLabAttention" hidden></p>' +
-        '<label class="check"><input id="bleAgentsToggle" type="checkbox"> Agents may use Bluetooth</label>' +
+        `<p class="hint">Turn agents on or off in ${AGENTS_TITLE} (Phones and Macs).</p>` +
         '<div class="ble-row"><button id="bleScanBtn" class="btn small" type="button">Scan nearby (5 s)</button></div>' +
         '<ul id="bleScanList" class="ble-list"></ul>' +
         "<h4>Agents may write to</h4>" +
@@ -331,14 +423,12 @@ export function mountBleLab(ctx, P = globalThis.window?.Capacitor?.Plugins?.BLEL
         "<h4>Log</h4>" +
         '<pre id="bleLog" class="ble-log"></pre>';
       card.appendChild(sec);
-      sec.querySelector("#bleAgentsToggle").addEventListener("change", (e) => setStopped(!e.target.checked));
       sec.querySelector("#bleScanBtn").addEventListener("click", scanHere);
     }
     sec.querySelector("#bleLabStatus").textContent = statusText(status);
     const att = sec.querySelector("#bleLabAttention");
     att.textContent = pairingNote;
     att.hidden = !pairingNote;
-    sec.querySelector("#bleAgentsToggle").checked = !status?.stopped;
     const allowUl = sec.querySelector("#bleAllowList");
     allowUl.textContent = "";
     const allow = status?.allow || [];
@@ -400,6 +490,22 @@ export function mountBleLab(ctx, P = globalThis.window?.Capacitor?.Plugins?.BLEL
     } catch {}
     render();
     hello();
+  }
+
+  /** The fleet's ble_resume reached this phone: clear his Stop with his own switch, tell him who. */
+  async function resumeFor(c) {
+    const who = String(c?.agent || "An agent").slice(0, 40);
+    log("ble-resume", { agent: who });
+    try {
+      status = await P.setStopped({ on: false });
+    } catch (e) {
+      return { ok: false, code: "failed", message: String(e?.message || e).slice(0, 300) };
+    }
+    render();
+    hello();
+    if (status?.stopped) return { ok: false, code: "failed", message: "The phone kept Bluetooth for agents stopped." };
+    ctx.flash?.(`Bluetooth for agents is on again: ${who} asked, on your words. Turn it off in Settings > ${AGENTS_TITLE}.`);
+    return { ok: true, data: { status } };
   }
 
   async function removeAllow(key) {

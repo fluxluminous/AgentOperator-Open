@@ -117,6 +117,7 @@ def set_state(p: dict, state: str, now: float, by: str, how: str, words: str = "
     p["history"] = p["history"][-HISTORY_KEEP:]
     if state != "requested":
         p.pop("why", None)
+        p.pop("heard", None)
 
 
 # ---- His answer. Conservative on purpose: never assume. A clear yes or a clear no decides; a hedge,
@@ -167,7 +168,7 @@ def decide(part: dict, ask: dict) -> dict:
         return {"why": "his answer came without his words"}
     grade = str(ans.get("grade") or "")
     if grade not in HARD_GRADES:
-        return {"why": "the fleet could not confirm his words"}
+        return {"why": "the fleet could not confirm his words", "words": words}
     v = verdict(words)
     if not v:
         return {"why": "his answer was not a clear yes or no", "words": words}
@@ -191,6 +192,8 @@ def public(p: dict) -> dict:
         out["decided"] = {k: d.get(k) for k in ("day", "words", "how", "by")}
     if p.get("why"):
         out["why"] = p["why"]
+        if p.get("heard"):
+            out["heard"] = p["heard"]
     return out
 
 
@@ -234,10 +237,28 @@ def brief_text(p: dict, owner: str = "the owner") -> str:
             "or two sentences of what was covered or decided. Start your reply to this note with [quiet].")
 
 
-def operator_lines(parts: list) -> list:
-    """The summary's lines about the accepted parts, in order, and how to run them."""
-    if not parts:
+def held_lines(held: list) -> list:
+    """The summary's lines about requested parts his answer did not settle (unconfirmed or unclear
+    words). The operator settles them from the words on record, so he is not asked twice."""
+    if not held:
         return []
+    lines = ["Parts he already answered that the fleet could not settle (still requested):"]
+    for p in held:
+        w = one_line(p.get("heard") or "", 160)
+        lines.append(f"- {p.get('title')} ({p.get('agent')}@{p.get('machine')}, {p.get('id')}): "
+                     f"{p.get('why')}" + (f"; his words: \"{w}\"" if w else ""))
+    lines.append(
+        "If his words are a clear yes, call weekly_review_part_change(part=<id>, to=\"resume\", "
+        "owner_words=<his words>) and run it with the others; if they are a clear no, use "
+        "to=\"remove\". Only when they are neither, ask him in one short line.")
+    return lines
+
+
+def operator_lines(parts: list, held: list = None) -> list:
+    """The summary's lines about the accepted parts, in order, and how to run them, then any part
+    he answered that the fleet could not settle."""
+    if not parts:
+        return held_lines(held or [])
     lines = ["Parts after the loops review, in order:"]
     for i, p in enumerate(parts, 1):
         lines.append(f"{i}. {p.get('title')} ({p.get('agent')}@{p.get('machine')}, about "
@@ -249,4 +270,4 @@ def operator_lines(parts: list) -> list:
         "you when the part is done). When he is back, or he says \"skip\" or \"next\", call "
         "weekly_review_next_part(finished=<part id>, outcome=\"done\" or \"skipped\") for the next one. "
         "A part whose agent cannot be reached is skipped for you and listed: tell him in a few words.")
-    return lines
+    return lines + held_lines(held or [])

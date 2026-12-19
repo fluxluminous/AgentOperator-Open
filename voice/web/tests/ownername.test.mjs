@@ -56,8 +56,8 @@ test("a question about him in the third person is not a question to him, by the 
   assert.equal(classify(t, { name: "Casey" }), "news");
   assert.equal(classify(t, {}), "followup");
   assert.equal(queueKind(t, null, "Casey"), queueKind(["Done.", "Should I tell him?"], null, ""));
-  assert.equal(ackVerdict({ texts: ["Ok. Tell Casey?"], declared: "ack", name: "Casey" }).verdict, "silent");
-  assert.equal(ackVerdict({ texts: ["Ok. Tell Casey?"], declared: "ack" }).verdict, "overridden");
+  assert.equal(ackVerdict({ texts: ["Ok, tell Casey?"], declared: "ack", name: "Casey" }).verdict, "silent");
+  assert.equal(ackVerdict({ texts: ["Ok, tell Casey?"], declared: "ack" }).verdict, "overridden");
 });
 
 test("caught-up replies (unheard.js) use the configured name", () => {

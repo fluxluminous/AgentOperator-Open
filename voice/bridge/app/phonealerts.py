@@ -29,6 +29,8 @@ session. Never a sound, a voice or a buzz.
     id, and the page opens that card (Allow and Deny) instead of a text banner covering it.
   - One agent's open question (row "kind": "ask", with its words in "ask", 2026-12-10): the
     page lands a tap on the reply that holds the question, and drops a stale one.
+  - Withdrawn (2026-12-17, L-301): an id listed in alerts-withdrawn.jsonl beside the log (fleet.py
+    _alert_withdraw, e.g. the notice that offered a line nobody typed) is never listed or popped up.
 The app's "phoneAlerts" setting (per device, default on) turns it off on a device; the bridge
 always serves the feed.
 """
@@ -176,6 +178,19 @@ class AlertFeed:
         self.held: dict[str, dict] = {}  # priority 2 from quiet hours, by id, until their time
         self.live: list[dict] = []  # raised in the bridge itself (add): a Mac dialog card
         self._task: asyncio.Task | None = None
+        self._gone: tuple[float, set] = (-1.0, set())
+
+    def withdrawn(self) -> set:
+        """Ids in alerts-withdrawn.jsonl beside the log (re-read when it changes)."""
+        wp = self.path.with_name("alerts-withdrawn.jsonl")
+        try:
+            mtime = wp.stat().st_mtime
+        except OSError:
+            return set()
+        if mtime != self._gone[0]:
+            ids = {r.get("id") for r in parse_lines(wp.read_text(errors="replace")) if isinstance(r, dict)}
+            self._gone = (mtime, {i for i in ids if isinstance(i, str)})
+        return self._gone[1]
 
     def add(self, row: dict) -> dict | None:
         """An alert raised in the bridge itself, not by the fleet's log (a Mac dialog waiting:
@@ -214,7 +229,7 @@ class AlertFeed:
         if size > TAIL_BYTES:
             data = data.split("\n", 1)[-1]  # the first line may be cut
         now = self.clock()
-        out, ids = [], set()
+        out, ids = [], set(self.withdrawn())
         for row in parse_lines(data):
             a = to_alert(row, now)
             if a and a["ts"] > since and a["id"] not in ids:
@@ -260,7 +275,8 @@ class AlertFeed:
         """New rows since the last look, as alerts (each id once ever); broadcast each.
         The first look only notes where the file ends: nothing old is pushed at startup."""
         now = self.clock()
-        fresh = self._release(now) + self._read_new(now)
+        gone = self.withdrawn()
+        fresh = [a for a in self._release(now) + self._read_new(now) if a["id"] not in gone]
         del self.seen[:-SEEN_MAX]
         for a in fresh:
             log.info("phone alert %s priority %s", a["id"], a["priority"])

@@ -117,20 +117,20 @@ def box_index(plain: list[str]) -> int | None:
 BOX_ROWS_MAX = 20  # the most rows of typed text looked through for the box's bottom rule
 
 
-def _starts_dim(seg: str) -> bool:
-    """True if the first visible character of seg is drawn with SGR 2 (dim)."""
-    dim = False
+def _cells(seg: str) -> list[tuple[str, bool, bool]]:
+    """(char, dim, reverse) for every visible character of seg, from its SGR codes."""
+    dim = rev = False
+    out = []
     i = 0
     while i < len(seg):
-        if seg[i] in " \xa0":  # Claude Code puts a no-break space after the prompt
-            i += 1
-            continue
         m = ANSI.match(seg, i)
         if not m:
-            break
+            out.append((seg[i], dim, rev))
+            i += 1
+            continue
         code = m.group(0)
-        if code.endswith("m"):
-            params = code[2:-1].split(";") if code.startswith("\x1b[") else []
+        if code.startswith("\x1b[") and code.endswith("m"):
+            params = code[2:-1].split(";")
             k = 0
             while k < len(params):
                 p = params[k]
@@ -139,52 +139,85 @@ def _starts_dim(seg: str) -> bool:
                     continue
                 if p == "2":
                     dim = True
-                elif p in ("", "0", "22"):
+                elif p == "22":
                     dim = False
+                elif p == "7":
+                    rev = True
+                elif p == "27":
+                    rev = False
+                elif p in ("", "0"):
+                    dim = rev = False
                 k += 1
         i = m.end()
-    return dim
+    return out
+
+
+def _is_ghost(seg: str, cursor_ok: bool) -> bool | None:
+    """Is the text drawn in seg Claude Code's dim ghost text (a placeholder hint or a suggested
+    next prompt), not typed? None when seg shows nothing. Ghost: every visible character is dim,
+    except the cursor cell (reverse video) on its FIRST character when cursor_ok: an empty box
+    draws the cursor at its start, over the suggestion's first letter (bluemac RETRO_CORE,
+    2026-12-17: "\\x1b[7mL\\x1b[0;2met's do the bench test tomorrow."). Typed text is drawn
+    normal; its cursor sits at its end or inside it, never before dim text."""
+    vis = [c for c in _cells(seg) if c[0] not in " \xa0"]
+    if not vis:
+        return None
+    if cursor_ok and vis[0][2] and not vis[0][1]:
+        vis = vis[1:]
+        if not vis:
+            return False  # one character under the cursor and nothing else: read as typed
+    return all(d for _, d, _ in vis)
+
+
+def read_box(screen: str) -> dict:
+    """THE reader of Claude Code's input box (every fleet and bridge path goes through it, by
+    prompt_state and box_text). screen must be captured WITH colours (tmux capture-pane -e):
+    without them a suggested next prompt looks exactly like typed text (L-299, L-300).
+
+    {"state": "empty" | "typed" | "none", "text": what someone typed (plain, '' unless typed),
+     "suggestion": the dim ghost text Claude Code shows in an EMPTY box ('' if none)}."""
+    raw = (screen or "").splitlines()
+    plain = [ANSI.sub("", ln) for ln in raw]
+    box = box_index(plain)
+    if box is None:
+        return {"state": "none", "text": "", "suggestion": ""}
+    rest_raw = raw[box].split(PROMPT_CHARS[0], 1)[-1] if PROMPT_CHARS[0] in raw[box] else raw[box]
+    rows = [(rest_raw, plain[box].lstrip()[1:])]
+    for j in range(box + 1, len(plain)):
+        if RULE.match(plain[j]):
+            break
+        rows.append((raw[j], plain[j]))
+    ghost, typed = [], []
+    for n, (r, p) in enumerate(rows):
+        g = _is_ghost(r, cursor_ok=n == 0)
+        if g is None:
+            continue
+        (ghost if g else typed).append(" ".join(p.replace("\xa0", " ").split()))
+    if typed:
+        return {"state": "typed", "text": " ".join(x for x in (p.strip() for _, p in rows) if x),
+                "suggestion": ""}
+    return {"state": "empty", "text": "", "suggestion": " ".join(x for x in ghost if x)}
 
 
 def prompt_state(screen: str) -> str:
     """Classify the Claude Code input box on a captured pane (with ANSI codes).
 
     "empty": the input box is visible and has no typed text (a dim placeholder
-             hint counts as empty).
+             hint or suggested next prompt counts as empty).
     "typed": someone has text in the input box.
     "none":  no input box (a menu, dialog or permission prompt is showing).
     """
-    raw = (screen or "").splitlines()
-    plain = [ANSI.sub("", ln) for ln in raw]
-    box = box_index(plain)
-    if box is None:
-        return "none"
-    first = plain[box].lstrip()[1:]
-    rest_raw = raw[box].split(PROMPT_CHARS[0], 1)[-1] if PROMPT_CHARS[0] in raw[box] else raw[box]
-    if first.strip():
-        # Placeholder hints are drawn dim (SGR 2); real input is not.
-        if not _starts_dim(rest_raw):
-            return "typed"
-    for j in range(box + 1, len(plain)):
-        if RULE.match(plain[j]):
-            break
-        if plain[j].strip():
-            return "typed"
-    return "empty"
+    return read_box(screen)["state"]
 
 
 def box_text(screen: str) -> str:
     """Plain text currently in the input box ('' when empty or none)."""
-    if prompt_state(screen) != "typed":
-        return ""
-    plain = plain_lines(screen)
-    i = box_index(plain)
-    lines = [plain[i].lstrip()[1:].strip()]
-    for j in range(i + 1, len(plain)):
-        if RULE.match(plain[j]):
-            break
-        lines.append(plain[j].strip())
-    return " ".join(x for x in lines if x)
+    return read_box(screen)["text"]
+
+
+def suggestion(screen: str) -> str:
+    """The suggested next prompt (dim ghost text) an empty box shows, else ''."""
+    return read_box(screen)["suggestion"]
 
 
 def session_busy(screen: str) -> bool:
@@ -246,6 +279,167 @@ def is_exactly(box: str, text: str) -> bool:
         return not PLACEHOLDER.sub("", box).strip()
     squash = lambda x: "".join(norm(x).split())  # noqa: E731
     return bool(squash(text)) and squash(box) == squash(text)
+
+
+# Leftover text in the input box (the owner, Dec 15, about 10:20 PM: never one case where text left in
+# Claude's box was worth keeping over his new message). The sender no longer waits on it: our own
+# unsent message there is sent first (Enter), anything else is cleared, then the new one goes in.
+# A menu, a question or a permission dialog is never touched (prompt_state "none" is not "typed").
+LEFTOVER_ACTS_MAX = 3   # leftovers handled per delivery before it falls back to waiting
+CLEAR_KEYS_MAX = 12     # line-kill keys per clear
+
+
+def leftover_ours(box: str, digests=(), digest=None) -> bool:
+    """Is the leftover in the box our own unsent message? A fleet-typed message ("[fleet ..."), a
+    box of paste placeholders only (we paste; nothing to compare), or words whose digest (digest(),
+    the owner-quote digest) is one of ours: a message this sender typed there before."""
+    box = str(box or "").strip()
+    if not box:
+        return False
+    if fleet_typed(box) or (PLACEHOLDER.search(box) and not PLACEHOLDER.sub("", box).strip()):
+        return True
+    return bool(digest) and digest(box) in set(digests or ())
+
+
+# What to do with text left in an idle box (Dec 17, L-299). One rule
+# for the delivery paths and the fleet's unsent-text pass:
+#   submit     our own text (a message the fleet or the bridge typed for delivery) that never became
+#              a turn: sending it was already decided.
+#   clear      a copy of something already delivered (the transcript has it as a turn).
+#   set_aside  anything else (unknown origin, e.g. typed at the keyboard): never sent, never lost;
+#              saved under the fleet's state folder, then cleared, and he is told once.
+# A fleet inbox nudge is the same words every time, so it is never "already delivered": a nudge in
+# the box is always submitted (harmless when the inbox is empty).
+NUDGE_LINE = re.compile(r"^\s*\[fleet\] You have \d+ unread fleet inbox message")
+
+
+def leftover_rule(box: str, ours: bool, delivered: bool) -> str:
+    """'submit' | 'clear' | 'set_aside' for the text in an idle box (see above)."""
+    if NUDGE_LINE.match(str(box or "")):
+        return "submit"
+    if delivered:
+        return "clear"
+    return "submit" if ours else "set_aside"
+
+
+def delivered_recently(path, box: str, window: int = 512 * 1024) -> bool:
+    """Is the box's text already a turn in the transcript's last `window` bytes?"""
+    if not path or not str(box or "").strip():
+        return False
+    try:
+        size = os.path.getsize(path)
+    except OSError:
+        return False
+    return transcript_has(path, max(0, size - window), box)
+
+
+SET_ASIDE_LOG = Path.home() / ".agentoperator" / "fleet" / "set-aside.jsonl"
+
+
+def _set_aside_file(path=None) -> Path:
+    return Path(path or os.environ.get("AO_SET_ASIDE_LOG") or SET_ASIDE_LOG)
+
+
+def set_aside_void_file(path=None) -> Path:
+    """The void list beside the set-aside log (set-aside-void.jsonl): one row {id, reason, ts} per
+    line that must never be sent (Dec 17, L-301: Claude Code's suggested prompts were set aside as
+    his text). Rows are never deleted; a void row is only marked."""
+    p = _set_aside_file(path)
+    return p.with_name(p.stem + "-void.jsonl")
+
+
+def _words(text) -> str:
+    return " ".join(str(text or "").split())
+
+
+def set_aside(sid: str, pane: str, text: str, by: str, machine: str = "",
+              path: Path | None = None) -> str:
+    """Save a line of unknown origin before it is cleared from a box. Returns its id ('' if it
+    could not be saved: the caller must then leave the text where it is). The same words for the
+    same session are saved once (L-301: one misread suggestion was saved 168 times, one notice
+    each): a repeat returns the first row's id, so it is never told again."""
+    p = _set_aside_file(path)
+    words = _words(text)
+    rows = set_aside_rows(p)
+    for r in rows:
+        if str(r.get("sid") or "") == str(sid or "") and _words(r.get("text")) == words:
+            return str(r["id"])
+    # Unique per row: two lines saved in one millisecond by one process must never share an id
+    # (a void mark or a send names exactly one line).
+    taken, ms = {str(r.get("id")) for r in rows}, int(time.time() * 1000)
+    rid = f"sa-{ms:x}-{os.getpid() % 1000}"
+    while rid in taken:
+        ms += 1
+        rid = f"sa-{ms:x}-{os.getpid() % 1000}"
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with p.open("a") as f:
+            f.write(json.dumps({"id": rid, "ts": round(time.time(), 3), "sid": str(sid or ""),
+                                "pane": str(pane or ""), "machine": machine, "by": by,
+                                "text": str(text)}) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+    except OSError:
+        return ""
+    return rid
+
+
+def set_aside_voids(path: Path | None = None) -> dict:
+    """{id: {"reason", "ts"}} from the void list (the first mark of an id stands)."""
+    out = {}
+    try:
+        lines = set_aside_void_file(path).read_text().splitlines()
+    except OSError:
+        return out
+    for ln in lines:
+        with contextlib.suppress(ValueError):
+            r = json.loads(ln)
+            if isinstance(r, dict) and r.get("id") and r["id"] not in out:
+                out[str(r["id"])] = {"reason": str(r.get("reason") or ""), "ts": r.get("ts")}
+    return out
+
+
+def set_aside_void(ids, reason: str, path: Path | None = None) -> list:
+    """Mark set-aside rows void (never sent, never told). Returns the ids newly marked."""
+    have = set_aside_voids(path)
+    new = [str(i) for i in dict.fromkeys(ids or ()) if i and str(i) not in have]
+    if not new:
+        return []
+    vp = set_aside_void_file(path)
+    vp.parent.mkdir(parents=True, exist_ok=True)
+    now = round(time.time(), 3)
+    with vp.open("a") as f:
+        for i in new:
+            f.write(json.dumps({"id": i, "reason": str(reason or "void"), "ts": now}) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+    return new
+
+
+def set_aside_rows(path: Path | None = None) -> list:
+    """Every set-aside row, oldest first; a void one carries "void": {reason, ts}."""
+    try:
+        lines = _set_aside_file(path).read_text().splitlines()
+    except OSError:
+        return []
+    voids = set_aside_voids(path)
+    out = []
+    for ln in lines:
+        with contextlib.suppress(ValueError):
+            r = json.loads(ln)
+            if isinstance(r, dict) and r.get("id"):
+                if r["id"] in voids:
+                    r["void"] = voids[r["id"]]
+                out.append(r)
+    return out
+
+
+def clear_key(key: str, before: str, after: str) -> str:
+    """The next line-kill key: Ctrl+U kills to the line start; when it changed nothing, the text is
+    after the cursor, so Ctrl+K (and back)."""
+    if after != before:
+        return "C-u"
+    return "C-k" if key == "C-u" else "C-u"
 
 
 def echo_count(screen: str, text: str) -> int:

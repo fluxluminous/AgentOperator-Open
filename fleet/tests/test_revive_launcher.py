@@ -214,8 +214,10 @@ def test_a_dead_launcher_session_comes_back_once_with_env_resume_nice_and_channe
     assert k["resumed"] == KYNK and k["session_id"] == KYNK and k["remote_control"] is True
     assert k["channels"]["up"] == ["discord"] and k["channels"]["missing"] == []
     assert a["status"] == "revived" and a["channels"]["up"] == ["telegram"]
-    assert fx.box.envs["kynk"] == {"DISCORD_STATE_DIR": str(Path.home() / ".claude/channels/discord-inkbot")}
-    assert fx.box.envs["okr"] == {"TELEGRAM_STATE_DIR": str(Path.home() / ".claude/channels/telegram-okrbot")}
+    envs = {k: {n: v for n, v in e.items() if n != "PATH"} for k, e in fx.box.envs.items()}
+    assert envs["kynk"] == {"DISCORD_STATE_DIR": str(Path.home() / ".claude/channels/discord-inkbot")}
+    assert envs["okr"] == {"TELEGRAM_STATE_DIR": str(Path.home() / ".claude/channels/telegram-okrbot")}
+    assert fx.box.envs["kynk"]["PATH"].startswith("/opt/homebrew/bin:")  # the normal PATH (F-032, Dec 16)
     typed = [t for t in fx.box.typed() if "claude" in t]
     assert typed == [
         f"PATH=$HOME/Applications/bots-bin:$PATH nice -n 5 claude --channels {DC} --remote-control InkBot "

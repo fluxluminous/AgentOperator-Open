@@ -11,10 +11,10 @@
 //    it was playing), the thinking sound (WAV) and the rules (speak, quiet turns).
 //  - The shell plays the thinking loop through VoiceCore's player (real audio, so iOS keeps the
 //    app running under the audio background mode), opens its own stream to the bridge
-//    (/api/sessions/{sid}/stream, the page's WebSocket), fetches each sentence from /api/tts with
+//    (/api/sessions/{sid}/stream, the page's WebSocket), makes each sentence on the phone (NativeSpeaker, since 2026-12-17; before: /api/tts) with
 //    the page's voice and speed and plays it, in order, once.
 //  - After the thinking cap, until the turn ends, a silent loop keeps the app running (switch:
-//    silentHold; a personal ad hoc build, see the handoff for the App Store trade-off).
+//    silentHold; a personal ad hoc build. A store copy never holds with silence: StoreRulesPure.swift).
 //  - disarm (page, back in front): stop at once and answer what was spoken ("turn:index"), so
 //    the page marks it heard and never says it again.
 //  - Telemetry (no words): bgvoice-arm, -stream, -thinking, -reply, -heartbeat (every 30 s in
@@ -69,7 +69,7 @@ public class BgVoicePlugin: CAPPlugin, CAPBridgedPlugin {
             thinkingVolume: Float(call.getDouble("thinkingVolume") ?? 1),
             capMs: call.getInt("capMs") ?? 180_000,
             maxMinutes: call.getInt("maxMinutes") ?? 15,
-            silentHold: call.getBool("silentHold") ?? true,
+            silentHold: StoreRules.silentHold(asked: call.getBool("silentHold"), store: ShellSettings.storeBuild), // a store copy: never (StoreRulesPure.swift)
             live: call.getBool("live") ?? false,
             speakExternal: call.getBool("speakExternal") ?? false, // real replies of other turns too (BgVoicePure)
             title: call.getString("title"), // the agent's name for the lock screen (NowPlaying.swift)
@@ -447,7 +447,7 @@ final class BgVoice: NSObject, URLSessionWebSocketDelegate {
         let st = ActionStore.load()
         let j = Job(sid: sid, base: nil, voice: voice, speed: speed ?? 1, rate: 1, target: turn, awaiting: false,
                     speak: st.talkBack && !OwnMicLink.muted, quiet: [], spoken: [], items: items, thinking: nil, thinkingVolume: 1,
-                    capMs: 180_000, maxMinutes: 15, silentHold: true, live: false, speakExternal: false, title: title, replay: true)
+                    capMs: 180_000, maxMinutes: 15, silentHold: StoreRules.silentHold(asked: true, store: ShellSettings.storeBuild), live: false, speakExternal: false, title: title, replay: true)
         log("bgvoice-replay", ["lines": items.count, "from": items.first?.index ?? 0])
         arm(j) { _ in }
     }
@@ -1042,45 +1042,14 @@ final class BgVoice: NSObject, URLSessionWebSocketDelegate {
     }
 
     private func tts(_ text: String, _ j: Job, done: @escaping (AVAudioPCMBuffer?) -> Void) {
-        // Settings > Voice > On this phone (NativeSpeaker.swift): the sentence is made here, with
-        // no network. nil (the setting is the Mac, a blend it cannot make, not loaded, failed): the bridge.
+        // Made on the phone only (2026-12-17, NativeSpeaker.localClip): no api/tts, no Mac
+        // fallback. nil (the phone could not make it, logged tts-phone-only-failed): the
+        // sentence is skipped (fetchAndPlay), as a failed clip was before.
         NativeSpeaker.backgroundClip(text: text, voice: j.voice, speed: j.speed) { [weak self] wav in
             guard let self else { return }
-            if let wav, let buf = try? NativeAudio.decode(wav) { return self.q.async { done(buf) } }
-            self.bridgeTts(text, j, done: done)
+            let buf = wav.flatMap { try? NativeAudio.decode($0) }
+            self.q.async { done(buf) }
         }
-    }
-
-    private func bridgeTts(_ text: String, _ j: Job, done: @escaping (AVAudioPCMBuffer?) -> Void) {
-        guard let base = baseURL(j), let url = URL(string: "api/tts", relativeTo: base) else { return q.async { done(nil) } }
-        var body: [String: Any] = ["text": text, "speed": j.speed, "path": "native-bgvoice"] // path: the bridge's spoken log
-        if let v = j.voice { body["voice"] = v }
-        var r = URLRequest(url: url, timeoutInterval: 30)
-        r.httpMethod = "POST"
-        r.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        r.setValue(NativeEventLog.shared.userAgent, forHTTPHeaderField: "User-Agent")
-        var attempt = 0
-        func go() {
-            URLSession.shared.dataTask(with: r) { data, resp, err in
-                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-                if let data, err == nil, (200..<300).contains(code), let buf = try? NativeAudio.decode(data) {
-                    return self.q.async { done(buf) }
-                }
-                attempt += 1
-                if attempt < 4 {
-                    self.q.asyncAfter(deadline: .now() + .milliseconds(600 * attempt)) { go() }
-                } else {
-                    // The Mac is out of reach (no service): the phone voice, if it is on the phone,
-                    // says what already arrived instead of the reply stopping here (2026-11-13).
-                    NativeSpeaker.offlineClip(text: text, voice: j.voice, speed: j.speed) { wav in
-                        let buf = wav.flatMap { try? NativeAudio.decode($0) }
-                        self.q.async { done(buf) }
-                    }
-                }
-            }.resume()
-        }
-        go()
     }
 
     private func connect() {

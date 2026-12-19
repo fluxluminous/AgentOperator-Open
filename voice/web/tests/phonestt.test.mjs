@@ -32,12 +32,12 @@ test("route: the Mac unless the chosen phone engine is ready", () => {
   assert.equal(routeFor("parakeet", {}).engine, null);
 });
 
-test("the fallback note is plain and says the Mac is used", () => {
+test("the not-ready note is plain and never offers the Mac (2026-12-17)", () => {
   for (const st of ["downloading", "loading", "downloaded", "unsupported", "failed", "absent"]) {
     for (const e of ["parakeet", "apple"]) {
       const t = notReadyText(e, st);
-      assert.match(t, /Mac/);
-      assert.ok(t.length < 70, t);
+      assert.ok(!/Mac/.test(t), t);
+      assert.ok(t.length < 80, t);
       assert.ok(!/\u2014/.test(t), "no em dash");
     }
   }
@@ -177,7 +177,7 @@ async function atest(name, fn) {
     api.sttText = keep;
   });
 
-  await atest("a fresh install starts on the phone's Parakeet and downloads it; a device that ran before keeps the Mac", async () => {
+  await atest("a fresh install starts on the phone's Parakeet and downloads it; so does a device that ran before", async () => {
     const { _setFresh, sttMode } = await import("../phonestt.js");
     const prepares = [];
     window.Capacitor.Plugins.AgentSTT.prepare = async (o) => (prepares.push(o), {});
@@ -189,15 +189,20 @@ async function atest(name, fn) {
     assert.equal(sttMode(), "parakeet");
     assert.deepEqual(prepares, [{ engine: "parakeet", download: true }]);
     assert.ok(ev.some((x) => x.e === "stt-mode-default" && x.mode === "parakeet" && x.download === true));
-    // A device that ran the app before, with nothing chosen: the Mac it used, written down.
-    store.delete("fleetvoice.sttMode");
+    // A device that ran the app before, with nothing chosen or the Mac chosen: Parakeet on the
+    // phone now, downloaded (2026-12-17: no Mac transcription in the iPhone app).
+    for (const stored of [null, '"mac"']) {
+      if (stored) store.set("fleetvoice.sttMode", stored);
+      else store.delete("fleetvoice.sttMode");
+      prepares.length = 0;
+      _setFresh(false);
+      initPhoneStt({});
+      await new Promise((r) => setTimeout(r, 20));
+      assert.equal(sttMode(), "parakeet");
+      assert.equal(store.get("fleetvoice.sttMode"), '"parakeet"');
+      assert.deepEqual(prepares, [{ engine: "parakeet", download: true }]);
+    }
     prepares.length = 0;
-    _setFresh(false);
-    initPhoneStt({});
-    await new Promise((r) => setTimeout(r, 20));
-    assert.equal(sttMode(), "mac");
-    assert.equal(store.get("fleetvoice.sttMode"), '"mac"');
-    assert.deepEqual(prepares, []);
     // A stored choice on a fresh install stays.
     store.set("fleetvoice.sttMode", '"apple"');
     _setFresh(true);

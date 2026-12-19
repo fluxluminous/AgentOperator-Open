@@ -209,5 +209,35 @@ s = await sel(); st = await busy();
 check("while playing, drag on another bubble selects text, no scrub", s.trim().length > 10 && !st.scrubbing, JSON.stringify({ s, st }));
 check("while playing, that drag left playback running", st.active);
 
+
+// 8. Paused (the owner, 2026-12-16): the paused reply's text selects with a held-then-dragged
+// mouse press, no scrub, and the reply stays paused where it was.
+await ev(`(__fv.state.replay = null, __fv.queue.flush(), true)`);
+await sleep(300);
+await ev(`(() => { const s = __fv.state.stream;
+  const S = ["Paused one is first and it is long enough.", "Paused two comes next in line.", "Paused three ends it here."];
+  s.onEvent({ type: "turn_start", turn_id: "tspause" });
+  S.forEach((t, i) => { s.onEvent({ type: "delta", turn_id: "tspause", text: (i ? " " : "") + t }); s.onEvent({ type: "sentence", turn_id: "tspause", index: i, text: t }); });
+  s.onEvent({ type: "turn_end", turn_id: "tspause", text: S.join(" ") }); return true; })()`);
+for (let k = 0; k < 60 && !(await ev(`__fv.queue.isActive && !!document.querySelector("#transcript .msg.playing[data-turn-id=tspause]")`)); k++) await sleep(100);
+await ev(`(__fv.queue.pause(), true)`);
+await sleep(400);
+check("paused: the transcript is marked speech-held", await ev(`document.getElementById("transcript").classList.contains("speech-held")`));
+check("paused: the paused reply is selectable", await ev(`getComputedStyle(document.querySelector("#transcript .msg.assistant[data-turn-id=tspause] .md-body") || document.querySelector("#transcript .msg.assistant[data-turn-id=tspause]")).userSelect !== "none"`));
+b = await box("#transcript .msg.assistant[data-turn-id=tspause]");
+{
+  const x0 = b.l + 30, y = b.y, x1 = x0 + 160;
+  await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: x0, y, buttons: 0 });
+  await mouse("mousePressed", x0, y);
+  await sleep(320); // held still past the scrub's arm time
+  for (let i = 1; i <= 12; i++) { await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: x0 + (160 * i) / 12, y, button: "left", buttons: 1 }); await sleep(15); }
+  await mouse("mouseReleased", x1, y);
+  await sleep(300);
+}
+s = await sel(); st = await busy();
+check("paused: a held drag on the paused reply selects text, no scrub", s.trim().length > 10 && !st.scrubbing, JSON.stringify({ s, st }));
+check("paused: the reply stays paused after the selection", st.active && (await ev(`__fv.queue.paused`)) === true);
+await ev(`(__fv.queue.flush(), true)`);
+
 console.log(fails ? `${fails} FAILED` : "all ok");
 process.exit(fails ? 1 : 0);

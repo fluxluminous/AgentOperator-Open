@@ -1,5 +1,6 @@
 // app.js: Agent Operator web client wiring (Contract C).
 import { clientInfo } from "./clientinfo.js";
+import { noteBundleFit } from "./bundlefit.js"; // a store copy's page, built into the app: the Mac's API version fits?
 import { foldedLine } from "./fulltext.js"; // full text always reachable (Dec 10)
 import { buildDeviceReport, HELLO_MS } from "./devicereport.js";
 import { api, BridgeStream, isAttachable, notAttachableText, lastAnswerAt, timeoutSignal, withPairedAuth } from "./api.js";
@@ -8,6 +9,8 @@ import { linkBanner, LINK_DOWN_POLL_MS } from "./reconnect.js";
 import { LinkJudge } from "./linkjudge.js";
 import { SpeechQueue, wavBlob } from "./audio.js";
 import { SpeechOwnerClient, claimFor } from "./speechowner.js";
+import { backPlan as moveBackPlan, moveRecord as moveBackRecord, isBackAuto, backWindowMs as moveBackWindow, BACK_DEFAULT_SEC as MOVE_BACK_DEFAULT_SEC, BACK_BY as MOVE_BACK_BY } from "./moveback.js"; // back to his agent after an automatic move (Dec 18)
+import { pressPlan as nameFirstPlan, nameState as nameFirstState, isArrivalName, isAutoMove, guardMs as moveGuardMs, NAME_WAIT_MAX_MS } from "./namefirst.js"; // the arrival name before his talk (Dec 17)
 import { Cues, THINKING_SOUNDS } from "./cues.js";
 import { AmbientBoost, clipAmbientDb, clampLoopDb, loopDbText, LOOP_VOLUME } from "./loopvolume.js";
 import { PressSounds, DeadHoldRepeat, DEAD_REPEAT_EVERY_MS, ROUND_END as PRESS_ROUND_END } from "./presssound.js";
@@ -28,11 +31,11 @@ import { addCopyButtons, copyText, codeText, inlineCodeAt, messageCopyButton } f
 import { planFrom, alignShown, splitSentences, wordStartAt, locateSentence, findSpokenText } from "./replay.js";
 import { markRange, unmarkAll, marksRect } from "./speakmark.js";
 import { standInOnly } from "./speechnoise.js";
-import { SORTS, sortSessions, hasMine, age, STATE_LABEL, stateText, settleNeed, uniqueName, rosterShows } from "./roster.js";
-import { applyPins, pinMap, pinIndexOf, addPin, removePin, movePin, refreshPins, resolvePins, operatorFirstPin, pinnedAgents, dropPos, dropPin, pinNumbers } from "./pins.js";
+import { SORTS, sortSessions, hasMine, age, STATE_LABEL, stateText, settleNeed, uniqueName, rosterShows, rosterSections, sectionOrder, parseArrange, encodeArrange, parseCollapsed, encodeCollapsed, placeRows, placeSections, liftNeeds, sectionKey, arrangeItems, arrangedRows, typeOf, placeFlat, snapshotOrder, DEFAULT_SORT as ROSTER_DEFAULT_SORT } from "./roster.js";
+import { applyPins, pinMap, pinIndexOf, addPin, removePin, movePin, refreshPins, resolvePins, operatorFirstPin, pinnedAgents, dropPos, dropPin, pinNumbers, pinAt } from "./pins.js";
 import { SettingsSync } from "./settings.js";
 import { renderSettings as renderSttSettings } from "./phonestt.js";
-import { pillText, pillTextCompact, pillTitle, topWindow, pillLevel, spokenUsage, contextText, paceBlock, usageBar, contextPct, contextUsedText, rowAsOf } from "./quota.js";
+import { pillText, pillTextCompact, pillTitle, topWindow, pillLevel, spokenUsage, contextText, paceBlock, usageBar, contextPct, contextUsedText, rowAsOf, hasAccounts, accountsPillText, accountsTitle, accountsLevel, accountsPct, accountsStaleText, accountResetText } from "./quota.js";
 import { NowPlaying } from "./mediasession.js";
 import { NP_LINGER_MS, NativeNowPlaying, lingerOn, navResumeHeld, navRewinds, nowPlayingOn, remoteAction, replyState } from "./nowplaying-native.js";
 import { loadBargeConfig, newAcc, frameFeatures, addFrame, bargeDecision } from "./bargegate.js";
@@ -53,10 +56,14 @@ import { HandsFreeVAD, PushToTalkRecorder, preloadVad, setEchoCancellation, PRE_
 import { pressKind, recoveryVerdict, reloadHold, micReasonText, swipeGesture, DOUBLE_TAP_MS, TwoFingerTap, nearRect, secondaryPress, rightClickAction } from "./micstart.js";
 import { reloadReplay, replayCount, recordingNow, versionDiffers, UpdatePending, resumeRecord, restorePlan, GAP_MS as UPDATE_GAP_MS, updateKnown } from "./updategap.js"; // when the page takes a new build
 import { DeployWait } from "./deploywait.js"; // "Update now" while a bridge deploy waits for his quiet gap (the owner, Dec 9)
+import { UpdateHold, HOLD_KEY as UPDATE_HOLD_KEY } from "./updatehold.js"; // "Updating" until ready, across the reload (L-299)
 import { UpdateVoice, UPDATE_LINES, STORE_KEY as UPDATE_VOICE_KEY, SPEAK_CAP_MS as UPDATE_SPEAK_CAP_MS, cycleOpen as updateCycleOpen, sayOver } from "./updatevoice.js"; // updates said aloud
 import { sayReceivedNow } from "./receivedcue.js"; // a quiet send's "Received." at once, the reply waits for it (Dec 9)
 // A Mac (ctrl-click is a right-click there). An iPad says Mac too; its fingers are never "mouse".
 const IS_MAC = /Mac/.test(globalThis.navigator?.platform || globalThis.navigator?.userAgent || "");
+import { shellMicStatus } from "./native-engine.js";
+import { GrokCall, isGrokStop, grokHolds } from "./grokvoice.js";
+import { isGrokChatStop, nextReadMs, planChat, whoOf } from "./grokchat.js";
 import { AUDIO_LOCKS, nativeAlwaysOn, nativeAlwaysOnCapable, nativeAudioLockCapable, nativeStandby, onNativeStandby } from "./native-engine.js";
 import { kickNativeAudio, nativeConversationLive, setNativeBgTurnWhen, makeAudio, nativeAudioAvailable, nativeCaptureStopIsCheap, nativeConversationEnd, nativeFallback, nativeKeepsCapture, nativeKeepsPageAwake, nativeMic, nativeTyping, nativeTypingCapable, setNativeKeepCaptureWhen, setNativeLog, setNativeTypingEnd, startNativeAudio } from "./native-engine.js";
 import { TypingMic, typingMicSetting, typingPrior } from "./typingmic.js";
@@ -64,19 +71,20 @@ import { BgVoiceLink, afterReturn, bgArmWhileAway, bgSilentHoldOn, bgSpeakExtern
 import { ShellSilencer } from "./shellsilence.js";
 import { crashNote, installCrashLog, wsClosedExtra } from "./crashlog.js";
 import { noteWait } from "./waitlog.js";
-import { stuckStep as micStuckStep, autoRetryMs as micAutoRetryMs, labelLife as micLabelLife, connectingLabel as micConnectingLabel, zeroHold as micZeroHold, LABEL_LIFE_MS as MIC_LABEL_LIFE_MS, LABEL_LONG_MS as MIC_LABEL_LONG_MS, MIC_BACKOFF_MS as MIC_WAIT_BACKOFF_MS } from "./micwait.js";
-import { nameCause, nameLine, arrivalPlaysHeld, TOUCH_SETTING } from "./blindname.js";
+import { stuckStep as micStuckStep, autoRetryMs as micAutoRetryMs, labelLife as micLabelLife, connectingLabel as micConnectingLabel, zeroHold as micZeroHold, micWorks as micWorksWhy, troubleLabel as micTroubleLabel, LABEL_LIFE_MS as MIC_LABEL_LIFE_MS, LABEL_LONG_MS as MIC_LABEL_LONG_MS, MIC_BACKOFF_MS as MIC_WAIT_BACKOFF_MS } from "./micwait.js";
+import { nameCause, nameLine, nameTooLate, arrivalPlaysHeld, TOUCH_SETTING } from "./blindname.js";
 import { parseSwitchCommand, isExplicitSwitch, matchSessions, pickOption, matchSession, looksLikeEcho, parseVoiceCommand, matchVoice, voiceLabel, endsWithCancel, commandWakeRest, parseCommand, DEFAULT_COMMAND_WAKE } from "./commands.js";
 import { runGroup } from "./replay.js";
 import { spellForSpeech } from "./spoken.js";
 import { trace, LOST_MS } from "./trace.js";
-import { scrubRelease, scrubLabel } from "./scrubend.js";
+import { scrubRelease, scrubLabel, scrubSkippedTurns } from "./scrubend.js";
 import { createScrubHold, scrubHaptic, scrubBuzzLevel, SCRUB_BUZZ_DEFAULT, SCRUB_BUZZ_LEVELS, clampHoldMs, ARM_MS as SCRUB_HOLD_DEFAULT_MS, HOLD_MIN_MS as SCRUB_HOLD_MIN_MS, HOLD_MAX_MS as SCRUB_HOLD_MAX_MS, HOLD_STEP_MS as SCRUB_HOLD_STEP_MS } from "./scrubhold.js";
 const SCRUB_HOLD_SETTING = "scrubHoldMs"; // the hold before the sentence scrub arms, per device (scrubhold.js)
 import { controlErrorText, modelMenu, prettyModel } from "./models.js";
 import { compactionLabel } from "./compaction.js";
 import { activityText } from "./activity.js";
 import { deployHold, voiceHold } from "./deployhold.js";
+import { DEMO_PREF, mountDemoTouches } from "./demotouch.js"; // demo mode: touches drawn on screen
 import { PREF_KEY as DICT_CARD_PREF, dictInButtonOn, cardMode, cardMaxHeight, frameOffset } from "./dictcard.js";
 import { neighborSession, edgeZone, inwardPx, dragOffset, snapDecision, commitPx, START_PX, MIN_DX, MAX_SLOPE } from "./edgeswipe.js";
 import { pickUnheard, unheardAutoplay, prefacePlan, heldPlan, PREFACE_TEXT, leaveCutForNewer, fromStart } from "./unheard.js";
@@ -92,12 +100,12 @@ import { WAKE_CONFIG, END_PROBE_MS, endPhraseWait, wakeGate, handsFreeWakeGate, 
 import { SEND_PAUSE_MS, FOLLOW_UP_MS, sendPauseMs, pauseToSend, buttonSend, buttonAction, speechRoute, armFollowUp } from "./voicemode.js";
 import { EARLY_WAKE, earlyProbeDue, resolveEarly, earlyMatchUsable } from "./wakeprobe.js";
 import { SYSTEM_VOICE_DEFAULT, resolveSystemVoice, voiceForLine } from "./sysvoice.js";
-import { applyVoiceEvent, makeEditClock, syncVoices } from "./voicesync.js";
+import { applyVoiceEvent, bridgeSpeed, makeEditClock, syncVoices } from "./voicesync.js";
 import { linkify, hasLink, openExternal } from "./links.js";
 import { mountTokenPage, refreshEntry as refreshTokenPageEntry } from "./tokenpage.js"; // "Where the usage went" (V-157)
 import { mountPileView } from "./pileview.js"; // the catch-up summary bubble of a pile of unseen replies
 import { bubbleText } from "./pile.js"; // the bubble's text (what it shows is what is said)
-import { planArrival, arrivalRoute, presents as planPresents, lateReplies } from "./arrival.js"; // one plan for every arrival (the summary overhaul, Dec 6)
+import { planArrival, arrivalRoute, presents as planPresents, lateReplies, linePlan as arrivalLinePlan } from "./arrival.js"; // one plan for every arrival (the summary overhaul, Dec 6)
 import { TwinGuard, TWIN_MS, onceUnsettled } from "./twins.js"; // one reply said and shown once (Dec 9)
 // The page's twin guard (twins.js): one per page, every session's live stream through it.
 const twinGuard = new TwinGuard({ log: (e, d) => clog(e, d) });
@@ -109,8 +117,10 @@ import { mountAgentSwitch, opens as switchOpens, phoneWake, wakeCueFresh } from 
 import { isNextForHandoff, endsByLeaving, waitForGap, openingToSay, deadAirStep, lateReply, LATE_REPLY_MS, stillReadyLine, noAnswerLine, isHolderWords, NUDGE_MS, GIVE_UP_MS, PROTO as HANDOFF_PROTO, shellFollows, followItems, openingTurnId, OPENING_TAG, historyTurnIds, shouldResume } from "./livehandoff.js"; // setting "liveHandoff"
 import { mountPlaces } from "./places.js";
 import { AlertGate, mountPhoneAlerts, promptBannerWords } from "./phonealerts.js";
+import { isMuted, quietNow as muteQuietOf, attnAudible as muteAttnAudible, alertAudible as muteAlertAudible, muteLabel as sessionMuteLabel, muteNote as sessionMuteNote } from "./mute.js"; // muted sessions (F-178)
 import { askOfAlert, askStale, askTarget, askSentence } from "./askbanner.js";
-import { BlockedWatch, inGap as blockedGap, blockKey, blockedLine, promptStopLine } from "./blockedvoice.js";
+import { BlockedWatch, inGap as blockedGap, blockKey, blockedLine, promptStopLine, promptMissPlan } from "./blockedvoice.js";
+import { BlockStack, candidates as blockCandidates, skipSet as blockSkipSet, blockCardLine, renderStack as renderBlockStack, SETTING as BLOCK_CARD_SETTING, SKIP_SETTING as BLOCK_SKIP_SETTING, SKIP_DEFAULT as BLOCK_SKIP_DEFAULT } from "./blockcard.js";
 import { agentCount as rapidAgentCount, byPriority as rapidByPriority, RANK as RAPID_RANK, withoutOperator as rapidWithoutOperator, operatorLoop as rapidOperatorLoop } from "./rapidfire.js";
 import { questions as rapidQuestions, decide as rapidDecide, visitAfterSwitch as rapidVisitAfter, movePending as rapidMovePending, remember as rapidRemember, toggleLabel as rapidLabel, countLabel as rapidCountLabel, SETTLE_MS as RAPID_SETTLE_MS, BACKLOG_MS as RAPID_BACKLOG_MS, REC_MS as RAPID_REC_MS, rotate as rapidRotate, skipOf as rapidSkipOf, skippedRestored as rapidSkippedRestored,backFrom as rapidBackFrom, trailAdd as rapidTrailAdd, backlogEntry as rapidBacklogEntry, arrivalSpeech as rapidArrival, newsHeard as rapidNewsHeard, ANSWER_GRACE_MS as RAPID_ANSWER_GRACE_MS, TOUCH_HOLD_MS as RAPID_TOUCH_HOLD_MS, visitedAdd as rapidVisitedAdd, olderTurns as rapidOlderTurns, recBackoffMs as rapidRecBackoffMs, committedNow as rapidCommittedNow, holdOnReturn as rapidHoldOnReturn, unsentNow as rapidUnsentNow, withFailed as rapidWithFailed, arrivalReply as rapidArrivalReply, openItems as rapidOpenItems, verdictRetire as rapidVerdictRetire, wholeSentence as rapidWholeSentence, roundComplete as rapidRoundComplete, COMPLETE_LINE as RAPID_COMPLETE_LINE, releaseCommits as rapidReleaseCommits, countReady as rapidCountReady, leaveWhy as rapidLeaveWhy, latencyAfterMove as rapidLatencyAfterMove, cycleRefuses as rapidCycleRefuses, cycleAdd as rapidCycleAdd, NEWS_PAUSE_MS as RAPID_NEWS_PAUSE_MS, FLEET_LINE_KINDS as RAPID_FLEET_LINE_KINDS, roundOwnWords as rapidRoundOwnWords, attnUnpresented as rapidAttnUnpresented, newTalkSeg as rapidNewTalkSeg } from "./rapidfire.js";
 import { fastAckVerdict, isFastAck, markFastAck } from "./fastack.js"; // the quick acknowledgement (bridge fastack.py)
@@ -121,7 +131,7 @@ import { loopNote, contextFor as loopContextFor, isQuestionBack as loopIsQuestio
 import { repliedAfter as loopRepliedAfterEl, hisAfter as loopHisAfterEl } from "./loopbubble.js";
 import { sentChipParts } from "./sentchip.js"; // the "Sent to <agent>" chip names the question its words answered (Dec 9, 3:12 PM)
 import { createRoundSends, backLine as roundSendBackLine } from "./roundsend.js"; // his round answer finishes in the background; the round never waits for it (Dec 10)
-import { createAfterthought, decide as afterthoughtDecide, BUFFER_MS as AFTERTHOUGHT_BUFFER_MS } from "./afterthought.js"; // words started right after a round move go to the agent he answered (Dec 10)
+import { createAfterthought, decide as afterthoughtDecide, armsWindow as afterthoughtArms, pressOwner, BUFFER_MS as AFTERTHOUGHT_BUFFER_MS } from "./afterthought.js"; // words started right after a round move go to the agent he answered (Dec 10)
 import { createAutoNext, isOn as autoNextOn, BEAT_MS as AUTO_NEXT_BEAT_MS } from "./roundautonext.js"; // TRIAL (Dec 10): an update-only stop moves on by itself after its speech
 import { createSendLog, movedText, disregardText, moveChoices, WRONG_AGENT_LABEL, OTHER_LABEL, VOICE_MAX_AGE_MS as WRONG_AGENT_VOICE_MAX_MS } from "./wrongagent.js"; // move his last message to the agent it was meant for (Dec 10)
 import { createPresented, presentedNow, presentedText, formOf as presentedForm, fromListLine as presentedFromListLine, fromRoundLine as presentedFromRoundLine } from "./presented.js"; // the item last put in front of him per session: his next words carry it (Dec 9, 1:53 PM)
@@ -134,11 +144,16 @@ import { createListRound } from "./listroundrun.js"; // setting "listRound": his
 import { feedsOf as listRoundFeeds, feedItems as listRoundItems, DEFAULT_MODE as LISTROUND_DEFAULT } from "./listround.js";
 import { loadExtensions, extensionsReady, aliasesOf as prefAliasesOf, feedHooks, loopKindOf, feedsByOrder as listFeedNames, tagOf as listFeedTag } from "./extensions.js"; // extensions: list feeds, labels and pref aliases (extensions/README.md)
 import { sortRows as loopsSortRows, sortOf as loopsSortOf, loopRows, owedRows as loopsOwedRows, feedRows as loopsFeedRows, dueLabel as loopsDue, dueStyle as loopsDueStyle, setDueSoonDays, DUE_SOON_DAYS, ageLabel as loopsAge, sinceLabel as loopsSince, agedLine as loopsAgedLine, estimateLabel as loopsEst, TITLE as LOOPS_TITLE, SORTS as LOOPS_SORTS, SORT_LABELS as LOOPS_SORT_LABELS, START_LABEL as LIST_START, HOLD_MS as LOOPS_HOLD_MS, DEFAULT_SORT as LOOPS_DEFAULT_SORT } from "./loopslist.js"; // the open loops list: the bolt held (Dec 6)
-import { replyKind, roundAck, asksHim as replyAsksHim, prepareAck } from "./replykind.js"; // reply kinds: needs, news, ack, quiet (Lightning round)
+import { installHoldSelect, clearSelection } from "./holdselect.js"; // a long press on a control never selects text (Dec 17)
+installHoldSelect();
+document.getElementById("activeName")?.classList.add("hold-press"); // content with a hold (feedback): no callout, selectable after the press
+import { replyKind, roundAck, asksHim as replyAsksHim, prepareAck, prepareOnly } from "./replykind.js"; // reply kinds: needs, news, ack, quiet (Lightning round)
 import { liveHolders, waitTarget as liveWaitTarget, liveOpening, cannedHit as liveCannedHit } from "./liveround.js"; // the round never stuck; only the agent's own opening (Dec 10)
 import { createLiveRound, stopsFor as liveStopsFor, listStops as liveListStopsFor, attnStops as liveAttnStopsFor, tiersOf as liveTiersOf, mergeStops as liveMergeStops, liveArrival, liveStopPlan, sameAsOpening as liveSameAsOpening, liveItems, waitReadyStop, liveNote as roundLiveNote, liveAnswerText as roundLiveAnswerText, openingTurn as liveOpeningTurn, openingText as liveOpeningText, OPENING_TAG as ROUND_OPENING_TAG, REFILL_BELOW as LIVE_REFILL_BELOW, REFILL_MS as LIVE_REFILL_MS } from "./liveround.js"; // the live Lightning round (L-240): agents prepare their own openings
-import { ackSilence, toHisMessage, AckGate } from "./acksilent.js"; // acknowledgements shown, never spoken (Dec 6)
+import { ackSilence, toHisMessage, AckGate, ackMovePending, bareAck } from "./acksilent.js"; // acknowledgements shown, never spoken (Dec 6)
 import { handOf, pillLayout, PILL_STATES, PILL_GAP } from "./handedness.js"; // setting "handedness": the playback row's order (Dec 6)
+import { StartedBy, mayInterrupt as interruptRule, redFirst as pillsRedFirst } from "./interrupt.js";
+import { blocked as lineBlocked, blockedFirst as lineBlockedFirst, lineOf as nextLineOf, pillsInLine, nextRed, reachAll as lineReachAll, reachMoves as lineReachMoves, keepBreakIns as lineKeepBreakInsOf, outOfLine as lineOutOf, rowWordOf, poolDiffers as linePoolDiffers } from "./nextline.js"; // one order for next and the pills (Dec 17, L-299) // who may interrupt with sound or voice (Dec 17)
 import { modeOf as attnModeOf, wantSay as attnWantSay, urgentGap as attnUrgentGap, notices as attnNotices, noticeWords as attnNoticeWords, BusyClock, POLL_MS as ATTN_POLL_MS } from "./attention.js";
 import { ACTIONS_BY_ID } from "./buttonactions.js";
 import { nextUrgent as nextUrgentPick, walkedAdd as nextUrgentWalked, blockedNow as nextUrgentBlocked } from "./nexturgent.js";
@@ -157,14 +172,16 @@ import { PineWatch } from "./pinewatch.js";
 import { LinkSound } from "./linkcues.js";
 import { fitToKeyboard } from "./viewport.js";
 import { decide, scrollTarget, isManualScroll, holdMsFrom, bandFollower, clampReturnSec, landingEndsHold, HOLD_MS, MOMENTUM_GAP_MS, WHEEL_MS } from "./viewfollow.js";
-import { initPhoneStt, phoneText, phoneReady, matchText, maybeCompare, sttMode, PHONE_PARTIAL_MS, textsMatch, keepPhoneClip, keepMacText, keepGate } from "./phonestt.js";
+import { initPhoneStt, phoneText, phoneReady, matchText, maybeCompare, sttMode, PHONE_PARTIAL_MS, textsMatch, keepPhoneClip, keepMacText, keepGate, phoneOnly, sttWakeAudio, sttAudio, PhoneSttError, phoneSttLine, phoneSttWhy } from "./phonestt.js";
 import { keepBusy } from "./keepgate.js";
 import { dictNames } from "./dictnames.js";
 import { createDictEdits, pickEdit, offerText, OFFER_MS } from "./dictlearn.js";
 import { openDictionary } from "./dictscreen.js";
 import { headTrim, macCheck, MAC_CHECK_TIMEOUT_MS } from "./sttguard.js";
 import { pressTakesSeg, framesMs } from "./presstake.js";
-import { initPhoneTts, phoneOrMac, clipSounded, syncPhoneVoices, offlineOver, notePhonemes, phonemesFor, phoneCancel } from "./phonetts.js";
+import { initPhoneTts, phoneOrMac, clipSounded, syncPhoneVoices, offlineOver, notePhonemes, phonemesFor, phoneCancel, phoneTtsAvailable, macAskCause, blendRecipe } from "./phonetts.js";
+import { evenRate } from "./voicepace.js";
+import { markPhoneVoice } from "./phonevoicemark.js";
 import { unwantedClips } from "./phonecancel.js";
 import { CutStore, catchUpPlan, othersMissed, backOnlineLine, backOnlineSayOn, migrateBackOnlineOff, heldByOutage, outageEngaged, CUT_MARGIN_MS, awayReplies, AWAY_WINDOW_MS } from "./catchup.js";
 import { formState, warningText, testVerdict, nicknamesOf, nameSourceHint, MAX_NICKNAMES, MAX_NAME, renameState, renameNote, renameWaitText, renameError, renameFailedText } from "./names.js";
@@ -176,7 +193,8 @@ import { stepSpeed, skipTarget, SKIP_BY } from "./sidekeys.js";
 import { RECENT_KEY, cleanRecent, touchRecent, sameRecent, swapTarget, swapRefusal, switchCue, switchEchoWake } from "./recentagents.js";
 import { mountButtonLab } from "./buttonlab.js";
 import { mountBleLab } from "./blelab.js";
-import { attachImages, bubbleForTurn, attachSent, takeSent, keepSent } from "./images.js";
+import { isStore, storePref, makersOffer as storeMakersOffer, alwaysOnExtra, mountStore, placesPlugin } from "./storegaps.js"; // App Store copies only (store gaps, 2026-12-19)
+import { attachImages, bubbleForTurn, attachSent, takeSent, keepSent, STALE_EVENT } from "./images.js";
 import { continuationText, restAfter, sealCut, userAfter } from "./turnsplit.js";
 import { place, atOf, historyTimes, SentTimes } from "./order.js";
 import { landingTarget, verdictPlay, logRef } from "./landing.js";
@@ -196,6 +214,7 @@ import { restartBlock } from "./restartguard.js"; // a reply playing or heard to
 import { SpokenLog, recordOf, newSaidId } from "./spokenlog.js"; // every line said, with its words (Dec 10)
 import { heardBefore, heardRefusal, automatic as speakAutomatic, speakPath } from "./heardagain.js"; // a heard sentence about to be said again names its path (Dec 10)
 import { cutByJump, leaveSettles, isJump, heardThrough as jumpHeardThrough } from "./jumpcut.js"; // a reply cut by his own jump stays owed (Dec 10)
+import { visitCounts, pend as visitPendAdd, takePend as takeVisitPend, STAY_SEC_DEFAULT as VISIT_STAY_SEC } from "./visitstay.js"; // TRIAL (Dec 17): a quick pass is not a visit
 import { ReloadSilence, notePlace, placeFor, pressOffset } from "./reloadsilent.js"; // a reply begun before a reload or crash stays silent until his press (Dec 10)
 import { refusedBy as roundRefusedBy, stopPresents as roundStopPresents, rowHeardAll, REPLY_KINDS as ROUND_REPLY_KINDS, verdictBeforeSend as rapidVerdictBeforeSend } from "./roundreason.js"; // the round never comes for a reply a guard refuses (Dec 6, 6:04 PM)
 import { sendCut, beforeSendBlock, SAME_MSG_MS } from "./beforesend.js"; // nothing from before his latest message plays by itself (Dec 6, 6:12 PM)
@@ -205,15 +224,21 @@ import { KeptUnheard, atSend as keptAtSend, markedHow, needsFirst, heldAsOld, me
 import { owesReply, ackVerdict, ackMayBeSilent, heardAll as owedHeardAll, hasUnheard as owedHasUnheard, receiptClose as owedReceiptClose, closedBySend as owedClosedBySend, pendingCount as owedPending, oldestFirst as owedOldestFirst, macOwed, MAC_CLOSES as OWED_MAC_CLOSES } from "./owedanswers.js"; // every answer to his message is heard (Dec 6, 3:10 AM)
 import { mutedBlocks, reportTalkBack } from "./talkback.js";
 import { talkRevoke, nativeTalkVerdict, talkKeepsPause, heldTalkOutcome, NATIVE_TALK_WAIT_MS, NATIVE_TALK_MAX_MS } from "./talkpause.js";
-import { bindMuteHold, holdFeel, muteHint, muteOwnsSpace } from "./mutehold.js";
-import { MUTED_BANNER, MUTED_PRESS_TEXT, alwaysOnLine, micStateOf, mutedRefusesPress, muteLabel, restoreTarget, muteAction, muteKeepsSentence, muteHoldAtUnmute } from "./mutemic.js";
+import { bindMuteHold, holdFeel, muteHint, muteOwnsSpace, mutedTalkHold } from "./mutehold.js";
+import { MUTED_BANNER, MUTED_PRESS_TEXT, MUTED_TALK_HINT, alwaysOnLine, micStateOf, mutedRefusesPress, muteLabel, restoreTarget, muteAction, muteKeepsSentence, muteHoldAtUnmute } from "./mutemic.js";
 import { createLoopTimer, loopSignal } from "./looptimer.js"; // loop timers: his measured time per loop (Dec 6)
 import { leadMeta as convLeadMeta, markSaid as convMarkSaid, PREF as CONV_PREF } from "./convlead.js"; // "Conversation" before a conversation loop (L-175, Dec 7)
 import { kinds as boltKinds, kindCounts, sortCounts as boltSortCounts, ownerRow as listOwnerRow } from "./kindcounts.js"; // the coloured bolts: one per list feed on their agents' rows (Dec 8)
 import { FETCH_MS as KIND_FETCH_MS, FETCH_OFF_MS as KIND_FETCH_OFF_MS } from "./loopround.js"; // the kinds are read as often as the loops
-import { roundCounts, rowLabel as roundRowLabel, agentCount as roundAgentCount } from "./roundcounts.js"; // everything waiting on him: the bolt's total, each row's share in the Sessions list (H-041)
+import { onceLog } from "./logonce.js"; // a log line once per key and reason (Dec 18, the line-reach loop)
+import { roundCounts, rowLabel as roundRowLabel, agentCount as roundAgentCount, countReach, reachableItems, rowOf as roundRowOf, waitHereThinks, waitHereOver } from "./roundcounts.js"; // everything waiting on him: the bolt's total, each row's share in the Sessions list (H-041)
 import { createAgentRound, agentItems as roundAgentItems, boltTap as roundBoltTap, inTapWindow as roundInTapWindow, nextWord as roundNextWord, loopIdOf as roundLoopIdOf, isConversation as roundIsConversation, badgeLabel as roundBadgeLabel, badgeText as roundBadgeText, BADGE as ROUND_BADGE, BOT as ROUND_BOT, OFF as ROUND_OFF } from "./agentround.js"; // a round for one agent (Dec 6, H-034)
-import { parsePick as roundParsePick, encodePick as roundEncodePick, pickAgents as roundPickAgents, pickCounts as roundPickCounts, pickHas as roundPickHas, pickedList as roundPickedList, pickedLoopOut as roundPickedLoopOut, rowKey as roundPickKey, pickShown as roundPickShown, allToggle as roundAllToggle, ALL_LABELS as ROUND_ALL_LABELS, pickPlan as roundPickPlan, ALL as ROUND_PICK_ALL, FIRST as ROUND_PICK_FIRST } from "./roundpick.js"; // the selected agents' round (Dec 8, H-048)
+import { faceOf as flowFaceOf, nextFace as flowNextFace, wall as flowWall, order as flowOrder, bells as flowBells, carry as flowCarry, narrowed as flowNarrowed, narrowExpired as flowNarrowExpired, swipeSkips as flowSwipeSkips, swipeBackTrail as flowSwipeBackTrail, faceTap as flowFaceTap, nextAgentFace as flowNextAgentFace, settled as flowSettled, mayResume as flowMayResume, bellQuiet as flowBellQuiet, blockedCue as flowBlockedCue, stayAfterSend as flowStayAfterSend, stayGate as flowStayGate, questionGate as flowQuestionGate, tuning as flowTuning, TUNING as FLOW_TUNING, beatHolds as flowBeatHolds, quietHolds as flowQuietHolds, BOLT_SETTLE_MS as FLOW_BOLT_SETTLE_MS, faceLabel as flowFaceLabel, iconOf as flowIconOf, renderBell as renderFlowBell, CARRY_OVER as FLOW_CARRY_OVER, FACE_SETTING as FLOW_FACE, DEFAULT_SETTING as FLOW_DEFAULT, BELL as FLOW_BELL } from "./flow.js"; // Flow, the default (Dec 15)
+import { quietLanded as ownWordsQuiet, skippedLast as nextSkippedLast, markAdd as nextMarkAdd, markDrop as nextMarkDrop, markView as nextMarkViewOf, markedOut as nextMarkedOut, onceAdd as askOnceAddOf, offeredOnce as askOfferedOnce, allHeard as ownWordsAllHeard } from "./nextmark.js"; // his next marks the agent read (V-176, Dec 17)
+import { lineRecord as flowLineRecord, lineRestore as flowLineRestore, KEY as FLOW_LINE_KEY } from "./flowline.js"; // Flow's line across any reload (Dec 17)
+import { olderFirst, afterMove as olderAfterMove, countRestore as olderCountRestore, due as olderDue, KEY as OLDER_KEY } from "./olderturn.js"; // every Nth move: the agent waiting longest (Dec 17, L-299)
+import { pokeBody, pokeLine } from "./poke.js"; // Poke agents, the Flow button's hold menu (Dec 17)
+import { parsePick as roundParsePick, encodePick as roundEncodePick, pickAgents as roundPickAgents, pickCounts as roundPickCounts, pickHas as roundPickHas, pickedList as roundPickedList, pickedLoopOut as roundPickedLoopOut, rowKey as roundPickKey, pickShown as roundPickShown, allToggle as roundAllToggle, ALL_LABELS as ROUND_ALL_LABELS, pickPlan as roundPickPlan, pickInForce as roundPickInForce, ALL as ROUND_PICK_ALL, FIRST as ROUND_PICK_FIRST } from "./roundpick.js"; // the selected agents' round (Dec 8, H-048)
 import { pillText as workClockPill, TICK_MS as WORK_CLOCK_TICK_MS } from "./workclock.js"; // A17 working timer
 import { clearingView } from "./clearhold.js"; // an approved clear still waiting, on its row (Dec 9)
 import { build as fbStateBuild, pressRecorder as fbPressRecorder, itemRefs as fbItemRefs, errorsOf as fbErrorsOf, logOf as fbLogOf } from "./feedbackstate.js"; // the state record a feedback note carries (Dec 12)
@@ -361,13 +386,15 @@ function releaseHeldBehind() {
 }
 
 // ---------- persisted prefs (per browser convenience only) ----------
+// An App Store copy (fvNative.storeBuild): Grok and Developer mode read off (storegaps.js).
+const STORE_COPY = isStore(window.fvNative);
 const prefs = {
   get(k, d) {
     try {
       let v = localStorage.getItem("fleetvoice." + k);
       // A value stored under an old key an extension names (extensions.js prefAlias) while the new one has none.
       for (const old of v === null ? prefAliasesOf(k) : []) if ((v = localStorage.getItem("fleetvoice." + old)) !== null) break;
-      return v === null ? d : JSON.parse(v);
+      return storePref(k, v === null ? d : JSON.parse(v), STORE_COPY);
     } catch {
       return d;
     }
@@ -447,11 +474,16 @@ function deliberateSlide(h, at) {
 }
 
 // ---------- state ----------
+// Flow's own memory (flow.js; app.js flowTick): first here, so any early event may touch it.
+const flowSt = { blockCued: null, ready: null, keys: null, held: null, carry: null, at: "", actAt: Date.now(), checkAt: 0, carried: "", settleAt: 0, settleTimer: 0, arrivedAt: 0, home: "", pausedAt: 0, spokeAt: 0, stay: null, stayLogged: "" };
 const state = {
   sessions: [],
   activeId: null,
   voices: [],
-  voiceBy: {}, // session_id -> {voice, speed}
+  voiceBy: {}, // session_id -> {voice, speed}; the speed there is not used (state.speed is)
+  // The one speed every agent speaks at (2026-12-17): the bridge's, kept here so a reload or an
+  // update starts at it before the bridge answers (takeSpeed).
+  speed: clampSpeed(prefs.get("oneSpeed", 1)),
   tempSpeed: null, // the Speed button dragged: this playback's speed, the saved one untouched
   systemVoiceBridge: null, // the system voice saved on the bridge (null: not known or not set)
   bargeIn: prefs.get("bargeIn", true),
@@ -462,7 +494,8 @@ const state = {
   typedTurns: new Set(), // relay turns whose text reached the terminal
   extSpeak: {}, // external turn_id -> spoken here (read-all or a voice follow-up)
   held: [], // reply sentences that arrived while the owner was talking: [{text, sid, meta}]
-  rosterSort: prefs.get("rosterSort", "attention"), // attention | recent | name | machine
+  rosterSort: prefs.get("rosterSort", "mine"), // mine (shown as Recent: his own interaction) | manual | attention | recent | name | machine | loops
+  rosterGrouped: prefs.get("rosterGrouped", false) === true, // buckets on (Dec 17); off: one flat list
   rosterQuery: "", // the Sessions list's search field (V-152); empty: the full list
   showTest: prefs.get("showTest", false), // closed or finished scratch sessions stay hidden
   driving: prefs.get("drivingMode", false) === true, // driving mode (driving.js): short replies, nav phrases left out
@@ -481,6 +514,7 @@ const state = {
   rebound: {}, // old sid -> {old, nw, at}: sessions the bridge rebound after /clear
   pendingResend: null, // {id, text} refused while the bridge was draining
   talkMuted: prefs.get("talkMuted", false), // replies show as text but are not spoken
+  mutedTalk: false, // muted, a talk button hold past its buildup is recording (beginMutedTalk); still muted
   // The mic is in one of two states, named the same everywhere (button, pill, menus, spoken
   // lines), plus Muted; see micMode().
   // And 2026-11-19: "get rid of mic off": mute is the one off.
@@ -526,7 +560,7 @@ const state = {
   // screen, the questions he answered (never again), the last decision, a reply being cut at its
   // sentence end, a move under way, the receipts read for the backlog (rec), the agents sent to
   // the bottom (skipped), the moves made (moveSeq), the agents he was with (trail, for back).
-  rapid: { on: prefs.get("rapidFire", false) === true, firstAction: { why: "open", at: Date.now() }, visit: null, done: prefs.get("rapidDone", []), retired: prefs.get("verdictRetired", []), last: null, logged: "", moving: false, queue: [], rec: {}, scanning: false, skipped: [], visited: [], moveSeq: 0, trail: [], backing: null, cycle: [], actedAt: 0, leaveWhy: "" },
+  rapid: { on: prefs.get("rapidFire", false) === true || prefs.get("flowDefault", true) !== false, round: prefs.get("rapidFire", false) === true, firstAction: { why: "open", at: Date.now() }, visit: null, done: prefs.get("rapidDone", []), retired: prefs.get("verdictRetired", []), last: null, logged: "", moving: false, queue: [], rec: {}, scanning: false, skipped: [], visited: [], moveSeq: 0, trail: [], backing: null, cycle: [], actedAt: 0, leaveWhy: "" },
 };
 const voiceEdits = makeEditClock(); // this page's own voice saves in flight (voicesync.js)
 
@@ -674,6 +708,23 @@ function releaseClaim(why, uid = null) {
     renderRosterSoon();
   }
   clog("typed-claim-back", { why, chars: c.text.length, files: c.files });
+  renderDictCard();
+  return true;
+}
+
+/** A swipe up (or a button's cancel) deletes it all (Dec 16, V-013): the words this talk claimed
+ *  from the field (dragged down earlier, or typed) go with the dictation instead of back into the
+ *  field, and leave the stored draft. The tray's pictures and files stay. uid: only that talk's. */
+function dropClaim(why, uid = null) {
+  const c = typedClaim;
+  if (!c || (uid && c.uid && c.uid !== uid)) return false;
+  typedClaim = null;
+  if (onScreen(c.sid)) saveDraft();
+  else if (c.text) {
+    drafts.set(c.sid, draftAfterJoin(drafts.get(c.sid), c.text));
+    renderRosterSoon();
+  }
+  clog("typed-claim-dropped", { why, chars: c.text.length, files: c.files });
   renderDictCard();
   return true;
 }
@@ -843,7 +894,7 @@ function decorateAssistant(el, text) {
   if (el.querySelector(":scope > .replay-rail")) return;
   const b = document.createElement("button");
   b.type = "button";
-  b.className = "replay-btn";
+  b.className = "replay-btn hold-ctl";
   b.setAttribute("aria-label", "Read this reply aloud");
   b.innerHTML = REPLAY_ICON;
   let hold = null;
@@ -1062,7 +1113,8 @@ function keptSentenceHeard(m) {
 // answer-owed, answer-closed (how), answer-summary-heard, ack-overridden.
 const owedTexts = (...lists) => {
   const out = [];
-  for (const l of lists) (Array.isArray(l) ? l : []).forEach((t, i) => t && !out[i] && (out[i] = t));
+  // The round's prepare line ("Opening ready.") is never said, so never owed (Dec 15).
+  for (const l of lists) (Array.isArray(l) ? l : []).forEach((t, i) => t && !out[i] && (out[i] = prepareAck([t]) ? "" : t));
   return Array.from(out, (x) => x || "");
 };
 function owedClosedLog(sid, e, how, extra = {}) {
@@ -1096,13 +1148,22 @@ const owedQuiet = new Set(); // owed turns the bridge folded ([quiet]): said by 
 const ackWait = new Map(); // turn -> {sid, evs, texts}
 const ackOver = new Set(); // turns whose [ack] grew into an answer: spoken as any reply
 /** A declared [ack] sentence of an owed answer: "wait" (held, shown, while still at most ACK_MAX_WORDS
- *  words with no question to him), the held sentences to say now in order (it became an answer:
- *  ack-overridden), or null (not an owed answer's [ack]: the usual rule, acksilent.js). */
+ *  words in one sentence with no question to him: a bare acknowledgement, Dec 15), the held sentences
+ *  to say now in order (it has content: ack-overridden), or null (not an owed answer's [ack]: the usual rule, acksilent.js). */
 function ackForAnswer(sid, ev) {
   const turn = ev?.turn_id;
   if (turn == null || String(ev.declared || "").toLowerCase() !== "ack") return null;
   if (ackOver.has(String(turn))) return [ev];
   if (!kept.get(sid, turn)?.owed) return null;
+  // On the agent he is on with nobody about to take him (Dec 16, acksilent.js ackMovePending): spoken.
+  if (sid === state.activeId && !ackMoveAhead()) {
+    ackOver.add(String(turn));
+    if (ackOver.size > 200) ackOver.delete(ackOver.values().next().value);
+    const w0 = ackWait.get(String(turn));
+    ackWait.delete(String(turn));
+    clog("ack-spoken", { sid: String(sid).slice(0, 8), turn, why: "staying" });
+    return [...(w0?.evs || []), ev];
+  }
   const w = ackWait.get(String(turn)) || ackWait.set(String(turn), { sid, evs: [], texts: [] }).get(String(turn));
   w.evs.push(ev);
   w.texts.push(ev.text);
@@ -1261,6 +1322,20 @@ function turnHeardThrough(sid, turn, texts0 = []) {
   const floor = lv?.floor.get(String(turn));
   return jumpHeardThrough(texts, (i) => owedHeard.has(i) || arrivalHeard.has(`${turn}:${i}`) || Boolean(lv?.heard.has(`${turn}:${i}`)) || (floor != null && i < floor) || heardEndHere(turn, i));
 }
+/** At least half of the reply's sentences with words were heard (the read rule; Dec 17 poolUnheardReplies). */
+function turnHeardHalf(sid, turn, texts0 = []) {
+  const e = kept.get(sid, turn);
+  const texts = owedTexts(texts0, e?.texts, rapidRow(sid, turn)?.texts, state.turnSentences[turn]);
+  const idx = texts.map((t, i) => (t && String(t).trim() ? i : -1)).filter((i) => i >= 0);
+  if (!idx.length) return true;
+  const row = rapidRow(sid, turn);
+  if (row && Number(row.heard) * 2 >= (Number(row.sentences) || idx.length)) return true; // the receipts (any device)
+  const owedHeard = new Set((e?.heard || []).map(Number));
+  const lv = leftVisit?.sid === sid ? leftVisit : null;
+  const floor = lv?.floor.get(String(turn));
+  const n = idx.filter((i) => owedHeard.has(i) || arrivalHeard.has(`${turn}:${i}`) || Boolean(lv?.heard.has(`${turn}:${i}`)) || (floor != null && i < floor) || heardEndHere(turn, i)).length;
+  return n * 2 >= idx.length;
+}
 // The visit he just left: {sid, heard: arrivalHeard as it was, floor: visitFloor as it was}.
 let leftVisit = null;
 /** He leaves sid by his own jump (selectSession, before the flush): the replies playing, paused or queued
@@ -1405,6 +1480,7 @@ function refreshUnread(why) {
 /** He sent a message to sid (now, or at ts from its transcript or the stream). */
 function noteSent(sid, ts = Date.now()) {
   askBannerAnswered(sid, ts);
+  if (Math.abs(Date.now() - ts) < 60000 && startedBy.sent(sid, ts)) clog("started-by-him", { sid: String(sid).slice(0, 8), by: startedBy.arrival?.by });
   if (!readStore.noteSent(sid, ts)) return;
   clog("caught-up-marker", { sid: String(sid).slice(0, 8) });
   if (sid === state.activeId) renderQuietCount(); // the routine count is since his last message
@@ -1456,6 +1532,9 @@ function markPlaying(el) {
  *  screen, the system or a lost headset. Called by markPlaying and every renderStatus. */
 function syncBubbleFace() {
   const held = queue.isActive && (queue.paused || routeWatch.holding || computeState() === "audio-paused");
+  // Paused (by him or the system): every reply's text is his to select and copy, the phone's
+  // long-press included (styles.css .transcript.speech-held; the owner, 2026-12-16).
+  $("transcript")?.classList.toggle("speech-held", held);
   for (const m of document.querySelectorAll("#transcript .msg.assistant")) {
     const on = m.classList.contains("playing");
     if (m.classList.contains("held") !== (on && held)) m.classList.toggle("held", on && held);
@@ -2156,12 +2235,26 @@ const configuredSpeed = () => (state.activeId ? voiceFor(state.activeId).speed :
 function wantedRate() {
   return state.tempSpeed ?? state.replyRate?.rate ?? configuredSpeed();
 }
+// The same pace in every voice (voicepace.js; the owner, 2026-12-17)
+// a clip's rate is also multiplied by its voice's evenRate, so one speed sounds
+// alike in every voice. Setting voicePaceEven (global, on by default) off: 1, as before.
+const paceEvenOn = () => prefs.get("voicePaceEven", true) !== false;
+const evenFor = (voice) => {
+  try {
+    return evenRate(voice, { on: paceEvenOn(), recipe: (v) => blendRecipe(v) });
+  } catch {
+    return 1;
+  }
+};
 function applyRate(item = queue.playing) {
-  if (item?.opts) state.clipSpeed = synthSpeed(item.opts.speed || 1); // between clips: the last one's
-  queue.setRate(clampRate(wantedRate() / (state.clipSpeed || 1)));
+  if (item?.opts) {
+    state.clipSpeed = synthSpeed(item.opts.speed || 1); // between clips: the last one's
+    state.clipVoice = item.opts.voice;
+  }
+  queue.setRate(clampRate((wantedRate() * evenFor(state.clipVoice)) / (state.clipSpeed || 1)));
 }
 /** The rate a clip starts at, set with its src (audio.js rateFor); onPlay's applyRate confirms it. */
-const clipRate = (item) => clampRate(wantedRate() / synthSpeed(item?.opts?.speed ?? 1));
+const clipRate = (item) => clampRate((wantedRate() * evenFor(item?.opts?.voice)) / synthSpeed(item?.opts?.speed ?? 1));
 
 const fmtRate = (r) => `${Number.isInteger(r) ? r.toFixed(1) : r}x`;
 
@@ -2243,7 +2336,7 @@ function tpFacts() {
     hasReplies: list.length > 0,
     hasLatest: fresh.length > 0,
     roundOn: Boolean(state.rapid?.on), // Lightning round: the next-agent button shows (always while on, Dec 6, 6:25 PM)
-    roundNext: state.rapid?.on ? state.rapid.end?.next !== false : undefined, // nobody to go to: its place stays, empty (H-046, roundEndRender)
+    roundNext: state.rapid?.on ? (oneFaceOn() ? Boolean(oneNextTarget({ quiet: true })) : state.rapid.end?.next !== false) : undefined, // nobody to go to: its place stays, empty (H-046, roundEndRender); in One: another agent has something for him
   };
 }
 
@@ -2255,6 +2348,10 @@ const TP_ICONS = {
   next: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.8 6H18v12h-2.2zM6 6l8.5 6L6 18z"/></svg>',
   // Next with a small lightning bolt (the header bolt's shape, smaller): Lightning round's next agent.
   agent: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 7l7 5-7 5zM10.6 7h1.9v10h-1.9z"/><path d="M19.2 3.5 14.3 11h3.2l-1 9.5 5.2-8.3h-3.3l1.2-8.7z"/></svg>',
+  // In Flow the wave takes the bolt's place (Dec 16, flow.js nextAgentFace); a Lightning round keeps the bolt.
+  agentFlow: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 7l7 5-7 5zM10.6 7h1.9v10h-1.9z"/><path class="tp-wave" d="M14.2 12.6c1-2.4 2-2.4 3 0s2 2.4 3 0 1.2-1.5 1.6-1.1"/></svg>',
+  // In One the dot of the One face takes the bolt's place (Dec 16, flow.js nextAgentFace, oneNext).
+  agentOne: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 7l7 5-7 5zM10.6 7h1.9v10h-1.9z"/><circle cx="17.6" cy="12" r="2.6"/></svg>',
 };
 
 /** Handedness (handedness.js): the playback row's order for the hand holding the phone; why:
@@ -2326,9 +2423,9 @@ function buildTransport() {
   const bar = $("transport");
   if (!bar || tp.built) return bar;
   tp.built = true;
-  const btn = (cls, icon) => `<button type="button" class="tp-btn ${cls}">${icon}</button>`;
+  const btn = (cls, icon) => `<button type="button" class="tp-btn hold-ctl ${cls}">${icon}</button>`;
   bar.innerHTML = btn("tp-prev", TP_ICONS.prev) + btn("tp-play", TP_ICONS.play + TP_ICONS.pause) + btn("tp-stop", TP_ICONS.stop) + btn("tp-next", TP_ICONS.next) + btn("tp-agent", TP_ICONS.agent)
-    + '<button type="button" class="tp-speed" role="slider"></button>';
+    + '<button type="button" class="tp-speed hold-ctl" role="slider"></button>';
   const on = (cls, fn) => bar.querySelector(cls).addEventListener("click", (e) => {
     e.stopPropagation();
     e.currentTarget.blur(); // Space stays the mic key
@@ -2338,7 +2435,7 @@ function buildTransport() {
   on(".tp-play", tpPlayPause);
   on(".tp-stop", tpStop);
   on(".tp-next", tpNext);
-  on(".tp-agent", () => (state.rapid?.on && rapidSkipTarget() ? rapidSkip(null, "next") : void (roundEndNext("screen") || pressSounds.nothing("next agent: nobody waiting"))));
+  on(".tp-agent", () => (oneFaceOn() ? oneNextGo() : state.rapid?.on && rapidSkipTarget() ? (nextMarkRead("screen"), rapidSkip(null, "next")) : void (nextMarkRead("screen", nextNoMoveWhy()), roundEndNext("screen") || pressSounds.nothing("next agent: nobody waiting")))); // every press marks the agent read (V-176)
   wireSpeedButton(bar.querySelector(".tp-speed"));
   // Not a scrub, a long-press or a tap on the transcript; never the mic.
   for (const ev of ["pointerdown", "pointerup"]) bar.addEventListener(ev, (e) => e.stopPropagation());
@@ -2373,7 +2470,12 @@ function renderTransport() {
   }
   const ag = bar.querySelector(".tp-agent");
   ag.hidden = !v.agent.shown;
+  const agFace = flowNextAgentFace({ round: !flowOn() || Boolean(state.rapid?.round), one: oneFaceOn() }); // the wave in Flow, the bolt in a Lightning round, the dot in One
+  if (ag.dataset.face !== agFace) (ag.dataset.face = agFace), (ag.innerHTML = agFace === "flow" ? TP_ICONS.agentFlow : agFace === "one" ? TP_ICONS.agentOne : TP_ICONS.agent);
   ag.classList.toggle("vacant", v.agent.vacant); // nobody to go to (H-046): its place kept, empty
+  // Red when the agent it would take him to is blocked, as the red pill (nextline.js nextRed; Dec 17, 12:58 PM).
+  const agRed = !ag.hidden && !v.agent.vacant && nextRed(nextLine({ quiet: true })[0], nextBlocked);
+  if (ag.classList.contains("blocked") !== agRed) (ag.classList.toggle("blocked", agRed), clog("next-button-red", { red: agRed }));
   ag.setAttribute("aria-hidden", v.agent.vacant ? "true" : "false");
   ag.tabIndex = v.agent.vacant ? -1 : 0;
   bar.closest(".status-row")?.classList.toggle("with-agent", v.visible && v.agent.shown); // the pill gives up the room
@@ -2387,7 +2489,7 @@ function renderTransport() {
   sb.setAttribute("aria-valuemax", String(SPEED_MAX));
   sb.setAttribute("aria-valuenow", sb.value);
   sb.setAttribute("aria-valuetext", temp ? `${fmtSpeedShort(shown)} for now, saved ${fmtSpeedShort(speed)}` : fmtSpeedShort(shown));
-  sb.setAttribute("aria-label", "Speed. Drag or arrow up or down to change it for now; tap or Enter for this session's speed");
+  sb.setAttribute("aria-label", temp ? "Speed. Tap or Enter to go back to the speed for every agent; drag or arrow up or down to change it for now" : "Speed. Drag or arrow up or down to change it for now; tap or Enter for the speed for every agent");
   sb.disabled = !state.activeId;
   fitPill(); // the pill on its own line when it cannot sit beside the controls uncut
 }
@@ -2423,6 +2525,7 @@ function tpPlayPause() {
 }
 
 function tpPause() {
+  if (grokCall?.live && !grokCall.paused) return void grokCall.pause(); // Grok call: its audio held here
   // Nothing of the page's is sounding (idle, or waiting for the floor): the voice he hears is the
   // shell's, which the page cannot hold paused; it stops (shellsilence.js).
   if (!(queue.playing && queue.started === queue.playing)) silenceShell("pause");
@@ -2450,6 +2553,7 @@ function tpResume({ specific = false } = {}) {
     if (document.visibilityState === "visible") flash("Muted. Unmute to hear it.");
     return true;
   }
+  if (grokCall?.paused) return grokCall.resume(); // Grok call: the held audio plays
   if (!specific && pausedIsOld()) {
     clog("resume-old-refused", { turn: queue.playing?.meta?.turn_id ?? undefined });
     messageEndsReply("a message since it started");
@@ -2553,7 +2657,7 @@ function messageSkip(dir, why) {
   return "back";
 }
 
-/** The session's saved speed (the Speed dialog, the session menu), live on the audio. */
+/** The saved speed, one for every agent (the Speed dialog, the session menu), live on the audio. */
 function tpSpeed(speed) {
   if (!state.activeId || !Number.isFinite(speed)) return;
   unlockAudio();
@@ -2643,10 +2747,12 @@ function wireSpeedButton(b) {
   };
   b.addEventListener("pointerup", (e) => end(e, false));
   b.addEventListener("pointercancel", (e) => end(e, true));
-  // A tap, Enter, or an assistive tech's activate: the dialog.
+  // A tap, Enter, or an assistive tech's activate. The owner, 2026-12-17: sped up for now by a
+  // slide, a tap goes back to his own speed; at his own speed, a tap opens the dialog.
   b.addEventListener("click", (e) => {
     e.stopPropagation();
     if (swallowClick) return void (swallowClick = false);
+    if (state.tempSpeed != null) return void endTempSpeed("tap");
     openSpeedDialog();
   });
   b.addEventListener("keydown", (e) => {
@@ -2657,7 +2763,7 @@ function wireSpeedButton(b) {
   });
 }
 
-/** The session's speed: a small sheet above the transport, the session menu's choices. */
+/** The speed for every agent: a small sheet above the transport, the session menu's choices. */
 function openSpeedDialog() {
   if (!state.activeId) return;
   let dlg = $("speedDialog");
@@ -2701,8 +2807,7 @@ function renderSpeedDialog() {
   if (!dlg || dlg.hidden) return;
   if (!state.activeId) return closeSpeedDialog();
   const saved = configuredSpeed();
-  const s = state.sessions.find((x) => x.session_id === state.activeId);
-  dlg.querySelector(".sd-title").textContent = `Speed for ${s ? displayName(s) : "this session"}`;
+  dlg.querySelector(".sd-title").textContent = "Speed for every agent";
   const opts = speedOptions(saved);
   const cur = Math.round(saved * 100) / 100;
   dlg.querySelector(".sd-opts").replaceChildren(...opts.map((x) => {
@@ -2939,20 +3044,21 @@ const buzz = (k) => { try { window.Capacitor?.Plugins?.Haptics?.[k]?.(); } catch
 
 function swipeBegin(d) {
   d.dragging = true;
-  let target = neighborSession(visibleSorted(), state.activeId, d.dir, isAttachable);
+  let target = neighborSession(drawnSorted(), state.activeId, d.dir, isAttachable);
   d.rapid = null;
-  if (state.rapid.on) {
+  // Flow and One keep the hand swipe forward (Dec 15): the next agent in his sorted list (flow.js swipeSkips).
+  const mode = { round: Boolean(state.rapid.round), on: Boolean(state.rapid.on) };
+  if (d.dir === "next" && flowSwipeSkips(mode)) {
     // Lightning round: right edge dragged left skips the agent he is on (to the bottom of the
-    // queue, on to the next one waiting); left edge dragged right goes back to the agent he was
-    // with before (rapidfire.js rotate, backFrom). Off: the roster's order, as always.
-    if (d.dir === "next") {
-      const c = rapidSkipTarget();
-      d.rapid = { skip: true, c };
-      target = c && !c.follow ? state.sessions.find((s) => s.session_id === c.sid) || null : null; // follow: the same agent's next loop, here
-    } else {
-      const b = rapidBackTarget();
-      if (b) (d.rapid = { back: b }), (target = state.sessions.find((s) => s.session_id === b.sid) || target);
-    }
+    // queue, on to the next one waiting). Off: the roster's order, as always.
+    const c = rapidSkipTarget();
+    d.rapid = { skip: true, c };
+    target = c && !c.follow ? state.sessions.find((s) => s.session_id === c.sid) || null : null; // follow: the same agent's next loop, here
+  } else if (d.dir === "prev" && flowSwipeBackTrail(mode)) {
+    // Lightning round and Flow (Dec 17): left edge dragged right goes back to the agent he was
+    // with before (rapidfire.js backFrom); with nobody before, the sorted list's neighbour.
+    const b = rapidBackTarget();
+    if (b) (d.rapid = { back: b }), (target = state.sessions.find((s) => s.session_id === b.sid) || target);
   }
   d.target = target;
   swipeRelease(swipeHold); // a previous cover pane still up
@@ -3188,7 +3294,14 @@ function bindScrub() {
       }
       clearSpeaking();
       const t0 = performance.now();
+      const before = [queue.playing, ...(queue.items || [])].filter(Boolean);
       readFrom(s.el, s.start); // from the highlighted sentence, normal speed
+      // A slide ahead settles what it skipped: an owed or kept reply cut there never comes back on
+      // its own after the read on ends (scrubend.js scrubSkippedTurns, Dec 17).
+      const sid = state.activeId;
+      for (const turn of scrubSkippedTurns(before, [queue.playing, ...(queue.items || [])].filter(Boolean), done.steps, sid)) {
+        if (kept.close(sid, turn, "skipped")) clog("scrub-skipped-closed", { sid: String(sid).slice(0, 8), turn, steps: done.steps });
+      }
       center.ret = false; // the view is at that sentence already: the follow pace, not a glide
       const first = queue.items[0];
       state.scrubResume = first ? { t0, item: first, cached: ttsReady(first.text, first.opts) } : null;
@@ -3196,10 +3309,11 @@ function bindScrub() {
   });
   t.addEventListener("pointerdown", (e) => {
     // A press on the play button, at the system's edges, or a mouse anywhere but the reply being
-    // read (a drag there selects text) is never a scrub; a second finger ends an open one.
+    // read (a drag there selects text) is never a scrub; a second finger ends an open one. Paused,
+    // a mouse press never scrubs: a held-then-dragged press selects text (the owner, 2026-12-16).
     const mouse = e.pointerType === "mouse";
     const ours = queue.isActive && !e.target.closest(".replay-btn") && e.clientX >= 24 && e.clientX <= innerWidth - 24 &&
-      !(mouse && (e.button !== 0 || !scrubContext()?.list.some((s) => s.el.contains(e.target))));
+      !(mouse && (e.button !== 0 || queue.paused || !scrubContext()?.list.some((s) => s.el.contains(e.target))));
     hold.down(e.pointerId, e.clientX, e.clientY, ours && e.isPrimary !== false);
     if (hold.gesture) hold.gesture.mouse = mouse;
   });
@@ -3529,7 +3643,8 @@ function lastReplyShown() {
 }
 
 // ---------- wait cues (tick, chime, the thinking loop while waiting) ----------
-const cues = new Cues({ enabled: prefs.get("cuesOn", true), levelDb: prefs.get("cuesDb", -24), sound: prefs.get("cuesSound", "tone"), loopDb: clampLoopDb(prefs.get("thinkListenDb", LOOP_VOLUME.defaultDb)), createAudio: () => routeWatch.gate(makeAudio(), "cue") });
+const cues = new Cues({ hushed: () => Boolean(state.talkMuted || state.mutedTalk), enabled: prefs.get("cuesOn", true), levelDb: prefs.get("cuesDb", -24), sound: prefs.get("cuesSound", "tone"), loopDb: clampLoopDb(prefs.get("thinkListenDb", LOOP_VOLUME.defaultDb)), createAudio: () => routeWatch.gate(makeAudio(), "cue") });
+cues.onSfxFail = (name, err) => clog("sfx-refused", { name, err: err.slice(0, 80) }); // the round's sound and the bell: a refused play is logged and retried (cues.js sfx)
 // Louder in noisy places (loopvolume.js, the owner 2026-12-08): the background level read from clips
 // recorded anyway for his own talk (never a mic opened for it), smoothed; the thinking and
 // listening loops take the rise when they start. Setting thinkListenNoise (per device, off).
@@ -3638,19 +3753,20 @@ function unlockAudio() {
 // plays after the turn ended, or at the turn's end once a sentence of it was heard (thinkingHeard).
 const THINK_CAP_MS = 3 * 60 * 1000;
 cues.onFail = (err) => clog("pad-failed", { err: String(err?.name || err), thinking: thinking.since > 0 });
-const thinking = { since: 0, timer: null, spoke: null };
+const thinking = { since: 0, timer: null, spoke: null, sid: null };
 const answerTurns = new Map(); // turn id of a turn aimed at the owner -> when this page first saw it
 const endedTurns = new Set(); // turns this page saw end (turn_end): a sentence of one ends the wait
 
 function startThinking(since = Date.now(), sid = state.activeId) {
   if (sid !== state.activeId) return; // he switched away while the send was in flight
   thinking.since = since;
+  thinking.sid = sid;
   thinking.spoke = null;
   clearTimeout(thinking.timer);
   thinking.timer = setTimeout(() => stopThinking("cap"), THINK_CAP_MS);
   claimAudio("thinking");
   syncSound(); // the thinking sound, unless speech, a send or his voice has the floor (statesound.js)
-  clog("thinking-start");
+  clog("thinking-start", { sid: String(sid || "").slice(0, 8) });
   // A message of his went while the page is away (the Action button, the lock screen): the
   // shell's background voice takes the turn now, as at a hide with a turn in flight.
   bgArmAway("thinking");
@@ -3667,20 +3783,22 @@ function thinkingHeard(turn) {
   syncSound(); // speech has the floor; when it ends, a loop still due comes back (statesound.js)
 }
 
-/** His answer's turn ended: once a sentence of it was heard, nothing more to wait for, unless a
- *  sentence of it is still to play (its onPlay ends the wait, as before the headline rule). */
+/** His answer's turn ended: the agent is idle, so the wait is over unless a sentence of it is
+ *  queued to play now (its onPlay ends the wait). Dec 17, 1:15 PM fault (his phone): the answer
+ *  ended while a reply he had tapped was playing, its sentences were kept for later instead of
+ *  queued, and the thinking state stayed on 130 s after the agent had finished ("ended"). */
 function thinkingTurnEnded(turn) {
   if (turn == null) return;
   endedTurns.add(turn);
   if (endedTurns.size > 200) endedTurns.delete(endedTurns.values().next().value);
-  if (!thinking.since || thinking.spoke !== turn || !answersLatest(turn)) return;
+  if (!thinking.since || !answersLatest(turn)) return;
   const toPlay = [queue.playing, ...queue.items].some((x) => x && x.meta?.turn_id === turn && x.startedAt == null);
-  if (!toPlay) stopThinking("answered");
+  if (!toPlay) stopThinking(thinking.spoke === turn ? "answered" : "ended");
 }
 
 function stopThinking(why) {
   if (!thinking.since) return;
-  clog("thinking-stop", { why, ms: Date.now() - thinking.since });
+  clog("thinking-stop", { why, ms: Date.now() - thinking.since, sid: String(thinking.sid || "").slice(0, 8) });
   thinking.since = 0;
   clearTimeout(thinking.timer);
   syncSound();
@@ -3696,7 +3814,7 @@ function soundInputs() {
   const h = state.hold;
   const pressed = Boolean(h && !h.released);
   const micLive = Boolean(state.micOn && vad.running);
-  const holdLive = pressed && h.confirmed && (h.viaVad || h.live);
+  const holdLive = pressed && h.confirmed && !h.nameWait && (h.viaVad || h.live); // an arrival name first: the loop after it (namefirst.js)
   const tailLive = holdTailListening() && Boolean(h.viaVad || h.live); // he kept talking after the lift: still listening
   const segLive = Boolean(state.seg?.cued && micLive && !standbyIdle());
   const d = state.dict;
@@ -3753,6 +3871,11 @@ const quietTurns = new Map(prefs.get("quietTurns", []).filter((x) => x && Date.n
 function markQuietTurn(sid, turn) {
   if (turn == null) return;
   quietTurns.set(turn, { sid, turn, t: Date.now() });
+  prefs.set("quietTurns", [...quietTurns.values()].slice(-30));
+}
+/** A turn kept quiet only for its first words (the round's prepare line) said more: no longer quiet. */
+function unmarkQuietTurn(turn) {
+  if (!quietTurns.delete(turn)) return;
   prefs.set("quietTurns", [...quietTurns.values()].slice(-30));
 }
 /** Is this the reply to a confirm-only send? */
@@ -3830,7 +3953,7 @@ speechOwner.onRevoked((e) => {
   if (!queue.isActive) return;
   if (e?.by === "silent" && bgArmAway("silent")) return;
   // A talk the app started (VoiceBarge "ptt-..." or "action-..."): paused until it ends (talkpause.js).
-  if (talkRevoke(e?.by)) return nativeTalkPause(e.by);
+  if (talkRevoke(e?.by)) return (appTalkAfterMove(e.by), nativeTalkPause(e.by));
   bargeIn();
   settleBargeIn(true, { interrupt: false });
 });
@@ -3931,10 +4054,12 @@ function arrivalCanSpeak(route) {
   return unheardAutoplay({ talkback: !state.talkMuted, visible: document.visibilityState === "visible", away: !touchedRecently() }) === "speak";
 }
 /** The plan for an arrival in sid (pure arrival.js planArrival with this page's facts). */
-function arrivalPlanFor(sid, route, { roundItem = null, canSpeak = null } = {}) {
+function arrivalPlanFor(sid, route, { roundItem = null, canSpeak = null, line = false } = {}) {
   const { brief, held } = arrivalInputs(sid);
-  return planArrival({ sid, route, brief, held, roundItem, canSpeak: canSpeak ?? arrivalCanSpeak(route),
-    mark: forwardMarks.get(sid), spoken: spokenHere, reloadHeld: (t) => reloadSilence.holds(sid, t), cut: sendCutOf(sid), forwardExempt: (t) => jumpOwed(sid, t), sentAt: ownMsgOf(sid)?.sent || readStore.sentAt(sid), fold: replySummariesOn() });
+  const args = { sid, route, brief, held, roundItem, canSpeak: canSpeak ?? arrivalCanSpeak(route),
+    mark: forwardMarks.get(sid), spoken: spokenHere, reloadHeld: (t) => reloadSilence.holds(sid, t), cut: sendCutOf(sid), forwardExempt: (t) => jumpOwed(sid, t), sentAt: ownMsgOf(sid)?.sent || readStore.sentAt(sid), fold: replySummariesOn() };
+  // line: who is in his line (arrival.js linePlan): the reload hold never takes an agent out of it.
+  return line ? arrivalLinePlan(args) : planArrival(args);
 }
 /** The bridge's U for sid with this page's knowledge (texts, settled stops) and its held replies. */
 function arrivalInputs(sid) {
@@ -4342,6 +4467,7 @@ const queue = new SpeechQueue({
     noteMicTrigger("playback-end");
     clearSpeaking(item);
     arrivalGapDone(item, heard);
+    nameFirstEnded(item, heard); // an arrival name: a talk press waiting for it goes on (namefirst.js)
     queuedKeys.delete(speechKey(item?.meta));
     if (heard && speechKey(item?.meta)) arrivalHeard.add(speechKey(item.meta)); // speechDup
     // His replay of a reply (a scrub, a play button) heard to the end counts too (Dec 10, 12:37 PM,
@@ -4410,6 +4536,20 @@ const queue = new SpeechQueue({
       speechOwner.lost();
       return clog("speech-refused", { why: "native player", kind: "clip" });
     }
+    if (err?.code === "EPHONEVOICE") {
+      // The iPhone app makes speech on the phone only (2026-12-17): the reply stays as text with a
+      // small mark and a Retry on the phone (phonevoicemark.js); never silence without a sign.
+      clog("tts-phone-only-failed", { why: err.why, err: String(err.message || "").slice(0, 80), system: Boolean(item?.meta?.system), turn: item?.meta?.turn_id ?? null });
+      const el = item?.meta?.system ? null : msgForItem(item);
+      return void markPhoneVoice(el, err.why, {
+        retry: (b) => readFrom(b, 0),
+        fallback: (text) => {
+          if (Date.now() - (state.phoneVoiceFlashAt || 0) < 20000) return;
+          state.phoneVoiceFlashAt = Date.now();
+          flash(text, 3000);
+        },
+      });
+    }
     if (item?.meta?.system) return clog("system-speech-failed", { err: String(err?.message || err) });
     clog("speech-failed", { err: String(err?.message || err), name: err?.name, code: err?.code });
     // The Mac is out of reach: the banner says so, and the reply is kept to resume (catchup.js).
@@ -4420,7 +4560,7 @@ const queue = new SpeechQueue({
       if (Date.now() - (state.slowLineAt || 0) < 60000) return;
       state.slowLineAt = Date.now();
       $("transcript").querySelector('.line[data-key="tts-slow"]')?.remove();
-      addLine("Speech is slow on the Mac right now", "", { key: "tts-slow" });
+      addLine(phoneTtsAvailable() ? "Speech is slow on this phone right now" : "Speech is slow on the Mac right now", "", { key: "tts-slow" });
       return;
     }
     // Once a minute at most: a reply of six sentences said it six times in a row.
@@ -4442,9 +4582,27 @@ function systemVoiceId() {
 
 function voiceFor(id) {
   const saved = state.voiceBy[id];
-  if (saved) return saved;
+  if (saved) return { ...saved, speed: state.speed }; // the agent's own voice, the one speed
   const s = state.sessions.find((x) => x.session_id === id);
-  return { voice: s?.voice || DEFAULT_VOICE, speed: clampSpeed(s?.speed ?? 1) };
+  return { voice: s?.voice || DEFAULT_VOICE, speed: state.speed };
+}
+
+/** The one speed changed (here, another device, an agent's tool, the bridge's roster): kept on
+ *  this device, live on every reply queued, whichever agent it is from. */
+function takeSpeed(v, why) {
+  const speed = clampSpeed(v);
+  if (speed === state.speed) return false;
+  state.speed = speed;
+  prefs.set("oneSpeed", speed);
+  if (queue.isActive) {
+    queue.restyleUnfetched({ speed }, (it) => !it.meta?.sysVoice);
+    applyRate();
+  }
+  renderVoiceSpeed();
+  renderTransport();
+  renderSpeedDialog();
+  clog("speed-one", { speed, why });
+  return true;
 }
 
 // A reply sentence is spoken at most once per device, ever (turn id + sentence index,
@@ -4689,10 +4847,10 @@ function bgArm(why = "hide") {
     base: new URL("./", document.baseURI).href,
     voice: v.voice,
     speed: synthSpeed(v.speed), // the shell makes each clip at this and plays it at rate
-    rate: wantedRate() / synthSpeed(v.speed),
+    rate: (wantedRate() * evenFor(v.voice)) / synthSpeed(v.speed), // the voice's even pace (voicepace.js) in the rate
     // A side key's speed steps go on from here, and a later reply is back at his normal speed.
-    speedNow: wantedRate(),
-    normal: configuredSpeed(),
+    speedNow: wantedRate() * evenFor(v.voice),
+    normal: configuredSpeed() * evenFor(v.voice),
     speedReply: state.btnSpeed ? queue.playing?.meta?.turn_id ?? null : null,
     turn: f.turn,
     awaiting: f.awaiting,
@@ -4860,9 +5018,9 @@ async function bgFollow(sid, { opening = "", hid = "", held = [], lines = [] } =
     base: new URL("./", document.baseURI).href,
     voice: v.voice,
     speed: synthSpeed(v.speed),
-    rate: wantedRate() / synthSpeed(v.speed),
-    speedNow: wantedRate(),
-    normal: configuredSpeed(),
+    rate: (wantedRate() * evenFor(v.voice)) / synthSpeed(v.speed),
+    speedNow: wantedRate() * evenFor(v.voice),
+    normal: configuredSpeed() * evenFor(v.voice),
     turn: null,
     awaiting,
     muted: state.talkMuted,
@@ -4919,37 +5077,14 @@ function holdForSession(sid, text, meta, { heard = false } = {}) {
   renderHeldChips();
 }
 
-/** A reply sentence from a session that is not the active one (the bridge's feed for other
- * sessions calls this). `priority` 0 to 3 (default 1; the old `urgent` flag means 3):
- *  0 log only, no chip; 1 silent chip; 2 chime (once per turn) and chip; 3 chime, the first
- *  sentence spoken only in hands-free listening (otherwise chime and banner, never speech), then the
- *  chip. Voice off and mute are hard limits; level 3 still chimes and shows the banner. */
-function otherSessionReply({ sid, turn_id, index = 0, text, priority = 1, urgent = false }) {
+/** A reply sentence from a session that is not the active one, held for its notice. No production
+ * path calls this since the bridge's feed went (Dec 17, L-299: its chime, banner and spoken level 3
+ * were removed as a way another session broke in without his rule); the headless checks use it to
+ * put a reply into a notice. */
+function otherSessionReply({ sid, turn_id, index = 0, text }) {
   if (!sid || !text) return;
-  if (urgent) priority = 3;
-  const rq = state.relayQuiet?.get(sid);
-  if (rq && Date.now() < rq && priority === 2) priority = 1; // a relayed note's reply: no chime unless level 3
-  priority = Math.max(0, Math.min(3, Number.isFinite(Number(priority)) ? Math.round(Number(priority)) : 1));
   const meta = { turn_id, index, sid };
   if (sid === state.activeId) return speak(text, sid, meta);
-  if (priority === 0) return void clog("other-reply-logged", { sid, turn: turn_id, text: text.slice(0, 80) });
-  const first = !(state.sessionHeld[sid] || []).some((x) => x.meta.turn_id === turn_id);
-  const seen = (state.prioSeen ||= new Set());
-  const s = state.sessions.find((x) => x.session_id === sid);
-  if (priority >= 2 && first && !seen.has(turn_id)) {
-    seen.add(turn_id);
-    if ((!state.talkMuted || priority === 3) && !mirror.on) cues.chime(priority === 3 ? "alert" : "typed"); // mirroring: the phone chimes
-    if (priority === 3) {
-      showBanner(`${s ? displayName(s) : "A session"}: ${text}`, sid);
-      // Spoken only in hands-free listening: never while off, standby, voice off, muted or holding.
-      const handsFree = state.micOn && state.micHealth === "ok" && !talkOpen() && !state.voiceOff && !state.talkMuted && !state.quiet && !state.standby;
-      if (handsFree) {
-        holdForSession(sid, text, meta, { heard: true });
-        speak(text, sid, { ...meta, force: true, urgent: true });
-        return;
-      }
-    }
-  }
   holdForSession(sid, text, meta);
 }
 
@@ -4988,6 +5123,11 @@ function showBanner(text, sid, approval = "", kind = "", ask = null) {
   b._t = setTimeout(() => (b.hidden = true), 30000);
 }
 
+// One heads-up per thing, and only with its button on screen (Dec 17, L-299; helpers by attnSayable).
+const startedBy = new StartedBy(prefs);
+const headsUpTold = new Map(); // sid -> {at, by}: when a heads-up about it was said, and by which line ("attention", "blocked")
+const HEADS_UP_ONCE_MS = 10 * 60 * 1000; // one block, one spoken line: the other path stays quiet this long
+const noticeLifted = new Set(); // sids whose pill is put on top before their line
 let noticeDragging = false; // a re-render waits until a notice's drag is over (or any press on the notices)
 let noticesAll = false; // "+N more" tapped: every notice shows
 let noticesLogged = ""; // the notices last logged (clog "notices")
@@ -4997,7 +5137,7 @@ const NOTICES_SHOWN = 2;
 // Setting noticeFreshSec (synced, default 20, 0 off).
 const noticeFresh = new NoticeFreshClock();
 const noticeFreshMs = () => noticeFreshSecOf(prefs.get("noticeFreshSec", NOTICE_FRESH_SEC)) * 1000;
-const noticeOrderMode = () => noticeOrderOf(prefs.get("noticeOrder", NOTICE_ORDER_DEFAULT)); // noticeorder.js: recent (default) or priority
+const noticeOrderMode = () => noticeOrderOf(prefs.get("noticeOrder", NOTICE_ORDER_DEFAULT)); // noticeorder.js: line (default: next's order), recent or priority
 const noticeShownAt = new Map(); // sid -> the place its notice was last drawn at (notice-shown)
 let noticeFreshNow = new Set(); // the sessions drawn fresh last time
 let noticeFreshTimer = null; // redraws when the next fresh notice's time ends
@@ -5016,22 +5156,34 @@ function noticeTapGuard(e, sid, what) {
 function renderHeldChips() {
   // A verdict that came while he is on its session (screen on): he is there for it, it is retired.
   if (state.activeId && document.visibilityState === "visible") retireVerdict(state.activeId, "here");
-  const open = stackItems();
+  // Only the agents next may go to (Dec 17, 3:44 PM, L-299: the pills were
+  // his picked group, the operator left out, as the line (lineOut).
+  const open = pillsAdmitted(stackItems());
   const now = Date.now();
   // Most recent first, only the newest shown (noticeorder.js; the owner, Dec 6, 11:30 PM); as before.
-  const recentMode = noticeOrderMode() === "recent";
+  const lineMode = noticeOrderMode() === "line"; // next's own order (nextline.js, Dec 17)
+  const recentMode = lineMode || noticeOrderMode() === "recent";
   const freshMs = recentMode ? 0 : noticeFreshMs();
   for (const b of noticeFresh.note(open, now)) if (freshMs > 0 && b.start + freshMs > now) clog("notice-fresh", { sid: b.sid.slice(0, 8), until: b.start + freshMs });
-  const { list: items, fresh } = recentMode ? { list: noticeRecentOrder(open, (sid) => noticeFresh.startOf(sid), state.activeId || ""), fresh: [] }
+  const { list: items0, fresh } = recentMode ? { list: noticeRecentOrder(open, (sid) => noticeFresh.startOf(sid), state.activeId || ""), fresh: [] }
     : noticeFreshOrder(open, (sid) => noticeFresh.startOf(sid), now, freshMs);
+  // line (the default): the top pill is who next takes him to, the rest in next's order (nextline.js; Dec 17, 12:58 PM).
+  const items = lineMode ? pillsInLine(items0, nextLine({ quiet: true }), pillBlocked) : items0;
   const freshSet = new Set(fresh.map((f) => f.sid));
+  // A red (blocked) pill always sits on top, ahead of the newest-first order, and a pill about to be
+  // spoken of goes there too, so it is on screen before its line; the rest keep their order (Dec 17,
+  // L-299, his yes to "red always on top"). Stable: among the red ones, the order is kept.
+  // In line mode the line already has the blocked first (pillsInLine): only a lifted pill goes on top.
+  // A red pill his next passed (c.skipped) is out of the line's front but stays on top all the same.
+  items.splice(0, items.length, ...pillsRedFirst(items, (c) => ((!lineMode || c.skipped) && pillBlocked(c)) || noticeLifted.has(c.sid)));
   clearTimeout(noticeFreshTimer);
   if (fresh.length) noticeFreshTimer = setTimeout(renderHeldChips, Math.max(50, Math.min(...fresh.map((f) => f.until)) - now + 30));
   // Unchanged: the notices stay as they are (a re-render under his finger would turn a drag into a tap).
-  const draw = JSON.stringify([noticesAll, state.activeId, recentMode, items.map((c) => [c.sid, c.needs, c.n, c.turn ?? c.key, noticeLine(c), nameOf(c.sid), freshSet.has(c.sid), (c.attn || []).map((it) => [it.id, it.headline, it.tier, it.hard_block]), c.attnOnly || false])]);
+  const draw = JSON.stringify([noticesAll, state.activeId, recentMode, lineMode, items.map((c) => [c.sid, c.needs, c.n, c.turn ?? c.key, noticeLine(c), nameOf(c.sid), freshSet.has(c.sid), (c.attn || []).map((it) => [it.id, it.headline, it.tier, it.hard_block]), c.attnOnly || false, c.skipped || false])]);
   if (draw === noticesDrawn && document.getElementById("heldChips")?.isConnected) return;
   // A finger on the notices: nothing moves until it lifts (the pointerup below redraws).
   if (noticeDragging) return void (noticeDragging = "again");
+  if (draw !== noticesDrawn) renderRosterSoon(); // the rows' words follow the pills' pool (rowMark, Dec 17)
   // Above the transcript, in the flow: the transcript starts below them (never under them) and
   // the mic area does not move (the transcript gives up the height). The attention notices
   // (attnChips) sit just above this box; the red alert banner lies over both (z-index 35).
@@ -5070,7 +5222,9 @@ function renderHeldChips() {
     const sid = c.sid;
     const list = [noticeRef(c)];
     shown.push(`${sid.slice(0, 8)}:${c.needs ? "n" : "i"}:${c.turn ?? c.kind}`);
-    if (!noticesAll && wraps.length >= (recentMode ? NOTICE_RECENT_SHOWN : NOTICES_SHOWN)) {
+    // A pill about to be spoken of is always drawn (it is the button for that line, Dec 17).
+    // A red pill and a pill about to be spoken of are always drawn, never behind "+N more" (Dec 17).
+    if (!noticesAll && !noticeLifted.has(sid) && !pillBlocked(c) && wraps.length >= (recentMode ? NOTICE_RECENT_SHOWN : NOTICES_SHOWN)) {
       more++;
       continue;
     }
@@ -5079,12 +5233,18 @@ function renderHeldChips() {
     // only a session in the roster has a notice (openItems' canGo), so its row names it.
     const name = s ? displayName(s) : knownNames.get(sid) || sid.slice(0, 8);
     const wrap = document.createElement("div");
-    wrap.className = "held-chip-wrap";
+    wrap.className = "held-chip-wrap hold-press";
     wrap.dataset.sid = sid;
     wrap.dataset.kind = c.needs ? "needs" : "news"; // nothing visible: tests and the log
     if (freshSet.has(sid)) wrap.dataset.fresh = "1"; // nothing visible either: no new words, no new colour
     const attn = c.attn || [];
     if (attn.length) wrap.dataset.attn = attnOnlyOf(c) ? "only" : "merged"; // an attention request: its wording
+    // Blocked on him (a prompt on its terminal, a hard block): the pill is red (Dec 17, L-299)
+    // and is the one place that block shows.
+    const blocked = pillBlocked(c);
+    if (blocked) wrap.dataset.blocked = "1";
+    // An ask his next passed: shown in the calm form (dimmed, below the live ones), still a tap away.
+    else if (c.skipped) wrap.dataset.skipped = "1";
     const b = document.createElement("button");
     b.type = "button";
     b.className = "held-chip";
@@ -5095,7 +5255,7 @@ function renderHeldChips() {
     // and needs you": attention.js noticeWords) outrank "X has something"; its headline is the line,
     // else the reply's first sentence.
     const aw = attn.length ? attnNoticeWords(attn[0], () => (s ? name : "")) : null; // no row: the ledger's agent name
-    t1.textContent = aw ? aw.title : c.n > 1 ? `${name} has ${c.n} replies` : `${name} has something`;
+    t1.textContent = aw ? aw.title : blocked ? `${name} is blocked and needs you` : c.n > 1 ? `${name} has ${c.n} replies` : `${name} has something`;
     t2.textContent = (aw && aw.text) || noticeLine(c);
     b.append(t1, t2);
     const openIt = (e) => {
@@ -5538,7 +5698,7 @@ async function promptInPlace(sid, by) {
 async function openNotice(c) {
   const s = state.sessions.find((x) => x.session_id === c.sid);
   if (!s) return;
-  if (c.kind === "prompt" && (await promptInPlace(c.sid, "notice"))) return void renderHeldChips();
+  if ((c.kind === "prompt" || (c.kinds || []).includes("prompt")) && (await promptInPlace(c.sid, "notice"))) return void renderHeldChips();
   if (!isAttachable(s)) return switchTo(s, "chip");
   trace.action("session-switch", { to: c.sid, by: "chip" });
   clog("notice-open", { sid: c.sid, kind: c.needs ? "needs" : "news", why: c.kind, turn: logRef(c.turn ?? c.key) });
@@ -5719,6 +5879,8 @@ function speakRun(text, sessionId, meta) {
   // A reply a round for one agent holds for its place (agentround.js): said only by the round, never by
   // a catch-up, a release of held speech or an owed-answer offer meanwhile.
   if (!meta.agentRound && !meta.force && meta.turn_id != null && ar().sid() === sessionId && ar().owns(meta.turn_id)) return speakNot("agent-round", clog("speak-skipped-agent-round", { turn: meta.turn_id, index: meta.index ?? null }));
+  // The round's prepare line ("Opening ready.") is never said, also inside a reply that goes on (Dec 15).
+  if (meta.turn_id != null && !meta.force && !meta.system && prepareAck([text])) return speakNot("prepare-line", clog("speak-skipped-prepare", { turn: meta.turn_id }));
   if (meta.turn_id != null && !meta.force && !meta.system && isQuietTurn(meta.turn_id)) {
     // Confirm only: this reply is never spoken by itself (held, resumed or caught up); its
     // play button (force) still reads it.
@@ -5793,7 +5955,12 @@ function speakRun(text, sessionId, meta) {
     if (state.bgSid === sessionId) handoffWordsPlayed({ text, meta });
     return speakNot("held-away-shell");
   }
-  if (talkOpen() && !state.holdFlush) {
+  if (talkOpen() && !state.holdFlush && meta.agentName && !meta.greeting && !meta.force) {
+    // A switch's name is never kept for after his talk (nameTooLate, Dec 14): it is dropped.
+    clog("name-announce-dropped", { id: sessionId, why: "talking" });
+    return speakNot("name-late");
+  }
+  if (talkOpen() && !state.holdFlush && !meta.nameFirst) {
     // Nothing is spoken while he holds a talk (talkOpen): replies, notices and update
     // announcements all wait until the talk ends (see releaseHeld). A reply that came before
     // the message he then sent is old (2026-12-03): the marker skips it at the release, unless
@@ -5920,18 +6087,119 @@ function blockedTick() {
   // The session he is in announces its own prompt at once (promptannounce.js), not in a gap.
   if (state.activeId) blockedWatch.pending.delete(state.activeId);
   if (!blockedVoiceOn()) return void blockedWatch.pending.clear();
+  // Said already (another path) or answered before its row caught up: not again (Dec 15).
+  for (const [sid, p] of blockedWatch.pending) {
+    if (promptAnn.due(sid, `at:${p.key}`)) continue;
+    blockedWatch.pending.delete(sid);
+    clog("prompt-line-once", { sid: String(sid).slice(0, 8), by: "blocked", answered: promptAnn.answeredBefore(sid, `at:${p.key}`) || undefined });
+  }
+  // An agent on the block card is announced by the card's own line (blockCardTick), never also here.
+  for (const sid of [...blockedWatch.pending.keys()]) if (blockCardCovers(sid)) blockedWatch.pending.delete(sid), clog("prompt-line-once", { sid: String(sid).slice(0, 8), by: "block-card" });
+  if (!blockedWatch.pending.size) return;
   if (rapidHolds()) return; // rapid fire is about to take him there: the move says it
   if (!blockedGap(blockedFacts())) return;
+  // Only an agent that may interrupt him (interrupt.js); the rest wait as their red pill. One block is
+  // said once, by this line or the attention line, never both (Dec 17, L-299).
+  for (const sid of [...blockedWatch.pending.keys()]) {
+    const m = mayInterruptSid(sid);
+    const told = toldByOther(sid, "blocked"); // its attention line said it already
+    if (m.ok && !told) continue;
+    blockedWatch.pending.delete(sid);
+    clog("interrupt-held", { by: "blocked", sid: String(sid).slice(0, 8), why: told ? "told" : m.why });
+  }
+  // Its red pill on screen first: until it is, the line waits.
+  for (const sid of [...blockedWatch.pending.keys()]) if (!pillShown(sid, true)) return;
+  if (!blockedWatch.pending.size) return;
   // One session: its prompt in plain words when the card has read it ("CoinProjects needs
   // you: it wants to query a database."), else the plain line.
   const t = blockedWatch.take((sid) => needsYou?.sayOf?.(sid) || "", (sid) => needsYou?.descOf?.(sid) || "");
   if (!t) return;
   if (t.sids.length === 1) notePromptStop(t.sids[0], Boolean(needsYou?.descOf?.(t.sids[0])));
   clog("blocked-voice-say", { n: t.sids.length, hidden: document.visibilityState === "hidden" });
-  for (const sid of t.sids) promptAnn.mark(sid, `at:${blockedWatch.seen[sid]}`);
-  speakSystem(t.line, { system: true, blocked: true, ...shownLine("blocked", t.line, t.sids) });
+  for (const sid of t.sids) promptAnn.mark(sid, `at:${blockedWatch.seen[sid]}`), headsUpTold.set(sid, { at: Date.now(), by: "blocked" });
+  speakHeadsUp(t.line, { blocked: true, ...shownLine("blocked", t.line, t.sids) }); // the operator's voice (Dec 17)
 }
 setInterval(blockedTick, 1000);
+
+// ---------- a blocked agent of his: a red card over whatever he is on (blockcard.js; Dec 18, V-182) ----------
+// Every mode, whatever his picked group, mute or left-out state; one press answers and he stays; "Go to
+// agent" only by his press; the X makes it a small red chip that reopens it. One line at the next pause.
+const blockCardOn = () => prefs.get(BLOCK_CARD_SETTING, true) !== false;
+const blockWaiting = new Map(); // sid -> ms: a pane_prompt "waiting" seen before the roster row says so
+const blockAuth = () => ({ Authorization: `Device ${deviceToken()}` });
+const blockStack = new BlockStack({
+  load: async (sid) => {
+    const r = await fetch(`api/sessions/${encodeURIComponent(sid)}/screen`, { headers: blockAuth(), cache: "no-store" });
+    return r.ok ? r.json() : null;
+  },
+  post: async (sid, body) => {
+    const r = await fetch(`api/sessions/${encodeURIComponent(sid)}/answer`, { method: "POST", headers: { ...blockAuth(), "Content-Type": "application/json" }, body: JSON.stringify(body), cache: "no-store" });
+    let b = null;
+    try {
+      b = await r.json();
+    } catch {}
+    return { status: r.status, body: b?.detail && typeof b.detail === "object" ? b.detail : b };
+  },
+  log: (ev, f) => clog(ev, f),
+});
+function blockCardCovers(sid) {
+  return blockCardOn() && blockStack.covers(sid);
+}
+function blockCardBox() {
+  let box = document.getElementById("blockCards");
+  if (!box) {
+    box = Object.assign(document.createElement("div"), { id: "blockCards", className: "bc-stack", hidden: true });
+    document.body.append(box);
+  }
+  return box;
+}
+let blockDrawn = "";
+function blockCardRender() {
+  // The session he is on keeps its own card (needs-you); one he opened in place there is not drawn twice.
+  const inPlace = needsYou?.current?.sid && needsYou.card && !needsYou.card.hidden ? needsYou.current.sid : "";
+  const list = blockCardOn() ? blockStack.list().filter((x) => x.c.sid !== inPlace) : [];
+  const sig = JSON.stringify(list.map((x) => [x.c.sid, x.c.key, x.chip, x.sending, x.error, x.c.name, x.c.machine, x.model?.fingerprint || "", x.c.text]));
+  if (sig === blockDrawn && document.getElementById("blockCards")) return;
+  blockDrawn = sig;
+  renderBlockStack(document, blockCardBox(), list, {
+    answer: async (sid, choice) => {
+      trace.action("block-card-answer", { sid, choice });
+      await blockStack.answer(sid, choice);
+      blockCardRender(); // closed on success, his place unchanged (no switch, no move)
+      setTimeout(() => void loadSessions({ quiet: true }), 800);
+    },
+    dismiss: (sid) => (blockStack.dismiss(sid), blockCardRender()),
+    reopen: (sid) => (blockStack.reopen(sid), blockCardRender()),
+    open: (sid) => void promptInPlace(sid, "block-card").then(() => blockCardRender()),
+    go: (sid) => {
+      const s = (state.sessions || []).find((x) => x.session_id === sid);
+      clog("block-card-go", { sid: String(sid).slice(0, 8) });
+      if (s) void switchTo(s, "block-card");
+    },
+  });
+}
+function blockCardTick() {
+  if (!blockCardOn()) return blockDrawn && blockCardRender();
+  const now = Date.now();
+  for (const [sid, at] of blockWaiting) if (now - at > 60000) blockWaiting.delete(sid);
+  let attn = [];
+  try {
+    attn = attnNotices(attnList).filter((it) => !attnClosed.has(it.id));
+  } catch {}
+  const cands = blockCandidates({ rows: state.sessions || [], attn, activeId: state.activeId || "", waiting: blockWaiting,
+    skip: blockSkipSet(prefs.get(BLOCK_SKIP_SETTING, BLOCK_SKIP_DEFAULT)), nameOf: (r) => displayName(r), machineOf: (r) => (r.machine ? machineLabel(r) : "") });
+  for (const sid of blockStack.update(cands)) void blockStack.read(sid).then(blockCardRender);
+  blockCardRender();
+  // One line at the next pause, in the app's voice, never over speech or his talk (blockedvoice.js inGap).
+  if (!blockedVoiceOn() || !blockedGap(blockedFacts())) return;
+  const said = blockStack.takeAnnounce();
+  if (!said.length) return;
+  for (const x of said) headsUpTold.set(x.sid, { at: Date.now(), by: "block-card" });
+  const line = blockCardLine(said.map((x) => x.name));
+  clog("block-card-say", { n: said.length, sids: said.map((x) => String(x.sid).slice(0, 8)) });
+  speakHeadsUp(line, { blocked: true });
+}
+setInterval(blockCardTick, 1000);
 
 // ---------- an agent that cannot work now: told once per Mac (outofusage.js; Dec 12, 8:46 PM) ----------
 // The blocked line's path: the system voice in a gap, shown in the chat on screen as the app's own line,
@@ -6067,6 +6335,27 @@ function promptOnce(sid, key) {
   promptMark(sid, key);
   announcePrompt(sid, { why: "active", key, text: promptLine(sid) });
 }
+/** A Lightning round stop's prompt line, under the same once-per-block rule as every other prompt
+ *  line (the owner, Dec 15 three times in nine seconds; the
+ *  round said it on its own right after promptOnce had, about a menu he had just answered). Not
+ *  again when this block was said already (promptAnn.due) or answered before the row caught up;
+ *  the card stays up either way. True when its words are being said now (said here, or queued
+ *  moments ago by the open session's own announcement), so the stop counts as presented. */
+function roundPromptLine(sid, s, by = "round") {
+  blockedWatch.pending.delete(sid); // said here, now, after the name (or just before)
+  const key = promptRowKey(sid) || promptCardKey(sid);
+  if (key && !promptAnn.due(sid, key)) {
+    promptAnn.alias(sid, key);
+    const recent = promptAnn.saidWithin(sid);
+    clog("prompt-line-once", { sid: String(sid).slice(0, 8), by, key: String(key).slice(0, 15), recent,
+      answered: promptAnn.answeredBefore(sid, key) || undefined });
+    return recent;
+  }
+  if (key) promptMark(sid, key);
+  const bl = promptStopSay(sid, displayName(s)); // its description when ready (Dec 10)
+  speakSystem(bl, { system: true, blocked: true, ...shownLine("blocked", bl) });
+  return true;
+}
 /** The roster says the session he is in is blocked (also with the page hidden: no card read then). */
 function promptRowCheck() {
   const sid = state.activeId;
@@ -6136,6 +6425,7 @@ function heldRoundStop(it) {
   const r = state.rapid;
   if (!r?.on || !it?.sid || it.sid === state.activeId) return;
   const got = heldRoundDone(r.done, it.sid);
+  nextMarksLift(it.sid, "held-send"); // his message waits behind its question: never hidden by an earlier next
   if (got.removed) (r.done = got.done), prefs.set("rapidDone", r.done);
   clog("round-held-stop", { sid: String(it.sid).slice(0, 8), id: it.id, undone: got.removed });
   setTimeout(rapidTick, 0);
@@ -6195,6 +6485,7 @@ async function attnLoad() {
   try {
     const r = await fetch(`api/attention?device=${encodeURIComponent(DEVICE_ID)}&here=${encodeURIComponent(attnHere())}`, { cache: "no-store", signal: timeoutSignal(15000) }); // never hangs on a dead connection (I-071)
     if (r.ok) attnList = await r.json();
+    if (attnList && Array.isArray(attnList.items)) attnList.items = muteAttnAudible(attnList.items, state.sessions || [], state.activeId || ""); // F-178: a muted session's only for a hard block
   } catch {}
   attnReadAt ||= Date.now(); // asked once (a failed read leaves the list empty, as before)
   renderAttnChips();
@@ -6207,19 +6498,23 @@ async function attnTick() {
   if (rapidHolds()) return; // rapid fire is about to take him to who asked: the move says it
   const want = attnAsking ? null : attnWantSay(attnList, attnFacts(), attnMode());
   if (!want) return;
+  // Only what may interrupt him (interrupt.js), and only with its pill on screen first (Dec 17).
+  const ids = attnSayable();
+  if (!ids.length) return;
   attnAsking = true;
   try {
     const r = await fetch("api/attention/say", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ device: DEVICE_ID, here: attnHere(), routine: want.routine }) });
+      body: JSON.stringify({ device: DEVICE_ID, here: attnHere(), routine: want.routine, ids }) });
     const j = r.ok ? await r.json() : null;
     // Checked again: a reply or a talk may have started while the bridge answered. Claimed, so
     // a line that lost its gap here is not said late (the notice still shows it).
     if (j?.line && attnUrgentGap(attnFacts())) {
-      const op = (state.sessions || []).find((s) => isOperator(s));
-      clog("attention-say", { n: j.items?.length || 0, tiers: (j.items || []).map((x) => x.tier), operator: Boolean(op), hidden: document.visibilityState === "hidden" });
-      const shown = shownLine("attention", j.line); // its words on screen first (Dec 7, 9:34 PM)
-      if (op) speak(j.line, op.session_id, { system: true, attention: true, ...shown }); // the operator's voice
-      else speakSystem(j.line, { system: true, attention: true, ...shown });
+      const sids = [...new Set((j.items || []).map((x) => x.sid || (attnList?.items || []).find((y) => y.id === x.id)?.sid).filter(Boolean))];
+      clog("attention-say", { n: j.items?.length || 0, tiers: (j.items || []).map((x) => x.tier), pills: sids.map((x) => x.slice(0, 8)), hidden: document.visibilityState === "hidden" });
+      for (const sid of sids) headsUpTold.set(sid, { at: Date.now(), by: "attention" });
+      // Nothing written into the chat on screen (Dec 17: the dashed line sat under the wrong agent's
+      // name and was not tappable); its pill at the top is the button, drawn before this.
+      speakHeadsUp(j.line, { attention: true });
     } else if (j?.line) clog("attention-lost-gap", { n: j.items?.length || 0 });
   } catch {}
   attnAsking = false;
@@ -6234,6 +6529,70 @@ function attnClose(it, how, render = true) {
     .finally(() => attnLoad());
   if (render) renderAttnChips();
 }
+// ---------- one heads-up per thing, and only with its button on screen (Dec 17, L-299) ----------
+/** Was sid told of by the other heads-up line in the last ten minutes (one block, one spoken line)? */
+function toldByOther(sid, by) {
+  const t = headsUpTold.get(sid);
+  return Boolean(t && t.by !== by && Date.now() - t.at < HEADS_UP_ONCE_MS);
+}
+/** Does sid have something open for him (a question, a prompt, a block, an ask)? */
+function openForHim(sid) {
+  try {
+    if ((attnList?.items || []).some((it) => it.sid === sid && !it.done)) return true;
+    return openNow().some((c) => c.sid === sid && c.needs);
+  } catch {
+    return false;
+  }
+}
+/** The Important value of sid's open asks ("high" when any is). */
+function importantOf(sid) {
+  return (attnList?.items || []).some((it) => it.sid === sid && !it.done && String(it.important || "").toLowerCase() === "high") ? "high" : "";
+}
+/** May sid interrupt him with sound or voice (interrupt.js)? {ok, why}. */
+function mayInterruptSid(sid, important = importantOf(sid)) {
+  return interruptRule({ important, startedAt: startedBy.at(sid) }, Date.now(), flowTune().startedMs); // the hour is flowStartedMin (Dec 17)
+}
+/** A pill blocked on him: red (a prompt on its terminal, a hard block). */
+function pillBlocked(c) {
+  return (c.kinds?.length ? c.kinds : [c.kind]).some((k) => k === "prompt" || k === "block") || (c.attn || []).some((it) => it.hard_block);
+}
+/** Is sid's pill on screen now (not behind "+N more")? Lifts it to the top first when asked. */
+function pillShown(sid, lift = false) {
+  if (lift && !noticeLifted.has(sid)) (noticeLifted.add(sid), setTimeout(() => (noticeLifted.delete(sid), renderHeldChips()), 120000), renderHeldChips());
+  const box = document.getElementById("heldChips");
+  if (!box || box.hidden) return false;
+  return [...box.querySelectorAll(".held-stack > .held-chip-wrap")].some((w) => w.dataset.sid === sid && !w.classList.contains("held-ghost"));
+}
+/** The attention requests that may be said now: due, allowed to interrupt, not told already by the
+ *  blocked line, and with their pill on screen. */
+function attnSayable() {
+  const now = Date.now();
+  const out = [];
+  for (const it of attnChipList()) {
+    if (it.status !== "due" || !it.sid) continue;
+    const m = mayInterruptSid(it.sid, String(it.important || "").toLowerCase());
+    if (!m.ok) {
+      attnSilentLog(it, m.why);
+      continue;
+    }
+    if (!it.said && toldByOther(it.sid, "attention")) continue; // its blocked line said it already
+    if (pillShown(it.sid, true)) out.push(it.id);
+  }
+  return out;
+}
+const attnSilentSeen = new Set();
+function attnSilentLog(it, why) {
+  if (attnSilentSeen.has(it.id)) return;
+  attnSilentSeen.add(it.id);
+  clog("interrupt-held", { by: "attention", id: String(it.id).slice(0, 12), sid: String(it.sid || "").slice(0, 8), why });
+}
+/** A spoken heads-up about another agent: the operator's voice (the system voice when there is no operator). */
+function speakHeadsUp(line, meta = {}) {
+  const op = (state.sessions || []).find((s) => isOperator(s));
+  if (op) return speak(line, op.session_id, { system: true, ...meta });
+  return speakSystem(line, { system: true, ...meta });
+}
+
 /** The attention requests to show now: in the one stack of pills at the top, with the notices
  *  (renderHeldChips; the owner, Dec 6, 2:26 PM)
  *  which has the one cap. */
@@ -6824,6 +7183,10 @@ function showPartialText(p, text) {
   }
   p.el.textContent = text;
   p.text = text;
+  // A hold begun with the feedback box open: his words show live in the box (2026-12-15), not
+  // only on the button; the final words replace them (feedback.js live / land).
+  const fbLive = state.hold?.fbBox;
+  if (fbLive?.open && !state.hold.cancelled) fbLive.live(text);
   renderDictCard();
   viewContent();
 }
@@ -6853,6 +7216,7 @@ async function partialText(pcm) {
   // A phone engine that is busy gives nothing this time (the line stays); one that is not
   // ready leaves the partials to the Mac, as before.
   if (phoneReady()) return (await phoneText(pcm, { partial: true }))?.text || "";
+  if (phoneOnly()) return ""; // the iPhone app: no audio to the Mac, the live line waits for the phone (2026-12-17)
   return api.stt(wavBlob(pcm, 16000), undefined, null, "partial");
 }
 
@@ -6861,6 +7225,8 @@ async function wakeCheck(pcm, targets) {
   const local = await phoneText(pcm, { quiet: true });
   // Nothing heard on the phone: the Mac checks the audio (never an empty text to the bridge).
   const r = local?.text && (await matchText(local, { purpose: "wake", wake: targets }));
+  // The iPhone app (2026-12-17): nothing heard on the phone is nothing heard; no audio to the Mac.
+  if (phoneOnly()) return r || { text: local?.text || "", wake: null, near: null, relay: null };
   return r || api.sttWake(wavBlob(pcm, 16000), { purpose: "wake", wake: targets });
 }
 
@@ -6937,14 +7303,18 @@ function syncActivity(force = false) {
 setInterval(() => syncActivity(lastActivity === true), 3000);
 
 /** Drop whatever is being said or transcribed right now; nothing is sent. */
-function cancelUtterance(why = "Cancelled", { quiet = false } = {}) {
-  trace.action("discard", { why, quiet });
+function cancelUtterance(why = "Cancelled", { quiet = false, clear = false } = {}) {
+  trace.action("discard", { why, quiet, clear: clear || undefined });
   // A reply (or a held press's run) this talk paused resumes once the talk is gone (releaseHeld;
   // 2026-11-18: a cancelled press gives the speech back).
   if (state.dict) cancelDictation("cancel button", { quiet: true }); // the whole message goes
-  releaseClaim("cancel"); // his typed words back in the field, untouched (typedjoin.js)
+  // A swipe up or a button's cancel (clear): the claimed words go too, the field stays empty
+  // (dropClaim). Any other cancel: his typed words back in the field, untouched (typedjoin.js).
+  if (clear) dropClaim("cancel");
+  else releaseClaim("cancel");
   state.utterToken++;
   if (state.hold) state.hold.cancelled = true;
+  state.hold?.fbBox?.live?.(null); // its live words leave the feedback box
   if (state.seg) state.vadSuppress = true; // its end-of-speech will be ignored
   state.seg = null;
   renderCountdown(null);
@@ -7001,6 +7371,40 @@ function renderScrubHold() {
   // light, medium or strong (default), this device's.
   const b = $("scrubBuzzSel");
   if (b) b.value = scrubBuzzLevel(prefs.get("scrubBuzz", SCRUB_BUZZ_DEFAULT));
+}
+
+/** Settings > Agents and you > Flow (Dec 17, L-299): Flow's timing and switches, synced app settings
+ * (flow.js TUNING, SWITCHES) that an agent can set too; Flow reads them at each use. */
+const FLOW_ROWS = { flowStayWaitSec: "flowStayWait", flowStayQuietSec: "flowStayQuiet", flowBellQuietSec: "flowBellQuiet", flowOneQuickSec: "flowOneQuick", flowStartedMin: "flowStarted", flowOlderEvery: "flowOlder" };
+/** "every 10th move", "every move", "off" (flowOlderEvery). */
+const olderWords = (v) => (!v ? "off" : v === 1 ? "every move" : `every ${v}${v % 100 >= 11 && v % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][v % 10] || "th"} move`);
+function renderFlowSettings() {
+  const t = flowTune();
+  const sec = { flowStayWaitSec: t.waitMs, flowStayQuietSec: t.quietMs, flowBellQuietSec: t.bellMs, flowOneQuickSec: t.oneQuickMs, flowStartedMin: t.startedMs, flowOlderEvery: t.olderEvery };
+  for (const [k, id] of Object.entries(FLOW_ROWS)) {
+    const r = $(`${id}Range`);
+    if (!r) continue;
+    const v = sec[k] / (FLOW_TUNING[k].unit || 1000);
+    r.value = String(v);
+    $(`${id}Out`).textContent = k === "flowOlderEvery" ? olderWords(v) : k === "flowStartedMin" ? (v ? `${v} min` : "only important ones") : k === "flowStayWaitSec" && !v ? "no wait" : k === "flowStayQuietSec" && !v ? "none" : `${v} s`;
+  }
+  if ($("flowCarryToggle")) $("flowCarryToggle").checked = t.carry;
+  if ($("flowBellToggle")) $("flowBellToggle").checked = t.bell;
+}
+function wireFlowSettings() {
+  for (const [k, id] of Object.entries(FLOW_ROWS)) {
+    $(`${id}Range`)?.addEventListener("input", (e) => {
+      const { min, max, step } = FLOW_TUNING[k];
+      const v = Math.min(max, Math.max(min, Math.round(Number(e.target.value) / step) * step));
+      prefs.set(k, v);
+      clog("flow-setting", { key: k, sec: v });
+      renderFlowSettings();
+    });
+  }
+  for (const [k, id] of [["flowCarry", "flowCarryToggle"], ["flowBell", "flowBellToggle"]]) {
+    $(id)?.addEventListener("change", (e) => (prefs.set(k, e.target.checked), clog("flow-setting", { key: k, on: e.target.checked })));
+  }
+  renderFlowSettings();
 }
 
 /** Settings > Listening: the one "Send after a pause" slider (the owner, 2026-11-19). It writes
@@ -7061,6 +7465,7 @@ function previewThinking() {
  *  button's 1 s hold, the Mac's menu bar, a voice command, Settings, an agent (talkMuted). */
 function setTalkMuted(on, why = "button") {
   const was = state.talkMuted;
+  if (state.mutedTalk) endMutedTalk("mute changed");
   state.talkMuted = Boolean(on);
   clog("mute", { on: state.talkMuted, why, mic: micStateOf(state) });
   prefs.set("talkMuted", state.talkMuted);
@@ -7122,6 +7527,58 @@ function dropMuteHold(why) {
   clog("mute-hold-dropped", { why, more: hold.more.length });
 }
 
+/** Muted, a talk after the buildup (mutedTalkCtl): mute stays on for everything (no voices, no
+ *  sounds, the button still reads Muted, nothing synced), only this one press may record. The
+ *  iPhone app's audio is told unmuted for the talk, since a muted shell holds a playback only
+ *  session, and muted again shortly after the release, once the recording has stopped. */
+const MUTED_TALK_TAIL_MS = 2500;
+let mutedTalkShellTimer = 0;
+function beginMutedTalk(via) {
+  state.mutedTalk = true;
+  mutedWarmTaken();
+  clearTimeout(mutedTalkShellTimer);
+  clog("muted-talk", { via });
+  if (nativeAlwaysOnCapable()) nativeAlwaysOn({ muted: false, mode: prefs.get("outsideCapture", "always"), input: prefs.get("alwaysOnMic", "phone"), lock: audioLockPref(), why: "muted talk" });
+}
+function endMutedTalk(why, h = null) {
+  if (!state.mutedTalk) return;
+  state.mutedTalk = false;
+  clog("muted-talk-end", { why });
+  if (!nativeAlwaysOnCapable()) return;
+  const back = () => state.talkMuted && !state.mutedTalk && shareAlwaysOn("muted talk end");
+  clearTimeout(mutedTalkShellTimer);
+  mutedTalkShellTimer = h ? setTimeout(back, MUTED_TALK_TAIL_MS) : (back(), 0);
+}
+
+/** Muted, the mic gets ready during a hold's buildup (the owner, Dec 16, about 8:25 AM: warm the mic the
+ *  moment a hold begins, so recording never waits for the mic's setup). Muting releases the mic, so
+ *  until then the talk started it cold when the buildup was full (median 1.9 s). From
+ *  MUTED_TALK_WARM_MS into the buildup (mutehold.js; not at the touch, so a tap never lights the
+ *  recording indicator): the shell's audio as for the talk (beginMutedTalk) and the detector started,
+ *  capturing, not listening (nothing records before the buildup is full). Let go early: released again. */
+let mutedWarmAt = 0;
+function mutedTalkWarm() {
+  if (!state.talkMuted || state.mutedTalk || mutedWarmAt) return;
+  mutedWarmAt = Date.now();
+  clog("muted-talk-warm", { running: Boolean(vad.running), starting: Boolean(micStartInFlight()) });
+  if (nativeAlwaysOnCapable()) nativeAlwaysOn({ muted: false, mode: prefs.get("outsideCapture", "always"), input: prefs.get("alwaysOnMic", "phone"), lock: audioLockPref(), why: "muted talk warm" });
+  if (vad.running || micStartInFlight() || typingMic.active) return;
+  const p = vad.start();
+  state.warmStart = p;
+  p.catch((e) => clog("muted-talk-warm-failed", { err: String(e?.message || e) })).finally(() => state.warmStart === p && (state.warmStart = null));
+}
+function mutedTalkCool(why) {
+  if (!mutedWarmAt) return;
+  const ms = Date.now() - mutedWarmAt;
+  mutedWarmAt = 0;
+  clog("muted-talk-cool", { why, ms });
+  if (!state.talkMuted || state.mutedTalk) return; // unmuted meanwhile, or the talk has the mic
+  if (nativeAlwaysOnCapable()) shareAlwaysOn("muted talk warm end");
+  void releaseMicWhenOff();
+}
+/** The talk took the warmed mic (beginMutedTalk): nothing to release. */
+const mutedWarmTaken = () => (mutedWarmAt = 0);
+
 /** A press or a mic request while muted: nothing records, said in words (no voice: muted). */
 function mutedRefused(why) {
   clog("muted-refused", { why });
@@ -7136,7 +7593,7 @@ function mutedRefused(why) {
 
 /** The iPhone's always-on mic follows mute and its settings (OwnMic.swift; a no-op elsewhere). */
 function shareAlwaysOn(why) {
-  nativeAlwaysOn({ muted: state.talkMuted, mode: prefs.get("outsideCapture", "always"), input: prefs.get("alwaysOnMic", "phone"), lock: audioLockPref(), why })
+  nativeAlwaysOn({ muted: state.talkMuted, mode: prefs.get("outsideCapture", "always"), input: prefs.get("alwaysOnMic", "phone"), lock: audioLockPref(), why, ...alwaysOnExtra(STORE_COPY, localStorage) })
     .then((s) => s && renderAlwaysOn(s));
 }
 
@@ -7196,7 +7653,7 @@ function renderMute() {
   const b = $("muteBtn");
   const m = state.talkMuted;
   b.setAttribute("aria-pressed", String(m));
-  // Muted: no mic button, the mute button is the whole row (mutehold.js: hold to unmute, hold on to talk).
+  // Muted: both buttons stay (mutehold.js: the talk button talks after a buildup, this one unmutes).
   b.closest(".mic-row")?.setAttribute("data-muted", String(m));
   $("muteLabel").innerHTML = (m ? SPEAKER_OFF : SPEAKER_ON) + `<span>${muteLabel(m)}</span>`;
   b.querySelector(".mute-sub").textContent = muteHint(m);
@@ -7398,8 +7855,8 @@ function micFrameSeen() {
   state.frameSeenAt = now; // only real frames (lastFrameAt is also reset by the watchdog)
   if (state.micBlocked) (state.micBlocked = false), renderMic(); // allowed again
   if (outage.open && (state.micOn || state.hold)) outageClose();
-  if (state.micFailed && state.micOn) {
-    state.micFailed = null;
+  if (state.micFailed && (state.micOn || state.hold)) {
+    state.micFailed = null; // any frame is a working mic, a hold's too (L-312)
     renderMic();
   }
   if (state.tapAt && (state.micOn || state.hold)) {
@@ -7426,6 +7883,70 @@ function startMicWatchdog() {
 function stopMicWatchdog() {
   clearInterval(micWatchdog);
   micWatchdog = null;
+}
+
+/** A recording that holds sound proves the mic works: a trouble label clears at once (L-312). */
+function noteCaptureOk(pcm) {
+  if (!pcm || pcm.length < 16000 * 0.3) return;
+  for (let i = 0; i < pcm.length; i += 64) {
+    if (pcm[i] !== 0) {
+      state.captureOkAt = performance.now();
+      if (state.micFailed || state.micHealth === "lost") {
+        state.micFailed = null;
+        renderMic();
+      }
+      return;
+    }
+  }
+}
+
+// The mic label tells the truth (2026-12-16, L-312, micwait.js micWorks): a trouble label
+// ("Reconnecting the microphone", "Mic paused...", "Mic failed") needs the absence of every sign
+// that the mic works: a recent frame, a recent recording with sound, or the shell's own mic
+// hearing while the frames go to another page of the app (a wired display ran a second page).
+function micWorksNow() {
+  const now = performance.now();
+  let native = false;
+  try {
+    native = Boolean(vad.native); // renderMic can run before vad exists
+  } catch {}
+  return micWorksWhy({
+    frameAgoMs: now - (state.frameSeenAt || 0),
+    captureAgoMs: now - (state.captureOkAt || 0),
+    rawAgoMs: native ? now - (nativeMic.lastFrameAt || 0) : 0,
+    shell: native ? state.shellMic : null,
+    now,
+  });
+}
+let shellMicAsk = null;
+function askShellMic() {
+  if (!vad.native) return Promise.resolve(null);
+  return (shellMicAsk ||= shellMicStatus()
+    .then((st) => (st && (state.shellMic = st), st))
+    .finally(() => (shellMicAsk = null)));
+}
+/** This page hears no frames, the shell's mic does: another page gets them. Defer to it: no
+ * rebuild (that would cut the page that hears), no failure, the label as when listening. */
+async function micHeardElsewhere() {
+  if (!vad.native || !state.micOn) return false;
+  await askShellMic();
+  if (micWorksNow() !== "elsewhere") {
+    state.micElsewhereAt = 0;
+    return false;
+  }
+  if (!state.micElsewhereAt) {
+    state.micElsewhereAt = Date.now();
+    clog("mic-frames-elsewhere", { health: state.micHealth, failed: state.micFailed || null, inputAgeMs: state.shellMic?.inputAgeMs, sinceRawMs: Math.round(performance.now() - (nativeMic.lastFrameAt || 0)) });
+  }
+  state.lastFrameAt = performance.now() - MIC_GAP_RECOVER_MS + 500; // look again soon
+  state.micStuckAt = 0;
+  state.micRestarts = 0;
+  const changed = state.micHealth !== "ok" || state.micFailed || state.micError;
+  state.micHealth = "ok";
+  state.micFailed = null;
+  if (state.micError !== "engine") state.micError = false;
+  if (changed) renderMic();
+  return true;
 }
 
 // A pause in frames is expected (not a stall) while a reply plays, while iOS has the
@@ -7459,6 +7980,7 @@ async function checkMic() {
     vad.resumeContext();
     return;
   }
+  if (await micHeardElsewhere()) return;
   // "Starting..." and "Mic paused..." end (micwait.js, A10): after MIC_STUCK_MS the step itself
   // is retried, forced past the funnel's "alive" and "spaced", and again every MIC_STUCK_MS;
   // the third failed restart makes it "lost" (rearmMic), which the automatic retries own.
@@ -7624,6 +8146,7 @@ function micWanted() {
 }
 function micNeedsRecovery() {
   if (state.voiceOff || state.hold || typingMic.active) return false;
+  if (micWorksNow()) return false; // it works (here or on another page): nothing to recover
   if (state.micHealth === "lost") return true;
   return Boolean(state.micError && state.micError !== "engine" && micWanted());
 }
@@ -7650,7 +8173,7 @@ async function micAutoCheck() {
         busy: Boolean(micAuto.busy || state.micBusy || state.recovering || state.micStarting || micStartInFlight()),
         wants: micWanted(),
         micOn: state.micOn,
-        frameAgoMs: now - (state.frameSeenAt || 0),
+        frameAgoMs: micWorksNow() ? 0 : now - (state.frameSeenAt || 0),
         sinceAttemptMs: now - (micAuto.lastAttemptAt || 0),
       });
       if (v.verdict === "wait") return;
@@ -7689,6 +8212,7 @@ async function micAutoCheck() {
     renderMic();
   }
   if (micAuto.busy || state.micBusy || state.recovering || state.micStarting || now < micAuto.nextAt) return;
+  if (await micHeardElsewhere()) return micAutoCheck(); // settles as recovered, never rebuilds
   micAuto.busy = true;
   micAuto.attempt++;
   const wait = micAutoRetryMs(micAuto.attempt);
@@ -8943,6 +9467,7 @@ async function sendRelay(id, name, note, { uid = null, handsFree = false } = {})
   trace.action("relay-send", { target: name, chars: note.length, gesture: uid || null });
   (state.relayQuiet ||= new Map()).set(id, Date.now() + 30 * 60000);
   noteSent(id); // his message to that session: its caught-up marker
+  if (startedBy.gave(id, openForHim(id))) clog("started-by-him", { sid: String(id).slice(0, 8), by: "relay" }); // work he gave it (interrupt.js)
   // The outbox owns it like any message: posted until the bridge has it, followed until that
   // terminal has it (the delivered tick then), never lost to a dropped link.
   const mid = uid ? `${uid}-relay` : newUtteranceId();
@@ -9154,6 +9679,15 @@ function announceAgent(s, by, { words = false, silent = false, replyComing = fal
   const hidden = document.visibilityState !== "visible";
   const cause = nameCause({ by, hidden, words, silent, replyComing, justSaid, touch: touchNameOn(), same });
   if (!cause) return false;
+  // A switch's name comes at the switch or never (nameTooLate): not once he talks or has sent since
+  // the switch began. A bare wake's greeting and a pocket confirmation are his call, not a switch's.
+  if (!meta.greeting && !meta.force) {
+    const late = nameTooLate({ talking: talkOpen() || Boolean(state.seg && !state.standby), sentAt: state.lastSendAt || 0, switchAt: state.switchAt || 0 });
+    if (late) {
+      clog("name-announce-dropped", { id: sid, by, cause, why: late });
+      return false;
+    }
+  }
   lastNamed = { sid, at: Date.now() };
   clog("name-announce", { id: sid, by, cause, hidden: hidden || undefined, voice: voiceFor(sid).voice });
   speak(text || nameLine(displayName(s)), sid, { system: true, agentName: true, ...meta });
@@ -9628,11 +10162,20 @@ function renderWakeSettings() {
   if (document.activeElement !== $("userName")) $("userName").value = userName() === DEFAULT_USER_NAME ? "" : userName();
 }
 
+let demoTouch = null; // demo mode's layer (demotouch.js), once mounted
 /** Settings changed on the bridge (an agent, or another device; settings.js): follow them now. */
 function applySettings(keys) {
+  if (keys.includes(DEMO_PREF) && demoTouch) { // an agent switched demo mode for this device
+    const on = prefs.get(DEMO_PREF, false) === true;
+    demoTouch.setOn(on);
+    $("demoTouchesToggle").checked = on;
+    clog("demo-touches", { on, why: "synced" });
+  }
   clog("settings-applied", { keys });
-  const sort = prefs.get("rosterSort", "attention");
-  state.rosterSort = SORTS[sort] ? sort : "attention";
+  const sort = prefs.get("rosterSort", ROSTER_DEFAULT_SORT);
+  state.rosterSort = SORTS[sort] ? sort : ROSTER_DEFAULT_SORT;
+  state.rosterGrouped = prefs.get("rosterGrouped", false) === true;
+  if ($("rosterGroupedToggle")) $("rosterGroupedToggle").checked = state.rosterGrouped;
   state.showTest = prefs.get("showTest", false) === true;
   if (keys.includes("drivingMode")) renderDriving(); // the phone's motion detector, an agent or a Shortcut switched it
   if (keys.includes("drivingAuto")) configureDrivingMotion("setting"); // the detector follows it
@@ -9665,10 +10208,14 @@ function applySettings(keys) {
     renderRoundToggleList(); // Settings > Sounds shows which one is in use
   }
   if (keys.includes("rapidAgent")) agentRoundSynced(); // the round for one agent, on another device
-  if (keys.includes("roundPick")) roundPickSynced(); // who is in Lightning round (H-048), set on another device
+  if (["rosterOrder", "rosterCollapsed", "rosterGrouped", "rosterSort"].some((k) => keys.includes(k))) renderRoster(); // arranged on another device or by an agent (Dec 17)
+  if (keys.includes("roundPick")) (flowSt.actAt = Date.now()), roundPickSynced(); // his choice on another device is his action (the 30 minutes start over)
+  if (keys.includes(FLOW_FACE)) (flowSt.actAt = Date.now()), renderRapid(); // Flow or One, set on another device
+  if (keys.includes(FLOW_DEFAULT)) (state.rapid.on = Boolean(state.rapid.round) || flowOn()), renderRapid(), renderTransport(); // who is in Lightning round (H-048), set on another device
   applyHand("synced"); // handedness: the playback row's order on this device
   renderPause();
   renderScrubHold(); // an agent or the bridge set scrubHoldMs (read again at each press)
+  renderFlowSettings(); // Settings > Flow follows an agent's or another device's change (Flow reads them at each use)
   renderWakeSettings();
   renderSttSettings(); // Transcription (iPhone app); a phone engine loads when it is next needed
   if (keys.includes("buttonMap")) buttonMap?.reload?.(); // an agent changed what a Bluetooth button does
@@ -9686,6 +10233,10 @@ function applySettings(keys) {
   // Off the Settings page since 2026-12-12 (the owner)
   // still followed here, set by agents (set_app_setting).
   if (keys.includes("interruptOnSpeak")) state.interruptOnSpeak = prefs.get("interruptOnSpeak", false) === true;
+  if (keys.includes("voicePaceEven")) {
+    if ($("voicePaceEvenToggle")) $("voicePaceEvenToggle").checked = paceEvenOn();
+    if (queue.isActive) applyRate();
+  }
   if (keys.includes("speechThreshold") || keys.includes("minSpeechMs")) vad.setSensitivity(prefs.get("speechThreshold", 0.6), prefs.get("minSpeechMs", 400));
   if (keys.includes("thinkListenDb") || keys.includes("thinkListenNoise")) {
     cues.setLoopVolume(prefs.get("thinkListenDb", LOOP_VOLUME.defaultDb));
@@ -10188,7 +10739,7 @@ function micPress(y = null, x = null, { target = null } = {}) {
   listRoundPress(); // any press cancels an armed send of the list round (listroundrun.js)
   // Muted means the mic is off, full stop (mutemic.js MUTED_PRESS_RECORDS): a press (the mic
   // button, a row, a Bluetooth button through the page, Space) records nothing and says why.
-  if (mutedRefusesPress(state.talkMuted)) {
+  if (mutedRefusesPress(state.talkMuted && !state.mutedTalk)) {
     // The mic button's press still ends as a tap (the Bluetooth single press does too: refused
     // at its down, its run end then acts on the reply): micRelease runs the tap rule for it.
     if (!target && !buttonTalk) (state.mutedPress = { downAt: state.pressAt || performance.now() }), micRunHold();
@@ -10447,6 +10998,33 @@ function confirmHold(h) {
   buttonSwitched = null; // he talks now: a later "Hey X" is his (switchEchoWake)
   pttEndsHandsFree(h.button ? "button" : "hold");
   claimAudio("hold");
+  // The arrival name first (namefirst.js, Dec 17): a name playing or waiting finishes, and a press
+  // right after an automatic move whose name he did not hear says it again; the start cue and the
+  // barge-in come at its end. The capture runs from the press, so his words meanwhile are kept.
+  moveBackHold(h, h.button ? "button" : "page"); // right after an automatic move: back to his agent (moveback.js)
+  if (nameFirstHold(h)) {
+    // He holds already: the field and the live line join now; the cue and the barge-in wait.
+    if (!h.target && !state.dict) claimTyped(h.button ? "button" : "hold", h.uid);
+    if (!h.target) startPartial(() => (h.viaVad ? concatPcm(h.frames) : ptt.peek()), { carry: Boolean(h.continued) });
+    renderMic();
+    renderStatus();
+    renderCancel();
+    return;
+  }
+  holdStartCue(h);
+  // The field's words and tray join this talk (typedjoin.js): not a row's hold, nor a part of a
+  // "Hey" message (that one joins the field at its send).
+  if (!h.target && !state.dict) claimTyped(h.button ? "button" : "hold", h.uid);
+  // No live line for a row's hold: it would land in the open session's transcript.
+  if (!h.target) startPartial(() => (h.viaVad ? concatPcm(h.frames) : ptt.peek()), { carry: Boolean(h.continued) });
+  renderMic();
+  renderStatus();
+  renderCancel();
+}
+
+/** The hold's start: the listening cue and, once surely a hold, the barge-in on what plays.
+ *  now: at once (after an arrival name that held them, nameFirstGo). */
+function holdStartCue(h, { now = false } = {}) {
   cues.chime("listen_start"); // the mic is open (2026-11-12: "a very distinct sound that says microphone just started listening")
   syncSound(); // a hold: the listening loop once its capture is live
   // Talking over the reply pauses it, once the press is surely a hold (not a slow tap): the
@@ -10464,15 +11042,96 @@ function confirmHold(h) {
     // empty or cancelled hold leaves it paused where it was. As the away path (talkKeepsPause).
     if (queue.isActive && queue.paused) return void holdOverPaused(h.button ? "button" : "hold");
     if (queue.isActive) bargeIn();
-  }, h.joined || h.target ? 0 : HOLD_MIN_MS - TAP_MS); // a row confirms at HOLD_MIN_MS already
-  // The field's words and tray join this talk (typedjoin.js): not a row's hold, nor a part of a
-  // "Hey" message (that one joins the field at its send).
-  if (!h.target && !state.dict) claimTyped(h.button ? "button" : "hold", h.uid);
-  // No live line for a row's hold: it would land in the open session's transcript.
-  if (!h.target) startPartial(() => (h.viaVad ? concatPcm(h.frames) : ptt.peek()), { carry: Boolean(h.continued) });
-  renderMic();
-  renderStatus();
-  renderCancel();
+  }, now || h.joined || h.target ? 0 : HOLD_MIN_MS - TAP_MS); // a row confirms at HOLD_MIN_MS already
+}
+
+// ---------- the arrival name first (namefirst.js; the owner, Dec 17, 2026) ----------
+let nameEndedLast = null; // {sid, heard, at}: the last arrival name clip that ended
+// A name that ended before the last move is an earlier visit's: not this arrival's.
+const arrivalNameNow = (sid) => nameFirstState({ sid, playing: queue.playing, items: queue.items || [], ended: nameEndedLast && nameEndedLast.at >= (state.lastMove?.at || 0) ? nameEndedLast : null });
+/** A talk the app started itself (Push to Talk, a button with the page away): the shell took the
+ *  floor and stopped the page's speech already, so the name cannot be kept here (a phone build does
+ *  that natively). Logged for the count. */
+function appTalkAfterMove(by) {
+  const sid = state.activeId;
+  const plan = nameFirstPlan({ move: state.lastMove, sid, name: arrivalNameNow(sid), pressAt: Date.now(), guard: moveGuardMs(prefs.get("moveTalkGuardMs", null)) });
+  if (plan.log) clog("talk-after-move", { ...plan.log, waited: false, replayed: false, path: "app", talk: String(by || "").slice(0, 24) });
+}
+// ---------- back to his agent after an automatic move (moveback.js; the owner, Dec 18, 2026) ----------
+const moveBackMs = () => moveBackWindow(prefs.get("moveBackSec", MOVE_BACK_DEFAULT_SEC));
+/** A talk press (a hold, not a row's): right after an automatic move, he goes back to the agent he
+ *  was on, its name is said, and this press records for it. true: moved back. */
+function moveBackHold(h, path) {
+  if (!h || h.target || h.joined || h.continued || h.movedBack) return false;
+  const move = state.lastMove;
+  const sid = state.activeId;
+  const plan = moveBackPlan({ move, sid, pressAt: h.startedAt || Date.now(), windowMs: moveBackMs(),
+    known: (x) => { const s = state.sessions.find((y) => y.session_id === x); return Boolean(s && isAttachable(s)); } });
+  if (plan.log) clog("talk-back", { ...plan.log, path });
+  if (!plan.back) return false;
+  move.backUsed = true; // only the first press inside the window
+  h.movedBack = true;
+  h.startSid = plan.to; // his words are this agent's, wherever he is at release (pressOwner)
+  const s = state.sessions.find((x) => x.session_id === plan.to);
+  const p = selectSession(plan.to, { by: MOVE_BACK_BY, announce: false, offerHeld: false });
+  if (state.activeId !== plan.to) return (clog("talk-back-failed", { to: String(plan.to).slice(0, 8) }), false);
+  lastNamed = { sid: plan.to, at: Date.now() };
+  clog("name-announce", { id: plan.to, by: MOVE_BACK_BY, cause: "talk-after-move", voice: voiceFor(plan.to).voice });
+  speak(nameLine(displayName(s)), plan.to, { system: true, agentName: true, force: true, nameFirst: true });
+  Promise.resolve(p).catch((err) => clog("talk-back-failed", { to: String(plan.to).slice(0, 8), err: String(err?.message || err).slice(0, 160) }));
+  return true;
+}
+/** A confirmed hold (not a row's): does an arrival name go first? Logs talk-after-move. true: the
+ *  start cue waits for the name's end (nameFirstGo). */
+function nameFirstHold(h) {
+  if (h.target || h.joined || h.continued) return false; // a row's hold, or the same talk going on
+  const sid = state.activeId;
+  const name = arrivalNameNow(sid);
+  const plan = nameFirstPlan({ move: state.lastMove, sid, name, pressAt: h.startedAt || Date.now(), guard: moveGuardMs(prefs.get("moveTalkGuardMs", null)), muted: state.talkMuted });
+  if (plan.log) clog("talk-after-move", { ...plan.log, path: h.button ? "button" : "page" });
+  else if (plan.wait) clog("talk-after-move", { sid: String(sid || "").slice(0, 8), ms: null, name, waited: true, replayed: false, path: h.button ? "button" : "page" });
+  if (!plan.wait) return false;
+  if (plan.replay) {
+    const s = state.sessions.find((x) => x.session_id === sid);
+    if (!s || queue.paused) return (clog("name-first-skipped", { why: s ? "paused" : "no session" }), false);
+    if (queue.isActive) bargeIn(); // what plays waits for the talk's outcome, as any barge-in
+    lastNamed = { sid, at: Date.now() };
+    clog("name-announce", { id: sid, by: "talk-guard", cause: "talk-after-move", voice: voiceFor(sid).voice });
+    speak(nameLine(displayName(s)), sid, { system: true, agentName: true, force: true, nameFirst: true });
+    if (arrivalNameNow(sid) !== "playing" && arrivalNameNow(sid) !== "queued") return (clog("name-first-skipped", { why: "not queued" }), false);
+  } else {
+    // The name plays on; what waits behind it is the barge-in's (resumed or stopped by the outcome).
+    const rest = queue.dropQueued((it) => isArrivalName(it.meta, sid), "name-first");
+    if (rest.length) {
+      const prev = state.interrupted;
+      state.interrupted = { items: [...rest, ...(prev?.items || [])], replay: state.replay || prev?.replay || null,
+        turn: rest.find((x) => x.meta?.turn_id != null)?.meta.turn_id ?? state.currentTurn ?? prev?.turn ?? null, running: state.awaitingReply, at: Date.now() };
+      clog("barge-pause", { sentences: state.interrupted.items.length, replay: Boolean(state.replay), why: "name-first" });
+    }
+  }
+  h.nameWait = { sid, at: Date.now(), replay: plan.replay, timer: setTimeout(() => nameFirstGo(h, "timeout"), NAME_WAIT_MAX_MS) };
+  return true;
+}
+/** The name a hold waited for ended (or its wait timed out): the start cue now, then the barge-in. */
+function nameFirstGo(h, why) {
+  const w = h?.nameWait;
+  if (!w) return;
+  h.nameWait = null;
+  clearTimeout(w.timer);
+  clog("name-first-go", { why, waitMs: Date.now() - w.at, replayed: w.replay, held: state.hold === h && !h.released });
+  if (state.hold === h && !h.released && !h.cancelled) holdStartCue(h, { now: true });
+}
+/** queue onDone: an arrival name ended. A hold waiting for it goes on; a tap's pause waiting for it acts. */
+function nameFirstEnded(item, heard) {
+  const m = item?.meta;
+  if (!isArrivalName(m)) return;
+  const sid = m.sid || state.activeId;
+  nameEndedLast = { sid, heard: Boolean(heard), at: Date.now() };
+  if (state.hold?.nameWait?.sid === sid) queueMicrotask(() => nameFirstGo(state.hold, heard ? "name-end" : "name-cut"));
+  if (state.pauseAfterName) {
+    state.pauseAfterName = false;
+    setTimeout(() => queue.isActive && !queue.paused && !talkOpen() && buttonPauseSpeech(), 0);
+  }
 }
 
 /** Pointer moved while holding (swipeGesture, micstart.js): down arms "to text", up arms
@@ -10507,6 +11166,7 @@ async function micRelease() {
     return;
   }
   if (!h || h.released) return; // pointerup and lostpointercapture both land here
+  if (h.mutedTalk) endMutedTalk("release", h); // muted again at once: nothing more records after this hold
   if (h.native) return nativeHoldRelease(h); // the app records this talk (nativehold.js): its gesture goes to the app
   h.released = true;
   const liveAtLift = Boolean(h.viaVad || h.live); // the capture ran before he let go
@@ -10554,7 +11214,7 @@ async function micRelease() {
   }
   $("typeForm").classList.remove("drop-target");
   if (gesture === "cancel") {
-    if (!h.target) cancelUtterance();
+    if (!h.target) cancelUtterance(undefined, { clear: true }); // swiped up: the claimed words go too
     else {
       // A row's hold: only this recording goes (never the open session's message or dictation).
       h.cancelled = true;
@@ -11187,6 +11847,7 @@ function releaseHeld(by = "release") {
 setInterval(() => releaseHeld("net"), 1000); // safety net for any path that ends an utterance
 
 async function handleUtterance(pcm, opts = {}) {
+  noteCaptureOk(pcm);
   // The feedback box open (feedback.js): what he says goes into it, never to the session underneath;
   // waiting-for-Hey listening is dropped (room noise is not a note).
   // A hold begun with the box open (opts.fbBox) stays that box's, even if it closed meanwhile.
@@ -11263,7 +11924,14 @@ async function handleUtteranceInner(pcm, { checkEcho = false, token = state.utte
   // or until it turns out not to be a message; none in Off, where speech only listens for "Hey".
   // Started right after his send moved him (or before the move): the agent he answered (afterthought.js).
   const after = !to && !dict && !intoField && uid ? afterthoughtRoute(uid, startAt, startSid) : null;
-  const sid0 = to || after?.to || state.activeId; // the session it was recorded for (a row's hold: that row's)
+  // A hold goes to the session he pressed in, even when he is somewhere else at release (a round move,
+  // Flow, a tap, a row he tapped while holding: Dec 16, afterthought.js pressOwner). He stays where he
+  // is now: the send is "late" below (a chip says where), and no round moves on from it.
+  const pressedIn = !to && !dict && !intoField && !stats && uid && !after?.to
+    ? pressOwner({ startSid, activeId: state.activeId, known: (s) => state.sessions.some((x) => x.session_id === s) })
+    : null;
+  if (pressedIn) clog("hold-to-press-session", { uid, to: String(pressedIn).slice(0, 8), open: String(state.activeId || "").slice(0, 8) });
+  const sid0 = to || after?.to || pressedIn || state.activeId; // the session it was recorded for (a row's hold: that row's)
   // Pinned at the press: the outbox and the transcription's record keep this session even when he
   // is moved on (Lightning round moves him at release) or switches while it is transcribed.
   const forSid = () => sid0 || state.activeId;
@@ -11323,6 +11991,8 @@ async function handleUtteranceInner(pcm, { checkEcho = false, token = state.utte
     // they go up; the audio stays in the outbox as the safety net (null: the Mac, as before).
     // Nothing heard on the phone: the Mac hears it too (a word Apple missed is not lost).
     local = (await phoneText(pcm, { uid })) || null;
+    // The iPhone app: the phone could not transcribe it, and the audio never goes to the Mac (2026-12-17).
+    if (!local && phoneOnly()) throw new PhoneSttError(phoneSttWhy());
     if (local && !local.text) clog("stt-local-empty", { uid, engine: local.engine });
     if (local?.text && uid && !dict) outbox.put({ id: uid, sid: forSid(), wav, phoneText: local.text, engine: local.engine, created: Date.now(), words: pendingVoice.get(uid)?.words || null });
     if (local?.text && uid) fillPendingVoice(uid, local.text); // his words, on his bubble, while the Mac is asked
@@ -11330,7 +12000,7 @@ async function handleUtteranceInner(pcm, { checkEcho = false, token = state.utte
     // A short clip, or more words than the speech could hold: the Mac hears it too and its
     // words win, if it answers in time (sttguard.js). Hands-free: the detector's voiced time.
     const voiced = voicedSec ?? (stats?.speechMs != null ? stats.speechMs / 1000 : null);
-    const check = local?.text ? macCheck({ text: local.text, clipSec: pcm.length / 16000, voicedSec: voiced }) : null;
+    const check = local?.text && !phoneOnly() ? macCheck({ text: local.text, clipSec: pcm.length / 16000, voicedSec: voiced }) : null;
     if (local?.text) keepPhoneClip(uid, wav, local, { voicedSec: voiced, trimMs, guard: check?.why || "" });
     const stop = uid ? () => discardedUids.has(uid) : null;
     if (!intoField && !to) {
@@ -11341,6 +12011,7 @@ async function handleUtteranceInner(pcm, { checkEcho = false, token = state.utte
       const guarded = check ? await macGuard(uid, local, check, () => api.sttWake(wav, { meta, wake })) : null;
       const r = guarded ||
         (local?.text && (await withNetworkRetry(() => matchText(local, { meta, wake }), "stt", (n, w) => wordsTried(uid, w), stop))) ||
+        (phoneOnly() ? { text: local?.text || "", wake: null, near: null, relay: null } : null) ||
         (await withNetworkRetry(() => api.sttWake(wav, { meta, wake }), "stt", (n, w) => wordsTried(uid, w), stop));
       text = r.text;
       woke = r.wake;
@@ -11348,7 +12019,7 @@ async function handleUtteranceInner(pcm, { checkEcho = false, token = state.utte
       relay = r.relay;
     } else {
       const guarded = check ? await macGuard(uid, local, check, () => api.stt(wav, undefined, meta).then((t) => ({ text: t }))) : null;
-      text = guarded?.text || local?.text || (await withNetworkRetry(() => api.stt(wav, undefined, meta), "stt", to ? (n, w) => pendingVoiceRetry(uid, { since: w?.since }) : null, stop));
+      text = guarded?.text || local?.text || (phoneOnly() ? "" : await withNetworkRetry(() => api.stt(wav, undefined, meta), "stt", to ? (n, w) => pendingVoiceRetry(uid, { since: w?.since }) : null, stop));
     }
     if (stop?.()) throw Object.assign(new Error("discarded"), { discarded: true }); // the words came after he threw it away
     if (uid && !dict && !woke) outbox.put({ id: uid, sid: forSid(), text, created: Date.now() });
@@ -11371,7 +12042,10 @@ async function handleUtteranceInner(pcm, { checkEcho = false, token = state.utte
       return;
     }
     settleBargeIn(true, { interrupt: false, why: "transcription failed" }); // he said something: no reply over the error
-    if (!failPendingVoice(uid)) showError(`${plainError("Couldn't transcribe that.", err)} Say it again or type it.`, err, "stt");
+    if (err?.code === "EPHONESTT") {
+      clog("stt-phone-only-failed", { uid, why: err.why });
+      if (!failPendingVoice(uid, phoneSttLine(err.why))) flash(phoneSttLine(err.why).replace(/^Not sent: /, ""), 4000);
+    } else if (!failPendingVoice(uid)) showError(`${plainError("Couldn't transcribe that.", err)} Say it again or type it.`, err, "stt");
   } finally {
     state.transcribing--;
     state.transcribingUtterance = false;
@@ -11959,9 +12633,16 @@ function stopUnwantedPhoneClips(why) {
 
 async function ttsWithRetry(text, opts, signal) {
   let delay = 600;
+  // The iPhone app should never get here (phone only, 2026-12-17): when it does, say why and
+  // who called, so the next stray sentence has its cause in the log (Dec 16 had 5 without).
+  const cause = macAskCause();
+  if (cause) {
+    const who = String(new Error().stack || "").split("\n").slice(2, 6).map((l) => l.trim().replace(/^at /, "").replace(/\(?https?:\/\/[^/]+\//, "(")).join(" < ");
+    clog("tts-mac-ask", { cause, chars: String(text).length, voice: opts?.voice || null, said: opts?.said || null, who: who.slice(0, 300) });
+  }
   for (let attempt = 0; ; attempt++) {
     try {
-      return await api.tts(text, opts.voice, opts.speed, signal, opts.said || null);
+      return await api.tts(text, opts.voice, opts.speed, signal, opts.said || null, cause);
     } catch (err) {
       if (signal?.aborted || err?.name === "AbortError" || attempt >= 5) throw err;
       // The stream is down too (no service, not a slow Mac, not a deploy restart that is back in
@@ -12557,13 +13238,13 @@ function discardPendingVoice(uid) {
 }
 
 /** Transcription failed for good: the bubble says so (and stays). True if there was one. */
-function failPendingVoice(uid) {
+function failPendingVoice(uid, line = null) {
   const pv = uid ? pendingVoice.get(uid) : null;
   if (!pv) return false;
   clearTimeout(pv.timer);
   pv.timer = null;
   pv.failed = true;
-  pv.line = "Not sent: this recording couldn't be transcribed. Say it again or type it.";
+  pv.line = line || "Not sent: this recording couldn't be transcribed. Say it again or type it.";
   paintOnePendingVoice(pv);
   pv.el?.classList.remove("pending", "transcribing");
   if (pv.el) pv.el.dataset.delivery = "failed";
@@ -12712,8 +13393,29 @@ function rowMark(sid) {
   const p = deliveries.pending(sid);
   if (p.length) return p.some((x) => x.code) ? "message waiting" : "sending";
   if (deliveries.pending().length === 0 && [...deliveries.items.values()].some((x) => x.sid === sid && x.state === "failed" && !x.dismissed)) return "not sent";
-  if (sid !== state.activeId && (state.sessionHeld[sid] || []).length && readStore.unreadHeld(sid, state.sessionHeld[sid])) return "reply for you";
-  return "";
+  // From the one pool the pills, the count and next read (Dec 17, 3:55 PM: the row said
+  // by its own rule, any unread held reply, while the line had nobody). An agent left out of his line
+  // keeps its word marked "(left out)": no pill, and next skips it.
+  if (sid === state.activeId) return "";
+  const c = rowPool().get(sid);
+  return c ? rowWordOf(c, c.muted ? "muted" : lineOut(c)) : "";
+}
+/** sid -> its open item in the pills' pool before his exclusions (noticeItems and the attention
+ *  requests), read at most every 300 ms (one roster render reads it once per row). */
+function rowPool() {
+  const now = Date.now();
+  if (rowPool.v && now - rowPool.at < 300) return rowPool.v;
+  const m = new Map();
+  try {
+    for (const c of noticeItems()) m.has(c.sid) || m.set(c.sid, c);
+    for (const it of attnChipList()) m.has(it.sid) || m.set(it.sid, { sid: it.sid, kind: it.hard_block ? "block" : "ask", kinds: [it.hard_block ? "block" : "ask"], attn: [it] });
+    // A muted session's open item, kept off the pills and the line, still shows on its row (F-178).
+    if ((state.sessions || []).some(isMuted)) {
+      for (const c of rapidOpenItems({ ...rapidQueueArgs(), activeId: state.activeId || "", canGo: (sid) => rapidCanGoBase(sid) && muteQuiet(sid) })) m.has(c.sid) || m.set(c.sid, { ...c, muted: true });
+    }
+  } catch {} // the round or the attention part not set up yet
+  rowPool.at = now;
+  return (rowPool.v = m);
 }
 
 // A reply to his message in a session he switched away from: a quiet second stream keeps it
@@ -12924,6 +13626,7 @@ async function sendRowTalk(sid, text, { uid = null, quiet = false } = {}) {
   if (!here) {
     (state.relayQuiet ||= new Map()).set(sid, Date.now() + 30 * 60000); // its reply: no chime
     noteSent(sid); // his message there: its caught-up marker (the reply after it is caught up)
+    if (startedBy.gave(sid, openForHim(sid))) clog("started-by-him", { sid: String(sid).slice(0, 8), by: "row" }); // work he gave it (interrupt.js)
   }
   const r = await sendText(text, { uid, to: sid, bubble, shown: text, quiet: here && quiet });
   clog("row-hold-send", { outcome: r, here });
@@ -12959,7 +13662,7 @@ function bindRowHold() {
   ul.addEventListener("pointerdown", (e) => {
     if ((e.button !== undefined && e.button > 0) || rowPress) return;
     const b = e.target.closest("button.session");
-    if (!b || !b.dataset.sid) return;
+    if (!b || !b.dataset.sid || e.target.closest(".s-lift")) return; // a lifted member's chip is its own tap
     const sid = b.dataset.sid;
     const s = state.sessions.find((x) => x.session_id === sid);
     const block = rowTalkBlock(s, { attachable: s ? isAttachable(s) : false, why: s ? notAttachableText(s, "It") : "" });
@@ -13625,6 +14328,8 @@ async function switchTo(s, by = "voice", { opening = false } = {}) {
   const replyComing = opening || (plays && heldWillSpeak(s.session_id));
   const same = state.activeId === s.session_id;
   await selectSession(s.session_id, { offerHeld: false, by, announce: false });
+  // His talk press during the attach took him back (moveback.js): nothing of this arrival is said there.
+  if (state.activeId !== s.session_id && state.lastMove?.by === MOVE_BACK_BY) return void clog("switch-left", { to: String(s.session_id).slice(0, 8), by, why: "talk-back" });
   queue.flush();
   announceAgent(s, by, { replyComing, same }); // blind, or a touch in the trial; in that session's own voice (voiceFor)
   if (plays) playSessionHeld(s.session_id, by);
@@ -13719,7 +14424,10 @@ function onStreamEvent(ev, stream, { released = false } = {}) {
     case "pane_prompt": // a terminal prompt was answered or cleared somewhere (needsyou.js)
       // "waiting": a session just stopped at a prompt and the bridge has found it (sessions.py
       // prompt_seen, Dec 8): its row first, then the card, without the 20 s roster wait.
-      if (ev.event === "waiting") void loadSessions({ quiet: true }).then(() => needsYou?.check());
+      if (ev.event === "waiting") {
+        if (ev.session_id) blockWaiting.set(ev.session_id, Date.now()), blockCardTick(); // the block card reads its screen now
+        void loadSessions({ quiet: true }).then(() => (needsYou?.check(), blockCardTick()));
+      }
       needsYou?.onEvent(ev);
       break;
     case "restart": // a session restart asked from the app: waiting, restarting, how it ended
@@ -13733,14 +14441,22 @@ function onStreamEvent(ev, stream, { released = false } = {}) {
       break;
     case "voice_changed": // an agent or another device set a session's voice (voicesync.js)
       voicesTookEffect(applyVoiceEvent(state.voiceBy, ev, { editedAt: voiceEdits.at, clamp: clampSpeed }));
+      { const sp = bridgeSpeed([ev], { askedAt: Date.now(), editedAt: voiceEdits.at, clamp: clampSpeed }); if (sp != null) takeSpeed(sp, "event"); }
       refreshRosterQuiet(); // sessions in the same folder share it
+      break;
+    case "speed_changed": // the one speed, set in Settings on another device or by set_default_voice
+      { const sp = bridgeSpeed([ev], { askedAt: Date.now(), editedAt: voiceEdits.at, clamp: clampSpeed }); if (sp != null) takeSpeed(sp, "event"); }
       break;
     case "restarting":
       state.restartingAt = Date.now();
       setUpdating(true);
       announceUpdating("bridge restart");
       // A drain without a restart (a cancelled deploy): do not leave the pill up.
-      setTimeout(() => !state.disconnected && setUpdating(false), 20000);
+      setTimeout(() => {
+        if (state.disconnected) return;
+        setUpdating(false);
+        updateHoldCheck("restart-timer");
+      }, 20000);
       break;
     case "typed": // relay: the text landed in the terminal
       latTyped(ev.turn_id);
@@ -14771,11 +15487,12 @@ function renderUsagePill() {
   const narrow = window.matchMedia?.("(max-width: 600px)").matches; // phone: it has to fit the header
   const c = state.context && state.context.session_id === state.activeId ? state.context : null;
   const ctx = c ? contextText(c, { tiny: narrow }) : "";
-  const q = state.quota ? (narrow ? pillTextCompact(state.quota) : pillText(state.quota)) : "usage ?";
+  const all = hasAccounts(state.quota); // every account together (local usage source)
+  const q = all ? accountsPillText(state.quota) : state.quota ? (narrow ? pillTextCompact(state.quota) : pillText(state.quota)) : "usage ?";
   pill.textContent = [q, ctx].filter(Boolean).join(narrow ? "\n" : " · "); // phone: two short lines, never cut
-  const plan = state.quota ? pillTitle(state.quota) : "Plan usage";
+  const plan = all ? accountsTitle(state.quota) : state.quota ? pillTitle(state.quota) : "Plan usage";
   pill.title = c ? `${plan}; this session's context: ${c.context_tokens.toLocaleString()} of ${c.context_window?.toLocaleString() || "?"} tokens${c.model ? ` (${c.model})` : ""}` : plan;
-  pill.dataset.level = state.quota ? pillLevel(state.quota, state.pace) : "ok";
+  pill.dataset.level = all ? accountsLevel(state.quota) : state.quota ? pillLevel(state.quota, state.pace) : "ok";
 }
 
 /** The usage sheet's last row: the open session's context, drawn like the plan rows (same .q-win line, same .q-bar). */
@@ -14809,6 +15526,7 @@ function renderQuotaSheet() {
   body.textContent = "";
   const q = state.quota;
   if (!q) body.append(Object.assign(document.createElement("p"), { className: "q-foot", textContent: "Usage is not available right now." }));
+  if (hasAccounts(q)) return renderAccountsSheet(body, q);
   const top = q?.rows?.length > 1 ? (topWindow(q, "seven_day") || topWindow(q, "five_hour"))?.row : null;
   for (const r of q?.rows || []) {
     const row = document.createElement("div");
@@ -14845,6 +15563,34 @@ function renderQuotaSheet() {
   body.appendChild(foot);
 }
 
+/** The usage sheet with a local usage source: every account together, then each account (its
+ *  share used and when it rolls over), then the open session's context. All text selectable. */
+function renderAccountsSheet(body, q) {
+  const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, textContent: text ?? "" });
+  const a = q.accounts;
+  const pct = accountsPct(q);
+  const tot = el("div", "q-row q-total");
+  tot.append(el("h3", "", "All accounts"));
+  const stale = accountsStaleText(q);
+  if (stale) tot.append(el("div", "q-asof", stale));
+  const line = el("div", "q-win");
+  line.append(pct == null ? "7 day: unknown" : `7 day: ${Math.round(pct)}% used`, el("span", "", a.total?.count ? `${a.total.count} accounts together` : ""));
+  tot.append(line, usageBar(document, pct));
+  body.append(tot);
+  for (const x of a.accounts) {
+    const row = el("div", "q-row");
+    const h = el("h3", "", x.name);
+    if (!x.in_total) h.append(" ", el("span", "q-top", "not in the total"));
+    const l = el("div", "q-win");
+    l.append(`${Math.round(x.pct)}% used`, el("span", "", accountResetText(x)));
+    row.append(h, l, usageBar(document, x.pct));
+    body.append(row);
+  }
+  const ctxRow = contextRow();
+  if (ctxRow) body.append(ctxRow);
+  if (a.as_of_text && !stale) body.append(el("div", "q-foot", `Updated ${a.as_of_text.replace(/^as of /, "")}.`));
+}
+
 // ---------- bridge restarts (self-update) ----------
 // The WS drops when the bridge restarts. Show a banner, reconnect with backoff (the
 // stream does that), then re-attach the same session, reload the transcript, resend a
@@ -14867,6 +15613,14 @@ function setOffline(on, since = 0) {
 // Said once, in one place (the strip under the header), in plain words, and gone by itself
 // when the link is back: no unlabelled dot, no squeezed "r." chip, no "Failed to fetch" line.
 // Quiet for a few seconds while it retries by itself (linkBanner in reconnect.js, 2026-11-18).
+// "Updating" until ready, across the reload (updatehold.js; its check: updateHoldCheck).
+const updateHold = new UpdateHold({
+  store: {
+    get: () => JSON.parse(sessionStorage.getItem(UPDATE_HOLD_KEY) || "null"),
+    set: (v) => (v ? sessionStorage.setItem(UPDATE_HOLD_KEY, JSON.stringify(v)) : sessionStorage.removeItem(UPDATE_HOLD_KEY)),
+  },
+});
+let updateHoldTimer = null;
 const linkState = { down: false, downAt: 0, timer: null, poll: null };
 function renderLink() {
   const b = $("linkBanner");
@@ -14874,9 +15628,13 @@ function renderLink() {
   $("netPill").hidden = true; // the banner says it now
   const starts = [state.offline && state.offlineAt, linkState.down && linkState.downAt].filter(Boolean);
   const lb = linkBanner({ since: starts.length ? Math.min(...starts) : 0, restartingAt: state.restartingAt });
-  const { recheckMs } = lb;
+  // An update says "Updating" from its start until this page is ready (updatehold.js, L-299); past
+  // its limit a plain line says it did not finish, unless the link's own words say more.
+  const uh = updateHold.view();
+  if (uh.justFailed) clog("update-hold-failed", { linkDown: Boolean(lb.text) });
+  const recheckMs = [lb.recheckMs, uh.recheckMs].filter((m) => m > 0).reduce((a, b) => Math.min(a, b), 0);
   // A page that cannot get its first answers (stallwatch.js, I-071) says the approved words too.
-  const text = lb.text || (stallWatch.showing ? "Reconnecting to the Mac" : "");
+  const text = (!uh.failed && uh.text) || lb.text || uh.text || (stallWatch.showing ? "Reconnecting to the Mac" : "");
   clearTimeout(linkState.timer);
   if (recheckMs > 0) linkState.timer = setTimeout(renderLink, recheckMs);
   if (b.textContent !== text) b.textContent = text;
@@ -15166,7 +15924,7 @@ async function replayOutbox() {
           }
         }
         if (!text && !checked && it.wav) {
-          const r = await withNetworkRetry(() => api.sttWake(it.wav, { wake: currentWakeTargets() }), "stt", retry, stop);
+          const r = await withNetworkRetry(() => sttWakeAudio(it.wav, { wake: currentWakeTargets(), uid: it.id }), "stt", retry, stop);
           // A wake phrase, or a near miss of one, is never replayed as a message.
           text = r.wake || wakeSafetyNet({ near: r.near }).action !== "send" ? "" : r.text;
         }
@@ -15343,13 +16101,13 @@ async function deliverCut(it) {
       if (it.wav) {
         const meta = { uid: it.id, session_id: it.sid, mode: "cut", cut: it.cut, stats: null };
         if (it.early) {
-          const r = await withNetworkRetry(() => api.sttWake(it.wav, { meta, wake: currentWakeTargets() }), "stt");
+          const r = await withNetworkRetry(() => sttWakeAudio(it.wav, { meta, wake: currentWakeTargets() }), "stt");
           clip = r.wake?.id === it.sid ? wakePayload(r.wake.rest) || "" : r.text;
         } else if (cutChecksWake(it)) {
           // A press's own clip: "Hey <agent>" at its start is a wake, as on a release (the
           // bridge holds mode "cut" to the press rule: the very first words only).
           const targets = currentWakeTargets();
-          const r = await withNetworkRetry(() => api.sttWake(it.wav, { meta, wake: targets.length ? targets : null }), "stt");
+          const r = await withNetworkRetry(() => sttWakeAudio(it.wav, { meta, wake: targets.length ? targets : null }), "stt");
           clip = r.text;
           const w = r.wake?.id && reachableWakeIds().has(r.wake.id) ? r.wake : null; // a target gone: sent as usual
           const act = cutWakeAction(it, w, w ? wakePayload(w.rest || "") : "");
@@ -15366,7 +16124,7 @@ async function deliverCut(it) {
             clip = act.words;
           }
         } else {
-          clip = await withNetworkRetry(() => api.stt(it.wav, undefined, meta), "stt");
+          clip = await withNetworkRetry(() => sttAudio(it.wav, undefined, meta), "stt");
         }
       }
       words = cutWords(it.prefix, clip);
@@ -15481,6 +16239,10 @@ window.addEventListener("fvnative", (e) => e.detail?.type === "audioInterrupted"
 function onStreamStatus(status, info) {
   clog("ws-" + status, status === "closed" ? { ...wsClosedExtra(info), ...(info?.silentMs != null ? { silentMs: info.silentMs } : {}), ...(info?.replaced ? { replaced: true } : {}) } : info && typeof info === "object" && !(info instanceof Error) ? info : {});
   if (status === "dead") reloadForDeadLink(info?.reason || "dead");
+  if (status === "open" || status === "closed") {
+    state.streamOpen = status === "open";
+    if (state.streamOpen) state.streamOpenAt = Date.now();
+  }
   if (status === "open") {
     const ci = clientInfo();
     clog("client-info", { shellBuild: ci.shellBuild, webVersion: ci.webVersion });
@@ -15543,6 +16305,7 @@ async function afterReconnect(lost) {
     } else showError(`Couldn't reopen ${nameOf(id)} after the reconnect. Pick it again in Sessions.`, err, "reconnect");
   }
   setUpdating(false);
+  updateHoldCheck("reconnect"); // the banner stays while an update is not over (updatehold.js)
   if (id !== state.activeId) return;
   if (state.openTurn?.sid !== id || state.openTurn.turnId !== state.currentTurn) {
     // No turn_open on this connection: nothing of ours is running any more.
@@ -16059,10 +16822,49 @@ function annSet(v) {
   } catch {}
 }
 
+// ---------- "Updating" until ready (updatehold.js, L-299, Dec 17) ----------
+
+/** The bridge answered (a health): its build, and when, for the ready check. */
+function noteVersionChecked(h) {
+  if (!h) return;
+  state.webVersion = h.web_version || state.webVersion;
+  state.versionCheckedAt = Date.now();
+  updateHoldCheck("health");
+}
+
+/** The facts of "ready to be used" after an update, as they are now. */
+function updateReadyFacts() {
+  const differs = versionDiffers(PAGE_VERSION, state.webVersion);
+  const pill = $("updatePill");
+  return {
+    linkOpen: Boolean(state.streamOpen && !state.disconnected && !state.offline),
+    // The bridge answered after the stream came back, with this page's build; or the new build
+    // waits for his quiet gap with "Update now" showing (this page is usable meanwhile).
+    versionOk: Boolean(state.versionCheckedAt >= (state.streamOpenAt || 0) && (!differs || (pill && !pill.hidden))),
+    bootDone: Boolean(state.bootDone),
+    restored: Boolean(state.restoreDone),
+    reloadComing: Boolean(state.updateGoing || state.updateSettleTimer),
+  };
+}
+
+/** Ends the "Updating" banner once the page is ready; while it holds, looks again every half second. */
+function updateHoldCheck(why = "") {
+  clearTimeout(updateHoldTimer);
+  if (!updateHold.holding) return renderLink();
+  const facts = updateReadyFacts();
+  const ms = updateHold.ready(facts);
+  if (ms >= 0) clog("update-hold-ready", { why, ms });
+  else updateHoldTimer = setTimeout(() => updateHoldCheck("tick"), 500);
+  renderLink();
+}
+if (updateHold.holding) updateHoldCheck("load");
+
 async function announceUpdating(why) {
   const a = annGet();
   const recent = Date.now() - (a.saidAt || 0) < 90000;
   annSet({ ...a, pending: true, saidAt: recent ? a.saidAt : Date.now(), from: PAGE_VERSION, why });
+  if (updateHold.start(why)) clog("update-hold", { why });
+  renderLink();
   clog("update-announce", { why, shown: !recent });
   if (!recent) addLine("Updating the app now.", "command", { key: "update" });
   return updateSay.updating(why === "reload" ? "reload" : "restart"); // said aloud when he would hear it; a reload waits for it
@@ -16077,6 +16879,7 @@ async function announceComplete() {
   try {
     h = await api.health(2000);
     built = h?.web_built || null;
+    noteVersionChecked(h);
   } catch {}
   // The bridge is back but this page is still the old build (Dec 6: "Update complete: build
   // dd57add" showed four times while the phone ran the old page): not complete until the reload.
@@ -16112,6 +16915,7 @@ const updateSay = new UpdateVoice({ // not "updateVoice": that name is the voice
     floor: speakHere(),
     floorKnown: Boolean(state.activeDevice?.id) || mirror.on,
     away: Boolean(state.bgArmed),
+    idleMs: Date.now() - Math.max(prefs.get("lastTouchAt", 0) || 0, state.lastSpeechStartAt || 0), // two hours untouched: the update lines stay silent (Dec 16)
     route: routeClass(routeWatch.route),
     speakerOk: routeWatch.allows("speech"),
     recording: Boolean(dictating() || talkOpen()),
@@ -16220,6 +17024,17 @@ function saveVoiceStateForReload() {
   flushClientLog();
 }
 
+/** Flow's line kept for any reload or app restart (flowline.js, Dec 17): every few seconds and as the page hides. */
+function saveFlowLine() {
+  if (!state.rapid) return;
+  try {
+    localStorage.setItem(FLOW_LINE_KEY, JSON.stringify(flowLineRecord(state.rapid)));
+  } catch {}
+}
+setInterval(saveFlowLine, 5000);
+addEventListener("pagehide", saveFlowLine);
+document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && saveFlowLine());
+
 /** What the reload keeps of the reply that was playing here (notePlayingForReload), with how many
  *  sentences it has. Its paused state counts as his stop. */
 function lastPlayForReload() {
@@ -16266,6 +17081,13 @@ async function restoreAfterReload() {
     sessionStorage.removeItem("fleetvoice.resume");
   } catch {}
   if (!saved || Date.now() - saved.t > 5 * 60 * 1000) {
+    // Any load with no update record (a crash, the app restarted): Flow's line comes back from
+    // localStorage, whom he skipped and visited and the stop he was with (flowline.js, Dec 17).
+    let line = null;
+    try {
+      line = flowLineRestore(localStorage.getItem(FLOW_LINE_KEY), { activeId: state.activeId, rapidOn: Boolean(state.rapid?.on) });
+    } catch {}
+    if (line) restoreUpdateExtras({ rapid: line, tempSpeed: null, handsFree: false });
     // Any other load: Waiting for Hey comes back unless he left the mic off (hands-free does
     // not survive a reload).
     saved = state.voiceOff ? null : { micOn: true };
@@ -16353,7 +17175,10 @@ function headerName(s) {
 
 /** The header title: the agent's name on one line, its machine as a small line under it. */
 function showHeaderName(s, el = $("activeName")) {
-  el.textContent = displayName(s);
+  const loops = el.id === "activeName" ? $("rapidAgentCount") : null; // the agent's own loops badge, at the upper right of its name (Dec 16, H-071)
+  // The name in its own span, so it alone shortens with an ellipsis and the badge after it always shows whole (Dec 16).
+  el.replaceChildren(Object.assign(document.createElement("span"), { className: "an-text", textContent: displayName(s) }));
+  if (loops) el.append(loops);
   el.title = headerName(s);
   if (s.machine) el.append(Object.assign(document.createElement("span"), { className: "an-machine", textContent: machineLabel(s) }));
 }
@@ -16385,6 +17210,7 @@ async function loadSessions({ quiet = false } = {}) {
     state.rosterAt = asked;
     for (const s of state.sessions) if (s?.session_id && s.unheard !== undefined) noteBrief(s.session_id, s.unheard, asked, "roster"); // the bridge's U (arrival.js)
     voicesTookEffect(syncVoices(state.voiceBy, state.sessions, { askedAt: asked, editedAt: voiceEdits.at, clamp: clampSpeed }));
+    { const sp = bridgeSpeed(state.sessions, { askedAt: asked, editedAt: voiceEdits.at, clamp: clampSpeed }); if (sp != null) takeSpeed(sp, "roster"); }
     clearLine("sessions-failed");
   } catch (err) {
     clog("sessions-load-failed", { err: String(err?.message || err) });
@@ -16430,12 +17256,17 @@ async function selectSession(id, { offerHeld = true, by = "tap", announce = true
   view.armed = false; // a switch is not a read
   const s = state.sessions.find((x) => x.session_id === id);
   if (!s) return;
+  if (grokHolds(grokCall, state.activeId, id, by)) return void clog("grok-voice-held", { to: id.slice(0, 8), by }); // a live Grok call: no automatic move ends it
+  if (grokCall?.live && grokCall.sid !== id) grokLeave("next agent"); // leaving Grok: mic closed, audio stopped
   if (!isAttachable(s)) {
     addLine(notAttachableText(s, displayName(s)), "error");
     return;
   }
   if (state.activeId === id && state.stream) return closeDrawer();
   const same = state.activeId === id; // no switch: a touch says no name
+  if (!same) state.switchAt = Date.now(); // a name due for this switch is dropped once he sends after this (nameTooLate)
+  // A talk press soon after it (namefirst.js); and back to his agent from an automatic one (moveback.js).
+  if (!same) state.lastMove = { ...moveBackRecord({ prev: state.lastMove, from: state.activeId, to: id, by, at: Date.now(), windowMs: moveBackMs() }), auto: isAutoMove(by) };
   // Mirroring (V-132) is one way: his own switch here (a click, a key, a swipe, a drop) turns it off.
   if (mirror.on && id !== state.activeId && endsMirror(by)) setMirror(false, `switch:${by}`);
   if (state.rowTalk?.sid === id && state.rowTalk.phase === "sent") state.rowTalk = null; // he is there now
@@ -16447,6 +17278,7 @@ async function selectSession(id, { offerHeld = true, by = "tap", announce = true
     arrivalHeard.clear(); // a new arrival (speechDup)
     visitFloor.clear(); // and what his presses passed by in the old visit
     reloadSilence.arrived(id, by); // his switch: the reopen rule (Dec 5) governs this session's replies now
+    startedBy.arrive(id, by, openForHim(id)); // his own way there, to nothing waiting: a message then is a start (interrupt.js)
   }
   dropMuteHold("switch");
   state.context = null;
@@ -16523,19 +17355,21 @@ async function selectSession(id, { offerHeld = true, by = "tap", announce = true
   renderRapid(); // the bolt's second badge and its label follow him to this agent at once (H-066)
   closeDrawer();
   showKeptHistory(id).catch(() => {}); // at once, while the attach goes on (whichever is first draws it once)
-  state.selecting = attachAndStream(id);
-  await state.selecting;
-  if (state.activeId !== id) return;
   // Replies that waited for him here (a chip while he was elsewhere) are offered on arrival,
   // except after "Hey X": that switch is silent and they keep their place (arrivalPlaysHeld).
   const offer = offerHeld && arrivalPlaysHeld(by);
+  // The name at the switch itself, not after the attach (Dec 14: it took 4.8 s, he was already
+  // talking, and the name came after his send). readFrom keeps it ahead of what is read here.
+  if (announce) announceAgent(s, by, { replyComing: offer && heldWillSpeak(id), same });
+  state.selecting = attachAndStream(id);
+  await state.selecting;
+  if (state.activeId !== id) return;
   // One plan for every arrival (arrival.js; the summary overhaul, Dec 6): nothing waits for a summary.
   // The Lightning round applies it with its own line (rapidSayQuestion); a visit by hand, a button or
   // a notice after the name (playSessionHeld); a reload at once (it says no name); a silent route
   // ("Hey X", an agent's switch, the mirror) only shows it.
   const noSay = !arrivalPlaysHeld(by) || by === "mirror";
   if (by === "rapid" && briefOf(id) !== undefined) clog("arrival-ready", { sid: id.slice(0, 8), by, summary: "planned", ...(state.arrivalReady?.sid === id ? state.arrivalReady.ready : {}) });
-  if (announce) announceAgent(s, by, { replyComing: offer && heldWillSpeak(id), same });
   if (briefOf(id) !== undefined && (noSay || by === "restore")) applyArrival(id, noSay ? "silent" : "reload");
   else if (briefOf(id) === undefined && by !== "rapid") pileView.arrive(id, null); // an older bridge: no bubble
   const firstHeld = offer ? (state.sessionHeld[id] || []).find((x) => !x.heard && x.meta?.turn_id != null) : null;
@@ -16634,7 +17468,7 @@ async function loadVoiceFor(id) {
 // at once, and re-make the sentences of a reply not fetched yet in the new voice (voicesync.js).
 function voicesTookEffect(ids) {
   for (const id of ids) {
-    const v = state.voiceBy[id];
+    const v = voiceFor(id);
     clog("voice-synced", { id, voice: v.voice, speed: v.speed });
     if (queue.isActive) {
       queue.refreshUpcoming({ voice: v.voice, speed: v.speed }, (it) => !it.meta?.sysVoice && (it.meta?.sid === id || (it.meta?.sid == null && id === state.activeId)));
@@ -16656,14 +17490,10 @@ function updateVoice(patch) {
   next.speed = clampSpeed(next.speed);
   state.voiceBy[id] = next;
   voiceEdits.begin(id); // a roster asked before this save lands must not undo it (voicesync.js)
-  if (patch.speed != null) renderVoiceSpeed();
-  if (queue.isActive && patch.speed != null) {
-    // The clips not fetched yet are made at the new speed (no request is thrown away); the
-    // one sounding and the ones fetched already follow by rate (applyRate) at once.
-    queue.restyleUnfetched({ speed: next.speed }, (it) => !it.meta?.sysVoice && (it.meta?.sid == null || it.meta.sid === id));
-    applyRate();
-  }
-  if (patch.speed != null) renderTransport();
+  // The speed is one for every agent: the clips not fetched yet (any agent's) are made at it,
+  // the ones sounding and fetched follow by rate at once (takeSpeed). The bridge's set of a
+  // session's speed sets the one speed (voices.py).
+  if (patch.speed != null) takeSpeed(next.speed, "set");
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     api.setVoice(id, next.voice, next.speed)
@@ -17387,8 +18217,22 @@ function endActivity(turnId) {
   }
 }
 
+// Image tiles whose tokens the bridge no longer knows (minted before it restarted, kept on screen
+// or in the history cache, Dec 18): the open chat's history is read again in full, which brings
+// fresh tokens. By itself once per chat; his Retry asks again.
+const staleImages = { asked: new Set(), full: new Set() };
+window.addEventListener(STALE_EVENT, (e) => {
+  const id = state.activeId;
+  if (!id || (staleImages.asked.has(id) && !e.detail?.force)) return;
+  staleImages.asked.add(id);
+  staleImages.full.add(id);
+  clog("images-stale", { sid: id.slice(0, 8), force: !!e.detail?.force });
+  loadTranscript(id);
+});
+
 async function loadTranscript(id) {
   view.armed = false;
+  const full = staleImages.full.delete(id); // all of it again: stale image tokens in the kept part
   const t = $("transcript");
   // A reload of the same session mid-turn (a reconnect) keeps the reply being written and
   // its tool lines; it goes back after the history.
@@ -17429,7 +18273,7 @@ async function loadTranscript(id) {
     let msgs;
     // Only what is new once it keeps a full page of it; less (a first short read on a slow link,
     // the bridge reads the older part after): all of it again, from the bridge's own cache.
-    const since = cached?.length >= HISTORY_PAGE ? lastStamp(cached) : null;
+    const since = !full && cached?.length >= HISTORY_PAGE ? lastStamp(cached) : null;
     if (since) {
       const m = mergeHistory(cached, await api.transcript(id, HISTORY_PAGE, since));
       msgs = m.ok ? m.items : await api.transcript(id, HISTORY_PAGE); // it no longer ends as kept: all of it
@@ -17462,6 +18306,7 @@ async function loadTranscript(id) {
     }
     retryHistory(id);
   }
+  if (id === state.activeId && grokChatStop(id)) grokChatRead(id, "open"); // the Grok Bot chat, once on arrival
   swipeRelease();
 }
 
@@ -17654,6 +18499,7 @@ function micPill(s) {
 }
 
 function setMicLabel(main, sub) {
+  if (micTroubleLabel(main) && micWorksNow()) return; // never says the mic is down while it works (L-312)
   $("micLabel").textContent = main;
   $("micSub").textContent = sub;
   noteWait("mic", main, clog); // how long "Starting microphone..." and "Resuming audio..." showed
@@ -17731,6 +18577,7 @@ function micText() {
   const h = state.hold;
   const holding = Boolean(h?.confirmed && !h.released); // a released hold looks released at once
   const sending = Boolean(h?.confirmed && h.released && (!h.gesture || h.gesture === "quiet") && !h.cancelled && !h.error);
+  if (grokCall?.talking && !holding) return ["Talking to Grok", "Grok hears you while you hold. Let go and it answers."];
   if (holding && h.gesture === "cancel") return ["Release to cancel", "Nothing will be sent. Slide back to keep it."];
   if (holding && h.gesture === "text") return ["Release for text", "The words go into the text field. Slide back to send."];
   if (holding && h.gesture === "quiet") return ["Release: confirm only", "No reply aloud, a tone when it is done. Slide back to undo."];
@@ -17746,7 +18593,8 @@ function micText() {
     const back = { handsfree: "Hands-free comes back", standby: "Hey listening comes back", off: "The mic stays off" }[typingMic.active.prior];
     return ["Typing: mic released", `Keyboard dictation can use it. ${back} when you leave the field. ${holdToTalk()}`];
   }
-  if (!state.voiceOff) {
+  const micOk = Boolean(micWorksNow()); // no trouble label while the mic works (L-312)
+  if (!state.voiceOff && !micOk) {
     if (state.micBlocked && !state.micOn) return ["Microphone is blocked", micBlockedHint()];
     if (micFailShown() && state.micError !== "engine") return ["Mic failed, tap to retry", micReasonLine("It also keeps trying by itself.")];
     if (state.micFailed && state.micError !== "engine") return ["Reconnecting the microphone", micReasonLine("Trying again by itself.")];
@@ -17769,7 +18617,7 @@ function micText() {
   if (state.micOn && state.standby) return ["Waiting for Hey", `Say "Hey" and a name. Tap: pause or resume. Two\u00a0fingers:\u00a0hands-free. ${holdToTalk()}`];
   if (state.micOn) return ["Hands-free", "Sends when you pause. Two-finger tap to stop."];
   if (state.micError === "engine") return ["Retry mic", "The speech detector did not load. Tap to retry."];
-  if (state.micError && micAuto.t0) return ["Reconnecting the microphone", "Trying again by itself. Tapping retries right now."];
+  if (state.micError && micAuto.t0 && !micOk) return ["Reconnecting the microphone", "Trying again by itself. Tapping retries right now."];
   if (state.micError) return ["Tap to reconnect", "The microphone did not start"];
   return ["Starting...", "Waiting for the microphone"]; // Waiting for Hey (or hands-free) on its way
 }
@@ -17782,10 +18630,10 @@ function renderMic() {
   const btn = $("micBtn");
   btn.dataset.voiceOff = String(Boolean(state.voiceOff));
   btn.dataset.mode = micMode();
-  const holding = Boolean(state.hold?.confirmed && !state.hold.released); // a released hold looks released at once
+  const holding = Boolean(state.hold?.confirmed && !state.hold.released) || Boolean(grokCall?.talking); // a released hold looks released at once; a Grok call's talk looks like any talk
   btn.dataset.on = String(state.micOn && !holding && state.micHealth === "ok");
   btn.dataset.starting = String(state.micOn && state.micHealth === "starting");
-  btn.dataset.lost = String(state.micOn && state.micHealth === "lost");
+  btn.dataset.lost = String(state.micOn && state.micHealth === "lost" && !micWorksNow());
   btn.dataset.held = String(holding);
   btn.dataset.tail = String(holdTailListening());
   btn.dataset.standby = String(Boolean(standbyIdle() && !holding));
@@ -18098,6 +18946,51 @@ function nameGroup(s) {
   return g;
 }
 
+/** The Mute group of the session sheet (F-178; the sheet opens from the row's menu and from the
+ *  session's own header): Mute / Unmute, stored with the agent's fleet record for every device. */
+function muteGroup(s) {
+  const g = Object.assign(document.createElement("div"), { className: "ctl-group", id: "ctlMute" });
+  const note = Object.assign(document.createElement("div"), { className: "ctl-note", id: "ctlMuteNote", textContent: sessionMuteNote(s) });
+  const b = Object.assign(document.createElement("button"), { type: "button", className: "ctl-btn", id: "ctlMuteBtn", textContent: sessionMuteLabel(s) });
+  b.addEventListener("click", () => void setMuted(s.session_id, !isMuted(s), { button: b, note }));
+  const row = Object.assign(document.createElement("div"), { className: "ctl-row" });
+  row.append(b);
+  g.append(Object.assign(document.createElement("div"), { className: "ctl-label", textContent: "Reaching you" }), note, row);
+  return g;
+}
+/** Mute or unmute a session: shown at once on this page, saved by the bridge on the agent's record. */
+async function setMuted(sid, muted, { button = null, note = null } = {}) {
+  const row = (state.sessions || []).find((x) => x.session_id === sid);
+  if (!row) return false;
+  const was = isMuted(row);
+  const show = () => {
+    if (button) button.textContent = sessionMuteLabel(row);
+    if (note) note.textContent = sessionMuteNote(row);
+    rowPool.v = null;
+    renderRoster();
+    renderHeldChips();
+    renderRapidCount();
+  };
+  muted ? (row.muted = true) : delete row.muted;
+  show();
+  let res = null;
+  try {
+    res = await api.muteSession(sid, muted);
+  } catch (e) {
+    res = { ok: false, note: String(e?.message || e).slice(0, 80) };
+  }
+  clog("session-mute", { sid: String(sid).slice(0, 8), muted, ok: res?.ok !== false });
+  if (!res?.ok) {
+    was ? (row.muted = true) : delete row.muted;
+    show();
+    flash(muted ? "Could not mute it. Try again." : "Could not unmute it. Try again.", 3000);
+    return false;
+  }
+  if (res.leader) row.mute_leader = res.leader;
+  flash(muted ? `${displayName(row)} is muted` : `${displayName(row)} is unmuted`, 2500);
+  return true;
+}
+
 function closeRename() {
   document.getElementById("renameSheet")?.remove();
   document.getElementById("renameScrim")?.remove();
@@ -18343,7 +19236,7 @@ function openNicknames(sid, { created = false } = {}) {
         targets.push({ id: sid, names: [s.name, ...nicknamesOf(s), ...(s.aliases || [])].filter(Boolean), label: s.name, machine: s.machine || null });
       }
       const local = await phoneText(pcm, { quiet: true });
-      const r = (local?.text && (await matchText(local, { wake: targets }))) || (await api.sttWake(wavBlob(pcm, 16000), { wake: targets }));
+      const r = (local?.text && (await matchText(local, { wake: targets }))) || (phoneOnly() ? { text: local?.text || "", wake: null, near: null } : await api.sttWake(wavBlob(pcm, 16000), { wake: targets }));
       return showVerdict(r);
     } catch (err) {
       testOut.textContent = plainError("Couldn't check that.", err);
@@ -18440,6 +19333,7 @@ function openControls(sid) {
     sheet.appendChild(g);
   }
   if (s) sheet.appendChild(nameGroup(s));
+  if (s?.persona) sheet.appendChild(muteGroup(s));
   const pinBox = Object.assign(document.createElement("div"), { className: "ctl-group", id: "ctlPins" });
   sheet.appendChild(pinBox);
   renderPinGroup(pinBox, sid);
@@ -18704,7 +19598,7 @@ function bindPinDrag() {
   const topOf = (lis) => lis[0].getBoundingClientRect().top;
   ul.addEventListener("pointerdown", (e) => {
     const g = e.target.closest?.(".s-grip");
-    if (!g || pinDrag || (e.button !== undefined && e.button > 0)) return;
+    if (!g || g.classList.contains("arr-grip") || pinDrag || (e.button !== undefined && e.button > 0)) return;
     const li = g.closest("li.pin-li");
     const from = Number(li.dataset.pin);
     const gs = groups();
@@ -18721,7 +19615,7 @@ function bindPinDrag() {
   });
   ul.addEventListener("pointermove", (e) => {
     const d = pinDrag;
-    if (!d || e.pointerId !== d.id) return;
+    if (!d || d.arr || e.pointerId !== d.id) return;
     e.preventDefault();
     d.dy = e.clientY - d.y0;
     shift(d.lis, 0);
@@ -18748,7 +19642,7 @@ function bindPinDrag() {
   });
   const end = (e) => {
     const d = pinDrag;
-    if (!d || e.pointerId !== d.id) return;
+    if (!d || d.arr || e.pointerId !== d.id) return;
     pinDrag = null;
     shift(d.lis, 0);
     d.lis.forEach((x) => x.classList.remove("pin-dragging"));
@@ -18765,6 +19659,206 @@ function bindPinDrag() {
   ul.addEventListener("pointercancel", end);
 }
 
+// ---------- arranging the Sessions list (Dec 17, 2026) ----------
+// Two
+// synced settings (every device; an agent: arrange_sessions_list or set_app_setting): rosterOrder and
+// rosterCollapsed (roster.js). Only the list's order: next, the bubbles and the line are untouched.
+const arrangeNow = () => parseArrange(prefs.get("rosterOrder", ""));
+const collapsedNow = () => parseCollapsed(prefs.get("rosterCollapsed", "none"));
+function setArrange(order, why) {
+  prefs.set("rosterOrder", encodeArrange(order));
+  clog("roster-arrange", { why, sections: order.sections.join(","), rows: order.rows.length });
+  renderRoster();
+}
+function toggleCollapsed(key) {
+  const shut = collapsedNow();
+  const on = !shut.has(key);
+  on ? shut.add(key) : shut.delete(key);
+  prefs.set("rosterCollapsed", encodeCollapsed(shut));
+  clog("roster-collapse", { key, on });
+  renderRoster();
+}
+/** The arrow that hides or shows a project's members or a section (with its name, for a heading). */
+function arrangeToggle(key, shut, label, aria) {
+  const t = document.createElement("button");
+  t.type = "button";
+  t.className = `arr-tog${label ? " arr-head" : ""}`;
+  t.setAttribute("aria-expanded", String(!shut));
+  t.setAttribute("aria-label", aria);
+  t.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l8 7-8 7z"/></svg>';
+  if (label) t.appendChild(Object.assign(document.createElement("span"), { className: "arr-name", textContent: label }));
+  t.addEventListener("click", (e) => (e.stopPropagation(), toggleCollapsed(key)));
+  return t;
+}
+function arrangeGrip(aria) {
+  const g = document.createElement("button");
+  g.type = "button";
+  g.className = "arr-grip arr-handle hold-ctl";
+  g.setAttribute("aria-label", aria);
+  g.title = "Drag to move";
+  g.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>';
+  g.addEventListener("click", (e) => e.stopPropagation());
+  return g;
+}
+/** Hidden members' needs on the project row or section heading: each a chip that opens that member. */
+function paintLift(host, needs) {
+  if (!needs.length) return;
+  const box = document.createElement("div");
+  box.className = "s-lifts";
+  for (const x of needs.slice(0, 3)) {
+    const c = document.createElement("span");
+    c.className = `s-lift${x.red ? " red" : ""}`;
+    c.setAttribute("role", "button");
+    c.dataset.sid = x.sid;
+    c.textContent = `${x.name}: ${[x.word, x.n ? String(x.n) : ""].filter(Boolean).join(" ")}`;
+    c.title = `Open ${x.name}`;
+    c.addEventListener("click", (e) => (e.stopPropagation(), clog("roster-lift-open", { sid: x.sid.slice(0, 8) }), selectSession(x.sid, { by: "row" })));
+    box.appendChild(c);
+  }
+  if (needs.length > 3) box.appendChild(Object.assign(document.createElement("span"), { className: "s-lift more", textContent: `+${needs.length - 3}` }));
+  host.appendChild(box);
+}
+/** Drag to arrange (sectioned list): a row's handle (its left edge, or a pinned row's number) moves it
+ *  among its siblings (projects among projects, members within their project, agents within their
+ *  section); a heading's handle moves the whole section. It follows the finger or mouse at once (the
+ *  handle takes no scroll, no text selection); the drop saves the order on every device. */
+function bindArrangeDrag() {
+  const ul = $("sessionList");
+  const tick = () => {
+    try {
+      window.Capacitor?.Plugins?.Haptics?.impact?.({ style: "LIGHT" });
+    } catch {}
+  };
+  const blocksOf = (group) => {
+    const lis = [...ul.children];
+    if (group === "pinned") {
+      // one block per pin (a pin can show more than one row)
+      const m = new Map();
+      for (const li of lis) if (li.dataset.group === "pinned") m.set(li.dataset.pin, [...(m.get(li.dataset.pin) || []), li]);
+      return [...m].map(([pin, l]) => ({ key: `pin:${pin}`, pin: Number(pin), lis: l }));
+    }
+    return lis
+      .filter((li) => li.dataset.group === group)
+      .map((li) => ({ key: li.dataset.key, lis: li.classList.contains("kind-head") ? lis.filter((x) => x.dataset.sec === li.dataset.kind) : [li, ...lis.filter((x) => x.dataset.parent === li.dataset.key && x.dataset.sec === li.dataset.sec)] }));
+  };
+  const shift = (lis, y) => lis.forEach((li) => (li.style.transform = y ? `translateY(${y}px)` : ""));
+  const topOf = (lis) => lis[0].getBoundingClientRect().top;
+  /** The pinned area's bottom edge (its heading and rows; a hint while none is pinned), fixed at the
+   *  drag's start: above it a row pins, below it a pinned row unpins. */
+  const pinZone = (except) => {
+    let head = ul.querySelector(":scope > li.pin-head");
+    if (!head) {
+      head = document.createElement("li");
+      head.className = "kind-head pin-head pin-hint";
+      head.dataset.zone = "pinned";
+      head.appendChild(Object.assign(document.createElement("span"), { className: "arr-name", textContent: "Drop here to pin" }));
+      ul.prepend(head);
+    }
+    const rows = [...ul.querySelectorAll(':scope > li[data-group="pinned"]')].filter((li) => !except.includes(li));
+    return { head, bottom: (rows.at(-1) || head).getBoundingClientRect().bottom };
+  };
+  ul.addEventListener("pointerdown", (e) => {
+    const g = e.target.closest?.(".arr-grip");
+    if (!g || pinDrag || (e.button !== undefined && e.button > 0)) return;
+    const li = g.closest("li");
+    const group = li?.dataset.group;
+    if (!group) return;
+    const bs = blocksOf(group);
+    const me = group === "pinned" ? bs.find((b) => b.pin === Number(li.dataset.pin)) : bs.find((b) => b.key === li.dataset.key);
+    e.preventDefault();
+    if (!me) return;
+    if (group === "sections" && bs.length < 2) return; // one bucket: nothing to reorder
+    try {
+      g.setPointerCapture(e.pointerId);
+    } catch {}
+    const sid = li.querySelector("button.session")?.dataset.sid || "";
+    const zone = group === "sections" ? null : pinZone(me.lis);
+    pinDrag = { arr: true, id: e.pointerId, group, key: me.key, pin: me.pin, sid, lis: me.lis, y0: e.clientY, top0: topOf(me.lis), pos: bs.indexOf(me), from: bs.indexOf(me), zone, inPins: group === "pinned", shown: blocksOf("pinned").map((b) => b.pin) };
+    me.lis.forEach((x) => x.classList.add("pin-dragging"));
+    document.body.classList.add("pin-drag");
+    tick();
+  });
+  ul.addEventListener("pointermove", (e) => {
+    const d = pinDrag;
+    if (!d?.arr || e.pointerId !== d.id) return;
+    e.preventDefault();
+    const dy = e.clientY - d.y0;
+    shift(d.lis, 0);
+    const h = d.lis[d.lis.length - 1].getBoundingClientRect().bottom - topOf(d.lis);
+    const center = d.top0 + dy + h / 2;
+    const inPins = Boolean(d.zone) && e.clientY < d.zone.bottom;
+    if (d.zone && inPins !== d.inPins) {
+      d.inPins = inPins;
+      d.zone.head.classList.toggle("pin-drop", inPins && d.group !== "pinned");
+      d.lis.forEach((x) => x.classList.toggle("unpin-drop", !inPins && d.group === "pinned"));
+      try {
+        window.Capacitor?.Plugins?.Haptics?.selectionChanged?.();
+      } catch {}
+    }
+    // Rows make room inside the dragged row's own group only (the pinned area for a pinned row);
+    // over another area the row just follows the finger and the area lights up.
+    const mine = d.group === "pinned" ? inPins : !inPins;
+    if (mine) {
+      const others = blocksOf(d.group).filter((b) => b.key !== d.key);
+      if (others.length) {
+        const mids = others.map((b) => (b.lis[0].getBoundingClientRect().top + b.lis[b.lis.length - 1].getBoundingClientRect().bottom) / 2);
+        const pos = dropPos(mids, center);
+        if (pos !== d.pos) {
+          const ref = pos < others.length ? others[pos].lis[0] : others[others.length - 1].lis.at(-1).nextSibling;
+          for (const x of d.lis) ul.insertBefore(x, ref);
+          d.pos = pos;
+          try {
+            window.Capacitor?.Plugins?.Haptics?.selectionChanged?.();
+          } catch {}
+        }
+      }
+    } else if (d.group !== "pinned") {
+      const others = blocksOf("pinned");
+      d.pinPos = dropPos(others.map((b) => (b.lis[0].getBoundingClientRect().top + b.lis.at(-1).getBoundingClientRect().bottom) / 2), center);
+    }
+    shift(d.lis, d.top0 + dy - topOf(d.lis));
+  });
+  const end = (e) => {
+    const d = pinDrag;
+    if (!d?.arr || e.pointerId !== d.id) return;
+    pinDrag = null;
+    shift(d.lis, 0);
+    d.lis.forEach((x) => x.classList.remove("pin-dragging", "unpin-drop"));
+    d.zone?.head.classList.remove("pin-drop");
+    ul.querySelector(":scope > li.pin-hint")?.remove();
+    document.body.classList.remove("pin-drag");
+    tick();
+    rosterDeferred = false;
+    const rows = visibleSorted();
+    const s = state.sessions.find((x) => x.session_id === d.sid);
+    const shownPins = () => blocksOf("pinned").map((b) => b.pin).filter((i) => i !== d.pin);
+    clog("roster-drag", { group: d.group, from: d.from, to: d.pos, pin: d.inPins });
+    if (d.group === "pinned") {
+      // Within the pinned area: the pins' order (set_pin_order's store); dropped below it: unpinned.
+      if (!d.inPins) return void savePins(removePin(state.pins, d.pin), "drag-unpin");
+      if (d.pos === d.from) return void renderRoster();
+      return void savePins(dropPin(state.pins, d.pin, d.pos, d.shown), "drag");
+    }
+    if (d.inPins && s && d.group !== "sections") return void savePins(pinAt(state.pins, s, rows, d.pinPos ?? 0, shownPins(), displayName(s)), "drag-pin");
+    if (d.pos === d.from) return void renderRoster();
+    const keys = blocksOf(d.group).map((b) => b.key);
+    if (d.group === "sections") return void setArrange(placeSections(arrangeNow(), keys.map((k) => k.replace(/^section:/, ""))), "drag");
+    let order = arrangeNow();
+    if (state.rosterSort !== "manual") {
+      // A drag while sorted by Recent (or any other order): the list switches to Manual, starting from
+      // exactly what he sees, so only the row he moved moves.
+      order = snapshotOrder(order, lastArranged, !state.rosterGrouped);
+      state.rosterSort = "manual";
+      prefs.set("rosterSort", "manual");
+      $("rosterSort").value = "manual";
+      flash("Sorted by hand");
+    }
+    setArrange(d.group === "flat" ? placeFlat(order, [...keys, ...(order.flat || []).filter((k) => !keys.includes(k))]) : placeRows(order, keys), "drag");
+  };
+  ul.addEventListener("pointerup", end);
+  ul.addEventListener("pointercancel", end);
+}
+
 /** The sessions the roster could show (filtered, not sorted). */
 function visibleRows() {
   return state.sessions.filter((s) => rosterShows(s, { showTest: state.showTest, activeId: state.activeId }));
@@ -18775,6 +19869,38 @@ function visibleSorted() {
   const local = state.sessions[0]?.machine || null; // the bridge lists its own Mac first
   const loops = state.rosterSort === "loops" ? boltSortCounts(rowLoopsCounts(), rowKindCounts()) : null; // the rows' own numbers, all three bolts: everything waiting on him (H-041, V-147, Dec 8)
   return applyPins(sortSessions(visibleRows(), state.rosterSort, local, loops), state.pins);
+}
+
+/** Whether the list is drawn under Mac headings (sorted by Machine, more than one Mac): then no sections. */
+function machineHeads() {
+  return state.rosterSort === "machine" && new Set(state.sessions.map((x) => x.machine).filter(Boolean)).size > 1;
+}
+/** The rows in the order the list draws them: in sections by kind (rosterSections, Dec 17) unless the
+ *  Mac headings take over. Edge swipes and the open loops redraw follow it. */
+function drawnSorted() {
+  const full = visibleSorted();
+  return machineHeads() ? full : arrangedRows(full, arrangeOpts({ pinned: pinMap(full, state.pins) }));
+}
+function arrangeOpts(more) {
+  return { nameOf: displayName, grouped: state.rosterGrouped, sort: state.rosterSort, order: arrangeNow(), ...more };
+}
+let lastArranged = null; // the arrange items last drawn: a drag in Recent snapshots them into Manual
+/** The small mark of a row's type (Dec 17; the owner). */
+const TYPE_ICONS = {
+  project: ["Project", '<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.2l2 2h8.8A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/>'],
+  codebase: ["Code base", '<path d="M8.5 7 3.5 12l5 5M15.5 7l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'],
+  specialist: ["Specialist", '<path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6-4.5-4.2 6.1-.7z"/>'],
+  service: ["Service", '<path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm8 4.5v-2l-2.3-.5a6 6 0 0 0-.7-1.6l1.3-2-1.4-1.4-2 1.3a6 6 0 0 0-1.6-.7L13 3.8h-2l-.5 2.3a6 6 0 0 0-1.6.7l-2-1.3-1.4 1.4 1.3 2a6 6 0 0 0-.7 1.6L3.8 11v2l2.3.5c.1.6.4 1.1.7 1.6l-1.3 2 1.4 1.4 2-1.3c.5.3 1 .6 1.6.7l.5 2.3h2l.5-2.3c.6-.1 1.1-.4 1.6-.7l2 1.3 1.4-1.4-1.3-2c.3-.5.6-1 .7-1.6z" fill-rule="evenodd"/>'],
+};
+function typeIcon(kind) {
+  const [label, path] = TYPE_ICONS[kind];
+  const i = document.createElement("span");
+  i.className = `s-type t-${kind}`;
+  i.title = label;
+  i.setAttribute("role", "img");
+  i.setAttribute("aria-label", label);
+  i.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
+  return i;
 }
 
 /** Search in the Sessions list (V-152; the owner, Dec 8, 2026)
@@ -18877,8 +20003,6 @@ function renderRoster() {
   }
   let lastMachine = null;
   const machines = new Set(state.sessions.map((x) => x.machine).filter(Boolean));
-  const mineOpt = $("rosterSort").querySelector('option[value="mine"]');
-  if (mineOpt) mineOpt.hidden = !hasMine(state.sessions); // an older bridge: not offered (it sorts as Recent)
   const by = state.rosterSort;
   const full = visibleSorted();
   const pinned = pinMap(full, state.pins);
@@ -18896,13 +20020,42 @@ function renderRoster() {
     return;
   }
   const heads = !found && by === "machine" && machines.size > 1;
+  // Sections by kind (Dec 17): PROJECTS (code bases under their project), SPECIALISTS, SERVICES,
+  // OTHER; not in a search's results nor under Mac headings. No row with a kind: drawn as before.
+  // Grouped or flat (Dec 17): a Pinned area on top, then buckets or one list, the sort inside each.
+  const sectioned = !found && !heads ? arrangeItems(list, arrangeOpts({ collapsed: collapsedNow(), pinned })) : null;
+  lastArranged = sectioned;
+  const items = sectioned || list.map((s) => ({ s, under: false }));
+  const lift = (rows) => liftNeeds(rows, { markOf: rowMark, countOf: (sid) => (rowLoops.get(sid) || 0) + boltKinds().reduce((n, k) => n + (rowKinds?.[k.kind]?.get(sid) || 0), 0), nameOf: displayName });
   if (heads && pinned.size) {
     const h = document.createElement("li");
     h.className = "machine-head";
     h.textContent = "Pinned";
     ul.appendChild(h);
   }
-  for (const s of list) {
+  for (const it of items) {
+    if (it.pinHead) {
+      // The pinned area (Dec 17): drag a row here to pin it, within it to order the pins, out of it to unpin.
+      const h = document.createElement("li");
+      h.className = "kind-head pin-head";
+      Object.assign(h.dataset, { kind: "pinned", sec: "pinned", key: it.key, zone: "pinned" });
+      h.appendChild(Object.assign(document.createElement("span"), { className: "arr-name", textContent: it.head }));
+      ul.appendChild(h);
+      continue;
+    }
+    if (it.head) {
+      // A section's heading (Dec 17): its arrow (and its name) collapse the section, its handle drags
+      // the whole section; collapsed, what its rows need from him is lifted onto it (liftNeeds).
+      const h = document.createElement("li");
+      h.className = `kind-head${it.collapsed ? " collapsed" : ""}`;
+      Object.assign(h.dataset, { kind: it.kind, sec: it.kind, key: it.key, group: "sections" });
+      h.appendChild(arrangeToggle(it.key, it.collapsed, it.head, it.collapsed ? `${it.head}, ${it.count} hidden. Show them` : `Hide the ${it.head.toLowerCase()}`));
+      if (it.collapsed) paintLift(h, lift(it.hidden));
+      h.appendChild(arrangeGrip(`Drag to move the ${it.head.toLowerCase()}`));
+      ul.appendChild(h);
+      continue;
+    }
+    const s = it.s;
     const isPinned = pinned.has(s.session_id);
     if (heads && !isPinned && s.machine && s.machine !== lastMachine) {
       lastMachine = s.machine;
@@ -18912,10 +20065,20 @@ function renderRoster() {
       ul.appendChild(h);
     }
     const li = document.createElement("li");
+    if (it.under) li.classList.add("under-project"); // a code base, indented under its project
+    if (sectioned) {
+      // Arranged by hand (Dec 17): every row has a handle at its left; a project with members has an arrow.
+      Object.assign(li.dataset, { sec: it.sec, key: it.key, group: it.group || (it.under ? `under:${it.parent}` : `sec:${it.sec}`) });
+      if (it.parent) li.dataset.parent = it.parent;
+      li.classList.add("arr-li");
+      if (it.members) li.classList.add("has-members");
+    }
+    if (s.agent_kind) li.dataset.kind = s.agent_kind;
+    if (isMuted(s)) li.dataset.muted = "1"; // F-178: dimmed, with the mute mark (styles.css)
     const b = document.createElement("button");
     b.type = "button";
     const ok = isAttachable(s);
-    b.className = `session${s.session_id === state.activeId ? " active" : ""}${ok ? "" : " disabled"}${isPinned ? " pinned" : ""}`;
+    b.className = `session hold-ctl${s.session_id === state.activeId ? " active" : ""}${ok ? "" : " disabled"}${isPinned ? " pinned" : ""}`;
     b.setAttribute("aria-disabled", String(!ok));
     b.dataset.sid = s.session_id;
     const talkBlock = rowTalkBlock(s, { attachable: ok, why: notAttachableText(s, "It") });
@@ -18924,7 +20087,17 @@ function renderRoster() {
     top.className = "s-top";
     const name = document.createElement("span");
     name.className = "s-name";
-    name.textContent = displayName(s);
+    name.textContent = it.project || displayName(s);
+    if (it.project) {
+      // A project led by an existing session (Dec 17): the row is the project, under its name, and
+      // the leader's own name rides beside it, dimmed (he talks to it for the project).
+      li.classList.add("project-leader");
+      const led = document.createElement("span");
+      led.className = "s-leader";
+      led.textContent = displayName(s);
+      led.title = `${displayName(s)} leads ${it.project}`;
+      name.append(" ", led);
+    }
     if (isPinned) {
       const pin = document.createElement("span");
       pin.className = "s-pin";
@@ -18932,7 +20105,17 @@ function renderRoster() {
       pin.setAttribute("aria-label", "Pinned");
       top.appendChild(pin);
     }
+    const kind = typeOf(s);
+    if (kind) top.appendChild(typeIcon(kind)); // what it is, in both views (Dec 17)
     top.appendChild(name);
+    if (it.proj) {
+      // Flat list or the pinned area: a project member says which project it belongs to.
+      const pj = document.createElement("span");
+      pj.className = "s-proj";
+      pj.textContent = it.proj;
+      pj.title = `In the ${it.proj} project`;
+      top.appendChild(pj);
+    }
     if (drafts.has(s.session_id)) {
       // Words typed (or dictated) for it and not sent.
       const dr = document.createElement("span");
@@ -18963,6 +20146,7 @@ function renderRoster() {
     dot.className = "state-dot";
     dot.dataset.state = s.state || "idle";
     dot.title = STATE_LABEL[s.state] || s.state || "";
+    if (s.resting && !s.move) dot.dataset.resting = "1"; // a moon: resting, resumes when opened (the Dec 16 sketch)
     top.prepend(dot);
     const badge = document.createElement("span");
     // A relay (a tmux terminal the bridge types into) is the usual case, so it gets no chip (the owner,
@@ -19039,6 +20223,7 @@ function renderRoster() {
       r.textContent = notAttachableText(s, "It");
       b.appendChild(r);
     }
+    if (it.collapsed) paintLift(b, lift(it.hidden)); // a collapsed project carries what its members need from him
     paintRowTalk(b, s.session_id); // a held message on its way to it: Listening, Sending, Sent
     b.addEventListener("click", () => (found && closeRosterSearch("pick"), selectSession(s.session_id, { by: "row" }))); // a hold's click is stopped by bindRowHold; a pick from a search closes it (V-152)
     li.appendChild(b);
@@ -19050,6 +20235,10 @@ function renderRoster() {
     more.addEventListener("click", (e) => (e.stopPropagation(), openControls(s.session_id)));
     li.appendChild(more);
     paintRowLoops(li, s.session_id, rowLoops.get(s.session_id) || 0, rowKinds); // everything of it waiting on him: a tap starts a round for it alone (H-041); its messages and to-dos beside it (Dec 8)
+    if (sectioned) {
+      li.prepend(arrangeGrip(isPinned ? `Drag to reorder the pins, or out of the pinned area to unpin ${displayName(s)}` : `Drag to move ${displayName(s)}, or into the pinned area to pin it`));
+      if (it.members) li.appendChild(arrangeToggle(it.key, it.collapsed, "", it.collapsed ? `Show ${displayName(s)}'s ${it.members} hidden` : `Hide ${displayName(s)}'s members`));
+    }
     if (isPinned && !found) {
       // Its number (2 presses: 1) is the handle (not in a search's results: no reorder there): drag it up or down to reorder (bindPinDrag).
       const n = numbers.get(pinned.get(s.session_id));
@@ -19057,7 +20246,7 @@ function renderRoster() {
       li.classList.add("pin-li");
       const g = document.createElement("button");
       g.type = "button";
-      g.className = "s-grip";
+      g.className = `s-grip${sectioned ? " arr-grip" : ""}`;
       g.setAttribute("aria-label", `Pinned ${n || ""}. Drag to reorder`);
       g.title = "Drag to reorder";
       g.innerHTML = `<span class="s-num">${n || ""}</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>`;
@@ -19077,6 +20266,48 @@ function renderRoster() {
  *  list (state.rapid.countItems, renderRapidCount, every tick): live. */
 function rapidRoundCounts(items) {
   return roundCounts({ items, rows: state.sessions || [], listed: visibleRows() });
+}
+/** Where next can take him now for each counted row (roundcounts.js countReach; Dec 17, 9:11 PM): null
+ *  while the live round is off (its loops are then the line's own stops). q: the queue just counted. */
+function roundReachNow(q, counts, { count = false } = {}) {
+  const r = state.rapid;
+  if (!r?.on) return null;
+  const me = state.activeId || "";
+  if (!liveRoundOn() || !liveRound.state.on) {
+    // Flow, One, a round with no live round (Dec 18, next-misses): the bolt counts only rows his next can
+    // go to (the line next reads) and the agent he is on. Until then nothing checked it there: at 2:08:45
+    // PM The Examiner's loop showed 1 on the bolt while his next had nobody. The press itself is unchanged.
+    if (!count) return null;
+    let line = [];
+    try {
+      line = nextLine({ quiet: true }).map((c) => c?.sid).filter(Boolean);
+    } catch {} // the line's sources not set up yet
+    const rows = state.sessions || [];
+    const listed = visibleRows();
+    return countReach({ rows: counts.rows, line, holders: [], here: me, hereLive: true, rowOf: (sid) => roundRowOf({ sid }, { rows, listed }) });
+  }
+  let holders = [];
+  try {
+    holders = liveHolders({ attn: liveAttnStops.cache || [], items: loops().counted({ canGo: rapidCanGo }), agents: liveRound.agents(), canGo: rapidCanGo }).filter((x) => liveRound.waitable(x));
+  } catch {} // the round's sources not set up yet
+  const v = r.visit;
+  const hereLive = Boolean(v && v.sid === me && (v.waitFor || v.kind === "loop" || v.asks));
+  const rows = state.sessions || [];
+  const listed = visibleRows();
+  return countReach({ rows: counts.rows, line: (q || []).map((c) => c?.sid).filter(Boolean), holders, here: me, hereLive, rowOf: (sid) => roundRowOf({ sid }, { rows, listed }) });
+}
+let reachLogged = "";
+/** A counted row next cannot reach: logged round-count-mismatch once per change, with names. */
+function logCountReach(reach) {
+  const sig = reach ? reach.unreachable.join(",") : "";
+  if (sig === reachLogged) return;
+  reachLogged = sig;
+  if (!sig) return;
+  const name = (sid) => {
+    const row = (state.sessions || []).find((x) => x.session_id === sid);
+    return row ? displayName(row) : String(sid).slice(0, 8);
+  };
+  clog("round-count-mismatch", { names: reach.unreachable.map(name), sids: reach.unreachable.map((x) => String(x).slice(0, 8)), lost: reach.lost, shown: reach.stops, here: String(state.activeId || "").slice(0, 8), press: reach.press });
 }
 function rowLoopsCounts() {
   const items = state.rapid?.countItems;
@@ -19132,7 +20363,7 @@ function renderRowLoops() {
   }
   // Sorted by open loops (V-147): a changed number can change the order, so the list is drawn again,
   // once his finger is off the list (renderRoster's own waits: a row press or a pin drag).
-  if (state.rosterSort === "loops" && !state.rosterQuery && !rowPress && !pinDrag && visibleSorted().some((s, i) => s.session_id !== shown[i])) {
+  if (state.rosterSort === "loops" && !state.rosterQuery && !rowPress && !pinDrag && drawnSorted().some((s, i) => s.session_id !== shown[i])) {
     clog("roster-loops-resort", { rows: shown.length });
     renderRoster();
   }
@@ -19182,7 +20413,7 @@ function kindTick(force = false) {
     if (kindFeed.data) (kindFeed.data = null), (listData.d = null), renderRowLoops();
     return;
   }
-  if (kindFeed.fetching || (!force && Date.now() - kindFeed.at < (state.rapid?.on ? KIND_FETCH_MS : KIND_FETCH_OFF_MS))) return;
+  if (kindFeed.fetching || (!force && Date.now() - kindFeed.at < (state.rapid?.round ? KIND_FETCH_MS : KIND_FETCH_OFF_MS))) return;
   kindFeed.fetching = true;
   kindFeed.at = Date.now();
   return fetch("api/listround", { cache: "no-store" })
@@ -19202,7 +20433,7 @@ function rowKindStart(sid, kind) {
   closeDrawer();
   // Lightning round on: that agent's own round (it prepares and presents its item; the app reads none,
   // Dec 9, 7:55 PM). Off: the list round for its items, as before.
-  if (state.rapid?.on) return void startAgentRound(sid, "list");
+  if (state.rapid?.round) return void startAgentRound(sid, "list");
   void listRound().start(k.feed, { who });
 }
 
@@ -19221,6 +20452,8 @@ async function pollHealth() {
     state.webVersion = h?.web_version || state.webVersion;
     renderBuildInfo();
     maybeReloadForNewVersion(h);
+    noteBundleFit(h);
+    noteVersionChecked(h);
     el.dataset.ok = String(ok);
     el.textContent = ok ? "" : "\u25CF"; // nothing when healthy, a red dot when the voice service is down
     el.hidden = ok;
@@ -19299,7 +20532,7 @@ function bindUi() {
   $("defSpeed").addEventListener("input", (e) => ($("defSpeedOut").textContent = Number(e.target.value).toFixed(2)));
   $("sysVoice").addEventListener("change", (e) => setSystemVoice(e.target.value));
   $("sysVoicePreview").addEventListener("click", previewSystemVoice);
-  $("defSpeed").addEventListener("change", (e) => api.setVoiceDefaults({ speed: Number(e.target.value) }).then(loadSessions));
+  $("defSpeed").addEventListener("change", (e) => (takeSpeed(Number(e.target.value), "settings"), api.setVoiceDefaults({ speed: Number(e.target.value) }).then(loadSessions)));
   $("quotaPill").addEventListener("click", () => {
     $("quotaSheet").hidden = false;
     renderQuotaSheet();
@@ -19316,7 +20549,10 @@ function bindUi() {
                    onOpen: (day) => clog("token-page-open", { day }) });
   $("quotaSheet").addEventListener("click", (e) => e.target.id === "quotaSheet" && ($("quotaSheet").hidden = true));
   $("roundPickClose").addEventListener("click", () => closeRoundPick("done")); // who is in Lightning round (H-048)
-  $("roundPickAll").addEventListener("click", roundPickAllPressed); // one control: select all, or with all selected, deselect all
+  $("roundPickAll").addEventListener("click", roundPickAllPressed);
+  $("roundPickLoops")?.addEventListener("click", () => (closeRoundPick("loops"), void openLoopsList("pick"))); // the open loops list, once the hold's (Dec 15)
+  $("roundPickPoke")?.addEventListener("click", () => void pokeAgents()); // Poke agents (Dec 17): the group, or everyone
+  $("roundPickEveryone")?.addEventListener("click", roundPickEveryone); // narrowed: back to everyone in one tap (the chip's job until Dec 15 evening)
   $("roundPickSheet").addEventListener("click", (e) => e.target.id === "roundPickSheet" && closeRoundPick("backdrop"));
   $("rosterSort").value = state.rosterSort;
   renderDriving();
@@ -19333,6 +20569,7 @@ function bindUi() {
   // asks, or says yes to an agent's offer; bridge livehandoff.py ask_refusal).
   $("handoffAutoToggle").checked = prefs.get("handoffAuto", false) === true;
   $("handoffAutoToggle").addEventListener("change", (e) => prefs.set("handoffAuto", e.target.checked));
+  wireFlowSettings(); // Settings > Agents and you > Flow (Dec 17)
   // A fresh helper explains a permission prompt on the card (explainPrompts, on by default;
   // the bridge's explain.py reads the synced value and starts nothing when it is off).
   $("explainPromptsToggle").checked = prefs.get("explainPrompts", true) !== false;
@@ -19357,6 +20594,13 @@ function bindUi() {
     renderRoster();
   });
   $("rosterSort").addEventListener("change", (e) => setRosterSort(e.target.value));
+  $("rosterGroupedToggle").checked = state.rosterGrouped;
+  $("rosterGroupedToggle").addEventListener("change", (e) => {
+    state.rosterGrouped = e.target.checked;
+    prefs.set("rosterGrouped", state.rosterGrouped);
+    clog("roster-grouped", { on: state.rosterGrouped });
+    renderRoster();
+  });
   applyHand("init");
   $("handednessSel")?.addEventListener("change", (e) => {
     prefs.set("handedness", handOf(e.target.value)); // synced, this device's own (settings.js)
@@ -19393,6 +20637,14 @@ function bindUi() {
   $("bargeInToggle").checked = state.bargeIn;
   $("bargeInToggle").addEventListener("change", (e) => prefs.set("bargeIn", (state.bargeIn = e.target.checked)));
   $("dictInButtonToggle").checked = dictInButton();
+  // Demo mode (demotouch.js): per device, off by default; synced, so an agent can set it (applySettings).
+  const demo = (demoTouch = mountDemoTouches(document, { on: prefs.get(DEMO_PREF, false) === true }));
+  $("demoTouchesToggle").checked = demo.on;
+  $("demoTouchesToggle").addEventListener("change", (e) => {
+    prefs.set(DEMO_PREF, e.target.checked);
+    demo.setOn(e.target.checked);
+    clog("demo-touches", { on: e.target.checked });
+  });
   $("dictInButtonToggle").addEventListener("change", (e) => {
     prefs.set(DICT_CARD_PREF, e.target.checked);
     renderDictCard();
@@ -19506,10 +20758,47 @@ function bindUi() {
     e.preventDefault();
     e.stopPropagation();
   }, true);
+  // Muted, a hold on this button talks after the buildup and stays muted (the owner, 2026-12-16;
+  // mutehold.js mutedTalkHold). The press is the buildup's until it is full, then the mic's own
+  // hold takes it (same pointer id), so slides, cancel and the release work as on any hold.
+  mutedTalkCtl = mutedTalkHold(mic, {
+    begin: ({ id, x, y, downAt }) => {
+      if (isMutedButtonId(id)) return mutedButtonBegin(downAt); // a Bluetooth talk button's hold (below)
+      if (!state.talkMuted || holdHeld() || (state.hold && !state.hold.released)) return false;
+      beginMutedTalk("mic");
+      hp = newHoldPointers();
+      holdDown(hp, id, x, y);
+      state.lastPointerDown = performance.now();
+      state.pressAt = performance.now();
+      micPress(y, x);
+      const h = state.hold;
+      if (!h || h.released) {
+        hp = null;
+        endMutedTalk("no hold");
+        return false;
+      }
+      h.downAt = downAt; // pressed at the buildup: never a tap
+      h.mutedTalk = true;
+      confirmHold(h);
+      return true;
+    },
+    early: () => flash(MUTED_TALK_HINT),
+    warm: () => mutedTalkWarm(), // the mic gets ready during the buildup (Dec 16), on screen and on a talk button alike
+    cool: (why) => mutedTalkCool(why),
+    feel: holdFeel({
+      haptics: window.Capacitor?.Plugins?.Haptics || null,
+      vibrate: typeof navigator.vibrate === "function" ? (p) => navigator.vibrate(p) : null,
+    }),
+    log: clog,
+  });
   function micPointerDown(e) {
     // Left button, touch or pen only: a right-click (ctrl-click on a Mac too) is micRightClick's.
     if (secondaryPress({ pointerType: e.pointerType, button: e.button, ctrlKey: e.ctrlKey, mac: IS_MAC })) return;
     e.preventDefault(); // no compatibility mouse events (does not affect scrolling)
+    if (state.talkMuted && !holdHeld() && mutedTalkCtl.down({ id: e.pointerId, x: e.clientX, y: e.clientY, rect: mic.getBoundingClientRect() })) {
+      try { mic.setPointerCapture?.(e.pointerId); } catch {}
+      return;
+    }
     if (holdHeld()) {
       // Another finger on the button joins the hold: no press, no tap, nothing to hear.
       const r = holdDown(hp, e.pointerId, e.clientX, e.clientY);
@@ -19547,10 +20836,12 @@ function bindUi() {
     if (cardGrabs() && holdHeld()) micPointerDown(e);
   });
   const micPointerMove = (e) => {
+    if (mutedTalkCtl.move({ id: e.pointerId, x: e.clientX, y: e.clientY })) return; // still the buildup's
     const p = hp && holdMove(hp, e.pointerId, e.clientX, e.clientY, Math.max(0, fingers() - fingerCount(hp)));
     if (p) micMove(p.y, p.x);
   };
   const micPointerUp = (e) => {
+    if (mutedTalkCtl.up({ id: e.pointerId, cancel: e.type !== "pointerup", why: e.type })) return; // let go before the buildup was full
     if (!hp) return;
     fingerUp(letGo(hp, e.pointerId, state.hold?.gesture), eventTime(e), e.type);
   };
@@ -19793,61 +21084,12 @@ function bindUi() {
   $("blendSave").addEventListener("click", saveBlend);
   $("otherVoices").addEventListener("toggle", (e) => prefs.set("otherVoicesOpen", e.target.open));
   $("voiceSpeed").addEventListener("change", (e) => tpSpeed(Number(e.target.value)));
-  // Talk-back button: a 1 s hold mutes or unmutes, a tap only hints (mutehold.js). Muted it is the
-  // whole row (no mic button), and an unmute held on past MUTE_TALK_GRACE_MS talks: the mic's own
-  // hold, this press one of its holders (a finger: slides arm as on the mic; Enter: not a finger),
-  // the release sends. The press began at the mute hold, so it is never a tap.
+  // Talk-back button: a hold mutes (0.5 s) or unmutes (1 s), a tap only hints (mutehold.js). It is
+  // the only thing that unmutes (2026-12-16); muted, the talk button beside it talks after the
+  // same buildup and stays muted (mutedTalkCtl, bindUi).
   const muteBtn = $("muteBtn");
   muteBtn.addEventListener("contextmenu", (e) => e.preventDefault());
-  let muteTalkWait = null; // the talk waits for a mic start in flight (unmute's own warm-up, browser path)
-  const muteTalkStart = ({ via, id, x, y, downAt }) => {
-    if (state.talkMuted || holdHeld() || (state.hold && !state.hold.released)) return false;
-    const finger = via === "pointer";
-    const hid = `mute:${id}`;
-    hp = newHoldPointers();
-    holdDown(hp, hid, finger ? x : null, finger ? y : null);
-    if (finger) state.lastPointerDown = performance.now();
-    state.pressAt = performance.now(); // input latency: from here, where the talk starts
-    micPress(finger ? y : null, finger ? x : null);
-    const h = state.hold;
-    if (!h || h.released) {
-      hp = null;
-      return false;
-    }
-    h.downAt = downAt; // pressed at the mute hold: never a tap
-    h.fromMute = true;
-    clog("mute-talk", { via });
-    confirmHold(h); // surely a hold: the listening sound now
-    return true;
-  };
-  const muteTalk = {
-    begin(p) {
-      const inflight = !vad.native && micStartInFlight();
-      if (!inflight) return muteTalkStart(p);
-      // The browser's mic is still coming up from the unmute: started as soon as it is (a press
-      // now would fail as "reconnecting"); let go before that and it only unmuted.
-      const w = (muteTalkWait = { ...p });
-      Promise.race([Promise.resolve(inflight).catch(() => {}), new Promise((r) => setTimeout(r, 3000))]).then(() => {
-        if (muteTalkWait !== w) return;
-        muteTalkWait = null;
-        w.started = muteTalkStart(w);
-      });
-      return true;
-    },
-    move({ id, x, y }) {
-      if (muteTalkWait) return void Object.assign(muteTalkWait, { x, y });
-      const p = hp && holdMove(hp, `mute:${id}`, x, y, Math.max(0, fingers() - fingerCount(hp)));
-      if (p) micMove(p.y, p.x);
-    },
-    end({ why, event }) {
-      if (muteTalkWait) return void (muteTalkWait = null); // let go before the mic came up: only unmuted
-      const hid = [...(hp?.pts.keys() || [])].find((k) => typeof k === "string" && k.startsWith("mute:"));
-      if (!hid) return;
-      fingerUp(letGo(hp, hid, state.hold?.gesture), event ? eventTime(event) : performance.now(), why);
-    },
-  };
   muteHoldCtl = bindMuteHold(muteBtn, {
-    talk: muteTalk,
     isMuted: () => state.talkMuted,
     setMuted: setTalkMuted,
     activate: unlockAudio,
@@ -19959,6 +21201,14 @@ function bindUi() {
   });
   tl.addEventListener("change", () => previewThinking()); // hear the new level, as the volume above
   $("thinkListenNoiseToggle").checked = noiseRiseOn();
+  if ($("voicePaceEvenToggle")) {
+    $("voicePaceEvenToggle").checked = paceEvenOn();
+    $("voicePaceEvenToggle").addEventListener("change", (e) => {
+      prefs.set("voicePaceEven", e.target.checked);
+      if (queue.isActive) applyRate();
+      clog("voice-pace-even", { on: e.target.checked });
+    });
+  }
   $("thinkListenNoiseToggle").addEventListener("change", (e) => {
     prefs.set("thinkListenNoise", e.target.checked);
     clog("ambient-switch", { on: e.target.checked, estimateDb: ambientBoost.last?.estimateDb ?? null });
@@ -20038,7 +21288,7 @@ async function boot() {
     // permsummary.py reads the synced value too and sends none when it is off).
     summaryOn: () => prefs.get("permissionSummary", true) !== false,
     row: (sid) => { const s = state.sessions.find((x) => x.session_id === sid); return s ? { ...s, name: displayName(s) } : null; },
-    rows: () => state.sessions || [], popups: phoneAlertsOn,
+    rows: () => state.sessions || [], popups: () => false, // another agent's prompt is its red pill (Dec 17); a tap opens the card here
     codes: (sid) => deliveries.pending(sid).map((it) => it.code).filter(Boolean),
     pair: () => approvals?.openPairing(), toast: (t) => window.fvToast?.(t, "info"), refresh: () => loadSessions(), log: clog,
     onPrompt: (what, c) => onPromptCard(what, c),
@@ -20050,7 +21300,7 @@ async function boot() {
     $("mockBadge").hidden = false;
     const mod = await import("./dev/mock_stream.js");
     state.StreamClass = mod.MockStream;
-    window.__fv = { unboundClips, pileView, rapidMove, promptAnn, promptTick, announcePrompt, needsYou: () => needsYou, kept, busyArrival, releaseHeld, nativeTalks, talkOpen, blockedWatch, blockedTick, blockedFacts, attnFacts, attnLoad, attnTick, attnBusy, attnState: () => attnList, onStreamStatus, outbox, stopTask, renderStopTask, bgLink, reloadNow, onDeployWaiting, deployWait, updateNowCarried, hiddenInApp, tp, renderTransport, tpFacts, routeWatch, deliveries, sendSound, stateSound, syncSound, startThinking, stopThinking, thinking, markConfirmOnly, flash, runControl, checkUnheard, noteSent, loadSessions, onRebound, sendText, handleText, speakSystem, addMessage, addCompaction, markRead, refreshUnread, readStore, readDwell, state, queue, selectSession, vad, ptt, cues, otherSessionReply, renderHeldChips, renderCancel, renderCountdown, renderSpeakPill, startHandsFree, rearmMic, handleUtterance, enterStandby, exitStandby, enterHandsFree, leaveHandsFree, voiceOff, voiceOn, tapAction, micMode, setHandsFreeLapse: (ms) => (handsFreeLapseMs = ms || HANDS_FREE_LAPSE_MS), wakeCfg, currentWakeTargets, openNicknames, openRename, nameTest: (pcm) => document.getElementById("nameSheet")?.nameTest(pcm), speak, playRunFrom, bargeIn, settleBargeIn, renderStatus, view, viewHoldMs, viewApply, drafts, attachments, placeLiveInField, renderRoster, renderDictCard, dictCardMode, typedClaimNow: () => typedClaim, releaseClaim,
+    window.__fv = { setMuted, muteQuiet, rowMark, muteOpenControls: openControls, muteQueue: () => rapidQueue(), muteStack: () => stackItems(), muteAttnChips: () => attnChipList(), unboundClips, startedBy, openForHim, mayInterruptSid, pileView, rapidMove, promptAnn, promptTick, announcePrompt, needsYou: () => needsYou, kept, busyArrival, releaseHeld, nativeTalks, talkOpen, blockedWatch, blockedTick, blockedFacts, attnFacts, attnLoad, attnTick, attnBusy, attnState: () => attnList, onStreamStatus, outbox, stopTask, renderStopTask, bgLink, reloadNow, onDeployWaiting, deployWait, updateNowCarried, hiddenInApp, tp, renderTransport, tpFacts, routeWatch, deliveries, sendSound, stateSound, syncSound, startThinking, stopThinking, thinking, markConfirmOnly, flash, runControl, checkUnheard, noteSent, loadSessions, onRebound, sendText, handleText, speakSystem, addMessage, addCompaction, markRead, refreshUnread, readStore, readDwell, state, queue, selectSession, vad, ptt, cues, otherSessionReply, renderHeldChips, renderCancel, renderCountdown, renderSpeakPill, startHandsFree, rearmMic, handleUtterance, enterStandby, exitStandby, enterHandsFree, leaveHandsFree, voiceOff, voiceOn, tapAction, micMode, setHandsFreeLapse: (ms) => (handsFreeLapseMs = ms || HANDS_FREE_LAPSE_MS), wakeCfg, currentWakeTargets, openNicknames, openRename, nameTest: (pcm) => document.getElementById("nameSheet")?.nameTest(pcm), speak, playRunFrom, bargeIn, settleBargeIn, renderStatus, view, viewHoldMs, viewApply, drafts, attachments, placeLiveInField, renderRoster, renderDictCard, dictCardMode, typedClaimNow: () => typedClaim, releaseClaim,
       // dev: live words of the hold in progress, as a partial transcription would show them
       livePartial: (text) => Boolean(state.partial && (showPartialText(state.partial, text), true)),
       // dev: an utterance as if the detector had just heard it (sec of noise, detector stats)
@@ -20079,10 +21329,10 @@ async function boot() {
     window.__fv.offerDictWord = offerDictWord; // keyboard.check.mjs: where the dictionary pop-up sits
     window.__fv.touchName = (on) => prefs.set(TOUCH_SETTING, Boolean(on)); // blindname.check.mjs: the touch trial on or off
     Object.assign(window.__fv, { loadTranscript, placeItem, addLine, sentTimes, histCache, histWarm, warmHistories }); // order.check.mjs, histcache.check.mjs, preload.check.mjs
-    Object.assign(window.__fv, { stopPlayback, nativeTalkPause, nativeTalkEvent, buttonTalkBegin, buttonTalkEnd, buttonPauseSpeech, buttonResumeSpeech, buttonTalkOver, parkedFromApp, latestPlan, recordTopReply, topReplyNow: () => topReply }); // emptypress.check.mjs, micbutton.check.mjs
+    Object.assign(window.__fv, { stopPlayback, nativeTalkPause, nativeTalkEvent, buttonTalkBegin, buttonTalkEnd, mutedButtonDown, mutedButtonUp, fbBoxNow: () => fb.box, showPartialText, buttonPauseSpeech, buttonResumeSpeech, buttonTalkOver, parkedFromApp, latestPlan, recordTopReply, topReplyNow: () => topReply }); // emptypress.check.mjs, micbutton.check.mjs
     Object.assign(window.__fv, { linkCuts, linkOutage, catchUpAfterOutage, setLinkDown, linkDownNow, spokenKeys, replayOutbox, voiceWaiting, onStreamEvent }); // outage.check.mjs
     Object.assign(window.__fv, { deviceId: DEVICE_ID, liveHandoffNow: () => liveHandoff, voiceFor, handoffGuard: () => handoffGuardMs, handoffArrivalNow: () => handoffArrival, handoffLateNow: () => handoffLate }); // livehandoff.check.mjs
-    Object.assign(window.__fv, { rapidSet, rapidTick, rapidQueue, rapidFacts, rapidNow: () => state.rapid, agentRound: ar, startAgentRound, endAgentRound, boltTapped, holdForSession, rapidScan, rapidSkip, rapidBack, rapidBackTarget, rapidAckHeld, rapidCommitted, playParked, rapidMove, onFailed, openNow, noticeItems, openNotice, noticeFresh, bgSends, isBgSend, markBgSend, openLoopsList, closeLoopsList, listRound, renderRapidCount, kindTick, listData, liveListStops, liveStopsNow, rowListLive, rowKindCounts, loopQ, loops, rapidNextQueue, rapidSkipTarget, watchers, roundEndNext, buttonStepAgent, buttonNextUrgent, rapidSelected, rapidPicking, openRoundPick, closeRoundPick, roundPickCount }); // rapidfire.check.mjs, listround.check.mjs, roundpick.check.mjs, noticesopen.check.mjs, bgsend.check.mjs
+    Object.assign(window.__fv, { rapidSet, rapidTick, rapidQueue, rapidFacts, rapidNow: () => state.rapid, agentRound: ar, startAgentRound, endAgentRound, boltTapped, holdForSession, rapidScan, rapidSkip, rapidBack, rapidBackTarget, rapidAckHeld, rapidCommitted, playParked, rapidMove, onFailed, openNow, noticeItems, openNotice, noticeFresh, bgSends, isBgSend, markBgSend, openLoopsList, closeLoopsList, listRound, renderRapidCount, kindTick, listData, liveListStops, liveStopsNow, rowListLive, rowKindCounts, loopQ, loops, rapidNextQueue, rapidSkipTarget, watchers, roundEndNext, buttonStepAgent, buttonNextUrgent, rapidSelected, rapidPicking, openRoundPick, closeRoundPick, roundPickCount, pokeAgents }); // rapidfire.check.mjs, listround.check.mjs, roundpick.check.mjs, noticesopen.check.mjs, bgsend.check.mjs
   }
   bindUi();
   syncStandbyRedemption();
@@ -20095,6 +21345,7 @@ async function boot() {
   bindEdgeSwipe();
   bindRowHold();
   bindPinDrag();
+  bindArrangeDrag(); // sectioned list: drag rows, projects, members and sections (Dec 17)
   bindFollow();
   renderMute();
   // Muted at load (mute mutes both, mutemic.js): the mic stays off; what it was is kept for unmute.
@@ -20141,7 +21392,10 @@ async function boot() {
   } catch (err) {
     clog("restore-pending-error", { err: String(err?.message || err).slice(0, 200) });
   }
-  restoreAfterReload();
+  restoreAfterReload().finally(() => {
+    state.restoreDone = true; // the mic and hands-free are back as the update found them
+    updateHoldCheck("restored");
+  });
   setTimeout(replayOutbox, 2500);
   mountLockTalkHere();
   mountButtonMapHere();
@@ -20248,9 +21502,145 @@ function mountLockTalkHere() {
 // ticks and spoken reply); its other actions are the page's own. Locked, the app acts itself.
 let buttonMap = null;
 let buttonTalk = null; // { h, ended } while a button holds to talk
-let muteHoldCtl = null; // the mute button's hold (mutehold.js): muted, a talk button's hold drives it
+let mutedTalkCtl = null; // muted, the talk button's buildup (mutehold.js mutedTalkHold), set in bindUi
+let muteHoldCtl = null; // the mute button's hold (mutehold.js)
+// Muted, a Bluetooth talk button held is the screen's talk button held in mute (the owner,
+// buttonmap.js hands the press here (ctx.muteHold): the same buildup on the talk
+// button (mutedTalkCtl: bar, pulses, MUTED_TALK_HOLD_MS), then the button's own talk (as
+// buttonTalkBegin) while it is down, muted again at the release. Let go early: the same one line.
+let mutedButton = null; // { id, talking } while a button's press is the muted talk's
+const isMutedButtonId = (id) => typeof id === "string" && id.startsWith("button:");
+function mutedButtonDown(sk) {
+  if (!state.talkMuted || !mutedTalkCtl || mutedButton || buttonTalk || holdHeld() || (state.hold && !state.hold.released)) return false;
+  const id = `button:${sk}`;
+  mutedButton = { id, talking: false };
+  if (mutedTalkCtl.down({ id })) return true;
+  mutedButton = null;
+  return false;
+}
+function mutedButtonBegin(downAt) {
+  if (!mutedButton || !state.talkMuted || buttonTalk || (state.hold && !state.hold.released)) return false;
+  beginMutedTalk("button");
+  const bt = (buttonTalk = { h: null, ended: null, undo: false, quiet: false });
+  state.pressAt = performance.now();
+  micPress();
+  const h = state.hold;
+  if (!h || h.released) {
+    buttonTalk = null;
+    endMutedTalk("no hold");
+    return false;
+  }
+  h.button = true;
+  h.downAt = downAt; // pressed at the buildup: never a tap
+  h.mutedTalk = true;
+  hp = newHoldPointers();
+  holdDown(hp, "remote");
+  confirmHold(h);
+  bt.h = h;
+  mutedButton.talking = true;
+  deadHoldWatch(h);
+  return true;
+}
+function mutedButtonUp(sk, { cancel = false } = {}) {
+  const m = mutedButton;
+  if (!m || m.id !== `button:${sk}`) return;
+  mutedButton = null;
+  if (mutedTalkCtl?.up({ id: m.id, cancel, why: cancel ? "link" : "up" })) return; // let go before the buildup was full
+  if (m.talking) buttonTalkEnd(cancel ? "cancel" : "send"); // the talk's release: sent as any button talk
+}
+// F-182 Grok voice (grokvoice.js): the Grokbot stop is a live call to Grok's own voice on the Mac
+// when grokEnabled and grokVoicePipe are on. His button opens the mic only while held.
+var grokCall = null; // var: read by play bar handlers defined earlier in this file
+function grokStopFor(sid) {
+  if (prefs.get("grokVoicePipe", false) !== true) return null; // the pipe's own switch (grokEnabled too, in isGrokStop)
+  const s = state.sessions.find((x) => x.session_id === sid);
+  return isGrokStop(s, (k, d) => prefs.get(k, d)) ? s : null;
+}
+function grokCallFor(sid) {
+  if (grokCall?.live && grokCall.sid === sid) return grokCall;
+  grokLeave("new call");
+  grokCall = new GrokCall({ sid, href: location.href, mic: nativeMic, log: clog, gate: () => routeWatch.allows(), onOff: (why, kind = "error") => addLine(why, kind) });
+  grokChatSoon(sid); // the call is live: its chat read on the live interval
+  return grokCall;
+}
+
+// The Grok Bot chat on the Grokbot stop (grokchat.js, bridge app/grokchat.py), with grokEnabled:
+// read once when he opens the stop, then every few seconds only while a Grok call is open. Its
+// bubbles are not .msg: never unread, never spoken, never a turn of the Grokbot agent; plain
+// text only (outside text from Grok), selectable, with the copy button every bubble has.
+var grokChat = { timer: 0, busy: false }; // var: loadTranscript (earlier in this file) reads it
+function grokChatStop(sid) {
+  const s = state.sessions.find((x) => x.session_id === sid);
+  return isGrokChatStop(s, (k, d) => prefs.get(k, d)) ? s : null;
+}
+function grokChatSoon(sid, ms = 300) {
+  clearTimeout(grokChat.timer);
+  grokChat.timer = setTimeout(() => grokChatRead(sid, "call"), ms);
+}
+async function grokChatRead(sid, why) {
+  clearTimeout(grokChat.timer);
+  grokChat.timer = 0;
+  if (grokChat.busy || sid !== state.activeId || !grokChatStop(sid)) return;
+  grokChat.busy = true;
+  let open = false;
+  try {
+    const r = await api.grokChat();
+    open = r?.open === true;
+    const t = $("transcript");
+    if (sid !== state.activeId || t.dataset.sid !== sid || r?.on !== true) return;
+    const shown = new Map();
+    for (const el of t.querySelectorAll(":scope > .gchat")) shown.set(el.dataset.gk, el.dataset.copy);
+    const { add, change } = planChat(shown, r.items);
+    for (const it of change) {
+      const el = [...t.querySelectorAll(":scope > .gchat")].find((x) => x.dataset.gk === it.k);
+      if (el) grokChatFill(el, it);
+    }
+    for (const it of add) {
+      const el = document.createElement("div");
+      el.className = `gchat ${it.side === "him" ? "gchat-him" : "gchat-grok"}${it.note ? " gchat-note" : ""}`;
+      el.dataset.gk = it.k;
+      grokChatFill(el, it);
+      placeItem(el, it.at);
+    }
+    if (add.length) viewContent();
+    if (add.length || change.length || why === "open") clog("grok-chat", { why, n: (r.items || []).length, add: add.length, change: change.length, open });
+  } catch (err) {
+    clog("grok-chat-failed", { why, err: String(err?.message || err).slice(0, 120) });
+  } finally {
+    grokChat.busy = false;
+  }
+  const ms = nextReadMs({ live: Boolean(grokCall?.live && grokCall.sid === sid), open, visible: document.visibilityState === "visible" });
+  if (ms && sid === state.activeId) grokChat.timer = setTimeout(() => grokChatRead(sid, "poll"), ms);
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && !grokChat.timer && grokChatStop(state.activeId)) grokChatRead(state.activeId, "front");
+});
+function grokChatFill(el, it) {
+  el.textContent = "";
+  el.dataset.copy = it.text; // what the copy button copies
+  const body = document.createElement("div");
+  body.className = "gchat-text";
+  body.textContent = it.text; // plain text: Grok's words are never markup here
+  el.append(whoLabel(whoOf(it)), body);
+  stampTime(el, it.at);
+}
+function grokLeave(why) {
+  if (grokCall?.live) {
+    grokCall.leave();
+    clog("grok-voice-leave", { why });
+  }
+  grokCall = null;
+}
+
 async function buttonTalkBegin({ quiet = false, to = null, undo = false } = {}) {
   if (buttonTalk) return;
+  const gsid = typeof to === "string" && to ? to : state.activeId;
+  if (grokStopFor(gsid)) {
+    const call = grokCallFor(gsid);
+    const going = call.talkDown();
+    renderMic(); // red at once, as any talk (Dec 18: the button never lit on the Grokbot stop)
+    return void going.finally(renderMic);
+  }
   deadHoldStop("new talk");
   if (state.hold?.native && !state.hold.released) return void clog("button-talk-skipped", { why: "app records a talk" }); // the app's own talk is on: its button ends it
   if (state.hold && !state.hold.released) {
@@ -20317,6 +21707,11 @@ function deadHoldStop(why) {
   if (r) clog("button-dead-repeat", { phase: "stop", why, count: r.count, ms: r.ms });
 }
 function buttonTalkEnd(kind) {
+  if (grokCall?.talking) {
+    const up = grokCall.talkUp(); // Grok call: release closes the mic (nothing to cancel: it went live)
+    renderMic();
+    return up;
+  }
   if (!buttonTalk) return false;
   if (buttonTalk.toggle && kind === "drop") return false; // a quick press of a talk button never drops a tap-to-start dictation
   if (buttonTalk.h) buttonTalkFinish(kind);
@@ -20354,7 +21749,7 @@ function buttonTalkFinish(kind) {
     const ms = bt.undo ? releaseWindowMs(heldMs, holdBackMs(), slipMs) : longHold(heldMs, slipMs) ? slipMs : 0;
     if (ms > 0) bt.h.holdBackW = holdBack.open(bt.h.token, ms) || null;
   }
-  else if (kind === "cancel") cancelUtterance(); // he pressed Cancel mid-talk: the cue says so
+  else if (kind === "cancel") cancelUtterance(undefined, { clear: true }); // he pressed Cancel mid-talk: as a swipe up
   state.releaseAt = performance.now();
   micRelease();
 }
@@ -20417,6 +21812,7 @@ function nativeHoldBegin(uid) {
     ready: Promise.resolve(), error: null, y0: null, x0: null, gesture: null, token: state.utterToken, uid: newUtteranceId(), target: null,
     startedAt: Date.now(), startSid: state.activeId || null }; // afterthought.js: where this talk began
   state.hold = h;
+  moveBackHold(h, "native"); // right after an automatic move: back to his agent (moveback.js)
   if (feedbackOpen()) fbNativeBox.set(uid, fb.box), setTimeout(() => fbNativeBox.delete(uid), 10 * 60 * 1000); // begun with the feedback box open: its clip is the box's (nativeClip)
   hp = newHoldPointers(); // the button holds it: a finger on the screen's button takes it (micPointerDown)
   holdDown(hp, "remote");
@@ -20455,7 +21851,8 @@ function nativeHoldClear(h) {
 /** The shown talk is decided (gesture, or another button's action): the clip's fate is kept. */
 function nativeHoldDone(h, gesture) {
   const { fate } = gestureAct(gesture);
-  if (fate === "cancel" || fate === "text") releaseClaim(fate, h.uid); // typed words back first (the words land after them)
+  if (fate === "cancel") dropClaim(fate, h.uid); // a swipe up or a button's cancel: the claimed words go too
+  else if (fate === "text") releaseClaim(fate, h.uid); // typed words back first (the words land after them)
   const was = nativeFate.get(h.native);
   nativeFate.set(h.native, { fate, at: Date.now() });
   was?.wait?.(fate);
@@ -20478,7 +21875,7 @@ async function nativeHoldRelease(h) {
   nativeHoldDone(h, g);
   const { act } = gestureAct(g);
   clog("native-hold-lift", { gesture: g, ended });
-  if (g === "cancel") cancelUtterance(); // the falling two-note cue and "Cancelled", as a swipe up
+  if (g === "cancel") cancelUtterance(undefined, { clear: true }); // the falling two-note cue and "Cancelled", as a swipe up
   else {
     try {
       window.Capacitor?.Plugins?.Haptics?.impact?.({ style: "LIGHT" });
@@ -20551,7 +21948,7 @@ async function dictationAct(kind, { fromApp = false } = {}) {
   if (h && !h.released) {
     if (buttonTalk && (buttonTalk.h === h || !buttonTalk.h)) buttonTalk = null; // its own button's release finds nothing to end
     if (!h.target) hp = null; // decided: its holders' lifts find nothing to end either
-    if (kind === "cancel") cancelUtterance();
+    if (kind === "cancel") cancelUtterance(undefined, { clear: true }); // as a swipe up: the claimed words go too
     else {
       if (!h.confirmed) confirmHold(h);
       h.button = true; // decided by a button: never a tap
@@ -20567,7 +21964,7 @@ async function dictationAct(kind, { fromApp = false } = {}) {
     const d = state.dict;
     clog("dictation-act", { kind, on: "message" });
     if (kind === "cancel") {
-      cancelUtterance();
+      cancelUtterance(undefined, { clear: true });
       return "message";
     }
     if (kind === "quiet") d.quiet = true;
@@ -20732,16 +22129,19 @@ function buttonNextUrgent({ trigger = null } = {}) {
   const talking = buttonTalkingNow();
   const promptHeld = buttonPromptHeld(from);
   const blocked = nextUrgentBlocked({ talking, promptHeld });
-  if (blocked) return (clog("next-urgent", { from, to: null, why: blocked, trigger }), "none");
-  const q = rapidQueue({ loopsAlways: true });
+  if (blocked) return (nextMarkRead("next-urgent", blocked), clog("next-urgent", { from, to: null, why: blocked, trigger }), "none"); // marked read all the same (V-176)
+  const q = nextSkippedLast(rapidQueue({ loopsAlways: true }), state.activeId || ""); // one he passed (skipped) only when nothing else is left
   const p = nextUrgentPick(q, urgentWalk, { activeId: from || "" });
-  const c = p.to;
+  // The older turn (olderturn.js): the double press goes where the line put the agent waiting longest.
+  const c = olderNowOf() && q[0]?.sid === olderNowOf().sid && q[0].sid !== from ? q[0] : p.to;
+  nextMarkRead("next-urgent", c ? (c.sid === from ? "same-agent" : "moved") : p.passed ? "all-visited" : nextNoMoveWhy()); // every press marks the agent read (V-176)
   if (!c) {
     clog("next-urgent", { from, to: null, why: p.passed ? "all-visited" : "nothing-waiting", remain: 0, passed: p.passed, round: state.rapid.on, trigger });
     return !p.passed ? roundEndPress(roundEndNext("next-urgent")) : "none"; // Lightning round with nobody ready: the done sound, the wait stop or the end sound (H-046, Dec 10)
   }
   if (agentRoundOn()) endAgentRound("next-agent"); // as the round's own next-agent control (rapidSkip)
   urgentWalk = nextUrgentWalked(urgentWalk, c);
+  if (c.sid !== from) olderMoved(c, "next-urgent");
   clog("next-urgent", { from, to: c.sid, kind: c.kind, kinds: c.kinds, rank: c.rank ?? null, remain: p.left, passed: p.passed, round: state.rapid.on, trigger });
   return buttonPick(c.sid).then((ok) => (ok ? "moved" : "none"));
 }
@@ -20765,6 +22165,7 @@ function buttonStepAgent(dir, { trigger = null } = {}) {
     promptHeld: buttonPromptHeld(from),
   });
   clog("agent-step", { dir, from, how: p.how, to: p.sid || p.to?.sid || null, why: p.why, round, trigger });
+  if (dir === "next") nextMarkRead("button-step", p.how === "round-next" || p.how === "list" ? "moved" : p.why === "round-nobody-waiting" ? nextNoMoveWhy() : p.why || "none"); // every press marks the agent read (V-176)
   if (p.how === "round-next") return (rapidSkip(null, "button"), "moved");
   if (p.how === "round-back") return (rapidBack(p.to), "moved");
   if (p.why === "round-nobody-waiting") { const e = roundEndPress(roundEndNext("button-step")); if (e !== "none") return e; } // the done sound, the wait stop or the end sound, not the thud (H-046, Dec 10)
@@ -20791,6 +22192,7 @@ const BUTTON_ACTIONS = {
   text: (o) => dictationAct("text", o),
   toggle: (o) => buttonToggle(o),
   stop: () => {
+    if (grokCall?.live) grokCall.stop(); // Grok call: its audio dropped here
     const was = Boolean(queue.isActive || state.replay);
     stopPlayback();
     return was ? "stopped" : ""; // nothing was speaking: the release thud
@@ -20817,7 +22219,7 @@ const BUTTON_ACTIONS = {
   speedDown: () => speedStepNow(-1, "button"),
   handsfree: () => (micMode() === "handsfree" ? leaveHandsFree("button") : enterHandsFree("button")),
   micoff: () => setTalkMuted(!state.talkMuted, "button"), // "Mute or unmute" (the id stays: maps keep it)
-  rapidFire: () => (rapidSet(!state.rapid.on, "button"), state.rapid.on ? "on" : "off"),
+  rapidFire: () => (rapidSet(!state.rapid.round, "button"), state.rapid.round ? "on" : "off"), // the Lightning round (Flow stays the default around it)
   nextUrgent: (o) => buttonNextUrgent(o),
   agentNext: (o) => buttonStepAgent("next", o),
   agentPrev: (o) => buttonStepAgent("prev", o),
@@ -20837,6 +22239,8 @@ const BUTTON_ACTIONS = {
 // The single tap on a talk button: the transport's own pause and resume (tap on text, the lock
 // screen's play/pause): one speech owner, resumed from where it was held.
 function buttonPauseSpeech() {
+  // An arrival name is never cut by a press (namefirst.js): the pause acts at its end.
+  if (arrivalNameNow(state.activeId) === "playing") return void ((state.pauseAfterName = true), clog("pause-after-name"));
   state.buttonPaused = true; // the run's first down paused it: its hold takes it (buttonTalkOver)
   tpPause();
   renderTransport();
@@ -20853,6 +22257,9 @@ function buttonResumeSpeech() {
 function buttonTalkOver(speech) {
   state.buttonPaused = false;
   if (speech === "paused" && queue.isActive && queue.paused) return (holdOverPaused("button"), "kept"); // its place kept: only a send stops it
+  state.pauseAfterName = false; // a talk, not a pause: the hold's own name-first rule (confirmHold)
+  if (speech === "playing" && state.hold?.nameWait) return "paused"; // the name plays on, the rest waits (nameFirstHold)
+  if (speech === "playing" && arrivalNameNow(state.activeId) === "playing" && !queue.paused) return "paused"; // confirmHold, just after, keeps it
   if (speech !== "playing") return BUTTON_ACTIONS.stop();
   if (queue.isActive) bargeIn();
   return "paused";
@@ -20886,8 +22293,9 @@ function mountButtonMapHere() {
     listening: () => Boolean((state.hold && !state.hold.released) || state.dict || (state.seg && !state.seg.ended && !standbyIdle())),
     holdSilence: buttonHoldSilence, // a button's talk so far, judged only at the stuck hold cap (stuckguard.js)
     stuckHoldMs: () => stuckHoldMs(prefs.get("stuckHoldMin", null)), // the cap: device setting stuckHoldMin (30 minutes); never on silence
-    // Muted, a talk button's hold is the mute button's hold: same bar, pulses and unmute (2026-12-07).
-    muteHold: { down: (id) => muteHoldCtl?.down(id) ?? false, up: (id, o) => muteHoldCtl?.up(id, o) },
+    // Muted, a talk button's hold is the screen's talk button hold in mute: the same buildup,
+    // then it talks while down and stays muted (2026-12-16; mutedButtonDown below).
+    muteHold: { down: (id) => mutedButtonDown(id), up: (id, o) => mutedButtonUp(id, o) },
     holdBack: { windowOpen: () => holdBack.windowOpen, extend: () => holdBack.extend(), act: (k) => holdBackAct(k) },
     holdBackSec: () => holdBackSec(prefs.get("buttonHoldBackSec", null)),
     setHoldBackSec: (v) => prefs.set("buttonHoldBackSec", holdBackSec(v)), // synced: agents set it (set_app_setting)
@@ -20908,9 +22316,11 @@ function mountButtonMapHere() {
       const sid = buttonRoleSid(role);
       return sid ? { sid, name: nameOf(sid), ...voiceFor(sid) } : null;
     },
-    // Lightning round on: a double press is its skip, a triple press leaves it (talkPressAction;
-    // until Dec 10 the triple press was its back).
+    // Lightning round or Flow on (not One): a press mapped to Next most urgent agent runs as the
+    // round's skip (buttonmap.js runPress). Every count does what the map says (Dec 17).
     rapidOn: () => Boolean(state.rapid?.on),
+    // One (single agent mode, Flow's face): his mapped press counts run, not the round's (Dec 17).
+    oneOn: () => oneFaceOn(),
     // The agent the round's double press goes to now (another agent; "" none): the app's copy of the
     // map picks it away from the app (buttonmap.js roundPresses, Dec 13).
     rapidNextSid: () => {
@@ -20922,13 +22332,14 @@ function mountButtonMapHere() {
       // Answers whether he was moved (false: nobody to go to, the press's nothing sound).
       rapidNext: () => {
         if (!state.rapid?.on) return false;
+        nextMarkRead("button-presses", rapidSkipTarget() ? "moved" : nextNoMoveWhy()); // every press marks the agent read (V-176)
         if (rapidSkipTarget()) return (rapidSkip(null, "button"), true);
-        return roundNextWait("button-presses"); // nobody ready, stops still counted: the wait stop (rule D)
+        return roundNextWait("button-presses") || roundWaitHere("button-presses"); // nobody ready, stops still counted: the wait stop (rule D), or here while it prepares (Dec 17)
       },
       // The triple press in a round (Dec 10): the round off, as the bolt, with its sound. A reply the
       // press paused goes on once that sound is over (never under it); false: the round was off.
       rapidExit: ({ speech = "none" } = {}) => {
-        if (!state.rapid?.on) return false;
+        if (!state.rapid?.round) return false; // Flow is not a round to leave
         rapidSet(false, "button-triple");
         if (speech === "playing") {
           const ms = state.rapid.toggleSound?.ms || 0;
@@ -21027,8 +22438,9 @@ async function applyAgentSwitch(ev) {
   const mine = Boolean(ev.handoff && liveHandoff?.id === ev.handoff && liveHandoff.to?.session_id === s.session_id);
   const opening = mine ? openingToSay(liveHandoff, s.session_id, handoffOpeningSaid) : "";
   const fresh = mine && !opening ? handoffHeldSince(s.session_id, liveHandoff.started) : [];
-  await switchTo(s, "agent", { opening: Boolean(opening || fresh.length) });
-  if (mine) handoffArrive(liveHandoff, s);
+  // A cold handoff: the bridge says "<name> is coming on the line" (no name line here too).
+  await switchTo(s, "agent", { opening: Boolean(opening || fresh.length || (mine && liveHandoff.coming)) });
+  if (mine && !(state.activeId !== s.session_id && state.lastMove?.by === MOVE_BACK_BY)) handoffArrive(liveHandoff, s); // not after his talk press took him back (moveback.js)
   // Away (the app in the background), the turn with the shell for another session: the shell
   // follows him here and says the opening (Nov 29 night). Lines the guard left: said first.
   if (ev.handoff && (await bgFollow(s.session_id, { opening, hid: mine ? liveHandoff.id : "", held: fresh, lines: handoffShellLines.splice(0) }))) {
@@ -21333,7 +22745,7 @@ let playSoundsBusy = false;
 async function onPlaySounds(ev) {
   const talking = () => Boolean(state.hold || state.dict || state.seg || ptt.recording || state.micStarting);
   const plan = planPlay(ev, { deviceId: DEVICE_ID, hidden: document.visibilityState !== "visible", talking: talking(),
-    muted: mutedBlocks(state.talkMuted), speaking: queue.isActive, busy: playSoundsBusy });
+    muted: mutedBlocks(state.talkMuted), speaking: queue.isActive, busy: playSoundsBusy, cuesOff: !cues.enabled });
   if (plan.act === "ignore") return void (plan.why === "stale" && clog("play-sounds-stale", { id: ev.id }));
   const ack = (body) => postJson(`api/play_sounds/ack/${encodeURIComponent(ev.id)}`, { device: DEVICE_ID, ...body }).catch(() => {});
   const sounds = (plan.items || ev.items || []).map((i) => String(i?.sound || "").slice(0, 40));
@@ -21411,7 +22823,14 @@ function mountPhoneAlertsHere() {
     // The app's alert banner: one tap opens the session. Not when the needs-you card already
     // shows that session's prompt (one pop-up for one thing).
     show: (text, sid, approval, kind, alert) => {
+      if (sid && !muteAlertAudible({ source: sid, priority: alert?.priority }, state.sessions || [], state.activeId || "")) return void clog("alert-muted", { sid: String(sid).slice(0, 8) }); // F-178
       if (sid && needsYou?.current?.sid === sid && (!needsYou.card.hidden || needsYou.chip?.hidden === false)) return;
+      // One blocked agent, one red item (Dec 17, L-299): another agent's prompt, or any alert about an
+      // agent whose red pill is up, shows as that pill, never also as a banner.
+      if (sid && sid !== state.activeId && (kind === "prompt" || stackItems().some((c) => c.sid === sid && pillBlocked(c)))) {
+        clog("banner-folded", { sid: String(sid).slice(0, 8), kind: kind || undefined });
+        return void renderHeldChips();
+      }
       // A prompt: "Tap to answer" only when a tap can; a session outside Agent Operator: none at all.
       if (kind === "prompt" && sid) {
         const w = promptBannerWords(text, sessionOf(sid));
@@ -21445,7 +22864,7 @@ function mountPhoneAlertsHere() {
 let places = null;
 function mountPlacesHere() {
   places = mountPlaces({
-    plugin: window.Capacitor?.Plugins?.Places || null,
+    plugin: placesPlugin(STORE_COPY, window.Capacitor?.Plugins?.Places), // none in a store copy 1.0: no location (storegaps.js)
     deviceId: DEVICE_ID,
     log: clog,
     flash,
@@ -21544,6 +22963,11 @@ function mountBleLabHere() {
     deviceName,
     settingsCard: () => document.querySelector("#settingsSheet .sheet-card"),
     header: () => document.querySelector(".topbar"),
+    agentName: (raw) => { // the fleet sends its own name ("fitbot"): show the session's name
+      const k = String(raw || "").trim().toLowerCase();
+      const s = k && state.sessions.find((x) => (x.name || "").toLowerCase() === k || (x.session_id || "").startsWith(k));
+      return s ? displayName(s) : "";
+    },
     flash,
     clog,
   });
@@ -21565,6 +22989,7 @@ function mountBleLabHere() {
 // Since Dec 6 (acksilent.js, the owner): an acknowledgement is shown and never spoken
 // in or out of the mode; a guessed one only when it is not the reply to his own message.
 const ackTurns = new Set(); // turns of an acknowledgement kept silent (no done cue either)
+const prepareTurns = new Set(); // of those, turns that began with the round's prepare line (more may follow)
 const replyKindLogged = new Set(); // turns whose reply-kind is logged
 const ackLogged = new Set(); // turns whose ack-silent decision is logged
 /** Log one acknowledgement decision per turn (clog "ack-silent"): sid, declared or guessed, why. */
@@ -21583,16 +23008,52 @@ function ackSilenceTurn(sid, turn) {
  *  Lightning round). The turn is kept quiet (markQuietTurn: never caught up, never said by the
  *  shell either). Also the live round's prepare acknowledgement ("[quiet] Opening ready.", replykind.js
  *  prepareAck), whatever the bridge marked it: never spoken, never counted (Dec 9, 7:48 PM). */
+const ackSpokenLogged = new Set();
+/** Is he about to be moved to another agent (acksilent.js ackMovePending): a Lightning round, or Flow
+ *  with another agent ready inside his circle. Decides whether a bare acknowledgement is silent. */
+function ackMoveAhead() {
+  const me = state.activeId || "";
+  const flow = inFlow();
+  const face = flow ? rapidFace() : "flow";
+  // Flow keeps him with the agent he just spoke to (Dec 16, flow.js stayAfterSend): its bare
+  // acknowledgement is its reply, spoken, and he is moved on after the quiet window.
+  const othersReady = flow && face !== "one" && !state.rapid?.round && !flowStaysHere() ? rapidNextQueue().some((c) => c?.sid && c.sid !== me) : false;
+  return ackMovePending({ round: Boolean(state.rapid?.round), agentRound: agentRoundOn(), flow, face, othersReady });
+}
+/** A Flow queue item that is only a bare acknowledgement (acksilent.js bareAck): it never rings the bell (Dec 16). */
+function flowBareAck(c) {
+  if (!c?.sid || c.turn == null) return false;
+  const row = rapidRow(c.sid, c.turn);
+  const e = kept.get(c.sid, c.turn);
+  const texts = row?.texts?.some(Boolean) ? row.texts : e?.texts?.some(Boolean) ? e.texts : state.turnSentences[c.turn] || [];
+  return bareAck({ texts, declared: row?.declared ?? e?.declared ?? null, name: userName() });
+}
 function rapidAckSentence(sid, ev, where = sid === state.activeId ? "here" : "away") {
   if (ev?.turn_id != null && prepareAck([ev.text])) {
     // Its turn's first words: the whole turn is the acknowledgement. Later in a reply to him: only this line.
     if (!ackTurns.has(ev.turn_id) && !(ev.index > 0)) {
       ackSilenceTurn(sid, ev.turn_id);
+      prepareTurns.add(ev.turn_id);
       clog("prepare-ack-silent", { sid: String(sid || "").slice(0, 8), turn: ev.turn_id, where });
     }
     return true;
   }
+  // More words after the prepare line in the same reply (Dec 15, 10:28 AM, The Courier's question after
+  // "Opening ready."): a normal reply from here on, judged and spoken by the usual rules. The line itself
+  // stays unsaid (speak: prepare-line).
+  if (ev?.turn_id != null && prepareTurns.has(ev.turn_id) && !prepareOnly(state.turnSentences[ev.turn_id] || [ev.text])) {
+    prepareTurns.delete(ev.turn_id);
+    ackTurns.delete(ev.turn_id);
+    unmarkQuietTurn(ev.turn_id);
+    clog("prepare-ack-more", { sid: String(sid || "").slice(0, 8), turn: ev.turn_id, index: ev.index ?? null, where });
+  }
   if (ev?.turn_id == null || String(ev.declared || "").toLowerCase() !== "ack") return false;
+  // Here, with nobody about to take him (Dec 16): an acknowledgement is spoken like any reply.
+  if (where === "here" && !ackTurns.has(ev.turn_id) && !ackMoveAhead()) {
+    if (!ackSpokenLogged.has(ev.turn_id)) (ackSpokenLogged.add(ev.turn_id), clog("ack-spoken", { sid: String(sid || "").slice(0, 8), turn: ev.turn_id, why: "staying" }));
+    if (ackSpokenLogged.size > 200) ackSpokenLogged.delete(ackSpokenLogged.values().next().value);
+    return false;
+  }
   if (!ackTurns.has(ev.turn_id)) {
     ackSilenceTurn(sid, ev.turn_id);
     logAck(sid, ev.turn_id, ackSilence({ declared: "ack" }), where);
@@ -21629,6 +23090,8 @@ function noteReplyKind(sid, ev, where) {
   replyKindLogged.add(turn);
   if (replyKindLogged.size > 400) replyKindLogged.delete(replyKindLogged.values().next().value);
   const k = replyKind({ texts: [ev.text], declared: ev.declared, quiet: Boolean(ev.quiet), name: userName() });
+  // After k: read before it, it threw on every reply end ("Something went wrong", Dec 17, 6:15 PM).
+  replyAsked.set(sid, { turn: String(turn), at: Date.now(), asks: k.kind === "needs" || /\?["')\]]*\s*$/.test(String(ev.text || "").trim()) });
   clog("reply-kind", { sid, turn, kind: k.kind, declared: k.declared, fallback: k.fallback, why: k.why, where, rapid: state.rapid.on || undefined });
   // Here, a guessed ack nobody kept silent is the reply to his own message: spoken, and logged so (acksilent.js).
   if (where === "here" && k.kind === "ack" && !ackTurns.has(turn)) logAck(sid, turn, ackSilence({ kind: "ack", declared: k.declared, toHim: true }), where);
@@ -21642,6 +23105,26 @@ function noteReplyKind(sid, ev, where) {
     else renderKeptLater();
   }
 }
+/** sid -> {turn, at, asks}: the last reply of each agent this page saw end, and whether it asks him
+ *  (reply kind needs, or it ends in a question). Read by hereAsks (Flow's question hold, Dec 17). */
+const replyAsked = new Map();
+/** The agent he is with asked him something he has not answered (Dec 17, 5:14 PM, L-299, his words)
+ *  its last reply asks him and came after his latest message there, or
+ *  a prompt is on its terminal, or the fleet says it waits on him (its Stop, its ledger ask) since after
+ *  that message. Returns "" or why ("reply", "prompt", "fleet", "ledger"). */
+function hereAsks(sid = state.activeId || "") {
+  if (!sid) return "";
+  const row = (state.sessions || []).find((x) => x.session_id === sid) || {};
+  const cut = sendCutOf(sid);
+  if (row.state === "needs_attention") return "prompt";
+  const r = replyAsked.get(sid);
+  if (r?.asks && r.at > cut) return "reply";
+  const fw = toMs(row.fleet_waits?.since) || 0;
+  if (fw && fw > cut) return "fleet";
+  const la = toMs(row.ledger_ask?.at) || 0;
+  if (la && la > cut) return "ledger";
+  return "";
+}
 /** The questions waiting now, best first, a skipped one behind the others (rapidfire.js).
  *  loopsAlways: the loop items also with the round off (the button's "Next most urgent agent"). */
 function rapidQueue({ loopsAlways = false, unguarded = false } = {}) {
@@ -21651,18 +23134,76 @@ function rapidQueue({ loopsAlways = false, unguarded = false } = {}) {
   // see only the round's own agents (L-217, Dec 9: a picked group's loops were never offered while
   // an agent outside the group had an owed answer). The loop items are already filtered by the
   // feed's skip (rapidLoopSkipped).
-  const asked = rapidNoOperator(rapidQuestions({ ...rapidQueueArgs(), activeId: state.activeId || "", canGo: rapidCanGo }), unguarded ? "next" : "queue");
-  const q0 = rapidRotate(loops().merge(asked, { activeId: state.activeId || "", canGo: rapidCanGo, current: r.visit, always: loopsAlways, ...(unguarded ? { guard: false, log: false } : {}) }), r.skipped, r.moveSeq, r.visited);
+  const asked0 = rapidNoOperator(rapidQuestions({ ...rapidQueueArgs(), activeId: state.activeId || "", canGo: rapidCanGo, heardOpen: true }), unguarded ? "next" : "queue"); // heardOpen: a question he heard, still open (Dec 18)
+  const asked1 = inFlow() ? flowOrder(asked0) : asked0; // Flow: stopped on him first, then longest waiting (flow.js order); a skip still goes to the bottom
+  const asked = lineBlockedFirst(asked1, nextBlocked); // a blocked agent (the red pill) first in every mode (nextline.js, Dec 17)
+  const merged = nextUnmarked(loops().merge(asked, { activeId: state.activeId || "", canGo: rapidCanGo, current: r.visit, always: loopsAlways, ...(unguarded ? { guard: false, log: false } : {}) })); // a loop his next marked read is out too (V-176)
+  const q0 = rapidRotate(merged, r.skipped, r.moveSeq, r.visited);
   // A stop that comes for replies none of which would play (a guard refuses each) is not a stop: out
   // of the list and the bolt's count (roundreason.js; Dec 6, 6:04 PM, the name then silence).
   // An agent he has just talked to in plain chat waits behind everyone else (loopfeed.js behind; Dec
   // 9, 3:12 PM, TideOS L-37: read again 61 s after he answered it in chat, ten other agents waiting).
-  const q = loops().behind(q0.filter((c) => rapidPresents(c).ok));
+  // An ask or verdict the round already took him to, with nothing new since, is no stop of its own
+  // (Dec 17, 8:05 PM, The Bright Beacon): it waits at the back for his own next (reach, once).
+  // A blocked agent or an open ask his next passed (c.skipped, nextmark.js skipStays) likewise: visible
+  // and counted, never carried to by the round, offered by next only once nothing else is left.
+  // A question he heard that is still open (c.heard, rapidfire.js heardOpen; Dec 18) likewise: next only.
+  const q = loops().behind(q0.filter((c) => !c.heard && rapidPresents(c).ok && !askOnceOnly(c) && !c.skipped));
   // An ask or a hard block with nothing of the agent's to play is no stop (Dec 9, 9:45 PM), but still
   // open on him: the bolt and the rows count it as before (rapidCountItems); its agent is asked to
   // prepare (liveAttnStops). Kept from the main queue only.
   if (!unguarded) r.attnHeld = rapidAttnUnpresented(q0, q);
-  return r.failed?.length ? rapidWithFailed(q, rapidFailedNow().filter((x) => rapidCanGo(x.sid)), state.activeId || "") : q;
+  // Every agent that still needs him stays reachable by next, at the back (nextline.js reachAll; his
+  // Until then a stop whose replies a guard refused, or one he had just skipped, left the line while
+  // its pill and the bolt still showed it, and next said nobody.
+  const qr = lineReachAll(q, [...q0, ...merged, ...loops().liveHeld()], (c) => c.kind !== "unseen" && c.kind !== "loop").map((c) => (c.reach && (askOnceOnly(c) || c.skipped || c.heard) ? { ...c, once: true } : c)); // rapidNeeds; once: never carried to by the round
+  if (!unguarded && qr.length > q.length) for (const c of qr.slice(q.length)) {
+    // Its own once-per-stop record: sharing rapidDropLogged with rapidPresents made the two lines undo
+    // each other's mark, so both were logged on every tick (Dec 18: 1980 pairs for The Examiner alone).
+    if (!lineReachLogged.first(c.key, "line-reach")) continue;
+    clog("line-reach", { sid: String(c.sid).slice(0, 8), kind: c.kind, kinds: c.kinds, why: q0.some((x) => x.sid === c.sid) ? "presents-nothing" : "skipped" });
+  }
+  return olderLine(r.failed?.length ? rapidWithFailed(qr, rapidFailedNow().filter((x) => rapidCanGo(x.sid)), state.activeId || "") : qr);
+}
+// ---------- the older turn (olderturn.js; Dec 17, L-299, his words)
+// every Nth move the line makes goes to the agent waiting
+// longest. The count (moves since the last older turn) is kept in localStorage, so a reload keeps it.
+/** The count, read once from localStorage (hoisted: the queue may be read early in the boot). */
+function olderSt() {
+  if (olderSt.v) return olderSt.v;
+  try {
+    olderSt.v = olderCountRestore(localStorage.getItem(OLDER_KEY));
+  } catch {
+    olderSt.v = { n: 0 };
+  }
+  return olderSt.v;
+}
+/** {sid, at}: the older turn the line last applied (null: none). */
+function olderNowOf() {
+  return olderSt.now || null;
+}
+/** The line with the older turn applied when it is due (nextLine and rapidQueue: next, the pills, the
+ *  carry, the round's step all read it). */
+function olderLine(list) {
+  const got = olderFirst(list, { every: flowTune().olderEvery, count: olderSt().n, needs: (c) => c.kind !== "unseen" && c.kind !== "loop" && !c.once, isBlocked: (c) => !c?.once && nextBlocked(c) }); // needs him (rapidNeeds); never one the round may not carry him to
+  olderSt.now = got.older ? { sid: got.older.sid, at: got.older.at } : null;
+  return got.line;
+}
+/** A move the line made to another agent (rapidMove, the double press): the count goes on or starts again. */
+function olderMoved(c, by) {
+  const every = flowTune().olderEvery;
+  const o = olderSt();
+  const now = olderNowOf();
+  const wasDue = olderDue(o.n, every);
+  const st = olderAfterMove(o, { every, blocked: wasDue && nextBlocked(c) });
+  if (wasDue && st.reset) {
+    const older = Boolean(now && now.sid === c.sid);
+    clog("line-older-turn", { sid: String(c.sid).slice(0, 8), older, waitedSec: older ? Math.round((Date.now() - now.at) / 1000) : undefined, why: older ? "older" : "none-older", every, by });
+  }
+  o.n = st.n;
+  try {
+    localStorage.setItem(OLDER_KEY, JSON.stringify({ n: o.n, t: Date.now() }));
+  } catch {}
 }
 /** A receipt row of sid by turn (the round's cached rows). */
 const rapidRow = (sid, turn) => (state.rapid.rec?.[sid]?.rows || []).find((x) => String(x.turn_id) === String(turn)) || null;
@@ -21677,6 +23218,7 @@ function rapidRefused(sid, turn, texts, at = null) {
   return roundRefusedBy({ turn, texts: texts || row?.texts || [], at: at ?? toMs(row?.t0) ?? null }, { mark: forwardMarks.get(sid), spoken: spokenHere, heardAll: rowHeardAll(row), forwardExempt: (t) => jumpOwed(sid, t), cut: sendCutOf(sid) });
 }
 const rapidDropLogged = new Map(); // key -> why: rapid-reason-dropped once per stop and reason
+const lineReachLogged = onceLog(); // line-reach once per stop (logonce.js), apart from rapidDropLogged
 /** Can the stop c present anything there: the reply it came for, the kept and owed answers that need
  *  him, the held replies (roundreason.js stopPresents). Logged once when it cannot. */
 function rapidPresents(c) {
@@ -21691,8 +23233,14 @@ function rapidPresents(c) {
   // its plan says; else its agent comes through its own opening.
   const fleetOnly = RAPID_FLEET_LINE_KINDS.has(c.kind) && rapidRoundOwnWords(c.kind) === "none";
   if ((ROUND_REPLY_KINDS.has(c.kind) || fleetOnly) && briefOf(sid) !== undefined) {
-    const plan = arrivalPlanFor(sid, "round", { canSpeak: true });
+    const plan = arrivalPlanFor(sid, "round", { canSpeak: true, line: true });
     const ok = planPresents(plan);
+    // Kept in his line though a reply there began before this page loaded (the reload hold keeps it
+    // silent until he comes there; Dec 17, 2026: it used to drop the agent). Once per stop and load.
+    if (ok && (plan.log.turns || []).some((t) => reloadSilence.holds(sid, t)) && rapidDropLogged.get(c.key) !== "line-kept-reload") {
+      rapidDropLogged.set(c.key, "line-kept-reload");
+      clog("line-kept-reload", { sid: String(sid).slice(0, 8), kind: c.kind, turns: plan.log.turns });
+    }
     if (!ok && rapidDropLogged.get(c.key) !== "plan-empty") {
       rapidDropLogged.set(c.key, "plan-empty");
       if (rapidDropLogged.size > 300) rapidDropLogged.delete(rapidDropLogged.keys().next().value);
@@ -21727,26 +23275,27 @@ function arrivalRefused(sid, guard) {
   if (!v || v.sid !== sid || v.soundedAt) return;
   (v.refused ||= {})[guard] = (v.refused[guard] || 0) + 1;
 }
-/** The operator is never a stop, the next agent or in the bolt's number: its items restate other
- *  agents' needs, already in the queue under them (rapidfire.js withoutOperator; synced setting
- *  rapidExcludeOperator, on by default). Only the round's list and the count: the notices, row badges,
- *  prompt card, owed answers, the open loops list and a round for one agent on it are unchanged.
+/** The operator in his line: only its own items (its own ask, block or prompt, its own loops); a stop
+ *  made only of its replies is left out, since a relay shows there (rapidfire.js withoutOperator,
+ *  L-299, Dec 17). Synced setting rapidExcludeOperator (off by default since Dec 17): on, the operator
+ *  is left out entirely. Only the round's list and the count: the notices, row badges, prompt card,
+ *  owed answers, the open loops list and a round for one agent on it are unchanged.
  *  what: "queue" or "loops" (the bolt's loop agents); what was skipped is logged by renderRapidCount. */
 const rapidOpSkipped = { queue: [], loops: [] };
 function rapidNoOperator(list, what) {
   list = rapidPicked(list, what); // the agents he left out of the round (roundpick.js, H-048)
-  if (prefs.get("rapidExcludeOperator", true) === false) return (rapidOpSkipped[what] = [], list);
-  const got = rapidWithoutOperator(list, state.sessions || [], isOperator);
+  const got = lineKeepBreakIns(list, rapidWithoutOperator(list, state.sessions || [], isOperator, { all: prefs.get("rapidExcludeOperator", false) === true }), "operator");
   rapidOpSkipped[what] = got.skipped;
   return got.list;
 }
-/** A loop feed item Lightning round leaves out (loopfeed.js skip): the operator's own loops, with
- *  the same setting (the owner, Dec 8, about 9:55 AM). Out
+/** A loop feed item Lightning round leaves out (loopfeed.js skip): the operator's loops, only while
+ *  rapidExcludeOperator is on (off by default since Dec 17: its own loops are its own content, L-299;
+ *  from Dec 8, about 9:55 AM to Dec 17 they were out: "the operator's needs are just redundant"). Out
  *  before the batch and every count, so the bolt and the rows never hold a loop the round will not
  *  offer; the open loops list and a round for one agent on the operator still have them. */
 function rapidLoopSkipped(it) {
   if (rapidPickLoopOut(it)) return true; // an agent he left out of the round (H-048)
-  if (prefs.get("rapidExcludeOperator", true) === false) return false;
+  if (prefs.get("rapidExcludeOperator", false) !== true) return false;
   const rows = state.sessions || [];
   if (rapidLoopSkipped.rows !== rows) (rapidLoopSkipped.rows = rows), (rapidLoopSkipped.is = rapidOperatorLoop(rows, isOperator)); // once per roster
   return rapidLoopSkipped.is(it);
@@ -21762,31 +23311,416 @@ function rapidLoopSkipped(it) {
 const ROUND_PICKING = "pick"; // rapidAgent while the selected round runs over more (or fewer) than one agent
 /** NEW wording, awaiting his yes: the bolt's accessibility label in the selected round over n agents. */
 const roundPickLabel = (n) => `Selected agents: ${n}.`;
-const rapidPicking = () => Boolean(state.rapid?.on) && prefs.get("rapidAgent", ROUND_OFF) === ROUND_PICKING;
+const rapidPicking = () => Boolean(state.rapid?.round) && prefs.get("rapidAgent", ROUND_OFF) === ROUND_PICKING;
 /** The bolt's second state: the selected agents' round, a round for one agent included. */
-const rapidSelected = () => Boolean(state.rapid?.on) && (agentRoundOn() || rapidPicking());
+const rapidSelected = () => Boolean(state.rapid?.round) && (agentRoundOn() || rapidPicking());
 const savedPick = () => roundParsePick(prefs.get("roundPick", ROUND_PICK_FIRST));
+// ---------- Flow, the default (flow.js; the owner, Dec 15, 2026) ----------
+// With no Lightning round running the round's machinery runs with priming off (state.rapid.on true,
+// state.rapid.round false): he moves on his send or skip, a soft bell says once that another agent is
+// ready, a minute of quiet (or being fully idle) carries him there. The face (Flow or One) is the synced
+// setting roundFace; the wall is roundPick (the long press), or the agent on screen in One.
+function flowOn() {
+  return prefs.get("flowDefault", true) !== false;
+}
+function inFlow() {
+  return Boolean(state.rapid?.on && !state.rapid.round);
+}
+function rapidFace() {
+  return flowFaceOf({ round: Boolean(state.rapid?.round), face: prefs.get("roundFace", "flow"), settling: Boolean(flowSt.settleAt) });
+}
+/** One is on (Flow's machinery running, the face the dot, no Lightning round). */
+function oneFaceOn() {
+  return flowOn() && inFlow() && rapidFace() === "one";
+}
+/** One's next: the first of the same line as Flow (Dec 17, 4:00 PM; until then One's own tiers, fully
+ *  stopped first). One's wall (the agent on screen) only keeps One from moving him by itself. quiet: no
+ *  side effects of the main queue (the render's check). */
+function oneNextTarget({ quiet = false } = {}) {
+  return nextLine({ quiet, one: true })[0] || null;
+}
+/** Blocked on him (the red pill, pillBlocked): a prompt, a hard block, or a hard-block attention request. */
+function nextBlocked(c) {
+  if (lineBlocked(c)) return true;
+  try {
+    return attnChipList().some((it) => it.sid === c?.sid && it.hard_block);
+  } catch {
+    return false; // the attention part not set up yet
+  }
+}
+/** The line (nextline.js lineOf): who next takes him to, in order, in the mode he is in. One and Flow:
+ *  the same line (his group applied in rapidQueue, One's wall left out); a Lightning round: the round's
+ *  next queue (rapidNextQueue). The older turn on top (olderturn.js). Blocked first (rapidQueue). The pills follow it and the
+ *  next-agent button goes to its first. quiet: no side effects (a render's; the loop flood guard off). */
+function nextLine({ quiet = false, one = oneFaceOn() } = {}) {
+  const me = state.activeId || "";
+  if (!state.rapid) return [];
+  if (one) {
+    const q = quiet ? rapidQueue({ unguarded: true }) : rapidQueue();
+    return olderLine(nextLineOf(nextSkippedLast(q.length || quiet ? q : rapidQueue({ unguarded: true }), me), { activeId: me, isBlocked: nextBlocked })); // the same line as Flow (Dec 17, 4:00 PM), never One's wall
+  }
+  return olderLine(nextLineOf(quiet ? nextSkippedLast(flowWalled(rapidQueue({ unguarded: true })), me) : rapidNextQueue(), { activeId: me, isBlocked: nextBlocked }));
+}
+/** His tap on One's next: on to that agent, still in One (One's wall follows the agent on screen). */
+function oneNextGo() {
+  const to = oneNextTarget();
+  clog("one-next", { from: state.activeId ? state.activeId.slice(0, 8) : null, to: to?.sid ? to.sid.slice(0, 8) : null, kind: to?.kind || null });
+  nextMarkRead("one-next", to ? "moved" : nextNoMoveWhy()); // every press marks the agent read (V-176)
+  if (!to) return void (roundEndNext("screen") || pressSounds.nothing("next agent: nobody waiting"));
+  rapidSkip(to, "next");
+}
+/** The saved pick as Flow reads it: never chosen is everyone. */
+function flowPick() {
+  const p = roundParsePick(prefs.get("roundPick", ROUND_PICK_FIRST));
+  return p.mode === ROUND_PICK_FIRST ? roundParsePick(ROUND_PICK_ALL) : p;
+}
+/** Flow's group is narrower than everyone (the long press picked some). */
+function flowPickNarrowed() {
+  const p = flowPick();
+  const c = roundPickCounts(p, roundPickAgentsNow().map((a) => a.key));
+  return flowNarrowed({ mode: p.mode, in: c.in, of: c.of });
+}
+/** The saved selection leaves some agent out (fewer than all). */
+function roundPickPartial() {
+  const c = roundPickCounts(savedPick(), roundPickAgentsNow().map((a) => a.key));
+  return c.in < c.of;
+}
+/** Only the agents inside the wall (Flow and One; a Lightning round keeps its own selection). */
+function flowWalled(q) {
+  if (!inFlow()) return q;
+  // His group is applied inside rapidQueue (rapidPicked, since Dec 17, so the count and the pills follow
+  // it too); here only what slipped past it (a failed send's retry) and One's wall.
+  return flowWall((q || []).filter((c) => !lineOut(c)), { face: rapidFace(), activeId: state.activeId || "", has: null });
+}
+/** Flow's timing and switches in force (flow.js tuning; app settings since Dec 17, read at each use). */
+function flowTune() {
+  return flowTuning((k) => prefs.get(k));
+}
+/** The bell and the carry, each tick in Flow. d: the round's decision; returns it, or a move. */
+function flowTick(q, f, d, all = q) {
+  const tune = flowTune();
+  const me = state.activeId || "";
+  if (flowSt.at !== me) (flowSt.at = me), (flowSt.carry = null); // a new agent: the minute starts over
+  const v = f.visit || {};
+  const dealt = Boolean(v.answeredAt || v.sentAt || v.heardAt || v.empty);
+  // Something more for him here: an item of this agent, the stop the round brought him to, or an agent
+  // he went to himself (a swipe, a tap) that he has not answered yet: never pulled at once from those.
+  const hereMore = q.some((c) => c.sid === me) || (v.sid === me && (v.by === "rapid" || v.by === "manual") && !dealt);
+  const idle = !f.talking && !f.pressing && !f.playing && !f.sending && !f.unsent && !f.busy && Boolean(f.settled) && !hereMore;
+  const to = nextLineOf(q, { activeId: me, isBlocked: nextBlocked })[0]?.sid || ""; // the line's first (nextline.js)
+  // The bell waits for quiet: nothing playing, he is not speaking, holding to talk or dictating (Dec 15
+  // evening), and since Dec 16 for a full minute of it on both sides (flow.js BELL_QUIET_MS): speech from
+  // him or the agent he is with starts the minute over.
+  const quietNow = !f.talking && !f.pressing && !f.playing;
+  if (!quietNow) flowSt.spokeAt = Date.now();
+  const quiet = flowBellQuiet({ quietNow, settled: Boolean(f.settled), lastSpeechAt: Math.max(flowSt.spokeAt || 0, state.lastPlaybackEnd || 0, state.lastSpeechStartAt || 0) }, Date.now(), tune.bellMs);
+  const b = flowBells({ ready: flowSt.ready, keys: flowSt.keys, held: flowSt.held }, q.filter((c) => !flowBareAck(c)), me, { busy: !idle, quiet }); // a bare acknowledgement never rings (Dec 16)
+  flowSt.ready = b.ready;
+  flowSt.keys = b.keys;
+  flowSt.held = b.held;
+  // Only an agent that may interrupt him rings (interrupt.js, Dec 17); the rest wait as their pill.
+  const ring = b.ring.filter((sid) => mayInterruptSid(sid).ok);
+  if (ring.length < b.ring.length) clog("interrupt-held", { by: "flow-bell", sids: b.ring.filter((sid) => !ring.includes(sid)).map((x) => String(x).slice(0, 8)) });
+  if (ring.length) (flowBell(ring), (flowSt.carry = null)); // the minute counts from the ring
+  // One: the same soft bell, once per agent per block, when an agent he spoke with in the last two hours
+  // is fully stopped on him (a permission or menu card, or blocked_on_owner), after the same minute of
+  // silence, never while muted (Dec 16, flow.js blockedCue). The status line's flash names it; he
+  // switches or ignores. Outside One the blocks are only learned (Flow has its own bell).
+  const one = rapidFace() === "one";
+  // Who may ring: the interrupt rule (Dec 17) in place of "spoke with in the last two hours".
+  const bc = flowBlockedCue(one ? flowSt.blockCued : null, all, { activeId: me, spokeAt: (sid) => (mayInterruptSid(sid).ok ? Date.now() : 0), quiet: quiet && !mutedBlocks(state.talkMuted) });
+  flowSt.blockCued = bc.cued;
+  if (bc.ring.length) {
+    clog("one-blocked-cue", { sids: bc.ring.map((x) => x.sid.slice(0, 8)) });
+    flowBell(bc.ring.map((x) => x.sid));
+    flash(`${bc.ring.map((x) => nameOf(x.sid)).join(", ")} ${bc.ring.length > 1 ? "are" : "is"} waiting on you`, 8000); // quietly, in the status line's own flash
+  }
+  if (d.act !== "stay" || !FLOW_CARRY_OVER.has(d.why)) return d;
+  const c = flowCarry(flowSt.carry, { to, idle, talking: Boolean(f.talking || f.pressing), playing: Boolean(f.playing), held: Boolean(f.sending || f.unsent || f.busy), settled: Boolean(f.settled) }, Date.now(), { ms: tune.bellMs, on: tune.carry });
+  flowSt.carry = c.st;
+  if (!c.go) return d;
+  clog("flow-carry", { sid: me.slice(0, 8), to: to.slice(0, 8), why: c.why, quietSecs: Math.round((c.st?.quietMs || 0) / 1000), stay: d.why });
+  flowSt.carry = null;
+  return { act: "move", to, why: `flow-${c.why}` };
+}
+/** Flow's hold after his send (Dec 16, flow.js stayAfterSend), read each tick with the round's facts. */
+function flowStayNow(f = {}) {
+  const me = state.activeId || "";
+  const v = f.visit || {};
+  const h = flowStayAfterSend(flowSt.stay, {
+    sid: me,
+    sentAt: v.sid === me ? v.sentAt || 0 : 0,
+    replyAt: replyStreamAt,
+    replying: f.playing?.kind === "reply",
+    lastEnd: state.lastPlaybackEnd || 0,
+    his: Boolean(f.talking || f.pressing || f.unsent),
+    touchAt: prefs.get("lastTouchAt", 0) || 0,
+    speechAt: state.lastSpeechStartAt || 0,
+    asks: Boolean(hereAsks(me)),
+  }, Date.now(), flowTune());
+  flowSt.stay = h.st;
+  return h;
+}
+/** A move refused while Flow holds him at the agent he just spoke to (logged once per phase). */
+function flowStayGated(d, f) {
+  const h = flowStayNow(f);
+  const g = flowStayGate(d, h);
+  if (g !== d && flowSt.stayLogged !== `${h.st?.sentAt}:${h.why}`) (flowSt.stayLogged = `${h.st?.sentAt}:${h.why}`), clog("flow-stay", { sid: String(state.activeId || "").slice(0, 8), why: h.why, to: String(d.to || "").slice(0, 8) });
+  return g;
+}
+/** Flow after his send, while the agent he answered has not begun its reply (the thinking sound): an
+ *  agent that enters his pool then is where he goes at once (Dec 17, 5:27 PM, L-299, Sketch2CNC's
+ *  verdict came 23 s after his send to The Examiner and he stayed: `rapid-decide stay busy`). Once the
+ *  reply begins, the listening rule governs (flow.js stayAfterSend). Logged flow-after-send-move. */
+function flowAfterSendPending(d, q, f = {}) {
+  if (d.act === "move" || !["busy", "empty", "flow-no-reply", "waiting-answer", "his-choice"].includes(d.why)) return d;
+  if (f.talking || f.pressing || f.sending || f.unsent || f.playing) return d;
+  const me = state.activeId || "";
+  const v = f.visit || {};
+  const st = flowSt.stay;
+  if (v.sid !== me || !v.sentAt || !st || st.sid !== me || st.sentAt !== v.sentAt || st.beganAt || st.engaged) return d;
+  const go = (q || []).find((c) => c.sid && c.sid !== me && (!c.reach || (!c.once && lineReachMoves(c, { cut: sendCutOf }))));
+  if (!go) return d;
+  clog("flow-after-send-move", { sid: me.slice(0, 8), to: go.sid.slice(0, 8), was: d.why, sinceSendS: Math.round((Date.now() - v.sentAt) / 1000) });
+  return { act: "move", to: go.sid, why: "flow-after-send" };
+}
+/** Flow never moves him by itself from an agent that asked him something he has not answered
+ *  (flowHoldOnQuestion, flow.js questionGate). Logged flow-hold-question once per question. */
+function flowQuestionHeld(d) {
+  if (d.act !== "move") return d;
+  const why = hereAsks();
+  const g = flowQuestionGate(d, { on: flowTune().holdQuestion, asks: Boolean(why) });
+  const me = state.activeId || "";
+  const k = `${me}:${replyAsked.get(me)?.turn || ""}:${why}`;
+  if (g !== d && flowSt.questionLogged !== k) (flowSt.questionLogged = k), clog("flow-hold-question", { sid: me.slice(0, 8), why, to: String(d.to || "").slice(0, 8) });
+  return g;
+}
+/** He is being kept at the agent he just spoke to (an acknowledgement there is then spoken, Dec 16). */
+function flowStaysHere() {
+  const v = state.rapid?.visit;
+  if (!inFlow() || !v?.sentAt || v.sid !== (state.activeId || "")) return false;
+  const s = flowSt.stay;
+  if (s && s.sid === v.sid && s.sentAt === v.sentAt && (s.engaged || s.beganAt)) return true; // hearing its reply, or he took the floor
+  return Date.now() - v.sentAt < flowTune().waitMs; // still inside the wait (read from the send itself: no tick needed)
+}
+/** The soft bell (flow.js renderBell), once for the agents that just became ready. Never muted over. */
+function flowBell(sids) {
+  const muted = mutedBlocks(state.talkMuted);
+  const here = speakHere();
+  clog("flow-bell", { sids: sids.map((x) => String(x).slice(0, 8)), played: !muted && here, why: muted ? "muted" : here ? undefined : "elsewhere" });
+  if (muted || !here) return;
+  if (!flowTune().bell) return clog("flow-bell-off", { sids: sids.length }); // flowBell off (Dec 17): the pills still tell him
+  try {
+    cues.raw[FLOW_BELL] ||= renderFlowBell();
+    cues.sfx?.(FLOW_BELL);
+  } catch {}
+}
+/** A narrowing (One, a picked group) after 30 minutes without him: Flow with everyone (flow.js
+ *  NARROW_IDLE_MS). Only the device he uses decides, at most every 10 s. */
+function flowIdleCheck() {
+  const now = Date.now();
+  if (!flowOn() || now - flowSt.checkAt < 10000) return;
+  flowSt.checkAt = now;
+  if (!speakHere()) return;
+  const r = state.rapid;
+  const face = rapidFace();
+  const p = flowPick();
+  const c = roundPickCounts(p, roundPickAgentsNow().map((a) => a.key));
+  if (!flowNarrowed({ face, mode: p.mode, in: c.in, of: c.of })) return;
+  if (talkOpen()) flowSt.actAt = now;
+  const last = Math.max(flowSt.actAt || 0, prefs.get("lastTouchAt", 0) || 0, r.actedAt || 0, r.visit?.sentAt || 0, state.lastSpeechStartAt || 0);
+  if (!flowNarrowExpired(last, now)) return;
+  clog("flow-narrow-expired", { face, mode: p.mode, in: c.in, of: c.of, idleMins: Math.round((now - last) / 60000) });
+  flowSt.actAt = now;
+  if (p.mode !== ROUND_PICK_ALL) prefs.set("roundPick", ROUND_PICK_ALL);
+  if (prefs.get("roundFace", "flow") !== "flow") prefs.set(FLOW_FACE, "flow");
+  flowEndPaused("idle");
+  if (r.round) rapidSet(false, "idle");
+  else renderRapid();
+}
+/** His tap on the button (Dec 16 fix, flow.js faceTap): Flow and Lightning round are the two modes; a
+ *  tap in either always steps aside to One; in One a tap within ONE_QUICK_MS goes on to the mode he did
+ *  not come from, later back to the one he came from (a round he left resumes as it was, nobody asked
+ *  again). */
+function flowFaceTapped(how = "tap") {
+  const from = rapidFace();
+  const now = Date.now();
+  const round = Boolean(state.rapid.round);
+  const t = flowFaceTap({ round, face: prefs.get("roundFace", "flow"), settleAt: flowSt.settleAt, arrivedAt: flowSt.arrivedAt, home: flowSt.home }, now, flowTune().oneQuickMs);
+  const to = t.to;
+  flowSt.actAt = now;
+  flowSt.arrivedAt = t.arrivedAt;
+  flowSt.home = t.home;
+  flowBoltUnsettle();
+  const resume = t.resume && flowMayResume(flowSt.pausedAt, now);
+  clog("flow-face", { from, to, how, passed: t.passed || undefined, side: to === "one" || undefined, resume: t.resume ? resume : undefined, sid: state.activeId ? state.activeId.slice(0, 8) : null });
+  if (to === "lightning") {
+    if (prefs.get("roundFace", "flow") !== "flow") prefs.set(FLOW_FACE, "flow");
+    if (resume) {
+      // Back from One within ROUND_PAUSE_MS: the same round goes on at once, its openings kept, nobody asked again.
+      flowSt.pausedAt = 0;
+      rapidSet(true, "resume");
+      // The side step turned the selected state off (rapidAgent "pick" ends with the mode): back on, the
+      // round is again his picked group's, as a fresh start makes it (Dec 18, TeamClip and FelixBot).
+      return void flowPickSelect("resume");
+    }
+    flowEndPaused("fresh");
+    // The bolt shows at once, unlit; the round starts only once he rests on it (flow.js BOLT_SETTLE_MS):
+    // passing over it sends nothing and plays nothing (Dec 15).
+    flowSt.settleAt = t.settleAt || now; // back to a round whose pause ran out: it settles fresh
+    flowSt.settleTimer = setTimeout(() => flowBoltSettled(how), FLOW_BOLT_SETTLE_MS + 50);
+    return void renderRapid();
+  }
+  if (to === "one") {
+    prefs.set(FLOW_FACE, "one");
+    if (round) {
+      // A side step, not an end: the round pauses (the bridge keeps its openings) for ROUND_PAUSE_MS.
+      flowSt.pausedAt = now;
+      return void rapidSet(false, "side-step");
+    }
+    return void renderRapid();
+  }
+  flowEndPaused("flow");
+  prefs.set(FLOW_FACE, "flow");
+  if (round) return void rapidSet(false, "tap");
+  renderRapid();
+}
+/** A round he stepped aside from ends for good (he went on to Flow, a fresh round, or 30 minutes passed). */
+function flowEndPaused(why = "flow") {
+  if (!flowSt.pausedAt) return;
+  flowSt.pausedAt = 0;
+  if (!state.rapid.round) liveRound.end(`paused-${why}`);
+}
+/** The bolt no longer settling: passed over, or the round started some other way. */
+function flowBoltUnsettle() {
+  if (flowSt.settleTimer) clearTimeout(flowSt.settleTimer);
+  flowSt.settleTimer = 0;
+  flowSt.settleAt = 0;
+}
+/** He rested on the bolt: the Lightning round starts now, as a tap on the bolt always started it. */
+function flowBoltSettled(how = "tap") {
+  const at = flowSt.settleAt;
+  flowSt.settleTimer = 0;
+  if (!flowSettled(at, Date.now())) {
+    if (at) flowSt.settleTimer = setTimeout(() => flowBoltSettled(how), 250);
+    return;
+  }
+  flowBoltUnsettle();
+  if (!flowOn() || state.rapid.round) return void renderRapid();
+  clog("flow-bolt-settled", { how, sid: state.activeId ? state.activeId.slice(0, 8) : null });
+  rapidSet(true, "tap");
+  flowPickSelect(how);
+}
+/** The round primes the agents of the current circle: a picked group runs as the selected round. */
+function flowPickSelect(how = "tap") {
+  if (!state.rapid?.round) return;
+  if (how === "resume" && agentRoundOn()) return; // a round for one agent resumes as it was
+  const p = flowPick();
+  const c = roundPickCounts(p, roundPickAgentsNow().map((a) => a.key));
+  if (flowNarrowed({ mode: p.mode, in: c.in, of: c.of })) rapidSelect(how);
+}
+/** Poke agents (the owner, Dec 17, 2026)
+ *  The sheet closes at once (its boxes saved as Done saves them), the bridge (poke.py) sends
+ *  each agent the poke in the background, and a short confirmation shows. No round starts, he stays put. */
+async function pokeAgents() {
+  closeRoundPick("poke");
+  const agents = roundPickAgentsNow();
+  const p = flowPick();
+  const c = roundPickCounts(p, agents.map((a) => a.key));
+  const noOp = prefs.get("rapidExcludeOperator", true) !== false;
+  const body = pokeBody({ agents, has: (k) => roundPickHas(p, k), narrowed: c.in < c.of,
+    leftOut: noOp ? (state.sessions || []).filter((s) => isOperator(s)).map((s) => s.session_id) : [] });
+  let res = null;
+  try {
+    res = await api.poke(body);
+  } catch (e) {
+    res = { ok: false, error: String(e?.message || e).slice(0, 80) };
+  }
+  clog("poke", { group: body.group ? body.group.length : "all", poked: res?.poked ?? null, recent: res?.recent ?? null, ok: res?.ok !== false });
+  flash(pokeLine(res), 3000);
+}
+/** The picker's "Everyone": everyone can reach him again, in Flow (One gives way), the sheet closes. */
+function roundPickEveryone() {
+  for (const x of roundPickBoxes()) x.checked = true;
+  clog("round-pick-everyone", { face: flowOn() ? rapidFace() : "lightning", mode: savedPick().mode });
+  if (flowOn() && !state.rapid.round && prefs.get("roundFace", "flow") !== "flow") prefs.set(FLOW_FACE, "flow");
+  prefs.set("roundPick", ROUND_PICK_ALL);
+  closeRoundPick("everyone");
+}
 /** The selection the round follows now: everyone, unless the selected round runs over several. */
-const rapidPick = () => (rapidPicking() ? savedPick() : roundParsePick(ROUND_PICK_ALL));
+// Flow's group (the long press in Flow) too, since Dec 17 (3:44 PM, L-299): until then only the Flow wall
+// (flowWalled) applied it, after the queue, so the bolt's count and the pills kept everyone.
+// Every Lightning round too, since Dec 18 (the owner at the shop): a round
+// resumed from One came back with rapidAgent off and ran over everyone, so the agents he left out were
+// prepared, counted and moved to (roundpick.js pickInForce).
+const rapidPick = () => roundPickInForce({ on: Boolean(state.rapid?.on), picking: rapidPicking(), agentRound: agentRoundOn(), saved: savedPick() });
+/** His picked group is in force: Flow (either face) or a Lightning round, not a round for one agent. */
+const flowGroupOn = () => Boolean(state.rapid?.on) && (rapidPicking() || !agentRoundOn());
 const rapidPickSkipped = { queue: [], loops: [] };
 function rapidPicked(list, what) {
   const p = rapidPick();
   if (p.mode === ROUND_PICK_ALL || p.mode === ROUND_PICK_FIRST) return (rapidPickSkipped[what] = [], list);
-  const got = roundPickedList(list, p, state.sessions || []);
+  const got = lineKeepBreakIns(list, roundPickedList(list, p, state.sessions || []), "group");
   rapidPickSkipped[what] = got.skipped;
   return got.list;
 }
-function rapidPickLoopOut(it) {
-  if (!rapidPicking()) return false;
-  const v = prefs.get("roundPick", ROUND_PICK_FIRST);
+/** A blocked agent he left out that the interrupt rule lets through (V-172: an ask marked Important
+ *  high, or an agent he started with in the last hour, flowStartedMin) stays in the line, its pill and
+ *  the count: everything else he left out is out of all three (Dec 17, 3:44 PM). */
+function lineBreaksIn(c) {
+  if (!c?.sid) return false;
+  // Dec 18 (V-182): a blocked agent he left out reaches him as its red card in place (blockcard.js),
+  // never by a move into his line; with the cards off, the interrupt rule as before.
+  if (blockCardOn()) return false;
+  try {
+    return (nextBlocked(c) || pillBlocked(c)) && mayInterruptSid(c.sid).ok;
+  } catch {
+    return false; // the attention part not set up yet
+  }
+}
+/** got: {list, skipped} of list; the skipped that break in come back, in list's order. */
+function lineKeepBreakIns(list, got, why) {
+  const r = lineKeepBreakInsOf(list, got, lineBreaksIn);
+  const seen = (lineKeepBreakIns.logged ||= new Set()); // hoisted state: the queue may be read early in the boot
+  for (const c of r.back) if (!seen.has(c.sid)) seen.add(c.sid), clog("line-excluded-breaks-in", { sid: String(c.sid).slice(0, 8), why, kinds: c.kinds || [c.kind] });
+  return r;
+}
+/** Why the agent of item c is out of his line now ("group": his picked group in the Lightning round or
+ *  Flow; "operator": rapidExcludeOperator), or "" when next may go there. The pills follow it. */
+function lineOut(c) {
+  const sid = c?.sid;
+  if (!sid) return "";
   const rows = state.sessions || [];
-  if (rapidPickLoopOut.rows !== rows || rapidPickLoopOut.v !== v) (rapidPickLoopOut.rows = rows), (rapidPickLoopOut.v = v), (rapidPickLoopOut.is = roundPickedLoopOut(roundParsePick(v), rows)); // once per roster and choice
+  const p = rapidPick();
+  return lineOutOf(c, {
+    groupOut: (x) => p.mode !== ROUND_PICK_ALL && p.mode !== ROUND_PICK_FIRST && !roundPickedList([x], p, rows).list.length, // rapidPicked's filter
+    opOut: (x) => rapidWithoutOperator([x], rows, isOperator, { all: prefs.get("rapidExcludeOperator", false) === true }).skipped.length > 0, // rapidNoOperator's
+    breaksIn: lineBreaksIn,
+  });
+}
+/** The pills of agents in his line only (lineOut); what was left out is logged on change. */
+function pillsAdmitted(items) {
+  const out = [];
+  const keep = (items || []).filter((c) => {
+    const why = lineOut(c);
+    if (why) out.push(`${String(c.sid).slice(0, 8)}:${why}`);
+    return !why;
+  });
+  const sig = out.join(",");
+  if (sig !== (pillsAdmitted.logged ?? "")) (pillsAdmitted.logged = sig), clog("pills-excluded", { n: out.length, sids: out });
+  return keep;
+}
+function rapidPickLoopOut(it) {
+  if (!rapidPicking() && !flowGroupOn()) return false;
+  const v = `${rapidPicking() ? "round" : "flow"}:${prefs.get("roundPick", ROUND_PICK_FIRST)}`;
+  const rows = state.sessions || [];
+  if (rapidPickLoopOut.rows !== rows || rapidPickLoopOut.v !== v) (rapidPickLoopOut.rows = rows), (rapidPickLoopOut.v = v), (rapidPickLoopOut.is = roundPickedLoopOut(rapidPick(), rows)); // once per roster and choice
   return rapidPickLoopOut.is(it);
 }
 /** The agents the selection lists: the Sessions list's rows in its order, once per agent, the
  *  operator left out while the round leaves it out (rapidExcludeOperator). */
 function roundPickAgentsNow() {
-  const noOp = prefs.get("rapidExcludeOperator", true) !== false;
+  const noOp = prefs.get("rapidExcludeOperator", false) === true;
   return roundPickAgents(visibleSorted(), { skip: (r) => noOp && isOperator(r) });
 }
 /** The agent the selection starts from when never chosen: the round for one agent's, else the one on screen. */
@@ -21826,8 +23760,11 @@ const roundPickOpen = () => !($("roundPickSheet")?.hidden ?? true);
 function openRoundPick(how = "hold") {
   const sheet = $("roundPickSheet");
   if (!sheet) return;
+  clearSelection(); // a hold opens it: never a selection left from the press (holdselect.js)
   const agents = roundPickAgentsNow();
-  const shown = roundPickShown(savedPick(), roundPickHere());
+  const shown = flowOn() ? flowPick() : roundPickShown(savedPick(), roundPickHere()); // Flow: never chosen is everyone
+  const title = $("roundPickTitle");
+  if (title) title.textContent = flowOn() ? "Who can reach you" : "Lightning round";
   const list = $("roundPickList");
   list.replaceChildren(...agents.map((a) => {
     const lab = Object.assign(document.createElement("label"), { className: "check round-pick-row" });
@@ -21872,7 +23809,10 @@ function closeRoundPick(why = "done") {
   const p = savedPick();
   const c = roundPickCounts(p, boxes.map((b) => b.dataset.key));
   clog("round-pick-set", { why, in: c.in, of: c.of, mode: p.mode, changed });
-  if (rapidSelected()) rapidSelect("pick");
+  flowSt.actAt = Date.now();
+  // Flow: a pick is its group at once; One gives way to it (the chip shows how many). A running round follows it.
+  if (flowOn() && changed && !state.rapid.round && prefs.get("roundFace", "flow") === "one") prefs.set(FLOW_FACE, "flow");
+  if (rapidSelected() || (flowOn() && state.rapid.round && changed)) rapidSelect("pick");
   else renderRapid();
 }
 /** Another device or an agent changed the saved selection. */
@@ -21882,6 +23822,14 @@ function roundPickSynced() {
 }
 /** He can be put in sid: listed, attachable, not closed. */
 function rapidCanGo(sid) {
+  return rapidCanGoBase(sid) && !muteQuiet(sid);
+}
+/** A muted session (F-178, mute.js) is no stop, no pill, no count and no notice while he is not in
+ *  it, unless a hard block of it is let through (the red bubble); its row still says it quietly. */
+function muteQuiet(sid) {
+  return muteQuietOf(sid, { rows: state.sessions || [], activeId: state.activeId || "", attn: attnList?.items || [] });
+}
+function rapidCanGoBase(sid) {
   const s = state.sessions.find((x) => x.session_id === sid);
   // An agent that cannot work now (out of usage, signed out: outofusage.js) is never a stop, never counted,
   // never waited on (Dec 12, 8:46 PM, TeamClip).
@@ -21953,6 +23901,7 @@ function rapidAwaitFirst(why) {
 /** His first action since (a press, a tap, a sent message): Lightning round may move him again. */
 function rapidFirstAction(how) {
   const r = state.rapid;
+  flowSt.actAt = Date.now(); // his tap, key, press or send: a narrowing's 30 minutes start over (flow.js)
   if (!r?.firstAction) return;
   const w = r.firstAction;
   r.firstAction = null;
@@ -22023,7 +23972,7 @@ function nextStopLines(c, own) {
   const out = [];
   if (briefOf(c.sid) !== undefined) {
     // The plan it will make there (arrival.js): its first sentences, whatever form (bubble, replies).
-    const plan = arrivalPlanFor(c.sid, "round");
+    const plan = arrivalPlanFor(c.sid, "round", { line: true }); // his press there lifts the reload hold
     for (const x of plan.say) {
       if (out.length >= 2) break;
       if (x.kind === "bubble") for (const t of planFrom([x.text], 0, 0).slice(0, 2)) out.push([t.text, own, x.bubble]);
@@ -22204,14 +24153,17 @@ function rapidHolds() {
 /** Every key a session has now (whatever was offered before). */
 function rapidKeysOf(sid) {
   if (!sid) return [];
-  return loops().merge(rapidQuestions({ ...rapidQueueArgs(), activeId: "", done: new Set() }), { canGo: rapidCanGo, current: state.rapid.visit, log: false }).filter((c) => c.sid === sid).flatMap((c) => c.keys || [c.key]);
+  return loops().merge(rapidQuestions({ ...rapidQueueArgs(), activeId: "", done: new Set(), marked: null }), { canGo: rapidCanGo, current: state.rapid.visit, log: false }).filter((c) => c.sid === sid).flatMap((c) => c.keys || [c.key]);
 }
 /** He is in sid (by: how he got there; "here": the verdict came while he was on it): the fleet's
  *  verdict standing for it is retired, never offered again for the same words (rapidfire.js
  *  verdictRetire; the owner, Dec 6, 1:12 AM). Logged with a hash of its words, never the words. */
-function retireVerdict(sid, by) {
+function retireVerdict(sid, by, { now = false } = {}) {
   const r = state.rapid;
   if (!r || !sid) return;
+  // TRIAL (visitNeedsStay, Dec 17): with the line on, the verdict is retired when his leave counts as a
+  // visit (visitLeft), not on arrival: a quick pass leaves it in the line.
+  if (!now && r.on && visitTrialOn()) return void (r.visitPend = visitPendAdd(r.visitPend, sid, "retire", by));
   const got = rapidVerdictRetire(state.sessions || [], sid, r.retired || [], { answeredAt: answeredAtOf(sid) });
   if (!got) return;
   r.retired = got.list;
@@ -22219,6 +24171,104 @@ function retireVerdict(sid, by) {
   const ref = logRef(got.key);
   clog("verdict-visited", { sid: sid.slice(0, 8), ref, by });
   clog("verdict-retired", { sid: sid.slice(0, 8), ref, why: "visited" });
+}
+// ---------- his next marks the agent read (nextmark.js; V-176, Dec 17, his words)
+// Every press
+// of next on an agent marks all it has open now, whether next moved him or not; kept in localStorage.
+// Kept on the functions (hoisted: the queue may be read early in the boot, as olderSt).
+function nextMarks() {
+  if (!nextMarks.list) {
+    const got = prefs.get("nextMarks", []);
+    nextMarks.list = Array.isArray(got) ? got : [];
+  }
+  return nextMarks.list;
+}
+/** The pool's filter (rapidQueueArgs marked, nextUnmarked). */
+function nextMarkView() {
+  return nextMarkView.memo || (nextMarkView.memo = nextMarkViewOf(nextMarks()));
+}
+function nextMarksSave(list) {
+  nextMarks.list = list;
+  nextMarkView.memo = null;
+  prefs.set("nextMarks", list);
+}
+/** The items his next has not marked read (loops and the like, which do not come through openItems). */
+function nextUnmarked(list) {
+  const v = nextMarkView();
+  return v.keys.size || v.at.size ? (list || []).filter((c) => !nextMarkedOut(c, v)) : list || [];
+}
+/** The asks and verdicts the round has taken him to (nextmark.js offeredOnce; Dec 17, 8:05 PM, The One
+ *  Ring): kept in localStorage "askOffered", so a reload does not send him back to them. */
+function askOnce() {
+  if (!askOnce.list) {
+    const got = prefs.get("askOffered", []);
+    askOnce.list = Array.isArray(got) ? got : [];
+  }
+  return askOnce.set || (askOnce.set = new Set(askOnce.list.map((m) => m.key)));
+}
+/** The round brought him to sid: its open asks and verdicts are offered once. */
+function askOnceAdd(sid) {
+  askOnce();
+  const keys = rapidKeysOf(sid).filter((k) => /^(ask|verdict):/.test(String(k)) && !askOnce.set.has(k));
+  if (!keys.length) return [];
+  askOnce.list = askOnceAddOf(askOnce.list, keys);
+  askOnce.set = null;
+  prefs.set("askOffered", askOnce.list);
+  clog("ask-offered-once", { sid: String(sid).slice(0, 8), keys: keys.length });
+  return keys;
+}
+/** His talk press took him back from the stop the round had just brought him to (moveback.js): its
+ *  asks were not offered after all. */
+function askOnceDrop(keys) {
+  if (!keys?.length) return;
+  askOnce();
+  const drop = new Set(keys);
+  askOnce.list = askOnce.list.filter((m) => !drop.has(m.key));
+  askOnce.set = null;
+  prefs.set("askOffered", askOnce.list);
+  clog("ask-offered-undone", { keys: keys.length });
+}
+/** Only an ask or verdict the round already took him to (no reply, no new ask): his own next only. */
+const askOnceOnly = (c) => askOfferedOnce(c, askOnce());
+/** His own send to sid bounced or waits behind its question: next's marks there are lifted. */
+function nextMarksLift(sid, why) {
+  if (!sid || !nextMarks().some((m) => m.sid === sid)) return;
+  nextMarksSave(nextMarkDrop(nextMarks(), sid));
+  clog("next-mark-lifted", { sid: String(sid).slice(0, 8), why });
+}
+/** Why his next cannot move him now (the log's reason; what he hears is the press's own answer). */
+function nextNoMoveWhy() {
+  const r = state.rapid;
+  if (!r?.on) return "line-off";
+  if (agentRoundOn()) return "agent-round";
+  if (roundClearedNow()) return "round-cleared";
+  if (rapidPressWait()) return "wait-stop";
+  return r.end?.caughtUp ? "caught-up" : "nobody-waiting";
+}
+/** His press of next (how: the control) on the agent on screen: everything it has open now is marked
+ *  read, in every case (why: "moved", or why next could not move: what he hears stays as it was). The
+ *  arrival's held marks (visit trial) are applied now, so a reload cannot drop them. Logged
+ *  next-marked-read. */
+function nextMarkRead(how, why = "moved") {
+  const sid = state.activeId || "";
+  const r = state.rapid;
+  if (!sid || !r) return;
+  // On a loop with the same agent's next loop waiting, next goes there (rapidSkip passes this loop).
+  if (why === "moved" && r.on && !oneFaceOn()) {
+    const t = rapidSkipTarget();
+    if (t?.follow && t.sid === sid) return;
+  }
+  const keys = rapidKeysOf(sid);
+  nextMarksSave(nextMarkAdd(nextMarks(), sid, keys));
+  const { got: p, rest } = takeVisitPend(r.visitPend, sid);
+  r.visitPend = rest;
+  if (p?.retire) retireVerdict(sid, p.retire, { now: true });
+  if (p?.done) rapidMarkDone(sid);
+  clog("next-marked-read", { sid: sid.slice(0, 8), how, why, keys: keys.length, moved: why === "moved" || undefined });
+  if (why !== "moved") {
+    renderRosterSoon(); // the row's word, the pills and the bolt follow the same pool
+    setTimeout(rapidTick, 0);
+  }
 }
 /** He answered there: its questions are done, never offered again (a new one is). */
 function rapidMarkDone(sid) {
@@ -22265,6 +24315,7 @@ function rapidQueueArgs() {
     quiet: (turn) => isQuietTurn(turn),
     quietRow: (x, rows) => quietReceipt(x, receiptRuns(rows)),
     read: rapidRead,
+    marked: nextMarkView(), // his next marked these read (nextmark.js, V-176)
     name: userName(),
   };
 }
@@ -22343,6 +24394,33 @@ function rapidBatchRows(sid) {
   if (!r.recAll || Date.now() - (r.recAllAt || 0) > 30000) return undefined;
   return r.recAll[sid] || [];
 }
+// ---------- TRIAL: a quick pass is not a visit (visitNeedsStay, the owner, Dec 17, 2026) ----------
+// His next (double press, next button, the move after his send) counts as before.
+const visitTrialOn = () => prefs.get("visitNeedsStay", true) !== false;
+const visitStaySec = () => {
+  const n = Number(prefs.get("visitStaySec", VISIT_STAY_SEC));
+  return Number.isFinite(n) && n >= 0 ? n : VISIT_STAY_SEC;
+};
+/** Does leaving the visit v count (visitstay.js)? Half: its current reply (the newest it presented) at
+ *  least half heard (turnHeardHalf: sentences heard, by the receipts of any device or on this page), or
+ *  its news heard to the end. */
+function visitCountOf(v, { jump = false, why = "" } = {}) {
+  const turns = (v?.presented || []).filter((t) => t != null).map(String);
+  const cur = turns.length ? turns[turns.length - 1] : null;
+  const half = Boolean(v?.heardAt) || (cur != null && turnHeardHalf(v.sid, cur));
+  return visitCounts({ on: state.rapid.on && visitTrialOn(), jump, why, at: v?.at || 0, staySec: visitStaySec(), sent: Boolean(v?.sentAt || v?.answeredAt), half });
+}
+/** He left the visit v (vc: visitCountOf): a counted leave applies the marks its arrival held back
+ *  (the verdict retired, an empty stop done); a pass drops them, and is logged visit-not-counted. */
+function visitLeft(v, vc, to, by) {
+  const r = state.rapid;
+  const { got: p, rest } = takeVisitPend(r.visitPend, v.sid);
+  r.visitPend = rest;
+  if (!vc) return;
+  if (!vc.counts) return void clog("visit-not-counted", { sid: String(v.sid).slice(0, 8), to: to ? String(to).slice(0, 8) : null, by, secs: Math.round((Date.now() - (v.at || Date.now())) / 100) / 10, stay: visitStaySec() });
+  if (p?.retire) retireVerdict(v.sid, p.retire, { now: true });
+  if (p?.done) rapidMarkDone(v.sid);
+}
 /** Every session switch (selectSession): who put him there. His own switch is his choice. A
  *  session left unanswered moves to the end of the queue (kept, never dropped). */
 function rapidSwitched(id, by) {
@@ -22350,11 +24428,23 @@ function rapidSwitched(id, by) {
   if (ar().on() && id !== ar().sid()) endAgentRound("left"); // his own switch elsewhere ends the round for one agent
   if (!r.on) return void ((r.visit = null), afterthought.clear()); // no round: no move of his send, no afterthought window
   const left = r.visit;
-  if (left?.sid && left.sid !== id) rapidLeaveLog(left, id, by === "rapid" ? r.leaveWhy || "rapid" : by, { jump: isJump(by) });
+  const leaving = Boolean(left?.sid && left.sid !== id);
+  // TRIAL (visitNeedsStay): a pass (his swipe, tap or wake jump) shorter than visitStaySec, with less
+  // than half of its reply heard and nothing sent, is not a visit: nothing settled, its place kept.
+  const vc = leaving ? visitCountOf(left, { jump: isJump(by), why: by === "rapid" ? r.leaveWhy : "" }) : null;
+  // Taken back by his talk press right after the round moved him (moveback.js): the stop it took him
+  // to is not settled (not heard, not skipped, its asks not offered), the round comes back to it.
+  const back = by === MOVE_BACK_BY;
+  const pass = Boolean(vc && !vc.counts) || (leaving && back);
+  if (leaving) rapidLeaveLog(left, id, by === "rapid" ? r.leaveWhy || "rapid" : by, { jump: isJump(by), settle: !pass });
+  if (leaving && !back) visitLeft(left, vc, id, by);
+  if (leaving && back) clog("visit-not-counted", { sid: String(left.sid).slice(0, 8), to: String(id).slice(0, 8), by });
+  if (leaving && back) askOnceDrop(state.moveBackAsks?.sid === left.sid ? state.moveBackAsks.keys : []);
+  if (by === "rapid" && id && leaving) state.moveBackAsks = { sid: id, keys: askOnceAdd(id) || [] }; // the round took him to its ask: once (Dec 17, 8:05 PM)
   r.leaveWhy = "";
   if (by !== "rapid") r.actedAt = Date.now(); // his own switch (or an agent's) is an action: the cycle guard starts over
   // News heard there is done (rapidMarkDone): not put back at the bottom to come round again.
-  if (left?.sid && left.sid !== id && !left.answeredAt && !left.sentAt && !left.heardAt) rapidToBottom(left.sid, by === "rapid" ? "moved" : by);
+  if (leaving && !pass && !left.answeredAt && !left.sentAt && !left.heardAt) rapidToBottom(left.sid, by === "rapid" ? "moved" : by);
   if (r.backing === id) r.backing = null; // a back swipe: the trail already ends here
   else r.trail = rapidTrailAdd(r.trail, id);
   if (by !== "rapid") r.skipped = r.skipped.filter((x) => x.sid !== id); // he came back to it himself
@@ -22364,9 +24454,11 @@ function rapidSwitched(id, by) {
   r.visit.files0 = attachments.count || 0;
   if (r.failed?.some((x) => x.sid === id && x.stuck)) deliveries.retryNow(); // back at an answer not through yet: tried again at once
   if (r.failed?.length) r.failed = r.failed.filter((x) => x.sid !== id); // back with his failed send: shown here
+  const lat0 = r.lat;
   r.lat = rapidLatencyAfterMove(r.lat, { left, to: id, by, now: Date.now() }); // only a move away from his send (L-217)
   // A move his send caused opens the afterthought window (afterthought.js); any other move closes it.
-  if (r.lat?.movedAt && r.lat.to === id) {
+  // Only as it happens: a later return to the same agent by his own row is not that move (Dec 15).
+  if (afterthoughtArms(lat0, r.lat, id)) {
     afterthought.moved({ from: r.lat.from, to: id, at: r.lat.movedAt, sentAt: r.lat.at });
     // His send there was already on its way (typed, or transcribed before the move): the chip that says
     // where it went (and "Wrong agent") is drawn here too, as for a late transcript (sentElsewhereChip).
@@ -22378,7 +24470,7 @@ function rapidSwitched(id, by) {
   } else if (by === "rapid" && r.autoMove?.from && left?.sid === r.autoMove.from && id !== r.autoMove.from) {
     // An auto-move after an update (TRIAL, roundautonext.js): a quick reaction goes to the agent that gave it.
     afterthought.moved({ from: r.autoMove.from, to: id, at: Date.now() });
-  } else afterthought.clear();
+  } else if (left?.sid !== id) afterthought.clear(); // the same stop again (a reconnect): the window stands
   r.autoMove = null;
   if (by !== "rapid") roundAuto.back(id, by); // back to the agent an auto-move took him from: logged round-auto-back (TRIAL)
   if (r.visit.by === "manual") clog("rapid-his-choice", { sid: id, by });
@@ -22424,13 +24516,13 @@ function rapidCountItems(q, { here = false } = {}) {
   // opening of the live round stood in for (loopfeed.js liveHeld) as well as the queue's own. From
   // Dec 9, 12:36 PM until then only what the round could ask now
   // so it dropped at his press.
-  const held = loops().liveHeld().filter((c) => rapidNeeds(c) && rapidPresents(c).ok);
+  const held = nextUnmarked(loops().liveHeld()).filter((c) => rapidNeeds(c) && rapidPresents(c).ok);
   // An ask or a hard block that is no stop of its own (no reply to play, Dec 9, 2026, 9:45 PM) still
   // counts, as it did before that change: it is open on him (rapidAttnUnpresented). Late evening fix:
   // from 9:45 PM it had dropped off the bolt and the rows.
   const inQ = new Set([...q, ...held].map((c) => c?.key));
   const attn = (state.rapid?.attnHeld || []).filter((c) => !inQ.has(c.key) && rapidCanGo(c.sid) && c.sid !== (here ? "" : state.activeId || ""));
-  return [...q.filter(rapidNeeds), ...held, ...attn, ...rapidNoOperator(loops().count({ activeId: state.activeId || "", canGo: rapidCanGo, here }), "loops")];
+  return [...q.filter(rapidNeeds), ...held, ...attn, ...rapidNoOperator(nextUnmarked(loops().count({ activeId: state.activeId || "", canGo: rapidCanGo, here })), "loops")];
 }
 /** The round's own list for its numbers (H-041, roundcounts.js): the needs, and every agent's open
  *  loops with n, the agent he is on included, loops passed this round left out. */
@@ -22438,7 +24530,7 @@ const rapidRoundItems = (q) => rapidCountItems(q, { here: true });
 /** Lightning round loops (loopfeed.js, setting "rapidLoops"): made on first use (hoisted, so any caller during boot is safe).
  *  Read with the round on or off (the bolt's count); the round's items only while on. */
 function loops() {
-  return (loops.feed ||= createLoopFeed({ on: () => loopsOn(prefs.get("rapidLoops", LOOPS_DEFAULT)), round: () => Boolean(state.rapid?.on), clog: (ev, f) => clog(ev, f), prefs, ctx: () => prefs.get("contextFilter", true) !== false, skip: rapidLoopSkipped, live: liveFeedView, onLiveAnswer: (sid, a, words) => roundSends.liveLater(sid, { n: a.n, loop: a.id || "" }) || liveRound.answered(sid, a.n, { loop: a.id || undefined }, words || "") })); // skip: the operator's own loops (rapidLoopSkipped); ctx: only what fits where he is (GTD pass 1b); live: the live round (L-240)
+  return (loops.feed ||= createLoopFeed({ on: () => loopsOn(prefs.get("rapidLoops", LOOPS_DEFAULT)), round: () => Boolean(state.rapid?.round), clog: (ev, f) => clog(ev, f), prefs, ctx: () => prefs.get("contextFilter", true) !== false, skip: rapidLoopSkipped, live: liveFeedView, onLiveAnswer: (sid, a, words) => roundSends.liveLater(sid, { n: a.n, loop: a.id || "" }) || liveRound.answered(sid, a.n, { loop: a.id || undefined }, words || "") })); // skip: the operator's own loops (rapidLoopSkipped); ctx: only what fits where he is (GTD pass 1b); live: the live round (L-240)
 }
 // ---------- the live Lightning round (liveround.js, L-240; the owner, Dec 9, 2026)
 // and "Yes, please." to retiring the canned
@@ -22453,7 +24545,7 @@ function loops() {
 // (Dec 10, 3:35 PM: the round's wait and its thinking sound only while the agent is really preparing).
 const liveRound = createLiveRound({ clog: (ev, f) => clog(ev, f), device: DEVICE_ID, working: (sid) => (state.sessions.some((x) => x.session_id === sid) ? rosterWorking(sid) : null) });
 /** The round is on: it is the live one (always, since Dec 9, 7:05 PM). */
-const liveRoundOn = () => Boolean(state.rapid?.on);
+const liveRoundOn = () => Boolean(state.rapid?.round); // only a Lightning round primes agents: never Flow (Dec 15)
 // His answers in a Lightning round, from his commit until the bridge accepts them (roundsend.js; the owner,
 // The move never waits for them; the live opening is counted
 // answered at the bridge only on acceptance; one that is not an answer after all (empty, noise) or failed
@@ -22504,6 +24596,7 @@ function roundSendBack(e) {
   if (here && r.visit.sentAt) r.visit.sentAt = 0;
   const keys = rapidKeysOf(e.sid);
   if (keys.length) (r.done = (r.done || []).filter((k) => !keys.includes(k))), prefs.set("rapidDone", r.done);
+  nextMarksLift(e.sid, "send-back"); // his send there came back: the agent is his again
   r.visited = (r.visited || []).filter((x) => (x?.sid ?? x) !== e.sid);
   const live = e.live ? liveRound.back(e.sid, e.live.n) : false;
   clog("round-send-unanswered", { sid: String(e.sid).slice(0, 8), why: e.why || null, here, live: live || undefined });
@@ -22559,7 +24652,7 @@ function liveStopsNow() {
 function liveAttnStops(only = "") {
   let open = [];
   try {
-    open = rapidOpenItems({ ...rapidQueueArgs(), activeId: "", canGo: rapidCanGo });
+    open = rapidOpenItems({ ...rapidQueueArgs(), activeId: "", canGo: rapidCanGo, heardOpen: true }); // a heard, still open question: its agent prepares a reminder in its own words (Dec 18)
   } catch {} // the round's sources not set up yet
   const rows = state.sessions || [];
   const rowById = (sid) => rows.find((x) => x.session_id === sid) || null;
@@ -22953,7 +25046,7 @@ async function startAgentRound(sid, how = "second-tap", { need = null } = {}) {
   const r = state.rapid;
   r.onAt = 0; // the second-tap window is spent
   if (how === "list") clog("rapid-toggle", { mode: "single", how, sid: sid.slice(0, 8) });
-  if (!r.on) rapidSet(true, how === "list" ? "list" : how);
+  if (!r.round) rapidSet(true, how === "list" ? "list" : how);
   if (how !== "reload" && how !== "synced") prefs.set("rapidAgent", sid);
   renderRapid();
   loops().disarm("agent-round"); // an armed loop of the regular round: its answer is the round's now
@@ -23142,7 +25235,7 @@ function agentRoundTick() {
     if (!w || ar.starting || !state.bootRestored || !state.sessions?.length || !state.activeId) return;
     if (!speakHere()) return; // the device he is using runs it
     ar.resume = null;
-    if (state.activeId === w.sid && state.rapid.on) return void startAgentRound(w.sid, w.how);
+    if (state.activeId === w.sid && state.rapid.round) return void startAgentRound(w.sid, w.how);
     clog("agent-round-end", { sid: String(w.sid).slice(0, 8), why: `${w.how}-elsewhere`, presented: 0 });
     if (w.how === "reload") prefs.set("rapidAgent", ROUND_OFF);
     return void renderRapid();
@@ -23158,6 +25251,7 @@ function agentRoundTick() {
  *  agents' round (H-048); selected, off. More than 10 s after the round last changed mode by his
  *  press (r.modeAt), off at once (Dec 9, about 1:20 PM, agentround.js BOLT_OFF_AFTER_MS). */
 function boltTapped() {
+  if (flowOn()) return flowFaceTapped("tap"); // Flow, Lightning round, One (flow.js, Dec 15)
   const r = state.rapid;
   const sinceMs = r.modeAt ? Date.now() - r.modeAt : Infinity; // 0: not his press on this page (reload, another device, an agent)
   const t = roundBoltTap({ on: r.on, selected: rapidSelected(), sinceMs });
@@ -23272,7 +25366,7 @@ function liveListStops(only = "") {
 /** With the round on, a list's Start row or a coloured bolt starts the round for that list's agent (it
  *  prepares and presents the item itself); off, false (the list round as before). */
 function rowListLive(feed, how) {
-  if (!state.rapid?.on || !listData.d) return false;
+  if (!state.rapid?.round || !listData.d) return false;
   const kind = loopKindOf(feed);
   const sid = listOwnerSid(feed, {}, listData.d?.[feed]) || liveListStops().find((x) => (x.items || []).some((it) => it.kind === kind))?.session_id || "";
   if (!sid) return false;
@@ -23400,7 +25494,7 @@ async function openLoopsList(how = "hold") {
   if (document.getElementById("loopsSheet")) return closeLoopsList("toggle");
   const scrim = Object.assign(document.createElement("div"), { id: "loopsScrim", className: "ctl-scrim" });
   scrim.addEventListener("click", () => closeLoopsList("outside"));
-  const sheet = Object.assign(document.createElement("div"), { id: "loopsSheet", className: "ctl-sheet loops-sheet" });
+  const sheet = Object.assign(document.createElement("div"), { id: "loopsSheet", className: "ctl-sheet loops-sheet hold-ctl" });
   sheet.setAttribute("role", "dialog");
   sheet.setAttribute("aria-label", LOOPS_TITLE);
   document.body.append(scrim, sheet);
@@ -23568,7 +25662,8 @@ function boltHold(b) {
         window.Capacitor?.Plugins?.Haptics?.impact?.({ style: "MEDIUM" });
         navigator.vibrate?.(20);
       } catch {}
-      if (rapidSelected()) return void openRoundPick("hold"); // the selected round: who is in (H-048)
+      clearSelection(); // the press may have started a selection behind the menu (Dec 17)
+      if (flowOn() || rapidSelected()) return void openRoundPick("hold"); // who can reach him, in every face (Dec 15); before, the selected round only (H-048)
       void openLoopsList("hold");
     }, LOOPS_HOLD_MS);
     b.onpointermove = (ev) => Math.hypot(ev.clientX - x, ev.clientY - y) > 12 && end();
@@ -23693,9 +25788,9 @@ function openFeedback(how) {
   });
   fb.box = fbMountBox(document, { to: row ? displayName(row) : to, onSend: (w) => void sendFeedback(w), onClose: (why) => feedbackClosed(why),
     onPick: (k) => $(FB_PICKERS[k])?.click(), files: () => fb.att?.count || 0,
-    shot: fb.snap ? { src: thumb } : null, onShotRemove: () => clog("feedback-screen-removed", {}),
+    shot: fb.snap ? { src: thumb, html: fb.snap.html, w: fb.snap.w, h: fb.snap.h } : null, onShotRemove: () => clog("feedback-screen-removed", {}),
     onShotUndrawn: (why) => clog("feedback-screen-undrawn", { why }), // not drawn: not shown, not sent
-    makersOffer: Boolean(fb.options?.makers) });
+    makersOffer: storeMakersOffer(fb.options, STORE_COPY) }); // never in a store copy (storegaps.js)
   const top = document.querySelector(".topbar")?.getBoundingClientRect().bottom;
   if (top) fb.box.el.style.setProperty("--fb-top", `${Math.round(top)}px`);
   document.body.append(fb.box.el);
@@ -23750,9 +25845,29 @@ async function sendFeedback(words) {
 if ($("activeName")) bindNameHold($("activeName"), { onHold: (how) => openFeedback(how), haptic: () => feedbackTarget() && feedbackHaptic() });
 // Whether this install offers a customer's copy to the makers (bridge feedback.py, site makers_feedback_url).
 setTimeout(() => api.feedbackOptions?.().then((o) => (fb.options = o || null)).catch(() => {}), 4000);
+// An App Store copy: the first-launch consent, Settings links, hidden lab and test items, and
+// "Listen with the app closed" (storegaps.js). His own copies never run it.
+if (STORE_COPY) mountStore(document, { storage: localStorage, w: window, onBackgroundMic: (why) => shareAlwaysOn(why), clog });
 /** The open list, logged whenever it changes, on or off (the owner, Dec 5, 11:55 PM: the bolt said 1 and
  *  nothing said which agent): {sid, kind, why (its reasons), age (s)}. No words. */
 let openLogged = "";
+let poolLogged = "";
+/** The bridge says these wait on him (fleet_waits, a prompt, a verdict) and the line lacks them: logged
+ *  once per change as `pool-differs` {missing: ["sid:why"]} (nextline.js poolDiffers; why "group" or
+ *  "operator": left out by his choice; "page": a mark of this page). The bridge's side: GET api/waiters. */
+function logPoolDiffers(q) {
+  try {
+    const out = (sid) => {
+      const has = (list) => (list || []).some((c) => c?.sid === sid);
+      return has(rapidPickSkipped.queue) ? "group" : has(rapidOpSkipped.queue) ? "operator" : "";
+    };
+    const got = linePoolDiffers(state.sessions || [], q, { activeId: state.activeId || "", canGo: rapidCanGo, out });
+    const sig = got.map((x) => `${x.sid.slice(0, 8)}:${x.why}`).join(",");
+    if (sig === poolLogged) return;
+    poolLogged = sig;
+    if (got.length) clog("pool-differs", { missing: sig.split(","), n: got.length });
+  } catch {}
+}
 const verdictBusyLogged = new Set(); // verdict keys logged as offered while their agent was busy (A7)
 function logOpenItems(q) {
   const sig = q.map((c) => `${c.sid}:${c.kinds?.join("+") || c.kind}:${c.turn ?? ""}`).join(",");
@@ -23761,6 +25876,7 @@ function logOpenItems(q) {
   const now = Date.now();
   const busyRow = (sid) => String((state.sessions || []).find((s) => s.session_id === sid)?.status || "").toLowerCase() === "busy";
   clog("open-items", { on: state.rapid.on, n: q.length, needs: q.filter(rapidNeeds).length, list: q.slice(0, 20).map((c) => ({ sid: c.sid.slice(0, 8), kind: c.kind, why: (c.kinds || [c.kind]).join("+"), age: c.at ? Math.round((now - c.at) / 1000) : null, bg: (c.kinds || [c.kind]).includes("verdict") && busyRow(c.sid) ? true : undefined })) });
+  logPoolDiffers(q);
   // A7 (Dec 6): a verdict of an agent whose CLI says busy (background sub-agents) is offered, not
   // hidden: said once per verdict, with when it came and the busy flag's time (no words).
   for (const c of q) {
@@ -23780,6 +25896,8 @@ function roundButtons() {
 }
 function rapidTick() {
   const r = state.rapid;
+  waitHereTick(); // a wait in place: its thinking sound only while the agent he is on prepares (round on or off)
+  flowIdleCheck(); // a narrowing (One, a picked group) back to Flow with everyone after 30 minutes without him (flow.js)
   agentRoundTick(); // a round for one agent: its next item at a quiet moment, a reload taken up (agentround.js)
   roundButtons(); // the app's copy of the round's presses (on, its next agent), once per change
   // The loop items, on or off (the bolt counts the agents with loops on him): the bridge is asked at
@@ -23811,7 +25929,8 @@ function rapidTick() {
   // the bolt counts. Empty means that list is empty (the owner, Dec 6, 10:25 PM)
   // 15 on the
   // bolt, every loop held by the flood guard, the move said "empty" and he pressed next himself).
-  const q = q0.length ? q0 : rapidQueue({ unguarded: true });
+  // Flow: only the agents inside the wall ring or pull him (flow.js wall); the counts above keep everyone.
+  const q = flowWalled(q0.length ? q0 : rapidQueue({ unguarded: true }));
   r.queue = q;
   if (q[0] && speakHere()) rapidPrefetch(q[0]); // the next one ready while he talks or listens here
   const f = rapidFacts(q);
@@ -23833,7 +25952,7 @@ function rapidTick() {
     if (!v0.soundedAt && !state.talkMuted && speakHere()) clog("arrival-silent", { sid: String(v0.sid).slice(0, 8), kind: v0.kind, by: "rapid", refused: v0.refused || {}, n: Object.values(v0.refused || {}).reduce((a, b) => a + b, 0) });
   }
   if (roundAuto.check("tick")) return; // TRIAL: an update-only stop heard to its end moved on by itself (roundautonext.js)
-  liveWaitTick(q, f); // the live round: nobody ready yet, the thinking sound while they prepare
+  if (r.round) liveWaitTick(q, f); // the live round: nobody ready yet, the thinking sound while they prepare
   // Back down to zero: complete where he is, once per emptying (the owner, Dec 5, 11:40 PM; Dec 6: no
   // voice, no move). Armed by anything in the queue since the mode came on or since the last time,
   // and by his send (rapidCommitted). Dec 9 (L-217): a send with nowhere to go, or a round turned on
@@ -23842,7 +25961,9 @@ function rapidTick() {
   // Loops of the agent he is on held only for its thinking time (f.thinkingHeld): no "complete"; he
   // waits there (its thinking sound, startThinking, runs from his send) and its next loop is asked in
   // place when the hold ends (the owner, Dec 9, about 12:45 PM).
-  if (q.length) (r.armed = true), (r.toldEmpty = false), (r.entered = false), (r.thinkLogged = ""), (r.notCompleteLogged = "");
+  // Flow has no round to clear: no done or end sound, no refill (Dec 15).
+  if (!r.round) (r.armed = false), (r.entered = false);
+  else if (q.length) (r.armed = true), (r.toldEmpty = false), (r.entered = false), (r.thinkLogged = ""), (r.notCompleteLogged = "");
   else if ((r.armed || (r.entered && rapidEntryRead())) && f.thinkingHeld) {
     const k = `${state.activeId}:${f.thinkingHeld}`;
     if (r.thinkLogged !== k) (r.thinkLogged = k), clog("rapid-wait-thinking", { sid: String(state.activeId || "").slice(0, 8), loops: f.thinkingHeld, thinkingSound: thinking.since > 0 });
@@ -23852,7 +25973,7 @@ function rapidTick() {
     // round-cleared sound played at his send with 3 on the bolt). Nothing ready, nobody preparing and
     // stops still counted: he stays, no sound, and the agents with loops left are asked again now
     // instead of at the next 15 s refill (once per spell).
-    const cf = { ...f, entered: Boolean(r.entered), left: rapidRoundCounts(r.countItems || []).stops };
+    const cf = { ...f, entered: Boolean(r.entered), left: rapidRoundCounts(r.countAll || r.countItems || []).stops };
     if (rapidRoundComplete(cf, true)) {
       r.armed = false;
       r.entered = false;
@@ -23873,6 +25994,16 @@ function rapidTick() {
   const w = rapidWaitStop(q, f);
   const dq = w ? [...q, w] : q;
   let d = rapidDecide(w ? { ...f, queue: dq } : f);
+  if (inFlow()) d = flowTick(q, f, d, q0); // Flow: the bell once, the one-minute carry, fully idle at once (flow.js)
+  // The round never carries him by itself to an agent only next can reach (nextline.js reachAll: its
+  // arrival presents nothing, the name then silence of Dec 6); his own next takes him there.
+  // Flow (Dec 17, 5:06 PM, L-299): an agent in his pool by a live need (a prompt, a block, an ask, a
+  // verdict newer than his message there) is a stop he is carried to though nothing of it plays; its
+  // question is on screen (roundOwnWordsArrival). A reply-only entry still waits for his own next.
+  if (d.act === "move" && q.some((c) => c.sid === d.to && c.reach && (c.once || !(inFlow() && lineReachMoves(c, { cut: sendCutOf }))))) d = { ...d, act: "stay", why: "reach-only" };
+  if (inFlow()) d = flowStayGated(d, f);
+  if (inFlow()) d = flowAfterSendPending(d, q, f);
+  if (inFlow()) d = flowQuestionHeld(d); // Flow after his send: he stays to hear the reply, then a short quiet (Dec 16, shortened Dec 17: flow.js STAY_WAIT_MS, STAY_QUIET_MS)
   // The cycle guard: never a third visit to the same stop in two minutes without an action of his.
   if (d.act === "move") {
     const actedAt = Math.max(r.actedAt || 0, prefs.get("lastTouchAt", 0) || 0, r.visit?.sentAt || 0, r.visit?.answeredAt || 0);
@@ -23882,6 +26013,10 @@ function rapidTick() {
       d = { act: "stay", why: "cycle-guard" };
     } else r.cycleLogged = "";
   }
+  // A beat after an agent finishes speaking before he is moved (Dec 16, flow.js MOVE_BEAT_MS): never the same instant.
+  // In Flow the full quiet gap after any playback (Dec 17, flow.js quietHolds): a reply he did not send for and the idle carry too.
+  if (d.act === "move" && inFlow() && flowQuietHolds(state.lastPlaybackEnd || 0, Date.now(), flowTune().quietMs)) d = { act: "stay", why: "flow-quiet-end", to: d.to };
+  else if (d.act === "move" && flowBeatHolds(state.lastPlaybackEnd || 0, Date.now())) d = { act: "stay", why: "beat", to: d.to };
   r.last = d;
   rapidLog(d, q);
   if (d.act === "move") {
@@ -23972,17 +26107,31 @@ function rapidNobodyReady({ all = [], holders = [], to = "", me = "", left = 0, 
 // Logs stop-settled {sid, turns, how: next | send | switch | heard | superseded}.
 const roundSettled = new Set(prefs.get("roundSettled", []));
 const settledTurn = (sid, turn) => turn != null && roundSettled.has(`${sid}|${turn}`);
+/** The turns a round stop presented and he heard to the end (settleTurns how "heard"), across reloads. */
+function roundHeardTurns() {
+  if (!roundHeardTurns.set) {
+    const got = prefs.get("roundHeard", []);
+    roundHeardTurns.set = new Set(Array.isArray(got) ? got : []);
+  }
+  return roundHeardTurns.set;
+}
 function settleTurns(sid, turns, how) {
   const fresh = [...new Set((turns || []).filter((t) => t != null).map(String))].filter((t) => !roundSettled.has(`${sid}|${t}`));
   if (!sid || !fresh.length) return;
   for (const t of fresh) {
     roundSettled.add(`${sid}|${t}`);
+    if (how === "heard") roundHeardTurns().add(`${sid}|${t}`);
     const e = kept.get(sid, t);
     if (e?.owed) owedClose(sid, t, how === "heard" ? "heard" : how === "superseded" ? "superseded" : "skipped", { by: `settled-${how}` });
     else if (e) keptClose(sid, e.keys || [`t:${t}`], "settled");
   }
   while (roundSettled.size > 400) roundSettled.delete(roundSettled.values().next().value);
   prefs.set("roundSettled", [...roundSettled]);
+  if (how === "heard") {
+    const h = roundHeardTurns();
+    while (h.size > 400) h.delete(h.values().next().value);
+    prefs.set("roundHeard", [...h]); // heard to the end: never played again by an arrival (Dec 17, 8:05 PM)
+  }
   clog("stop-settled", { sid: String(sid).slice(0, 8), turns: fresh, how });
 }
 /** He left the stop v by his own action (why: skip-*, sent, chip, row, ...): what it presented is settled.
@@ -23994,7 +26143,9 @@ function settleStop(v, why, { jump = false } = {}) {
   // The round's own auto-move after an update (roundautonext.js, why "auto-news") is passed as his next
   // would be: the stop is done, never owed (it moves him with by "rapid", never a jump).
   const how = /^skip/.test(String(why)) || /^auto/.test(String(why)) || why === "next" ? "next" : why === "sent" || v.sentAt || v.answeredAt ? "send" : "switch";
-  const { settle, owed } = leaveSettles({ how, jump, presented: v.presented, heard: (t) => turnHeardThrough(v.sid, t) });
+  const half = prefs.get("poolUnheardReplies", true) !== false ? (t) => turnHeardHalf(v.sid, t) : null; // Dec 17: less than half heard stays in his pool
+  const { settle, owed, open } = leaveSettles({ how, jump, presented: v.presented, heard: (t) => turnHeardThrough(v.sid, t), half });
+  if (open?.length) clog("stop-left-unheard", { sid: String(v.sid).slice(0, 8), turns: open, how });
   if (owed.length) clog("stop-left-owed", { sid: String(v.sid).slice(0, 8), turns: owed, why });
   settleTurns(v.sid, settle, how);
 }
@@ -24010,13 +26161,14 @@ function supersedeOld() {
   }
 }
 /** Every leave of a stop, with why and how long he was there (Dec 6 about 5:40 PM). */
-function rapidLeaveLog(v, to, why, { jump = false } = {}) {
+function rapidLeaveLog(v, to, why, { jump = false, settle = true } = {}) {
   if (!v?.sid) return;
-  settleStop(v, why, { jump });
+  if (settle) settleStop(v, why, { jump });
   clog("rapid-leave", { sid: v.sid, to: to || null, why: why || "unknown", kind: v.kind || null, secs: Math.round((Date.now() - (v.at || Date.now())) / 100) / 10, heard: Boolean(v.heardAt) || undefined, sent: Boolean(v.sentAt || v.answeredAt) || undefined });
 }
 /** Put him with the agent: its name first, then why he is there. */
 async function rapidMove(c, by = "rapid") {
+  if (c?.sid && grokHolds(grokCall, state.activeId, c.sid, by)) return void clog("grok-voice-held", { to: c.sid.slice(0, 8), by }); // his skip press still leaves
   const r = state.rapid;
   const s = c && state.sessions.find((x) => x.session_id === c.sid);
   if (!s) return;
@@ -24030,6 +26182,7 @@ async function rapidMove(c, by = "rapid") {
   const away = document.visibilityState === "hidden" && bgUsable() && Boolean(state.bgArmed);
   const heldMark = away ? bgLink?.held?.length || 0 : 0;
   r.moveSeq += 1;
+  if (c.sid !== from) olderMoved(c, by); // the older turn's count (olderturn.js)
   r.skipped = r.skipped.filter((x) => x.sid !== c.sid); // its turn came round
   r.cycle = rapidCycleAdd(r.cycle, c.sid, Date.now()); // for the cycle guard
   clog("rapid-moved", { from, to: c.sid, kind: c.kind, kinds: c.kinds, waiting: Math.max(0, (r.queue?.length || 1) - 1), by: by === "rapid" ? undefined : by });
@@ -24050,6 +26203,7 @@ async function rapidMove(c, by = "rapid") {
   // handoff held every later stop (Dec 8, 1:49 to 1:54 PM: "stay handoff" at each agent after his send).
   if (by === "skip") handoffLeft(c.sid, "skip");
   const switching = selectSession(c.sid, { by: "rapid", announce: false, offerHeld: false, recent: false });
+  if (state.lastMove?.sid === c.sid) state.lastMove = { ...state.lastMove, by, auto: isAutoMove(by), backAuto: isBackAuto(by) }; // his skip press is his own move (namefirst.js, moveback.js)
   if (state.activeId === c.sid && r.visit?.sid === c.sid) {
     if (c.kind === "wait") r.visit.waitFor = true; // a wait stop: he waits here for its opening (Dec 10)
     r.visit.kind = c.kind;
@@ -24115,7 +26269,7 @@ function rapidWaitArrived(c) {
  *  and stops for it, in place: the card over the conversation he is in, the stop's own blocked line
  *  (no name, no switch: he is not going to that agent), and the stop is done (presented) so the
  *  round goes on. Its card stays while the prompt stands; closed, the Sessions list's need line
- *  opens it again. False: no card came up, so the round goes there as before. */
+ *  opens it again. No card came up: never a move there (rapidPromptMissed, Dec 15). */
 function rapidPromptOnly(c) {
   return c.kind === "prompt" && !(c.kinds || []).some((k) => k !== "prompt") && c.sid !== state.activeId && !state.rapid.moving && Boolean(needsYou?.inPlace);
 }
@@ -24129,14 +26283,29 @@ async function rapidPromptHere(c, s, by) {
   } finally {
     r.moving = false;
   }
-  if (!ok) return false;
+  if (!ok) return rapidPromptMissed(c, s);
   rapidMarkDone(c.sid);
   const own = (c.keys || [c.key]).filter(Boolean); // this stop's own keys too (its row may have moved on meanwhile)
   if (own.length) (state.rapid.done = rapidRemember(state.rapid.done, own)), prefs.set("rapidDone", state.rapid.done);
   clog("rapid-moved", { from: state.activeId, to: c.sid, kind: c.kind, here: true, by: by === "rapid" ? undefined : by });
-  blockedWatch.pending.delete(c.sid); // said here, now
-  const bl = promptStopSay(c.sid, displayName(s)); // its description when ready (Dec 10)
-  speakSystem(bl, { system: true, blocked: true, ...shownLine("blocked", bl) });
+  roundPromptLine(c.sid, s, "here"); // once per block (Dec 15)
+  renderHeldChips();
+  return true;
+}
+/** No card came up for a prompt-only stop (blockedvoice.js promptMissPlan; Dec 15, 9:05 PM, ZestFX and
+ *  RETRO_CORE at the account menu, answered on his way there): never a move to an agent with nothing to
+ *  do. Cleared or unreadable: the stop is done for this block (a new block is a new stop), with one line
+ *  when its blocked line was said to him; another card sending: kept for the next tick. True: handled
+ *  here (no move). Logged round-prompt-missed. */
+function rapidPromptMissed(c, s) {
+  const why = needsYou?.missOf?.(c.sid) || "";
+  const plan = promptMissPlan(why, displayName(s), promptAnn.saidWithin(c.sid));
+  clog("round-prompt-missed", { sid: String(c.sid).slice(0, 8), why: why || "unknown", drop: plan.drop, said: Boolean(plan.line) });
+  if (!plan.drop) return true;
+  rapidMarkDone(c.sid);
+  const own = (c.keys || [c.key]).filter(Boolean);
+  if (own.length) (state.rapid.done = rapidRemember(state.rapid.done, own)), prefs.set("rapidDone", state.rapid.done);
+  if (plan.line) speakSystem(plan.line, { system: true });
   renderHeldChips();
   return true;
 }
@@ -24167,7 +26336,8 @@ function rapidSaid(c, how) {
   const queued = (queue.items || []).some((x) => x?.meta?.sid === c.sid);
   if (how === "none" && !queue.isActive && !queued && c.kind !== "wait") { // a wait stop waits for its opening
     v.empty = true;
-    rapidMarkDone(c.sid);
+    if (visitTrialOn()) state.rapid.visitPend = visitPendAdd(state.rapid.visitPend, c.sid, "done"); // TRIAL: done when the visit counts (visitLeft)
+    else rapidMarkDone(c.sid);
     clog("rapid-empty-stop", { sid: c.sid, kind: c.kind });
   }
 }
@@ -24231,10 +26401,9 @@ async function rapidArrivePlanned(c, s, by = "rapid") {
     return roundOwnWordsArrival(c, by, plan);
   }
   const sayLine = line && (c.kind !== "verdict" || !plan.say.some((x) => x.kind !== "line"));
+  let promptSaid = true;
   if (sayLine && line.how === "prompt") {
-    blockedWatch.pending.delete(sid); // said here, now, after the name
-    const bl = promptStopSay(sid, displayName(s)); // its description when ready (Dec 10)
-    speakSystem(bl, { system: true, blocked: true, ...shownLine("blocked", bl) });
+    promptSaid = roundPromptLine(sid, s, "planned"); // once per block (Dec 15)
   } else if (sayLine && line.how === "text") {
     // A loop's question is its own bubble and comes last (loopbubble.js).
     const li = c.kind === "loop" && c.loop ? { ...c.loop, ...(loops().state.items.find((it) => it?.ref === c.loop.ref) || {}) } : null;
@@ -24245,7 +26414,7 @@ async function rapidArrivePlanned(c, s, by = "rapid") {
       speak(line.text, sid, { rapidText: true, ...lq, ...convLeadOf(li) });
     }
   }
-  const said = plan.say.some((x) => x.kind !== "line") || Boolean(sayLine);
+  const said = plan.say.some((x) => x.kind !== "line") || (Boolean(sayLine) && promptSaid);
   clog("rapid-question", { sid, how: said ? "planned" : "none", kind: c.kind, plan: plan.kind, line: sayLine ? line.how : undefined });
   return said ? "planned" : "none";
 }
@@ -24256,11 +26425,38 @@ async function rapidArrivePlanned(c, s, by = "rapid") {
  *  button would (the quiet background reply too, its row opened); not found, or an ask or a block:
  *  nothing (rapidSaid makes it an empty stop and the round goes on). Never the line. Logged
  *  round-own-words. */
+/** The reply a round stop would play (roundOwnWordsArrival) was heard to its end before: a stop that
+ *  presented it and he heard (roundHeardTurns), the receipts of any device, or every sentence heard
+ *  here. It is not played again (Dec 17, 8:05 PM, The Bright Beacon: "playing something that's already been
+ *  played before over and over again"): the ask's words on screen only. Logged round-own-words heard. */
+function ownWordsHeardBefore(sid, group, c, la = null) {
+  // Never a [quiet] reply (a progress note): the ask's own reply only (Dec 17, 8:05 PM).
+  const quiet = (el) => ownWordsQuiet({ turn: el?.dataset?.turnId, text: el?.dataset?.text || msgText(el) || "", isQuiet: isQuietTurn, row: el?.dataset?.turnId ? rapidRow(sid, el.dataset.turnId) : null }); // the receipts' quiet too (nextmark.js quietLanded)
+  if (group.some(quiet)) {
+    const kept = group.filter((el) => !quiet(el));
+    clog("round-own-words-quiet", { sid: String(sid).slice(0, 8), dropped: group.length - kept.length });
+    group.splice(0, group.length, ...kept);
+    if (!kept.length) return true;
+  }
+  const turns = group.map((el) => el?.dataset?.turnId || null);
+  const heard = ownWordsAllHeard(turns, (t) => {
+    if (roundHeardTurns().has(`${sid}|${t}`)) return true;
+    const row = rapidRow(sid, t);
+    if (row && Number(row.sentences) > 0 && Number(row.heard) >= Number(row.sentences)) return true;
+    return Boolean(state.turnSentences[t]?.length) && turnHeardThrough(sid, t);
+  });
+  if (!heard) return false;
+  const shown = String(la?.text || "").trim();
+  if (shown && inFlow()) flash(`${nameOf(sid)} asks: ${shown}`, 20000);
+  clog("round-own-words", { sid: String(sid).slice(0, 8), kind: c.kind, how: "none", why: "heard-before", turns: turns.map((t) => String(t).slice(0, 14)) });
+  clog("rapid-question", { sid, how: "none", kind: c.kind });
+  return true;
+}
 async function roundOwnWordsArrival(c, by, plan) {
   const sid = c.sid;
   const what = rapidRoundOwnWords(c.kind);
   // A verdict from before his latest message there: he has written since; nothing of it (Dec 10, 12:17 PM).
-  if (what === "verdict-reply" && rapidVerdictBeforeSend(c, sendCutOf(sid))) {
+  if (what === "verdict-reply" && rapidVerdictBeforeSend(c, sendCutOf(sid)) && !(state.sessions || []).find((x) => x.session_id === sid)?.ledger_ask) {
     clog("round-own-words", { sid: String(sid).slice(0, 8), kind: c.kind, how: "none", why: "before-send", plan: plan.log?.why });
     clog("rapid-question", { sid, how: "none", kind: c.kind, plan: plan.kind });
     return "none";
@@ -24268,14 +26464,32 @@ async function roundOwnWordsArrival(c, by, plan) {
   if (what === "verdict-reply") {
     const land = await landOnReply(sid, { verdictAt: c.at }, by, c);
     if (state.activeId !== sid) return "none";
+    if (land?.group?.length && ownWordsHeardBefore(sid, land.group, c)) return "none";
     if (land?.group?.length) {
       clog("round-own-words", { sid: String(sid).slice(0, 8), kind: c.kind, how: "reply", n: land.group.length, plan: plan.log?.why });
       clog("rapid-question", { sid, how: "bubble", kind: c.kind, n: land.group.length });
-      readFrom(land.start, 0, { group: land.group });
+      readFrom(land.group[0], 0, { group: land.group }); // the first not quiet (ownWordsHeardBefore)
       return "planned";
     }
   }
-  clog("round-own-words", { sid: String(sid).slice(0, 8), kind: c.kind, how: "none", why: what === "verdict-reply" ? "reply not found" : "no reply of its own", plan: plan.log?.why });
+  // An ask open in the fleet's ledger (Dec 17, L-299): the reply that asked it, in the agent's own
+  // words, when it came after his latest message there (landing.js never lands before that); else the
+  // ask's words on screen only (the status line's flash, long), never spoken.
+  const la = (state.sessions || []).find((x) => x.session_id === sid)?.ledger_ask;
+  if (what !== "verdict-reply" && la?.at) {
+    const land = await landOnReply(sid, { verdictAt: toMs(la.at) }, by, c);
+    if (state.activeId !== sid) return "none";
+    if (land?.group?.length && ownWordsHeardBefore(sid, land.group, c, la)) return "none";
+    if (land?.group?.length) {
+      clog("round-own-words", { sid: String(sid).slice(0, 8), kind: c.kind, how: "reply", n: land.group.length, why: "ledger-ask", plan: plan.log?.why });
+      clog("rapid-question", { sid, how: "bubble", kind: c.kind, n: land.group.length });
+      readFrom(land.group[0], 0, { group: land.group }); // the first not quiet (ownWordsHeardBefore)
+      return "planned";
+    }
+  }
+  const shown = String(la?.text || "").trim(); // the ledger's ask only; a verdict's fleet line is never shown (Dec 9)
+  if (shown && inFlow()) flash(`${nameOf(sid)} asks: ${shown}`, 20000);
+  clog("round-own-words", { sid: String(sid).slice(0, 8), kind: c.kind, how: "none", why: what === "verdict-reply" ? "reply not found" : "no reply of its own", shown: Boolean(shown && inFlow()), plan: plan.log?.why });
   clog("rapid-question", { sid, how: "none", kind: c.kind, plan: plan.kind });
   return "none";
 }
@@ -24403,10 +26617,8 @@ async function rapidSayQuestion(c, s, by = "rapid") {
     return;
   }
   if (plan.how === "prompt") {
-    blockedWatch.pending.delete(sid); // said here, now, after the name
     clog("rapid-question", { sid, how: "prompt-line" });
-    const bl = promptStopSay(sid, displayName(s)); // its description when ready (Dec 10)
-    speakSystem(bl, { system: true, blocked: true, ...shownLine("blocked", bl) });
+    roundPromptLine(sid, s, "question"); // once per block (Dec 15)
     return;
   }
   if (plan.how === "text") {
@@ -24497,6 +26709,16 @@ function rapidSkip(to = null, how = "swipe") {
   r.actedAt = Date.now(); // his own next: an action (the cycle guard starts over)
   r.leaveWhy = `skip-${how}`; // the leave log of the stop he leaves (rapidSwitched, rapidLoopHere)
   if (agentRoundOn()) endAgentRound("next-agent"); // his own next-agent control leaves the round for one agent
+  // TRIAL (visitNeedsStay, Dec 17): his swipe past an agent he barely visited is a pass, not his next:
+  // no loop passed, no owed answer skipped, no news closed, not sent to the bottom. He just goes on.
+  if (how === "swipe" && r.on && r.visit?.sid === sid && !visitCountOf(r.visit, { why: "skip-swipe" }).counts) {
+    if (state.replay) stopReplay();
+    else queue.flush();
+    const nx = to || rapidNextQueue()[0] || null;
+    clog("rapid-skip", { sid, to: nx?.sid || null, waiting: rapidNextQueue().length, how, pass: true });
+    if (!nx) return void (roundEndNext("swipe"), flash("Nobody else is waiting"));
+    return void rapidMove(nx, "skip");
+  }
   // On a loop: next is that loop passed (out of this round) and the same agent's next loop here,
   // when it has one (Dec 6, 9:47 AM: one agent's loops together); else on to the next agent as before.
   if (!to && r.on && r.visit?.sid === sid && r.visit.loop && !r.visit.sentAt && loops().pass(r.visit)) {
@@ -24558,7 +26780,7 @@ function rapidSkipTarget() {
  *  in the queue, his presses got nobody waiting). */
 function rapidNextQueue() {
   const q = rapidQueue();
-  return q.length || !state.rapid.on ? q : rapidQueue({ unguarded: true });
+  return nextSkippedLast(flowWalled(q.length || !state.rapid.on ? q : rapidQueue({ unguarded: true })), state.activeId || ""); // Flow: only the agents inside the wall; one he passed only when nothing else is left
 }
 /** Back (his right swipe from the left edge, with the mode on): the agent he was with before. */
 function rapidBackTarget() {
@@ -24626,9 +26848,17 @@ function renderRapidCount(q = rapidQueue()) { // never the last tick's queue: co
   // and the bolt is their sum. Until then (Dec 6) it was how many AGENTS need him (the owner, Dec 6 about 3 AM)
   // two sessions of one agent count once; an agent with a loop on him counts
   // (Dec 6, 9:47 AM), never to-dos or messages.
-  const roundItems = rapidRoundItems(q);
-  const counts = rapidRoundCounts(roundItems);
+  const roundItems0 = rapidRoundItems(q);
+  const counts0 = rapidRoundCounts(roundItems0);
+  // The number is where next can take him (Dec 17, 9:11 PM; applied Dec 18): a counted row nobody can
+  // reach now is left off the bolt and the rows, and logged round-count-mismatch (roundcounts.js
+  // countReach, reachableItems). The agent he is on keeps its own.
+  const reach = roundReachNow(q, counts0, { count: true });
+  logCountReach(reach);
+  const roundItems = reach ? reachableItems(roundItems0, reach, (c) => roundRowOf(c, { rows: state.sessions || [], listed: visibleRows() })) : roundItems0;
+  const counts = reach ? rapidRoundCounts(roundItems) : counts0;
   state.rapid.countItems = roundItems;
+  state.rapid.countAll = roundItems0; // every counted stop, reachable or not: the round is complete only with none (rapidTick)
   renderAgentCount(roundItems);
   roundEndRender({ ready: true, stops: counts.stops, queue: q.length });
   renderRowLoops();
@@ -24650,6 +26880,7 @@ function renderRapidCount(q = rapidQueue()) { // never the last tick's queue: co
     }
     clog("rapid-count", { on: state.rapid.on, n: counts.stops, agents, stops: counts.stops, roundAgents: counts.agents, unlisted: counts.unlisted || undefined, items: needs.length, held: liveHeldN || undefined, sids: needs.map((c) => c.sid.slice(0, 8)), loops: loopAgents.length, loopSids: loopAgents.map((c) => (c.sid ? c.sid.slice(0, 8) : c.who)), news: q.filter((c) => c.kind === "unseen").length });
     renderTransport(); // the next-agent button follows whether anyone waits
+    renderRosterSoon(); // the rows' words come from the same pool (rowMark, Dec 17)
   }
   if (el.textContent !== t) el.textContent = t;
   el.hidden = !t;
@@ -24695,6 +26926,7 @@ function roundEndNext(how = "") {
   if (!r?.on || rapidSkipTarget()) return "";
   const cleared = roundClearedNow();
   if (!cleared && how !== "swipe" && roundNextWait(how)) return "wait"; // a swipe already looked (rapidSkip)
+  if (!cleared && roundWaitHere(how)) return "wait";
   const plan = playNextPress({ cues, cleared, done: prefs.get("roundCompleteSound", ROUND_SOUND_DEFAULT), end: prefs.get("roundEndSound", ROUND_END_DEFAULT), muted: mutedBlocks(state.talkMuted), how, log: clog,
     extra: { sid: String(state.activeId || "").slice(0, 8), caughtUp: Boolean(r.end?.caughtUp), cleared } });
   if (cleared) {
@@ -24715,6 +26947,45 @@ function roundClearedNow() {
   if (!r?.on || agentRoundOn() || listRoundTakes() || !rapidCountShown()) return false;
   const q = rapidQueue();
   return pressCleared({ on: true, ready: true, next: Boolean(rapidSkipTarget()), stops: rapidRoundCounts(rapidRoundItems(q)).stops, queue: q.length });
+}
+/** His next while the only counted stops are those of the agent he is on and it is preparing its next
+ *  opening (Dec 17, 9:10:07 PM, one agent, four loops, the end sound): he stays, the round's thinking sound
+ *  runs, and the opening lands here (rapidWaitReady). Logged round-next-wait-here. true: answered. */
+function roundWaitHere(how = "") {
+  const q = rapidQueue();
+  const reach = roundReachNow(q, rapidRoundCounts(rapidRoundItems(q)));
+  if (reach?.press !== "wait-here") return false;
+  const me = state.activeId || "";
+  // The thinking sound only while that agent really prepares (Dec 17, 11:20 PM): a stop live here
+  // (it waits on him) gets the wait without the sound; the tick below ends the sound at once when the
+  // preparing ends (opening landed, prepare failed or timed out) or he moves.
+  const preparing = roundHerePreparing(me);
+  clog("round-next-wait-here", { sid: me.slice(0, 8), how, stops: reach.stops, preparing });
+  if (waitHereThinks({ press: reach.press, preparing }) && !thinking.since && !state.talkMuted && speakHere() && !queue.isActive) {
+    startThinking(Date.now(), me);
+    state.rapid.hereThink = { at: thinking.since, sid: me };
+  }
+  return true;
+}
+/** The agent he is on is preparing its round opening now (liveround.js preparingNow). */
+function roundHerePreparing(sid) {
+  try {
+    return Boolean(liveRoundOn() && liveRound.preparingNow(sid));
+  } catch {
+    return false;
+  }
+}
+/** The wait in place's thinking sound, every round tick: stops at once when it is no longer justified
+ *  (roundcounts.js waitHereOver). Logged thinking-stop round-wait-here-{moved,not-preparing}. */
+function waitHereTick() {
+  const h = state.rapid?.hereThink;
+  if (!h) return;
+  const ours = Boolean(thinking.since && thinking.since === h.at);
+  if (!ours) return void (state.rapid.hereThink = null); // a send's or a stop's: not ours any more
+  const why = waitHereOver({ ours, sid: h.sid, here: state.activeId || "", preparing: roundHerePreparing(h.sid) });
+  if (!why) return;
+  state.rapid.hereThink = null;
+  stopThinking(`round-wait-here-${why}`);
 }
 /** The wait stop his own next may go to (rapidWaitStop with press), or null. */
 function rapidPressWait() {
@@ -24755,17 +27026,26 @@ function renderRapid() {
   renderHeldChips(); // the notices come from the same list as the count (openItems)
   const b = $("rapidFireBtn");
   if (!b) return;
-  const on = state.rapid.on;
+  const on = flowOn() ? Boolean(state.rapid.round) : state.rapid.on; // the bolt is lit only for a Lightning round
   b.setAttribute("aria-pressed", on ? "true" : "false");
+  // The face (Dec 15): the wave in Flow, the bolt in a Lightning round, the dot in One (flow.js iconOf; the 1 until Dec 16).
+  const face = flowOn() ? rapidFace() : "lightning";
+  const path = b.querySelector("svg path");
+  const d = flowIconOf(face);
+  if (path && path.getAttribute("d") !== d) path.setAttribute("d", d);
+  b.dataset.face = face;
   const q = rapidQueue();
   const n = rapidCountShown() ? rapidRoundCounts(rapidRoundItems(q)).stops : 0; // off too (Dec 5, 10:50 PM): the round's stops, as the bolt (H-041; agents until Dec 7); none before every source is read (A6)
   // The selected round (H-048): how many agents are in, in a pill under the bolt ("1 🤖", "2 🤖":
   // agentround.js badgeText, Dec 9 12:50 PM; "2 agents" that morning), and its name or the number
   // in the label (the words stay there). The emoji sits in its own span (.rapid-bot) so its size
   // and line height keep the pill's height.
-  const one = agentRoundOn();
-  const picking = !one && rapidPicking();
-  const oneSid = ar().on() ? ar().sid() : ar.starting || ar.resume?.sid || "";
+  // One (Flow's face): narrowed to the agent on screen, the same "1 🤖" as a round for one agent (Dec 15 evening).
+  const one = agentRoundOn() || (face === "one" && inFlow());
+  // Flow narrowed to a group: the same pill under the button (nothing beside it, so it never moves); in One the 1 is the sign.
+  // Every agent selected is not narrowed (his word, Dec 15 evening): no count, all is implied.
+  const picking = !one && ((rapidPicking() && roundPickPartial()) || (face === "flow" && inFlow() && flowPickNarrowed()));
+  const oneSid = ar().on() ? ar().sid() : ar.starting || ar.resume?.sid || (one ? state.activeId || "" : "");
   const oneEl = $("rapidOne");
   const pickN = picking ? roundPickCount() : 0;
   if (oneEl) {
@@ -24779,7 +27059,7 @@ function renderRapid() {
     oneEl.hidden = !(one || picking);
   }
   const mine = rapidCountShown() ? rapidAgentN(rapidRoundItems(q)) : 0; // the second badge's number, by the same list
-  const label = rapidLabel(on) + (n ? ` ${loopsWords(n)} in all.` : "") + (mine ? ` ${loopsWords(mine)} with this agent.` : "") + (one ? ` ${roundBadgeLabel(nameOf(oneSid))}` : picking ? ` ${roundPickLabel(pickN)}` : "");
+  const label = (face !== "lightning" ? flowFaceLabel(face) : rapidLabel(on)) + (n ? ` ${loopsWords(n)} in all.` : "") + (mine ? ` ${loopsWords(mine)} with this agent.` : "") + (one ? ` ${roundBadgeLabel(nameOf(oneSid))}` : picking ? ` ${roundPickLabel(pickN)}` : "");
   b.setAttribute("aria-label", label);
   b.title = label;
   b.classList.toggle("one-agent", one || picking);
@@ -24787,16 +27067,19 @@ function renderRapid() {
 }
 /** The mode on or off (the bolt, a button, an agent's set_app_setting, another device). */
 function rapidSet(on, why = "tap") {
+  // on: the Lightning round. Since Dec 15 the round's machinery (r.on) also runs without it: Flow, the
+  // default (flow.js), with priming off. r.round is the Lightning round itself (the synced rapidFire).
   const r = state.rapid;
   on = Boolean(on);
-  if (r.on === on && why !== "init") return renderRapid();
+  if (on && flowSt.settleAt) flowBoltUnsettle(); // started another way while the bolt settled: once only
+  if (Boolean(r.round) === on && why !== "init") return renderRapid();
   // His switch sound, on and off alike, FIRST: it starts at the moment of the switch, before any of
   // the round's own work, over whatever sounds (Dec 10, 4:35 PM: "It should trigger the moment that
   // you enter a lightning round and the moment that you exit a lightning round"; until then it
   // waited for a reply to end). roundsound.js playRoundToggle: roundToggleSound, a bolt or thunder
   // with no bell, on the cue player's own element (cues.sfx, as the press sounds); the round-cleared
   // sound stays roundCompleteSound. Entering, the first stop's words wait for its end (speechGate).
-  if (why !== "init") {
+  if (why !== "init" && why !== "idle") { // idle: the 30 minute fallback, not his switch: no sound
     const overSpeech = Boolean(queue.isActive && !queue.paused);
     r.toggleSound = playRoundToggle({ cues, on, how: why, choice: prefs.get("roundToggleSound", ROUND_TOGGLE_DEFAULT), complete: prefs.get("roundCompleteSound", ROUND_SOUND_DEFAULT), exit: prefs.get("roundToggleExit", ROUND_EXIT_DEFAULT), log: clog,
       facts: () => ({ muted: mutedBlocks(state.talkMuted), here: speakHere(), talking: talkOpen(), speaking: overSpeech }) });
@@ -24807,13 +27090,14 @@ function rapidSet(on, why = "tap") {
   if (!on && why !== "synced" && prefs.get("rapidAgent", ROUND_OFF) === ROUND_PICKING) prefs.set("rapidAgent", ROUND_OFF); // the selected round ends with the mode (H-048)
   r.onAt = on && why === "tap" ? Date.now() : 0; // no move for 2 s: a second tap may come (the selected round, agentround.js boltTap)
   r.modeAt = on && why !== "init" && why !== "synced" ? Date.now() : 0; // his own switch: the bolt's 10 s start (boltTapped)
-  r.on = on;
+  r.round = on;
+  r.on = on || flowOn(); // Flow keeps the machinery running between rounds (no priming, no round sounds)
   if (why !== "synced" && why !== "init") prefs.set("rapidFire", on);
   r.last = null;
   r.logged = "";
   r.lat = null; // a send before the switch is not measured against a later move (L-217)
   r.armed = false;
-  r.entered = on && why !== "init" && why !== "synced"; // his switch, nothing waiting: the end signal once read (rapidTick, L-217)
+  r.entered = on && why !== "init" && why !== "synced" && why !== "idle"; // his switch, nothing waiting: the end signal once read (rapidTick, L-217)
   r.toldEmpty = false;
   if (on) loops().newRound(); // a new batch of loops without a due date may come, nothing passed
   r.skipped = [];
@@ -24823,27 +27107,28 @@ function rapidSet(on, why = "tap") {
   // list item, its agents present them (Dec 9, 7:55 PM). An armed send is dropped, never sent.
   if (on && listRound.run?.running?.()) listRound().stop("lightning");
   // Turned on: where he is holds him to nothing (the first agent waiting may have him at once).
-  r.visit = on && state.activeId ? { sid: state.activeId, by: "free", at: Date.now(), answeredAt: 0 } : null;
+  r.visit = r.on && state.activeId ? { sid: state.activeId, by: "free", at: Date.now(), answeredAt: 0 } : null;
   renderRapid();
   roundButtons(); // away from the app the round's presses at once (buttonmap.js roundPresses)
   renderTransport(); // the next-agent button shows while the round is on (tpFacts roundOn)
-  if (on) void rapidScan("enter").then(() => rapidTick()); // the backlog first: what already waits
+  if (r.on) void rapidScan("enter").then(() => rapidTick()); // the backlog first: what already waits
   // His own switch on: the live round (L-240): every agent prepares its opening now. A reload or
   // another device: rapidLiveTick takes it up. (Until Dec 9, 7:05 PM the rollback setting roundCanned
   // ran the canned round's refresh, H-039, instead.)
   rapidLiveTick.begun = false;
-  if (on) liveRound.hold();
-  if (on && why !== "init" && why !== "synced") void rapidLiveBegin(why);
-  if (!on && why !== "init") liveRound.end(why);
+  // A side step to One (Dec 16) keeps the bridge's round (its openings) for a resume; a resume asks nobody.
+  if (on && why !== "resume") liveRound.hold();
+  if (on && why !== "init" && why !== "synced" && why !== "resume") void rapidLiveBegin(why);
+  if (!on && why !== "init" && why !== "side-step") liveRound.end(why);
   if (why === "init") return;
   clog(on ? "rapid-entered" : "rapid-left", { why, sid: state.activeId, waiting: on ? rapidQueue().length : undefined });
-  if (why !== "synced" && why !== "round-end") flash(`Lightning round ${on ? "on" : "off"}`); // the round for one agent ends silently
+  if (why !== "synced" && why !== "round-end") flash(on ? "Lightning round on" : flowOn() ? (rapidFace() === "one" ? "Just this agent" : "Flow") : "Lightning round off"); // the round for one agent ends silently
 }
 if ($("rapidFireBtn")) boltHold($("rapidFireBtn")); // a tap toggles Lightning round; held, the open loops list
 // Mirror the iPhone (V-132): the toggle in the header, on a computer only; its state is this page's own.
 $("mirrorBtn")?.addEventListener("click", () => setMirror(!mirror.on, "tap"));
 setMirror(prefs.get("mirrorPhone", false) === true, "load");
-rapidSet(state.rapid.on, "init");
+rapidSet(state.rapid.round, "init");
 setInterval(rapidTick, 500);
 setTimeout(() => warmRoundToggle(cues, prefs.get("roundToggleSound", ROUND_TOGGLE_DEFAULT), prefs.get("roundToggleExit", ROUND_EXIT_DEFAULT)), 4000); // the switch sound ready before the first switch
 

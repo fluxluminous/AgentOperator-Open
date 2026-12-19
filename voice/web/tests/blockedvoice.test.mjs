@@ -125,3 +125,14 @@ t("take: one blocked session says who needs him, not the description; several by
 });
 
 console.log(`${n} passed`);
+
+// Dec 15, 9:05 PM: a block stop shows the menu and its buttons, or it is not a stop.
+import { promptMissPlan } from "../blockedvoice.js";
+{
+  assert.deepEqual(promptMissPlan("none", "ZestFX", true), { drop: true, line: "ZestFX's menu was just handled." });
+  assert.deepEqual(promptMissPlan("none", "ZestFX", false), { drop: true, line: "" });
+  assert.equal(promptMissPlan("unread", "ZestFX", true).drop, true);
+  assert.match(promptMissPlan("unread", "ZestFX", true).line, /could not be read/);
+  for (const why of ["busy", "", undefined]) assert.deepEqual(promptMissPlan(why, "ZestFX", true), { drop: false, line: "" }, String(why));
+  console.log("ok   a prompt stop with no card is dropped");
+}

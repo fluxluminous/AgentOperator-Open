@@ -85,6 +85,30 @@ def clean_name(name) -> tuple:
     return s, None
 
 
+def _squash(text) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(text or "").casefold())
+
+
+def self_rename_clash(row: dict, rows: list, title: str, me: dict) -> dict:
+    """Dec 17, 2026: "change your session name to DELTA_CORE" reached CoinBot, which renamed
+    itself, while he meant bluemac's session "DELTA". When a session renames ITSELF (me is the
+    fleet's record of the caller) to a name that drops its own current name and equals or
+    extends another session's name, return that other row (he most likely meant it); else {}."""
+    if not (isinstance(me, dict) and me.get("session_id") and row
+            and str(me["session_id"]) == str(row.get("session_id"))):
+        return {}
+    new, old = _squash(title), _squash(row.get("name"))
+    if not new or (old and old in new):
+        return {}
+    for r in rows or []:
+        n = _squash((r or {}).get("name"))
+        if r is row or str(r.get("session_id")) == str(row.get("session_id")) or len(n) < 3:
+            continue
+        if new == n or new.startswith(n):
+            return r
+    return {}
+
+
 def pick(rows: list, session: str, machine: str = "") -> tuple:
     """(row, None) or (None, error dict). session: a session id, the start of one (6+
     characters), or a name, nickname or persona name (case and punctuation ignored)."""
@@ -263,7 +287,8 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
 
     # ---------------------------------------------------------------- rename, remove
     @mcp.tool()
-    def rename_session(session: str, name: str, sender: str, machine: str = "", when_idle: bool = False) -> str:
+    def rename_session(session: str, name: str, sender: str, machine: str = "", when_idle: bool = False,
+                       confirm: bool = False) -> str:
         """Rename a session in Claude itself, so the new name shows in the app, the terminal
         and the Claude apps. session: its current name, a nickname, or its session id (add
         machine if two Macs have the same name). name: one line, 1 to 60 characters, no
@@ -277,7 +302,12 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
         open only in the Claude desktop app or a bare terminal cannot be renamed from here.
         The answer carries warnings when another session has the same or a similar name, and
         remote_title_note when the Claude app title will not follow (Remote Control started
-        after an account change): relay its one-line fix, never report the app title changed."""
+        after an account change): relay its one-line fix, never report the app title changed.
+        Renaming YOURSELF to a name that drops your own name and matches or extends another
+        session's name (he says "DELTA_CORE" and a session "DELTA" exists) is refused with code
+        maybe_other_session: he most likely meant that session. Rename that one when his words
+        name it; if unsure ask him in one short question, and pass confirm=true only when he
+        says it is you he wants renamed."""
         err = need_sender(sender)
         title, why = clean_name(name)
         if not err and why:
@@ -288,6 +318,25 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
         if err:
             log("rename_session", sender, str(session), "refused", why=err.get("code"), new=title)
             return dump(err)
+        if not confirm and caller:
+            try:
+                me = caller(sender) or {}
+            except Exception:  # noqa: BLE001  no record of the caller: no guess, no refusal
+                me = {}
+            other = self_rename_clash(row, _rows, title, me)
+            if other:
+                where = f" on {other.get('machine')}" if other.get("machine") else ""
+                log("rename_session", sender, row["session_id"], "refused", why="maybe_other_session",
+                    old=row.get("name"), new=title, other=other.get("name"), other_machine=other.get("machine"))
+                return dump({"ok": False, "code": "maybe_other_session", "renamed": False,
+                             "other": {"name": other.get("name"), "machine": other.get("machine"),
+                                       "session_id": other.get("session_id")},
+                             "message": (f"Not renamed: you asked to rename yourself ({row.get('name')}) to "
+                                         f"'{title}', and the session '{other.get('name')}'{where} has the "
+                                         "name this extends, so he most likely meant that one. Rename it "
+                                         f"instead (session='{other.get('name')}', machine='{other.get('machine') or ''}'), "
+                                         "or ask him which he meant; pass confirm=true only when he says it "
+                                         "is you.")})
         out = plain(call("POST", sid_path(row, "/rename"),
                          {"name": title, "when_idle": bool(when_idle), "by": by(sender)}, 90))
         ok = not failed(out)
@@ -360,6 +409,10 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
                 out["unclear"] = True
         if v.get("gate") or v.get("owner_only") or v.get("state") == "typed":
             out["human_only"] = True
+        if v.get("state") == "empty" and v.get("suggestion"):
+            # Claude Code's greyed suggested next prompt: nobody typed it, the box is empty (L-300).
+            out["box"] = "suggestion shown, box empty"
+            out["suggestion"] = v["suggestion"]
         if v.get("needs_mac"):
             out["needs_mac"] = True
             if v.get("mac_why"):
@@ -372,7 +425,8 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
     def terminal_prompt(session: str, sender: str, machine: str = "") -> str:
         """What a session's terminal is asking right now, as the app's Needs you card shows it:
         state (none = a menu or question is up, empty = idle input box, typed = someone's unsent
-        text), kind (choice | text | box), question, about (what it wants in plain words, with a
+        text; an empty box showing Claude Code's greyed suggested next prompt says box "suggestion
+        shown, box empty" and suggestion, its words: nobody typed them, never send them), kind (choice | text | box), question, about (what it wants in plain words, with a
         hint when a command looks read-only or looks like it changes things; never a guarantee),
         options [{choice, label, takes_text}],
         cancel (Esc cancels it), fingerprint (pass it to answer_terminal_prompt), human_only (a
@@ -624,6 +678,137 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
             return dump({"ok": True, "pins": [e.get("name") for e in pins], "note": "Already in that order."})
         return write_pins("set_pin_order", sender, "pins", new, pins)
 
+    # ---------------------------------------------------------------- arranging the list
+    SECTION_KINDS = ["codebase", "project", "specialist", "service", "other"]
+
+    def arrange_key(row: dict) -> str:
+        low = lambda v: " ".join(str(v or "").lower().split())  # noqa: E731
+        base = low(row.get("persona") or row.get("name"))
+        return f"{base}@{low(row.get('machine'))}" if base else str(row.get("session_id") or "")
+
+    def section_of(ref) -> str:
+        n = _norm(ref)
+        n = n[:-1] if n.endswith("s") else n
+        return n if n in SECTION_KINDS else ""
+
+    @mcp.tool()
+    def arrange_sessions_list(sender: str, sections: list = None, order: list = None, collapse: list = None,
+                              expand: list = None, grouped: bool = None, sort: str = None) -> str:
+        """Arrange the app's Sessions list as the owner does by dragging and by the arrows (shared by
+        all his devices). sections: the section order, top first ("code bases", "projects",
+        "specialists", "services", "other"); the ones left out follow in their usual order. order: session names
+        (or ids), top first: each moves to the top of its own siblings (projects among projects, a
+        project's members within it, agents within their section), in the order given. collapse /
+        expand: project names or section names to hide or show (a collapsed one still shows what
+        its hidden agents need from him). Only the list's order: next and the line are untouched.
+        grouped: true shows the list in buckets (projects with their members, specialists, services,
+        other), false as one flat list (his default). sort: "recent" (his own latest message in each
+        session, newest first; the default) or "manual" (his dragged order); also "attention",
+        "activity" (the agents' own latest activity), "name", "machine", "loops". The sort applies
+        inside each bucket when grouped, across the whole list when not. order also sets the flat
+        list's hand order. Nothing given: returns the current arrangement."""
+        err = need_sender(sender)
+        if err:
+            return dump(err)
+        got = http("GET", "/api/settings", None, 15)
+        if not isinstance(got, dict) or "schema" not in got:
+            return dump(plain(got if isinstance(got, dict) else {"ok": False, "code": "bad_answer",
+                                                               "message": "The bridge gave no settings."}))
+        if "rosterOrder" not in (got.get("schema") or {}):
+            return dump({"ok": False, "code": "old_bridge", "message": "This bridge cannot arrange the list yet; update it."})
+        glob = (got.get("scopes") or {}).get("global") or {}
+        cur_order = str((glob.get("rosterOrder") or {}).get("value") or "")
+        cur_shut = str((glob.get("rosterCollapsed") or {}).get("value") or "none")
+        schema = got.get("schema") or {}
+        cur_grouped = bool((glob.get("rosterGrouped") or {}).get("value", (schema.get("rosterGrouped") or {}).get("default", False)))
+        cur_sort = str((glob.get("rosterSort") or {}).get("value") or (schema.get("rosterSort") or {}).get("default") or "mine")
+        sort_out = {"mine": "recent", "recent": "activity"}
+        sort_in = {"recent": "mine", "activity": "recent", "mine": "mine"}
+        secs, rows_order, flat_order = [], [], []
+        for part in cur_order.split(";"):
+            k, _, v = part.partition(":")
+            if k.strip().lower() == "sections":
+                secs = [x.strip() for x in re.split(r"[,|]", v) if x.strip() in SECTION_KINDS]
+            elif k.strip().lower() == "rows":
+                rows_order = [x.strip() for x in v.split("|") if x.strip()]
+            elif k.strip().lower() == "flat":
+                flat_order = [x.strip() for x in v.split("|") if x.strip()]
+        shut = [x.strip() for x in cur_shut.split("|") if x.strip() and x.strip() != "none"]
+        def answer(grp, srt):
+            return {"ok": True, "grouped": grp, "sort": sort_out.get(srt, srt), "sections": secs or SECTION_KINDS,
+                    "order": rows_order, "flat_order": flat_order, "collapsed": shut}
+
+        if not (sections or order or collapse or expand) and grouped is None and not sort:
+            return dump(answer(cur_grouped, cur_sort))
+        values = {}
+        if grouped is not None or sort:
+            if "rosterGrouped" not in schema or "manual" not in ((schema.get("rosterSort") or {}).get("values") or []):
+                return dump({"ok": False, "code": "old_bridge", "message": "This bridge cannot group or sort the list this way yet; update it."})
+        if grouped is not None:
+            values["rosterGrouped"] = bool(grouped)
+        if sort:
+            want = _norm(sort)
+            val = sort_in.get(want, want)
+            if val not in ((schema.get("rosterSort") or {}).get("values") or []):
+                return dump({"ok": False, "code": "bad_args",
+                             "message": f"'{sort}' is not a sort: recent or manual (also attention, activity, name, machine, loops)."})
+            values["rosterSort"] = val
+        if sections:
+            want = []
+            for ref in sections:
+                k = section_of(ref)
+                if not k:
+                    return dump({"ok": False, "code": "bad_args",
+                                 "message": f"'{ref}' is not a section: code bases, projects, specialists, services or other."})
+                if k not in want:
+                    want.append(k)
+            secs = want + [k for k in SECTION_KINDS if k not in want]
+        rows = None
+
+        def key_of(ref):
+            nonlocal rows
+            if rows is None:
+                rows, e = roster()
+                if e:
+                    return None, e
+            row, e = pick(rows, str(ref))
+            return (arrange_key(row), None) if not e else (None, e)
+
+        if order:
+            keys = []
+            for ref in order:
+                k, e = key_of(ref)
+                if e:
+                    return dump(e)
+                if k not in keys:
+                    keys.append(k)
+            rows_order = keys + [k for k in rows_order if k not in keys]
+            flat_order = keys + [k for k in flat_order if k not in keys]
+        for refs, on in ((collapse or [], True), (expand or [], False)):
+            for ref in refs:
+                k = f"section:{section_of(ref)}" if section_of(ref) else None
+                if not k:
+                    k, e = key_of(ref)
+                    if e:
+                        return dump(e)
+                if on and k not in shut:
+                    shut.append(k)
+                if not on and k in shut:
+                    shut.remove(k)
+        enc = "; ".join(p for p in (f"sections:{','.join(secs)}" if secs else "",
+                                    f"rows:{'|'.join(rows_order)}" if rows_order else "",
+                                    f"flat:{'|'.join(flat_order)}" if flat_order else "") if p)
+        values["rosterCollapsed"] = "|".join(shut) or "none"
+        if enc:
+            values["rosterOrder"] = enc
+        out = plain(call("PUT", "/api/settings", {"scope": "global", "values": values, "by": by(sender)}, 20))
+        ok = isinstance(out, dict) and out.get("ok") is True
+        log("arrange_sessions_list", sender, "list", "saved" if ok else "refused", old=[cur_order, cur_shut],
+            new=[values.get("rosterOrder"), values["rosterCollapsed"]], why=None if ok else out.get("code"))
+        if not ok:
+            return dump(out)
+        return dump(answer(values.get("rosterGrouped", cur_grouped), values.get("rosterSort", cur_sort)))
+
     # ---------------------------------------------------------------- voice
     def check_voice(voice: str):
         """None, or the refusal for a voice id the app does not offer. A saved blend
@@ -657,11 +842,12 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
     @mcp.tool()
     def set_session_voice(session: str, sender: str, voice: str = "", speed: float = 0, machine: str = "",
                           greeting: str = None) -> str:
-        """Set the voice, the speaking speed and/or the greeting the app uses for a session
-        (the "Voice and speed" controls). voice: a voice id the app offers, a stock one
+        """Set the voice and/or the greeting the app uses for a session, or the speaking speed
+        (the "Voice and speed" controls). The speed is one for every agent (the owner,
+        2026-12-17): a speed given here sets it for all of them, and the answer says so. voice: a voice id the app offers, a stock one
         (af_heart) or a saved blend ("my:<slug>"); app_voices lists them and who uses each,
         save_voice_blend makes a new one. The answer warns (but still sets it) when another
-        session already speaks in that voice. speed: 0.5 to 4.0 (0 leaves it). greeting: what it says when the owner wakes it with just its name
+        session already speaks in that voice. speed: 0.5 to 4.0, for every agent (0 leaves it). greeting: what it says when the owner wakes it with just its name
         ("Hey DeskBot"), up to 200 characters, {name} becomes his name; "" clears it (it then
         says its own name); leave it out to keep it. Changes how replies sound on the owner's
         devices from the next reply; nothing is sent to the session. With none of them,
@@ -698,6 +884,8 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
                "voice": out.get("voice"), "speed": out.get("speed"), "greeting": out.get("greeting")}
         shared = [r.get("name") for r in _rows if r.get("voice") == out.get("voice")
                   and r.get("session_id") != row["session_id"] and (r.get("live") or r.get("scratch"))]
+        if speed:
+            res["note"] = "The speed is one for every agent: this set it for all of them, not only this session."
         if voice.strip() and shared:
             res["warning"] = (f"{', '.join(map(str, shared[:6]))} also speak in this voice. Each agent should "
                               "have its own: app_voices shows which are free.")
@@ -705,7 +893,8 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
 
     @mcp.tool()
     def set_default_voice(sender: str, voice: str = "", speed: float = 0, system_voice: str = "") -> str:
-        """The app's default voice and speed (for every session without its own) and the
+        """The app's default voice (for every session without its own), the one speed every
+        agent speaks at, and the
         system voice (the app's own spoken lines: "Sent", "Listening", ...), as in
         Settings > Voice. voice and system_voice: voice ids the app offers; speed: 0.5 to 4.0
         (0 leaves it). With none of them, returns the current defaults."""
@@ -1064,6 +1253,45 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
                      "recording": bool(out.get("recording")), "message": msg})
 
     @mcp.tool()
+    def ble_resume(owner_quote: str, sender: str) -> str:
+        """Turn Bluetooth for agents back on after the owner pressed Stop on his iPhone (ble_status
+        shows stopped: true and every ble_ tool is refused). ONLY on his word: owner_quote is his
+        exact words asking for it (from the last 30 minutes, sent through the voice app), and the
+        fleet's owner-quote check must confirm them, else refused (code needs_owner_yes). It only
+        clears the Stop: writes still need ble_allow, and his own switch (Settings > Phones and
+        Macs > Bluetooth for agents) still turns it off again at any time. The voice app must be
+        open in front on his iPhone. Logged with who asked and his words."""
+        err = need_sender(sender)
+        if err:
+            return dump(err)
+        quote = str(owner_quote or "").strip()
+        check = {}
+        if quote and owner_check is not None:
+            try:
+                check = owner_check(sender, quote) or {}
+            except Exception as e:  # noqa: BLE001  never resume on a failed check
+                check = {"status": "not_found", "why_text": f"the check failed ({type(e).__name__})"}
+        grade = check.get("status") if isinstance(check, dict) else None
+        if grade != "confirmed":
+            reason = ("no owner_quote was given" if not quote else
+                      "this fleet cannot check owner quotes" if owner_check is None else
+                      str(check.get("why_text") or check.get("why") or
+                          f"the quote was graded {grade or 'not_found'}, not confirmed"))
+            log("ble_resume", sender, "", "refused", why="needs_owner_yes", grade=grade or None,
+                detail=reason[:200], owner_quote=quote[:200])
+            return dump({"ok": False, "code": "needs_owner_yes", "grade": grade or "none",
+                         "message": _named("Bluetooth for agents goes back on only on {owner}'s word: pass owner_quote "
+                                           "with his exact words ") + f"from the last 30 minutes, said through the voice app. "
+                                    f"Not resumed: {reason}."})
+        out = plain(call("POST", "/api/ble/resume", {"agent": sender.strip()[:40], "quote": quote[:200]}, 30))
+        ok = isinstance(out, dict) and out.get("ok") is True
+        log("ble_resume", sender, "", "resumed" if ok else "refused", owner_quote=quote[:200],
+            why=None if ok else (out or {}).get("code") if isinstance(out, dict) else "bad_answer")
+        if not isinstance(out, dict):
+            return dump({"ok": False, "code": "bad_answer", "message": "The bridge gave no answer."})
+        return dump(out)
+
+    @mcp.tool()
     def session_receipts(session: str, machine: str = "") -> str:
         """What the owner heard of a session's last few replies, newest last, from the app's
         read receipts: per reply its sentence count and how many he heard play. Never whether
@@ -1191,7 +1419,7 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
         """Set one of the owner's app settings (app_settings lists the keys, their scope and
         allowed values). The app on his devices follows within about 20 seconds (a roster
         refresh), and the change is logged with your sender. Scope comes from the key:
-        global keys need nothing; per-device keys (sttMode, pauseSec) apply to device (a
+        global keys need nothing; per-device keys (sttMode, pauseSec, demoTouches: demo mode) apply to device (a
         name or id from app_devices; empty means the device he is using now); per-session
         keys (readAll) need session. reset=true takes the key back to the app's default.
         Settings that gate safety (pairing, approvals, the Bluetooth allow list, permission
@@ -1837,8 +2065,9 @@ def register(mcp, http, this_machine=lambda: "", log_path: Path = None, extras=N
         """Change what one of the owner's Bluetooth buttons does, when he asks (app_buttons shows them
         and the choices). button: its key (ptt, ch_up, ch_down, b1, ...) or plain words ("big
         button", "channel up", "channel down"). slot: "press" or "hold", or a press count:
-        "double", "triple", "4" ... "10" (quick presses; on a talk button by default n presses pick
-        pinned agent n - 1, a double press pinned agent 1; while a reply is playing (not paused) a
+        "double", "triple", "4" ... "10" (quick presses, the same in every mode: Lightning round,
+        Flow and One; on a talk button by default a double press goes to the next agent (nextUrgent),
+        n presses from 3 pick pinned agent n - 1; while a reply is playing (not paused) a
         double press goes to the next message whatever it is set to, unless the device setting
         doublePressNext is off (set_app_setting); a map saved before 2026-11-19 evening
         keeps its double press = swap to the previous agent; on a side button they do nothing until

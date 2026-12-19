@@ -4,6 +4,8 @@ let go of it. Persisted: a restart resumes undelivered messages in order and nev
 one twice. Fake tmux only; no real terminal is touched."""
 
 import asyncio
+
+from app import panesend as ps
 import json
 import time
 
@@ -91,8 +93,10 @@ async def test_waits_past_the_old_limit_then_types_when_clear(tmp_path):
     m = make_mgr(tmp_path, tmux, busy_wait=0.3)  # the old code gave up after busy_wait
     q = m.subscribe("relay-1")
     await m.send("relay-1", "please check the build", message_id="w1")
-    await asyncio.sleep(1.5)
-    assert tmux.log == []  # never typed over his text, never cleared it
+    assert await wait_for(lambda: m.delivery_view(["w1"])["w1"].get("code") == "unsent_text", timeout=20)
+    # text that will not clear: only the line-kill keys were tried (Dec 15), never typed over
+    assert not [x for x in tmux.log if x[0] == "text"]
+    assert {x[2] for x in tmux.log if x[0] == "key"} <= {"C-u", "C-k"}
     v = m.delivery_view(["w1"])["w1"]
     assert v["state"] == "typing" and v["code"] == "unsent_text"
     assert v["reason"] == "the terminal has unsent text"
@@ -298,7 +302,7 @@ async def test_pane_gone_fails_permanently_with_reason(tmp_path):
     v = m.delivery_view(["g1", "g2"])
     assert v["g1"]["state"] == "failed" and v["g1"]["code"] == "gone"
     assert "has stopped" in v["g1"]["reason"]
-    assert tmux.log == []
+    assert not [x for x in tmux.log if x[0] == "text"]
     await m.shutdown()
 
 
@@ -349,7 +353,7 @@ async def test_interrupt_never_presses_escape_while_waiting_on_his_text(tmp_path
     await m.send("relay-1", "x", message_id="i1")
     assert await wait_for(lambda: m.delivery_view(["i1"])["i1"].get("code") == "unsent_text")
     assert await m.interrupt("relay-1") is False
-    assert not any(x[0] == "key" for x in tmux.log)
+    assert not any(x[0] == "key" and x[2] == "Escape" for x in tmux.log)
     await m.shutdown()
 
 
@@ -528,11 +532,15 @@ async def test_enter_that_never_takes_fails_with_his_words_and_the_next_waits(tm
     assert v["s1"]["code"] == "not_taken" and "Enter did not send it" in v["s1"]["reason"]
     codes = delivery_codes(q, "s1")
     assert "not_submitted" in codes and not ASKS_HIM & set(codes), codes
-    assert len(enters(tmux)) == 1 + 2 + 3  # first, RETRY_AT, PATIENT_RETRY_AT, none skipped; then no more
+    # first, RETRY_AT, PATIENT_RETRY_AT, none skipped (the next message may already have tried Enter
+    # on the words left there: they are ours, Dec 15)
+    assert 1 + 2 + 3 <= len(enters(tmux)) <= 1 + 2 + 3 + ps.LEFTOVER_ACTS_MAX
     assert await wait_for(lambda: m.delivery_view(["s2"])["s2"].get("code") == "unsent_text", timeout=60)
     await asyncio.sleep(0.8)
     assert typed_texts(tmux) == ["first message that sticks"]  # never typed on top
-    assert len(enters(tmux)) == 6  # and never Enter on words that are no longer pending
+    # the words left in the box are ours: Enter is tried on them first (Dec 15 reversal), a bounded
+    # number of times, then it waits
+    assert len(enters(tmux)) == 6 + ps.LEFTOVER_ACTS_MAX
     # He clears the box at the Mac: the second one goes, once
     tmux.send_key = FakeTmux.send_key.__get__(tmux)
     tmux.box = ""
@@ -916,3 +924,117 @@ def test_ledger_expiry_names_the_question_that_held_it(tmp_path):
     SessionManager.expire_pending(ns)
     got = {tid: (st, code, kw.get("waited")) for tid, st, code, kw in calls}
     assert got == {"t1": (FAILED, "expired", "menu"), "t2": (FAILED, "expired", "menu")}
+
+
+
+async def test_leftover_text_not_ours_is_cleared_then_the_message_goes(tmp_path):
+    """Casey, Dec 15, about 10:20 PM: leftover text in the box is overwritten, never a wait for him."""
+    jsonl = tmp_path / "relay-1.jsonl"
+    jsonl.write_text("")
+    tmux = FakeTmux(jsonl, reply_script)
+    tmux.box = "half a thought someone left"
+    real = tmux.send_key
+
+    async def key(pane, k):
+        if k == "C-u":
+            tmux.log.append(("key", pane, k))
+            tmux.box = ""
+            return
+        await real(pane, k)
+    tmux.send_key = key
+    m = make_mgr(tmp_path, tmux)
+    await m.send("relay-1", "please check the build", message_id="c1")
+    assert await wait_for(lambda: state_of(m, "c1") == "delivered", timeout=20)
+    assert typed_texts(tmux) == ["please check the build"]
+    assert ("key", "%9", "C-u") in tmux.log
+    assert "half a thought" not in " ".join(str(x) for x in tmux.log if x[0] == "text")
+    await m.shutdown()
+
+
+async def test_our_own_unsent_message_left_in_the_box_is_sent_first(tmp_path):
+    jsonl = tmp_path / "relay-1.jsonl"
+    jsonl.write_text("")
+    tmux = FakeTmux(jsonl, reply_script)
+    m = make_mgr(tmp_path, tmux)
+    m.delivery.add("relay-1", "old-turn", "the earlier message", mid="o0")  # sent by us before
+    m.delivery.update("old-turn", state="failed", code="not_taken")
+    tmux.box = "the earlier message"
+    await m.send("relay-1", "the new message", message_id="n1")
+    assert await wait_for(lambda: state_of(m, "n1") == "delivered", timeout=20)
+    assert typed_texts(tmux) == ["the new message"]
+    assert not any(x[0] == "key" and x[2] in ("C-u", "C-k") for x in tmux.log)  # never cleared
+    assert enters(tmux)[0] == ("key", "%9", "Enter")  # ours went first
+    await m.shutdown()
+
+
+class ClearingTmux(FakeTmux):
+    """A box whose line-kill key clears it, as Claude Code's does."""
+
+    async def send_key(self, pane, key):
+        if key in ("C-u", "C-k"):
+            self.log.append(("key", pane, key))
+            self.box = ""
+            return
+        await super().send_key(pane, key)
+
+
+async def test_leftover_text_not_ours_is_cleared_then_his_message_goes(tmp_path):
+    # Casey, Dec 15, about 10:20 PM (F-021): leftover text is overwritten, never a wait on him.
+    jsonl = tmp_path / "relay-1.jsonl"
+    jsonl.write_text("")
+    tmux = ClearingTmux(jsonl, reply_script)
+    tmux.box = "half a thought"
+    m = make_mgr(tmp_path, tmux)
+    await m.send("relay-1", "please check the build", message_id="c1")
+    assert await wait_for(lambda: state_of(m, "c1") == "delivered")
+    keys = [x[2] for x in tmux.log if x[0] == "key"]
+    assert keys[0] == "C-u" and typed_texts(tmux) == ["please check the build"]
+    await m.shutdown()
+
+
+async def test_leftover_that_is_our_own_message_is_sent_first(tmp_path):
+    jsonl = tmp_path / "relay-1.jsonl"
+    jsonl.write_text("")
+    tmux = ClearingTmux(jsonl, reply_script)
+    tmux.box = "[fleet] an earlier note"
+    m = make_mgr(tmp_path, tmux)
+    await m.send("relay-1", "the new one", message_id="c2")
+    assert await wait_for(lambda: state_of(m, "c2") == "delivered")
+    acts = [x for x in tmux.log if x[0] in ("key", "text")]
+    assert acts[0][0] == "key" and acts[0][2] == "Enter"
+    assert "C-u" not in [x[2] for x in acts] and typed_texts(tmux) == ["the new one"]
+    await m.shutdown()
+
+
+async def test_leftover_of_unknown_origin_is_set_aside_before_it_is_cleared(tmp_path, monkeypatch):
+    # Dec 17 (L-299): text nobody recorded typing is never sent and never lost: saved for the
+    # fleet's unsent-text pass to tell him, then cleared so his message goes.
+    monkeypatch.setenv("AO_SET_ASIDE_LOG", str(tmp_path / "set-aside.jsonl"))
+    jsonl = tmp_path / "relay-1.jsonl"
+    jsonl.write_text("")
+    tmux = ClearingTmux(jsonl, reply_script)
+    tmux.box = "Hand it to Nora."
+    m = make_mgr(tmp_path, tmux)
+    await m.send("relay-1", "please check the build", message_id="c3")
+    assert await wait_for(lambda: state_of(m, "c3") == "delivered")
+    rows = ps.set_aside_rows()
+    assert [(r["sid"], r["text"], r["by"]) for r in rows] == [("relay-1", "Hand it to Nora.", "bridge")]
+    assert typed_texts(tmux) == ["please check the build"]
+    await m.shutdown()
+
+
+async def test_leftover_copy_of_a_delivered_turn_is_cleared_not_sent_again(tmp_path, monkeypatch):
+    monkeypatch.setenv("AO_SET_ASIDE_LOG", str(tmp_path / "set-aside.jsonl"))
+    jsonl = tmp_path / "relay-1.jsonl"
+    jsonl.write_text(json.dumps({"type": "user", "message": {"content": "the earlier message"}}) + "\n")
+    tmux = ClearingTmux(jsonl, reply_script)
+    m = make_mgr(tmp_path, tmux)
+    m.delivery.add("relay-1", "old-turn", "the earlier message", mid="o0")
+    m.delivery.update("old-turn", state="delivered")  # it went; the box shows a copy
+    tmux.box = "the earlier message"
+    await m.send("relay-1", "the new message", message_id="n2")
+    assert await wait_for(lambda: state_of(m, "n2") == "delivered")
+    keys = [x[2] for x in tmux.log if x[0] == "key"]
+    assert keys[0] == "C-u" and typed_texts(tmux) == ["the new message"]
+    assert ps.set_aside_rows() == []
+    await m.shutdown()

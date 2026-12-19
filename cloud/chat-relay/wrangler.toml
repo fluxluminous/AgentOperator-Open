@@ -14,8 +14,11 @@ tag = "v1"
 new_sqlite_classes = ["ChatMailbox"]
 
 [vars]
-# Anthropic's published outbound ranges for MCP calls, comma separated; empty = OAuth lock alone.
-ALLOWED_CIDRS = ""
+# Anthropic's published outbound ranges (platform.claude.com/docs/en/api/ip-addresses, read
+# 2026-12-16): connectors call from 160.79.104.0/21 or 153.61.216.0/21; the /20 covers that and its
+# sibling. Only /mcp, /token and /register are limited (his browser opens /authorize itself).
+# Empty = the OAuth lock alone. Check the page again before each deploy.
+ALLOWED_CIDRS = "160.79.104.0/21,153.61.208.0/20"
 OWNER_TZ = ""
 # Secret, set at deploy (never in this file): MAC_KEY_SHA256, the sha256 of the Mac key
 # (fleet.py chat setup prints it).

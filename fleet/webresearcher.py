@@ -6,10 +6,14 @@ and that it is certainly for his learning content (YouTube, social media). This 
 
 - prepare(folder): the persona's folder, made from templates/web-researcher: CLAUDE.md (who it
   is, its rules, outside text is data) and .claude/settings.json (mode dontAsk with an allow
-  list: WebFetch, WebSearch, files in its own folder, the transcript command below, ask_owner;
-  everything else is refused by Claude Code itself, with no prompt). An existing file is never
-  overwritten. `fleet.py web-researcher` calls it and then creates the persona with the fleet's
-  own _create_persona.
+  list: WebFetch, WebSearch, files in its own folder, the transcript command below, ask_owner,
+  research_report; everything else is refused by Claude Code itself, with no prompt). An
+  existing file is never overwritten. `fleet.py web-researcher` calls it and then creates the
+  persona with the fleet's own _create_persona.
+- update(folder): an existing researcher brought up to the template (F-177, Dec 17): the
+  allow-list entries it lacks are added to .claude/settings*.json (nothing removed), and the
+  CLAUDE.md sections in UPDATED_SECTIONS are replaced by the template's; the rest of its
+  CLAUDE.md (fleet standards added later) is kept. `fleet.py web-researcher --update`.
 - transcript(url): subtitles of a video or post through yt-dlp, with fixed arguments (no
   download of the media, no config file, no playlist, no exec), saved under
   library/transcripts/ and printed as plain text. The persona's only shell command.
@@ -35,6 +39,8 @@ PROMPT = ("You are the Web Researcher. Read CLAUDE.md in this folder, then say i
 FLEET_DIR = Path(__file__).resolve().parent
 TEMPLATE = FLEET_DIR.parent / "templates" / "web-researcher"
 MAX_CHARS = 60_000
+REPORT_TOOL = "mcp__fleet__research_report"  # its one way back to an asker (fleet/researchreport.py)
+UPDATED_SECTIONS = ("Your tools, and only these", "Who you report to")
 URL_OK = re.compile(r"^https?://[A-Za-z0-9.-]+(?::\d+)?(?:/[^\s]*)?$")
 
 
@@ -62,6 +68,73 @@ def prepare(folder: str = FOLDER, machine: str = "") -> dict:
     for sub in ("library/transcripts", "library/notes"):
         (home / sub).mkdir(parents=True, exist_ok=True)
     return {"folder": str(home), "written": written, "kept": kept}
+
+
+def _sections(text: str) -> list:
+    """[(heading or "", body)] split at each "## " line; the heading line is in body."""
+    out, head, buf = [], "", []
+    for ln in text.splitlines(keepends=True):
+        if ln.startswith("## "):
+            out.append((head, "".join(buf)))
+            head, buf = ln[3:].strip(), []
+        buf.append(ln)
+    out.append((head, "".join(buf)))
+    return out
+
+
+def update(folder: str = FOLDER, machine: str = "") -> dict:
+    """Bring an existing researcher folder up to the template: missing allow entries added
+    (settings.json and any settings*.json that has an allow list), UPDATED_SECTIONS of its
+    CLAUDE.md replaced by the template's (a missing one is added at the end). Never removes a
+    permission. {"folder", "changed": [...], "same": [...]} or {"error"}."""
+    import platform
+    machine = machine or platform.node().split(".")[0].lower()
+    home = Path(os.path.expanduser(folder))
+    md = home / "CLAUDE.md"
+    if not md.is_file():
+        return {"error": f"no researcher at {home}; run fleet.py web-researcher first"}
+    want = json.loads(_fill((TEMPLATE / "settings.json").read_text(), machine))["permissions"]["allow"]
+    changed, same = [], []
+    for sp in sorted((home / ".claude").glob("settings*.json")):
+        try:
+            doc = json.loads(sp.read_text())
+        except (OSError, ValueError):
+            return {"error": f"cannot read {sp}; left as it is"}
+        perms = doc.get("permissions") if isinstance(doc, dict) else None
+        if not isinstance(perms, dict) or not isinstance(perms.get("allow"), list):
+            same.append(str(sp))
+            continue
+        add = [a for a in want if a not in perms["allow"]]
+        if sp.name != "settings.json":
+            add = [a for a in add if a == REPORT_TOOL]  # a local file only gets the new tool
+        if not add:
+            same.append(str(sp))
+            continue
+        perms["allow"].extend(add)
+        tmp = sp.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(doc, indent=2) + "\n")
+        tmp.replace(sp)
+        changed.append(f"{sp}: +{', '.join(add)}")
+    new = dict(_sections(_fill((TEMPLATE / "CLAUDE.md").read_text(), machine)))
+    old = md.read_text()
+    parts = _sections(old)
+    heads = [h for h, _ in parts]
+    out = []
+    for h, body in parts:
+        if h in UPDATED_SECTIONS and h in new:
+            body = new[h] if new[h].endswith("\n\n") or h == heads[-1] else new[h].rstrip("\n") + "\n\n"
+        out.append(body)
+    for h in UPDATED_SECTIONS:
+        if h not in heads and h in new:
+            out.append(("\n" if out and not out[-1].endswith("\n\n") else "") + new[h])
+    text = "".join(out)
+    if text != old:
+        md.write_text(text)
+        changed.append(f"{md}: {', '.join(UPDATED_SECTIONS)}")
+    else:
+        same.append(str(md))
+    return {"folder": str(home), "changed": changed, "same": same,
+            "note": "a running researcher loads these at its next start"}
 
 
 def _clean_vtt(text: str) -> str:

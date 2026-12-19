@@ -313,8 +313,9 @@ def test_hook_text_names_the_next_ask_or_is_empty():
     r = rec("Which walnut frame should I order?", id="A-9", agent="ArtBot", verified_at=T0,
             checked=["OPEN_LOOPS.md L-7"])
     t = asks.hook_text([r], T0 + 240)
-    assert t.startswith("[operator queue] 1 ask checked and fresh waits on the owner. Next: A-9")
-    assert "ArtBot" in t and "4 minutes ago" in t and "L-7" in t and "owner_answered" in t
+    # Since Dec 17 (L-299): who waits, never the question for the operator to carry to him.
+    assert t.startswith("[operator queue] 1 ask waits on the owner, from ArtBot.")
+    assert "walnut" not in t and "never raise" in t
     assert "—" not in t
 
 

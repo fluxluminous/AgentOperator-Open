@@ -105,5 +105,5 @@ test("talkBehind: only loop stops move, a follow-on never, needs keep their plac
 test("app.js: the round's queue goes through behind() after its rotation", () => {
   const src = readFileSync(new URL("../app.js", import.meta.url), "utf8");
   const body = src.slice(src.indexOf("function rapidQueue("), src.indexOf("/** A receipt row of sid by turn"));
-  assert.match(body, /loops\(\)\.behind\(q0\.filter\(\(c\) => rapidPresents\(c\)\.ok\)\)/);
+  assert.match(body, /loops\(\)\.behind\(q0\.filter\(\(c\) => (?:!c\.heard && )?rapidPresents\(c\)\.ok && !askOnceOnly\(c\) && !c\.skipped\)\)/);
 });

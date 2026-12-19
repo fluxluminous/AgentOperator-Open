@@ -4,7 +4,7 @@
 // the native log is uploaded (and caught up after the page was frozen), the header indicator
 // and its Stop, the lab section, and nothing at all without the plugin.
 import assert from "node:assert/strict";
-import { bannerText, createBannerGate, isIPhone, statusText, logLine, createPump, createUploader, mountBleLab, LAB_TITLE } from "../blelab.js";
+import { bannerText, createBannerGate, isIPhone, statusText, logLine, createPump, createUploader, mountBleLab, LAB_TITLE, AGENTS_TITLE, labOptions, LAB_PICK_TITLE } from "../blelab.js";
 
 let failed = 0;
 async function test(name, fn) {
@@ -192,6 +192,7 @@ function el(tag) {
     get firstChild() { return this.children[0]; },
     appendChild(c) { this.children.push(c); c.parent = this; return c; },
     append(...cs) { for (const c of cs) this.appendChild(c); },
+    replaceChildren(...cs) { this.children = []; this.append(...cs); },
     after(n) { const p = this.parent || body; const i = p.children.indexOf(this); p.children.splice(i + 1, 0, n); n.parent = p; },
     setAttribute(k, v) { this.attrs[k] = v; },
     addEventListener(t, f) { (this.listeners[t] ||= []).push(f); },
@@ -229,6 +230,37 @@ function ctxFor(card, api) {
     flash: (t) => got.flashes.push(t), clog: (ev, d) => got.logs.push([ev, d]) };
 }
 
+await test("labOptions: the phone in use first, the lab phone picked, this phone and state marked (B-070)", () => {
+  const st = { lab_phone: { setting: "dev-b20e9f98", device: "dev-b20e9f988f12" },
+    phones: [{ device: "dev-927fc226", name: "iPhone", present: true, stopped: true },
+             { device: "dev-b20e9f988f12", name: "iPhone", present: false }] };
+  const o = labOptions(st, "dev-927fc226");
+  assert.deepEqual(o.map((x) => x.value), ["", "dev-927fc226", "dev-b20e9f988f12"]);
+  assert.deepEqual(o.map((x) => x.selected), [false, false, true]);
+  assert.equal(o[1].label, "iPhone (927fc226, this phone, stopped)");
+  assert.equal(o[2].label, "iPhone (b20e9f98, app not open)");
+  assert.equal(labOptions({ phones: [] }, "x")[0].selected, true, "not set: the phone in use");
+  const away = labOptions({ lab_phone: { setting: "dev-gone", device: null }, phones: [] }, "x");
+  assert.deepEqual(away.map((x) => [x.value, x.selected]), [["", false], ["dev-gone", true]]);
+});
+
+await test("picker: next to the switch, lists the phones and saves bleLabDevice on the bridge", async () => {
+  const api = fakeApi();
+  const saved = [];
+  api.labStatus = async () => ({ lab_phone: null, phones: [{ device: "dev-1", name: "iPhone", present: true }, { device: "dev-lab", name: "iPhone", present: true }] });
+  api.setLab = async (v, by) => { saved.push([v, by]); return { ok: true }; };
+  const card = el("div");
+  const lab = mountBleLab(ctxFor(card, api), fakePlugin({}));
+  await settle();
+  lab.pump.stop();
+  const sec = card.querySelector("#bleAgentsSection");
+  assert.ok(sec.innerHTML.includes(LAB_PICK_TITLE));
+  const pick = sec.querySelector("#bleLabPick");
+  assert.deepEqual(pick.children.map((c) => c.value), ["", "dev-1", "dev-lab"]);
+  for (const f of pick.listeners.change) await f({ target: { value: "dev-lab" } });
+  assert.deepEqual(saved, [["dev-lab", "dev-1"]]);
+});
+
 await test("no plugin (desktop, old shell): nothing mounts", () => {
   assert.equal(mountBleLab(ctxFor(el("div"), fakeApi()), undefined), null);
   assert.equal(mountBleLab(ctxFor(el("div"), fakeApi()), { status: async () => ({}) }), null);
@@ -245,7 +277,9 @@ await test("lab section: status, allow list with Remove, log; no radio started b
   assert.ok(sec && sec.innerHTML.includes(LAB_TITLE));
   assert.match(sec.querySelector("#bleLabStatus").textContent, /permission the first time/);
   assert.ok(!P.calls.some((c) => c[0] === "run"), "mounting runs no command (so no permission prompt)");
-  assert.equal(sec.querySelector("#bleAgentsToggle").checked, true);
+  assert.equal(card.querySelector("#bleAgentsSection").querySelector("#bleAgentsToggle").checked, true, "the switch sits outside the lab (Dec 18)");
+  assert.equal(sec.querySelector("#bleAgentsToggle"), null, "not inside the Developer-only lab");
+  assert.ok(card.querySelector("#bleAgentsSection").innerHTML.includes(AGENTS_TITLE));
   const allow = sec.querySelector("#bleAllowList");
   assert.match(allow.textContent, /Test Ring · abc12345 · button test/);
   assert.ok(api.got.hellos.length >= 1, "hello with the lab's status");
@@ -274,7 +308,8 @@ await test("header indicator while an agent drives Bluetooth; Stop disconnects a
   P.fire({ kind: "state", status: { ...P.status, radio: "poweredOn", agentActive: true, agent: "operator" } });
   const b = document.getElementById("bleBanner");
   assert.ok(b && !b.hidden);
-  assert.equal(b.firstChild.textContent, "operator is using this iPhone's Bluetooth");
+  assert.equal(b.firstChild.textContent, "operator\u00a0is using this iPhone's Bluetooth", "a space the flex layout keeps (Dec 18)");
+  assert.equal(b.firstChild.children[1].textContent[0], "\u00a0");
   assert.equal(b.children[1].attrs["aria-label"], "Stop agents using this iPhone's Bluetooth");
   assert.equal(b.children[2].attrs["aria-label"], "Dismiss (the agent keeps using Bluetooth)");
   assert.equal(b.parent, body, "right after the header");
@@ -301,7 +336,7 @@ await test("Dismiss hides the indicator without stopping; a new session shows it
   const active = { ...P.status, radio: "poweredOn", agentActive: true, agent: "OperatorLab" };
   P.fire({ kind: "state", status: active });
   const b = document.getElementById("bleBanner");
-  assert.equal(b.firstChild.textContent, "OperatorLab is using this iPhone's Bluetooth");
+  assert.equal(b.firstChild.textContent, "OperatorLab\u00a0is using this iPhone's Bluetooth");
   b.children[2].click(); // Dismiss
   await settle();
   assert.equal(b.hidden, true);
@@ -315,6 +350,44 @@ await test("Dismiss hides the indicator without stopping; a new session shows it
   P.fire({ kind: "state", status: { ...active, agentActive: false } });
   P.fire({ kind: "state", status: active });
   assert.equal(b.hidden, false, "back for a new session");
+});
+
+await test("resume from the bridge (fleet ble_resume) clears only the Stop, he can stop again", async () => {
+  const P = fakePlugin();
+  const api = fakeApi();
+  const card = el("div");
+  const ctx = ctxFor(card, api);
+  const lab = mountBleLab(ctx, P);
+  await settle();
+  lab.pump.stop();
+  await lab.setStopped(true);
+  assert.equal(card.querySelector("#bleAgentsToggle").checked, false);
+  assert.match(card.querySelector("#bleAgentsStatus").textContent, /Stopped/);
+  await lab.pump.runOne({ id: "r1", op: "resume", args: { quote: "turn it on" }, agent: "FitBot" });
+  assert.deepEqual(P.calls.filter((c) => c[0] === "setStopped").at(-1), ["setStopped", false]);
+  assert.ok(!P.calls.some((c) => c[0] === "run" && c[1].op === "resume"), "never sent to the native run");
+  const [id, body] = api.got.results.at(-1);
+  assert.equal(id, "r1");
+  assert.equal(body.ok, true);
+  assert.equal(body.data.status.stopped, false);
+  assert.equal(card.querySelector("#bleAgentsToggle").checked, true);
+  assert.match(ctx.got.flashes.at(-1), /FitBot asked, on your words/);
+  await lab.setStopped(true); // his own Stop still wins
+  assert.equal(card.querySelector("#bleAgentsToggle").checked, false);
+  assert.equal(api.got.hellos.at(-1).stopped, true);
+});
+
+await test("banner shows the agent's shown name with a space after it", async () => {
+  body.children = [];
+  const P = fakePlugin();
+  const card = el("div");
+  const lab = mountBleLab({ ...ctxFor(card, fakeApi()), agentName: (raw) => (raw === "fitbot" ? "FitBot" : "") }, P);
+  await settle();
+  lab.pump.stop();
+  P.fire({ kind: "state", status: { ...P.status, radio: "poweredOn", agentActive: true, agent: "fitbot" } });
+  const b = document.getElementById("bleBanner");
+  assert.equal(b.firstChild.children[0].textContent, "FitBot");
+  assert.equal(b.firstChild.textContent, "FitBot\u00a0is using this iPhone's Bluetooth");
 });
 
 await test("pairing request: the owner is told on screen", async () => {

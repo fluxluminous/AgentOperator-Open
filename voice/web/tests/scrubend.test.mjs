@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { scrubRelease, scrubLabel } from "../scrubend.js";
+import { scrubRelease, scrubLabel, scrubSkippedTurns } from "../scrubend.js";
 import { LOST_MS } from "../trace.js";
 
 let n = 0;
@@ -59,6 +59,33 @@ test("an ended scrub forgets its sentence and hides its label", () => {
 });
 test("the system's text selection under a still finger is a resume end", () => {
   assert.equal(scrubRelease("select", 0), "resume");
+});
+
+test("a slide ahead settles the earlier reply it skipped, so it never plays again after the latest (Dec 17)", () => {
+  // The Examiner, 12:30 PM: the round queued an owed earlier reply and the latest; he slid ahead 4
+  // sentences into the latest, it played to its end, then the skipped end of the earlier one played.
+  const before = [
+    { sid: "a", meta: { turn_id: "84b90eda1a10", index: 3 } },
+    { sid: "a", meta: { turn_id: "84b90eda1a10", index: 4 } },
+    { sid: "a", meta: { turn_id: "ext-c6a0b6e4d9", index: 0 } },
+    { sid: "a", meta: { system: true, turn_id: null } },
+  ];
+  const after = [{ sid: "a", meta: { turn_id: "ext-c6a0b6e4d9", replay: { start: 173 } } }];
+  assert.deepEqual(scrubSkippedTurns(before, after, 4, "a"), ["84b90eda1a10"]);
+});
+
+test("a slide back or no slide skips nothing; the turn read on from and other sessions stay", () => {
+  const before = [{ sid: "a", meta: { turn_id: "t1" } }, { sid: "b", meta: { turn_id: "t9" } }];
+  assert.deepEqual(scrubSkippedTurns(before, [], -2, "a"), []);
+  assert.deepEqual(scrubSkippedTurns(before, [], 0, "a"), []);
+  assert.deepEqual(scrubSkippedTurns(before, [{ meta: { turn_id: "t1" } }], 3, "a"), []);
+  assert.deepEqual(scrubSkippedTurns(before, [], 3, "a"), ["t1"]);
+});
+
+test("app.js closes the skipped turns as skipped on a slide ahead", () => {
+  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "app.js"), "utf8");
+  assert.match(src, /scrubSkippedTurns\(before, \[queue\.playing[^\n]*done\.steps, sid\)/);
+  assert.match(src, /kept\.close\(sid, turn, "skipped"\)/);
 });
 
 console.log(`${n} passed`);

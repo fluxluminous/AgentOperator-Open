@@ -163,7 +163,7 @@ check("A shows it", (await field()) === "nobody home", await field());
 
 // Sort "My latest interaction": hidden until the bridge gives last_user_active; then his
 // latest first, sessions he never addressed after.
-check("sort option hidden on an older bridge", await ev(`document.querySelector('#rosterSort option[value=mine]').hidden`));
+check("Recent stays offered on an older bridge (it then sorts by the agents' activity; V-180)", !(await ev(`document.querySelector('#rosterSort option[value=mine]').hidden`)));
 await mockPost("/mock/session", { session_id: "55555555-aaaa-4bbb-8ccc-000000000005", last_user_active: Date.now() - 1000 });
 await mockPost("/mock/session", { session_id: B, last_user_active: Date.now() });
 await ev(`__fv.loadSessions().then(() => true)`);

@@ -121,6 +121,8 @@ def script_turn(sid, turn_id, sentences, delay_ms, gap_ms):
 # it) and every POST /api/loops/answered (GET /mock/loop-answers). loopround.check.mjs.
 LOOPS = {"on": True, "items": [], "excluded": {}, "by_agent": {}}
 LOOP_ANSWERS = []
+# Poke agents (bridge poke.py): every POST /api/poke (GET /mock/pokes); a second one inside 5 minutes is "recent".
+POKES = []
 # The open loops list (GET /api/loops/all; POST /mock/loops-all sets it) and the list round
 # (GET /api/listround, POST /mock/listround sets it; POST /api/listround/answer recorded, GET
 # /mock/listround-answers). listround.check.mjs.
@@ -565,6 +567,9 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json({"machine": mach, "checked": True, "sessions": rows})
         if path == "/mock/tts-log":
             return self._json(TTS_LOG)
+        if path == "/mock/pokes":
+            with LOCK:
+                return self._json(list(POKES))
         if path == "/mock/loop-answers":
             with LOCK:
                 return self._json(list(LOOP_ANSWERS))
@@ -607,7 +612,7 @@ class Handler(SimpleHTTPRequestHandler):
                 out = []
                 for s in SESSIONS:
                     v = VOICES.get(s["session_id"], {})
-                    out.append({**s, **v, "attachable": s.get("attachable", (not s["live"]) or s["owner"] == "bridge"),
+                    out.append({**s, **v, "speed": DEFAULTS["speed"], "attachable": s.get("attachable", (not s["live"]) or s["owner"] == "bridge"),
                                 "context_tokens": 150000, "context_window": 200000, "model": s.get("model", "claude-sonnet-4"),
                                 **({"unheard": BRIEFS[s["session_id"]]} if s["session_id"] in BRIEFS else {})})
             return self._json(_names.apply(out, NAMES.load()))
@@ -803,7 +808,7 @@ class Handler(SimpleHTTPRequestHandler):
                     items = items[first:]
                 return self._json(items)
             if what == "voice":
-                return self._json(VOICES.get(sid, {"voice": "af_heart", "speed": 1.0}))
+                return self._json({**VOICES.get(sid, {"voice": "af_heart"}), "speed": DEFAULTS["speed"]})  # the one speed
             if self.headers.get("Upgrade", "").lower() == "websocket":
                 return self._ws_stream(sid)  # the shell's own stream (BgVoice.swift); the page uses mock_stream.js
             return self._json({"detail": "WebSocket not mocked; use ?mock=1"}, 426)
@@ -919,9 +924,10 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json({"detail": "not found"}, 404)
         data = json.loads(self._body() or b"{}")
         with LOCK:
-            VOICES[m.group(1)] = {"voice": data.get("voice", "af_heart"),
-                                  "speed": max(0.5, min(4.0, float(data.get("speed", 1.0))))}  # as the bridge: 0.5 to 4
-        return self._json(VOICES[m.group(1)])
+            VOICES[m.group(1)] = {"voice": data.get("voice", "af_heart")}
+            if data.get("speed") is not None:  # as the bridge: one speed for every agent, 0.5 to 4
+                DEFAULTS["speed"] = max(0.5, min(4.0, float(data["speed"])))
+        return self._json({**VOICES[m.group(1)], "speed": DEFAULTS["speed"]})
 
     def do_POST(self):
         path = self.path.split("?", 1)[0]
@@ -959,6 +965,11 @@ class Handler(SimpleHTTPRequestHandler):
             with LOCK:
                 LISTROUND_ANSWERS.append(json.loads(body or b"{}"))
             return self._json({"ok": True, "sent": True})
+        if path == "/api/poke":
+            with LOCK:
+                POKES.append(json.loads(body or b"{}"))
+                again = len(POKES) > 1
+            return self._json({"ok": True, "poked": 0 if again else 3, "recent": 3 if again else 0, "skipped": {}})
         if path == "/api/loops/answered":
             with LOCK:
                 LOOP_ANSWERS.append(json.loads(body or b"{}"))
@@ -1075,6 +1086,19 @@ class Handler(SimpleHTTPRequestHandler):
                 if row is not None:
                     row["rename_failed"] = {"name": d.get("name"), "reason": d.get("reason"), "at": int(time.time() * 1000)}
             return self._json({"ok": row is not None})
+        m = re.fullmatch(r"/api/sessions/([^/]+)/mute", path)
+        if m:  # F-178: the persona record's "muted", served with the roster (bridge main.py mute_session)
+            data = json.loads(body or b"{}")
+            with LOCK:
+                row = next((r for r in SESSIONS if r["session_id"] == m.group(1)), None)
+                if not row:
+                    return self._json({"detail": "no such session"}, 404)
+                if data.get("muted"):
+                    row["muted"] = True
+                else:
+                    row.pop("muted", None)
+            return self._json({"ok": True, "session_id": m.group(1), "muted": bool(data.get("muted")),
+                               "leader": row.get("mute_leader"), "note": ""})
         m = re.fullmatch(r"/api/sessions/([^/]+)/rename", path)
         if m:
             data = json.loads(body or b"{}")

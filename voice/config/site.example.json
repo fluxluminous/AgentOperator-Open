@@ -8,7 +8,8 @@
     "team_id": "ABCDE12345",
     "bundle_id": "com.example.agentoperator",
     "device": "Alex's iPhone",
-    "device_id": ""
+    "device_id": "",
+    "store_site": ""
   },
   "mac": {
     "bundle_id": "com.example.agentoperator.mac",

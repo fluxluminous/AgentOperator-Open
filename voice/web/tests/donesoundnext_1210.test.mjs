@@ -1,5 +1,6 @@
 // His next in a cleared Lightning round plays the round done sound (Casey, Dec 10, 2026, about
 //   node --test web/tests/donesoundnext_1210.test.mjs
+import { waitHereThinks } from "../roundcounts.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -60,13 +61,13 @@ function fnSrc(name, kind = "function") {
   return app.slice(at, end);
 }
 
-function page({ stops = 0, queue = 0, next = null, wait = null, muted = false, done = "h", end = "a", armed = false, entered = false } = {}) {
+function page({ stops = 0, queue = 0, next = null, wait = null, reach = null, muted = false, done = "h", end = "a", armed = false, entered = false, preparing = true } = {}) {
   const env = {
     logs: [], skips: [], cues: fakeCues(),
     state: { rapid: { on: true, armed, entered, end: { caughtUp: false } }, activeId: "aaaaaaaa1111", talkMuted: muted },
     prefs: { get: (k, d) => (k === "roundCompleteSound" ? done : k === "roundEndSound" ? end : d) },
   };
-  const names = ["roundEndNext", "roundClearedNow", "rapidPressWait", "roundNextWait"];
+  const names = ["roundEndNext", "roundClearedNow", "rapidPressWait", "roundNextWait", "roundWaitHere"];
   const body = `${names.map((n) => fnSrc(n)).join("\n")}\n${fnSrc("roundEndPress", "const")}\nreturn { roundEndNext, roundEndPress };`;
   const deps = {
     state: env.state, prefs: env.prefs, cues: env.cues, clog: (ev, d) => env.logs.push([ev, d]),
@@ -75,6 +76,9 @@ function page({ stops = 0, queue = 0, next = null, wait = null, muted = false, d
     rapidQueue: () => Array(queue).fill({ sid: "x" }), rapidRoundItems: (q) => q, rapidRoundCounts: () => ({ stops }),
     rapidSkipTarget: () => next, rapidWaitStop: (q, f, o) => (o?.press ? wait : null),
     rapidSkip: (to, how) => env.skips.push([to?.sid, to?.kind, how]),
+    roundReachNow: () => reach, thinking: { since: 0 }, startThinking: () => env.logs.push(["thinking"]), speakHere: () => true, queue: { isActive: false },
+    // the agent he is on prepares (Dec 17, 11:20 PM: the sound only then, roundcounts.js waitHereThinks)
+    roundHerePreparing: () => preparing, waitHereThinks,
   };
   const fn = new Function(...Object.keys(deps), body);
   Object.assign(env, fn(...Object.values(deps)));
@@ -134,7 +138,7 @@ test("a done sound by press makes a pending automatic one stale (one sound per c
 });
 
 test("app.js: every next route reaches it; the Bluetooth double press tries the wait stop first", () => {
-  assert.match(app, /rapidNext: \(\) => \{\n\s+if \(!state\.rapid\?\.on\) return false;\n\s+if \(rapidSkipTarget\(\)\) return \(rapidSkip\(null, "button"\), true\);\n\s+return roundNextWait\("button-presses"\);/);
+  assert.match(app, /rapidNext: \(\) => \{\n\s+if \(!state\.rapid\?\.on\) return false;\n\s+nextMarkRead\([^\n]*\n\s+if \(rapidSkipTarget\(\)\) return \(rapidSkip\(null, "button"\), true\);\n\s+return roundNextWait\("button-presses"\) \|\| roundWaitHere\("button-presses"\);/);
   assert.match(app, /roundEnd: \(how\) => roundEndNext\(how\)/);
   assert.match(app, /roundEndNext\("screen"\) \|\| pressSounds\.nothing/);
   assert.match(app, /roundEndPress\(roundEndNext\("button-step"\)\)/);
@@ -142,4 +146,21 @@ test("app.js: every next route reaches it; the Bluetooth double press tries the 
   assert.match(app, /if \(how === "swipe"\) roundEndNext\("swipe"\);/);
   assert.match(fnSrc("rapidSkip"), /how !== "dismiss" && !roundClearedNow\(\) \? rapidPressWait\(\) : null/, "a swipe goes to the wait stop too");
   assert.ok(!/playRoundToggle/.test(fnSrc("roundEndNext")), "never the switch sound");
+});
+
+test("roundEndNext, only the agent he is on holds counted stops and prepares (Dec 17, 9:10:07 PM, PostBot): he waits here, never the end sound", () => {
+  const p = page({ stops: 4, wait: null, reach: { press: "wait-here", stops: 4 } });
+  assert.equal(p.roundEndNext("button-presses"), "wait");
+  assert.deepEqual(p.cues.played, []);
+  assert.deepEqual(p.skips, []);
+  assert.ok(p.logs.some(([ev]) => ev === "round-next-wait-here"));
+  assert.ok(p.logs.some(([ev]) => ev === "thinking"), "the round's thinking sound while it prepares");
+});
+
+test("roundEndNext, wait in place on a stop live here (the agent waits on him, not preparing): waits, no thinking sound (Dec 17, 11:20 PM)", () => {
+  const p = page({ stops: 4, wait: null, reach: { press: "wait-here", stops: 4 }, preparing: false });
+  assert.equal(p.roundEndNext("button-presses"), "wait");
+  assert.deepEqual(p.cues.played, []);
+  assert.ok(p.logs.some(([ev, d]) => ev === "round-next-wait-here" && d.preparing === false));
+  assert.ok(!p.logs.some(([ev]) => ev === "thinking"), "no thinking sound while nobody prepares");
 });

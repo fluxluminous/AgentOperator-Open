@@ -1,7 +1,7 @@
 // updatevoice.js: updates said aloud only where he hears them by his choice, once per update
 // (Casey, Dec 6, 2026, about 7:05 PM). Fails without the module.
 import assert from "node:assert/strict";
-import { UpdateVoice, UPDATE_LINES, announceGate, connectedPlan, overState, sayOver, CYCLE_MS, RESTART_WAIT_MS } from "../updatevoice.js";
+import { UpdateVoice, UPDATE_LINES, announceGate, connectedPlan, overState, sayOver, CYCLE_MS, RESTART_WAIT_MS, UNTOUCHED_QUIET_MS } from "../updatevoice.js";
 import { SpeechQueue } from "../audio.js";
 
 let n = 0;
@@ -386,4 +386,15 @@ await t("connectedPlan without a cycle", () => {
   assert.equal(connectedPlan(null, { pageId: "x", pageVersion: "a", bridgeVersion: "b", now: 1 }).act, "none");
 });
 
+// Dec 16, about 9:15 AM (his yes): two hours without a touch, the update lines stay silent.
+await t("update lines: silent after two hours untouched, said before", () => {
+  const f = { enabled: true, floor: true, route: "headset", speakerOk: true };
+  assert.equal(UNTOUCHED_QUIET_MS, 2 * 60 * 60 * 1000);
+  assert.deepEqual(announceGate({ ...f, idleMs: UNTOUCHED_QUIET_MS }), { say: false, why: "untouched" });
+  assert.deepEqual(announceGate({ ...f, idleMs: UNTOUCHED_QUIET_MS }, { over: true }), { say: false, why: "untouched" }, "Updated too");
+  assert.equal(announceGate({ ...f, idleMs: UNTOUCHED_QUIET_MS - 1 }).say, true);
+  assert.equal(announceGate(f).say, true, "unknown: as before");
+});
+
 console.log(`${n} passed`);
+

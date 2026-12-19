@@ -22,7 +22,7 @@ const SHORT = {
   cancel: "Cancel", text: "To text field", stop: "Stop voice", repeat: "Repeat reply", stopTask: "Stop task",
   playPrev: "Back", playNext: "Forward", msgPrev: "Message back", msgNext: "Message on", speedUp: "Faster", speedDown: "Slower",
   operator: "Operator", lastSpoke: "Last speaker", next: "Next pin", prev: "Previous pin", swap: "Swap agent",
-  handsfree: "Hands-free", micoff: "Mute",
+  handsfree: "Hands-free", micoff: "Mute", nextUrgent: "Next agent",
 };
 const SPEAKING = {
   playPrev: "speaking: a sentence back", playNext: "speaking: a sentence on",

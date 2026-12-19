@@ -75,7 +75,7 @@ test("9:03 PM replay: the plan has nothing, the line is not planned, the verdict
   assert.match(fn, /RAPID_FLEET_LINE_KINDS\.has\(c\.kind\) && !plan\.show\.fold && !plan\.say\.some\(\(x\) => x\.kind !== "line"\)\)/);
   const own = fnOf("async function roundOwnWordsArrival(", "\nasync function rapidSayQuestion(");
   assert.match(own, /landOnReply\(sid, \{ verdictAt: c\.at \}, by, c\)/);
-  assert.match(own, /readFrom\(land\.start, 0, \{ group: land\.group \}\)/);
+  assert.match(own, /readFrom\(land\.group\[0\], 0, \{ group: land\.group \}\)/);
   assert.doesNotMatch(own, /speak\(|roundLine\(|c\.text/, "never the line, never shown");
   // The old path (a bridge without U) too: no line in the round, the verdict's fallback only off it.
   const legacy = fnOf("async function rapidSayQuestion(", "\nfunction sayKeptFirst(");

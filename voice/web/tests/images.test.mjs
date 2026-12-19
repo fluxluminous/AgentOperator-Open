@@ -1,6 +1,7 @@
 // Run: node web/tests/images.test.mjs
 import assert from "node:assert/strict";
-import { SHOW, clampScale, pinchTo, clampPan, gestureEnd, moreLabel, failText, sameImages, sentParts, sentAt } from "../images.js";
+import { readFileSync } from "node:fs";
+import { SHOW, clampScale, pinchTo, clampPan, gestureEnd, moreLabel, failText, staleToken, STALE_EVENT, sameImages, sentParts, sentAt, shareName, shareImage, fetchForShare } from "../images.js";
 import { speakableText } from "../replay.js";
 
 let passed = 0;
@@ -53,6 +54,18 @@ test("placeholder words", () => {
   assert.equal(failText({}, 413), "Image is too large to show");
 });
 
+test("a token the bridge lost after a restart asks for the history again", () => {
+  assert.equal(staleToken(404, "unknown image"), true);
+  assert.equal(staleToken(404, "missing"), false);
+  assert.equal(staleToken(502, "unknown image"), false);
+  const app = readFileSync(new URL("../app.js", import.meta.url), "utf8");
+  assert.match(app, /window\.addEventListener\(STALE_EVENT,/);
+  assert.match(app, /const since = !full && cached/);
+  const img = readFileSync(new URL("../images.js", import.meta.url), "utf8");
+  assert.match(img, /stale \? ask\(true\) : retry\(\)/);
+  assert.equal(STALE_EVENT, "agent-images-stale");
+});
+
 test("the same images twice change nothing", () => {
   assert.ok(sameImages([{ token: "a" }, { token: "b" }], [{ token: "a" }, { token: "b" }]));
   assert.ok(!sameImages([{ token: "a" }], [{ token: "a" }, { token: "b" }]));
@@ -85,5 +98,46 @@ test("a send goes at the top of its bubble unless the bridge says end", () => {
   assert.equal(sentAt({ at: "end" }), "end");
   assert.equal(sentAt({ at: "middle" }), "top");
 });
+
+test("a shared picture keeps its name with an extension that fits", () => {
+  assert.equal(shareName("title.png", "image/png"), "title.png");
+  assert.equal(shareName("photo.jpeg", "image/jpeg"), "photo.jpeg");
+  assert.equal(shareName("title.png", "image/jpeg"), "title.jpg"); // the full view is re-encoded
+  assert.equal(shareName("a/b:c", "image/png"), "a_b_c.png");
+  assert.equal(shareName("", ""), "image");
+});
+
+// Share: the original of a sent image to the share sheet; a download where none takes files.
+const fakeWin = ({ canShare = true, abort = false } = {}) => {
+  const w = { got: [], shared: [], clicked: [] };
+  w.fetch = async (url) => (w.got.push(url), { ok: true, blob: async () => new Blob(["x"], { type: "image/png" }) });
+  w.File = class { constructor(parts, name, o) { this.name = name; this.type = o.type; } };
+  w.navigator = { canShare: () => canShare, share: async (d) => { if (abort) throw Object.assign(new Error("x"), { name: "AbortError" }); w.shared.push(d.files[0].name); } };
+  w.URL = { createObjectURL: () => "blob:1", revokeObjectURL: () => {} };
+  w.document = { body: { append: () => {} }, createElement: () => ({ click() { w.clicked.push(this.download); }, remove() {} }) };
+  return w;
+};
+{
+  let w = fakeWin();
+  assert.equal(await shareImage({ name: "title.png", full: "u?v=full", orig: "u?v=orig" }, w), "shared");
+  assert.deepEqual(w.got, ["u?v=orig"]);
+  assert.deepEqual(w.shared, ["title.png"]);
+  w = fakeWin();
+  assert.equal(await shareImage({ name: "shot.png", full: "u?v=full" }, w), "shared");
+  assert.deepEqual(w.got, ["u?v=full"], "an image not sent on purpose: its full view");
+  w = fakeWin({ canShare: false });
+  assert.equal(await shareImage({ name: "title.png", orig: "u?v=orig" }, w), "downloaded");
+  assert.deepEqual(w.clicked, ["title.png"]);
+  w = fakeWin({ abort: true });
+  assert.equal(await shareImage({ name: "title.png", orig: "u?v=orig" }, w), "cancelled");
+  assert.equal(await shareImage({ name: "x" }, w), "failed");
+  w = fakeWin();
+  const cache = new Map();
+  await fetchForShare({ name: "t.png", orig: "u?v=orig" }, w, cache); // the viewer fetched it when it showed
+  w.fetch = async () => { throw new Error("no second fetch"); };
+  assert.equal(await shareImage({ name: "t.png", orig: "u?v=orig" }, w, cache), "shared");
+  passed++;
+  console.log("ok - share: the original to the share sheet, else a download");
+}
 
 console.log(`${passed} passed`);

@@ -110,8 +110,10 @@ async def run_press(machine: str, fp: str, button: str, by: dict) -> dict:
     """fleet.py mac-dialogs press on this Mac (it goes to `machine` over ssh itself); its JSON
     answer. Tests replace this name; the real one never runs in a test."""
     from . import procs
+    by = dict(by or {})
+    sid = str(by.pop("session", "") or "")
     args = [sys.executable, str(FLEET_PY), "mac-dialogs", "press", "--machine", machine, "--fp", fp,
-            "--button", button, "--by-json", json.dumps(by)]
+            "--button", button, "--by-json", json.dumps(by)] + (["--for-session", sid] if sid else [])
     p = await asyncio.create_subprocess_exec(*args, stdin=asyncio.subprocess.DEVNULL,
                                              stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
     try:
@@ -267,7 +269,12 @@ class MacDialogBook:
         dev = {"id": _clip(device.get("id"), 64), "name": _clip(device.get("name"), 40)}
         log.info("mac dialog %s on %s: %s tapped by %s", rid, r["machine"], button, dev["name"] or dev["id"])
         try:
-            res = await self.presser(r["machine"], r["fp"], button, {"device": dev["name"], "id": dev["id"]})
+            # session: the agent whose work raised it (its stalled call, or its mac_dialogs look);
+            # the fleet tells it what his tap did, so a step that timed out runs again by itself
+            by = {"device": dev["name"], "id": dev["id"]}
+            if (r.get("cause") or {}).get("session_id"):
+                by["session"] = r["cause"]["session_id"]
+            res = await self.presser(r["machine"], r["fp"], button, by)
         except Exception as e:  # noqa: BLE001
             res = {"ok": False, "state": "failed", "say": "The press did not go through. Answer this one at the Mac.",
                    "why": str(e)[:160]}
@@ -276,7 +283,8 @@ class MacDialogBook:
         res = res if isinstance(res, dict) else {"ok": False, "state": "failed"}
         state = str(res.get("state") or ("pressed" if res.get("ok") else "failed"))
         self._note({"event": "press", "id": rid, "machine": r["machine"], "owner": r["owner"], "kind": r["kind"],
-                    "button": button, "device": dev, "state": state, "why": _clip(res.get("why"), 160)})
+                    "button": button, "device": dev, "state": state, "why": _clip(res.get("why"), 160),
+                    "verified": _clip(res.get("verified"), 20), "told": _clip(res.get("told"), 40)})
         if state in ("pressed", "gone"):
             self._drop(rid, "pressed" if state == "pressed" else "gone")
             return {"ok": state == "pressed", "state": state, **({"say": res["say"]} if res.get("say") else {})}

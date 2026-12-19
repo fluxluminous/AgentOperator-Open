@@ -56,6 +56,8 @@ def test_every_tool_builds(python, tmp_path):
     assert "spoken_log" in got["names"]  # every line the voice app said (Dec 10)
     assert "set_outside_text" in got["names"]  # the outside-text guard's marking (F-148, Dec 12)
     assert "set_session_human" in got["names"]  # who works in a session (F-150, Dec 12)
+    assert "set_session_kind" in got["names"]  # sidebar sections (Dec 17)
+    assert {"move_to_project", "create_project", "set_project_leader"} <= set(got["names"])  # project members (Dec 17)
     assert {"report_owner_event", "owner_events"} <= set(got["names"])  # owner events (F-155, Dec 12)
     # the fleet clock's tools (Dec 8)
     assert {"gate_create", "gate_open", "gates", "gate_cancel", "schedule_talk", "clock_entries",

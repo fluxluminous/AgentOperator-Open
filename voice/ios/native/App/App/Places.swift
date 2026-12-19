@@ -53,7 +53,7 @@ final class PlacesLink: NSObject, CLLocationManagerDelegate {
     /// AppDelegate, every launch (also when iOS relaunches the app for a region crossing):
     /// with Places on, the manager and its delegate are ready for the event. Never prompts.
     func launch() {
-        guard enabled else { return }
+        guard enabled, StoreRules.locationAllowed(store: ShellSettings.storeBuild) else { return } // a store copy 1.0: no location
         onMain {
             _ = self.ensureManager()
             self.apply()
@@ -90,6 +90,7 @@ final class PlacesLink: NSObject, CLLocationManagerDelegate {
 
     /// Settings > Places switched on: the only place a location prompt can come from.
     func enable() {
+        guard StoreRules.locationAllowed(store: ShellSettings.storeBuild) else { return } // a store copy 1.0: never asks for location
         enabled = true
         let m = ensureManager()
         switch PlacesPure.nextAsk(authWord) {
@@ -124,7 +125,7 @@ final class PlacesLink: NSObject, CLLocationManagerDelegate {
     }
 
     private func apply() {
-        guard enabled, CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self) else { return }
+        guard enabled, StoreRules.locationAllowed(store: ShellSettings.storeBuild), CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self) else { return }
         let m = ensureManager()
         let auth = authWord
         guard auth == "always" || auth == "whenInUse" else { emitStatus(); return }
@@ -160,6 +161,7 @@ final class PlacesLink: NSObject, CLLocationManagerDelegate {
 
     /// One fix for "save this spot as ...". The app is in front; nothing is stored.
     func currentFix(timeout: Double = 20, done: @escaping (CLLocation?, String?) -> Void) {
+        guard StoreRules.locationAllowed(store: ShellSettings.storeBuild) else { return done(nil, "no location in this copy") }
         onMain {
             let m = self.ensureManager()
             let auth = self.authWord

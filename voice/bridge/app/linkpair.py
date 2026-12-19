@@ -138,7 +138,11 @@ def devices(home: Path) -> list[dict]:
     out = []
     for x in d.get("devices", []) if isinstance(d, dict) else []:
         if isinstance(x, dict) and isinstance(x.get("id"), str):
-            out.append({"id": x["id"], "name": str(x.get("name") or "iPhone"), "paired_at": x.get("paired_at")})
+            d = {"id": x["id"], "name": str(x.get("name") or "iPhone"), "paired_at": x.get("paired_at")}
+            if x.get("review"):  # paired with a review code (ao-link review), works until `until`
+                d["review"] = str(x["review"])
+                d["until"] = x.get("until")
+            out.append(d)
     return out
 
 

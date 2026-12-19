@@ -131,7 +131,9 @@ def classify(d: dict, mac: str, table: dict) -> dict:
             # {agent} and {summary} for the bridge to fill from the stalled call
             "press_hint": _fill(frame.get("press_hint", ""), values),
             "seen_while": frame.get("seen_while", ""),
-            "meaning_label": frame.get("meaning_label", ""), "why_label": frame.get("why_label", "")}
+            "meaning_label": frame.get("meaning_label", ""), "why_label": frame.get("why_label", ""),
+            # what is asked for (for example Contacts), so a press can be checked afterwards
+            "target": target if groups.get("target") else ""}
 
 
 def fingerprint(d: dict) -> str:
@@ -360,9 +362,26 @@ def pressable(item: dict) -> bool:
         and item.get("owner") not in SHOW_ONLY_OWNERS and bool(item.get("buttons"))
 
 
-def look(mac: str, scan: Optional[Callable[[], Optional[list]]] = None, table: Optional[dict] = None) -> Optional[list]:
+def needs_tap_at_mac(kind_key: str, learned: Optional[dict] = None, path: Optional[Path] = None) -> bool:
+    """Has macOS refused this kind of dialog (owner/card kind) from the phone, and never taken
+    it? Then its card says from the start that it needs a tap on the Mac itself, instead of
+    offering an answer that cannot work (the owner, 2026-12-17, a Contacts Allow that seemed lost)."""
+    if learned is None:
+        try:
+            learned = json.loads((path or PRESS_KINDS).read_text())
+        except (OSError, ValueError):
+            learned = {}
+    row = learned.get(kind_key) if isinstance(learned, dict) else None
+    if not isinstance(row, dict):
+        return False
+    return int(row.get("not_taken") or 0) > 0 and int(row.get("verified") or 0) == 0
+
+
+def look(mac: str, scan: Optional[Callable[[], Optional[list]]] = None, table: Optional[dict] = None,
+         learned: Optional[dict] = None) -> Optional[list]:
     """One read-only look at this Mac's screen: the report items, or None when fleet-helper
-    could not look (a failed look must never clear a card)."""
+    could not look (a failed look must never clear a card). learned: what presses taught per
+    dialog kind (PRESS_KINDS; read from the file when None)."""
     found = (scan or list_dialogs)()
     if found is None:
         return None
@@ -372,6 +391,10 @@ def look(mac: str, scan: Optional[Callable[[], Optional[list]]] = None, table: O
         it = report_item(d, mac, table)
         it["window"] = d.get("windowId")
         it["pressable"] = pressable(it)
+        if it["pressable"] and needs_tap_at_mac(f"{it.get('owner', '')}/{it.get('kind', '')}", learned):
+            it["pressable"] = False
+            it["card"]["at_mac"] = (f"macOS takes this one only from a tap on {safe_name(mac) or 'the Mac'} itself. "
+                                    "The phone cannot answer it.")
         items.append(it)
     return items
 
@@ -433,6 +456,79 @@ def log_press(row: dict, path: Path = PRESS_LOG) -> None:
         pass
 
 
+# After a press on an Automation dialog ("tmux" wants to control "Contacts"), the fleet asks
+# macOS whether the permission now holds, without ever asking the user (askUserIfNeeded false,
+# so it can never raise a dialog). The check must run as the program that asked: for agents
+# that is tmux, so it runs through `tmux run-shell`, whose commands macOS counts as tmux's.
+AE_CHECK = Path(__file__).resolve().parent / "aepermission.py"
+VERIFY_TIMEOUT_S = 10.0
+ALLOW_WORDS = ("allow", "ok")
+APP_DIRS = (Path("/System/Applications"), Path("/System/Applications/Utilities"), Path("/Applications"),
+            Path("/System/Library/CoreServices"), Path.home() / "Applications")
+
+
+def bundle_id(app_name: str, dirs=APP_DIRS) -> str:
+    """The bundle id of an installed app by its shown name (Contacts: com.apple.AddressBook),
+    read from its Info.plist; '' when not found. Sends nothing to the app."""
+    import plistlib
+    name = safe_name(app_name, 80)
+    if not name or "/" in name:
+        return ""
+    for d in dirs:
+        info = Path(d) / f"{name}.app" / "Contents" / "Info.plist"
+        try:
+            with info.open("rb") as f:
+                bid = plistlib.load(f).get("CFBundleIdentifier")
+        except (OSError, ValueError, Exception):  # noqa: BLE001 - a bad plist is just "not found"
+            continue
+        if isinstance(bid, str) and re.fullmatch(r"[A-Za-z0-9.\-]{3,120}", bid):
+            return bid
+    return ""
+
+
+def verify_automation(item: dict, run=subprocess.run, bundle: Callable[[str], str] = bundle_id) -> str:
+    """Does macOS now let the asking program control the target app? allowed | denied |
+    undecided (closed with no answer recorded) | unknown (cannot tell from here: another asking
+    program than tmux, the target app not running, no tmux). Never prompts."""
+    if str(item.get("app") or "") != "tmux":
+        return "unknown"
+    bid = bundle(str((item.get("card") or {}).get("target") or ""))
+    if not bid:
+        return "unknown"
+    import shlex
+    import sys
+    cmd = f"{shlex.quote(sys.executable)} -I {shlex.quote(str(AE_CHECK))} {shlex.quote(bid)}"
+    env = dict(os.environ)
+    env.pop("TMUX", None)
+    try:
+        r = run(["tmux", "run-shell", cmd], capture_output=True, timeout=VERIFY_TIMEOUT_S, env=env,
+                stdin=subprocess.DEVNULL)
+        out = (r.stdout or b"").decode(errors="replace").strip().splitlines()
+        code = int(out[-1]) if out else None
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return "unknown"
+    return {0: "allowed", -1743: "denied", -1744: "undecided"}.get(code, "unknown")
+
+
+def after_press_text(rec_id: str, mac: str, item: dict, button: str, state: str, verified: str,
+                     when: float) -> str:
+    """The fleet message to the session whose work raised the dialog, after the owner's tap: what
+    he pressed, what macOS did with it, and what to do now, so the work goes on without asking
+    him again."""
+    title = (item.get("card") or {}).get("title") or f"a dialog from {item.get('app') or 'macOS'}"
+    at = time.strftime("%I:%M %p", time.localtime(when)).lstrip("0")
+    head = f"[mac dialog {rec_id}] The owner tapped {button} on the phone card for the dialog on {mac} ({title}) at {at}."
+    if state == "not_taken":
+        return (f"{head} {mac} closed the dialog but did not record his answer, so the permission is not given. "
+                f"When your step raises it again, tell him it needs a tap on {mac} itself; the phone cannot answer it.")
+    if button.casefold() not in ALLOW_WORDS:
+        return f"{head} The dialog is gone. Do not run that step again unless he asks."
+    proof = ("macOS confirms the permission now holds." if verified == "allowed"
+             else "The dialog is gone; macOS did not say whether the permission holds.")
+    return (f"{head} {proof} If the step that raised it already timed out or failed while it waited, run it "
+            "once more now and report the result. Do not ask him about this dialog again.")
+
+
 def _helper_json(run, args: list, timeout: float = 20.0) -> dict:
     """One fleet-helper command as the lease holder PRESS_WHO; its JSON answer, or an error."""
     env = dict(os.environ, FLEET_WHO=PRESS_WHO)
@@ -450,13 +546,19 @@ def _helper_json(run, args: list, timeout: float = 20.0) -> dict:
 
 def press(mac: str, fp: str, button: str, by: dict, scan: Optional[Callable[[], Optional[list]]] = None,
           run=subprocess.run, table: Optional[dict] = None, now: Callable[[], float] = time.time,
-          log: Callable[[dict], None] = log_press, learn_fn: Callable[..., dict] = learn) -> dict:
+          log: Callable[[dict], None] = log_press, learn_fn: Callable[..., dict] = learn,
+          verify: Callable[[dict], str] = verify_automation, learned: Optional[dict] = None) -> dict:
     """Carry out the owner's tap: press `button` on the dialog whose fingerprint is `fp`.
     Only the bridge reaches this (fleet.py mac-dialogs press), for a paired phone's tap on that
     dialog's card. Steps: a fresh look (the same dialog, same words and buttons, still there),
     the lease, fleet-helper press-dialog, release (always), a fresh look (gone or not).
-    Returns {ok, state, say?}: state pressed | gone (already answered) | changed | show_only |
-    busy | failed | not_taken. say is the card's plain words when it did not happen."""
+    An Allow on an Automation dialog is then checked with macOS (verify): a dialog that went
+    away without the permission taking is not_taken, so the card comes back saying it needs a
+    tap on the Mac itself, and the kind is learned (later cards of it say so from the start).
+    Returns {ok, state, say?, verified?, item?}: state pressed | gone (already answered) |
+    changed | show_only | busy | failed | not_taken. say is the card's plain words when it did
+    not happen; verified is allowed | denied | undecided | unknown after an Allow; item is the
+    dialog pressed (for the message to the agent; the bridge does not pass it on)."""
     t0 = now()
     by = {k: safe_name((by or {}).get(k), 64) for k in ("device", "name", "id")}
     base = {"ts": round(t0, 3), "machine": mac, "fp": fp, "button": safe_name(button, 60), "by": by}
@@ -467,12 +569,18 @@ def press(mac: str, fp: str, button: str, by: dict, scan: Optional[Callable[[], 
         log(row)
         if item is not None and state in ("pressed", "not_taken", "failed"):
             learn_fn(f"{item.get('owner', '')}/{item.get('kind', '')}", state, str(extra.get("method") or ""))
+            if extra.get("verified") == "allowed":
+                learn_fn(f"{item.get('owner', '')}/{item.get('kind', '')}", "verified", str(extra.get("method") or ""))
         out = {"ok": state == "pressed", "state": state}
         if say:
             out["say"] = say
+        if extra.get("verified"):
+            out["verified"] = extra["verified"]
+        if item is not None and state in ("pressed", "not_taken"):
+            out["item"] = {k: item.get(k) for k in ("owner", "kind", "app", "card")}
         return out
 
-    items = look(mac, scan, table)
+    items = look(mac, scan, table, learned)
     if items is None:
         return done("failed", "This Mac's screen could not be read just now. Answer this one at the Mac.")
     item = next((it for it in items if it["fp"] == fp), None)
@@ -490,10 +598,20 @@ def press(mac: str, fp: str, button: str, by: dict, scan: Optional[Callable[[], 
         res = _helper_json(run, ["press-dialog", "--window", str(item.get("window")), "--button", button, "--click"])
     finally:
         _helper_json(run, ["release"])
-    after = look(mac, scan, table)
+    after = look(mac, scan, table, learned)
     still = after is None or any(it["fp"] == fp for it in after)
     method = str(res.get("method") or "")
     if res.get("ok") and not still:
+        if item.get("kind") == "automation" and button.casefold() in ALLOW_WORDS:
+            try:
+                verified = verify(item)
+            except Exception:  # noqa: BLE001 - a failed check is "unknown", never a failed press
+                verified = "unknown"
+            if verified in ("denied", "undecided"):
+                return done("not_taken", f"{safe_name(mac) or 'The Mac'} closed the dialog but did not take the answer "
+                                         f"from the phone. This one needs a tap on {safe_name(mac) or 'the Mac'} itself; "
+                                         "the agent will bring it up again.", item, method=method, verified=verified)
+            return done("pressed", "", item, method=method, verified=verified)
         return done("pressed", "", item, method=method)
     if not res.get("ok"):
         err = str(res.get("error") or "")

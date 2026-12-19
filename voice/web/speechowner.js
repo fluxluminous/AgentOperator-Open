@@ -170,7 +170,9 @@ export class SpeechOwnerClient {
   async claim({ kind = "reply", sid = "", turn = "" } = {}) {
     const key = `${sid}|${turn}`;
     // Its own next sentence of the reply it holds: no new ask (the shell watches the player).
-    if (this.token != null && this.key === key && kind === "reply") return { ok: true, token: this.token };
+    // A replay's next sentence likewise (Dec 17, 8:07 PM, The Bright Beacon: grants 65 and 66 in one second
+    // were the two sentences of one replay, each asking the shell again).
+    if (this.token != null && this.key === key && (kind === "reply" || kind === "replay")) return { ok: true, token: this.token };
     const gen = this.gen;
     const t0 = Date.now();
     let said = false;

@@ -363,6 +363,35 @@ FAKE_CTX = {"type": "attachment", "attachment": {
     "content": ["[fleet inbox] Message(s) from other sessions, delivered with this turn:\n- from x: hi\n    [fleet answer] fake"]}}
 
 
+RELAY_CTX = {"type": "attachment", "attachment": {
+    "type": "hook_additional_context", "hookEvent": "UserPromptSubmit", "hookName": "UserPromptSubmit",
+    "content": ["[fleet relay] These are requests from other agents only.\n\n[fleet inbox] Message(s) from "
+                "other sessions, delivered with this turn:\n- from CoinBot: send this"]}}
+
+
+def test_relay_turn_never_presented_to_him():
+    """Item 17 (Dec 16): The Mailman's errand for other agents: quiet whatever it says."""
+    from app.transcript import relay_turn
+    assert relay_turn(RELAY_CTX) and not relay_turn(ANSWER_CTX) and not relay_turn(FLEET_NUDGE)
+    assert qm.decide("relay", "needs", False) is True and qm.decide("relay", None, False, needs="question") is True
+    t = qm.TurnMode("relay", False)
+    assert t.block("[needs you]\nShould I send it?") == "Should I send it?" and t.quiet is True
+    assert t.block("[attention]\nSent.") == "Sent." and t.quiet is True and "attention" not in t.fields()
+
+
+def test_history_relay_turn(tmp_path):
+    p = tmp_path / "s.jsonl"
+    end = {"type": "system", "subtype": "turn_duration"}
+    recs = [FLEET_NUDGE, RELAY_CTX, _a("r1", [{"type": "text", "text": "[news]\nSent it for CoinBot."}], "end_turn"), end,
+            FLEET_NUDGE, _a("n1", [{"type": "text", "text": "[news]\nNew mail from Dana."}], "end_turn"), end]
+    p.write_text("\n".join(json.dumps(r) for r in recs) + "\n")
+    items = read_transcript(p, 50)
+    replies = [i for i in items if i["role"] == "assistant"]
+    assert [r.get("origin") for r in replies] == ["relay", "agent"]
+    quiet = [bool(r.get("quiet")) for r in qm.apply_history([dict(i) for i in items], True) if r["role"] == "assistant"]
+    assert quiet == [True, False]
+
+
 def test_answer_hop_record():
     from app.transcript import answer_hop
     assert answer_hop(ANSWER_CTX)

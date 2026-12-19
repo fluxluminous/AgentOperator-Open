@@ -456,10 +456,15 @@ const truthful = (b) => b.ev(`(() => { const l = document.getElementById("micLab
     check("Waiting for Hey help line fits in three lines on a 393 px phone", lines <= 3, String(lines));
   }
 
+  // Since Dec 15 Flow is the default (flow.js flowOn): the round's moves are on, so a double tap is the
+  // round's next agent whatever it is set to (buttonmap.js talkPressAction). The press map below is
+  // his own with no round on, so Flow is turned off here, as in Settings.
+  check("fresh install: Flow is on, a double tap would be the round's next", await b.ev("__fv.state.rapid?.on === true"));
+  await b.ev(`(localStorage.setItem("fleetvoice.flowDefault", "false"), __fv.state.rapid.on = false, true)`);
   // Press counts: a fresh install, no pins: a double tap is pinned agent 1, and there is none.
   n0 = await tapCount();
   await taps(2);
-  check("fresh install, double tap: pinned agent 1 (picked, or said there is none), the mic unchanged", await b.waitFor("(window.__clogData || []).some((e) => e.ev === 'button-presses' && e.n === 2 && e.action === 'pin1')", 6000) && (await b.mode()) === "hey",
+  check("fresh install, double tap: the next agent (Next most urgent agent), the mic unchanged", await b.waitFor("(window.__clogData || []).some((e) => e.ev === 'button-presses' && e.n === 2 && e.action === 'nextUrgent')", 6000) && (await b.mode()) === "hey",
     JSON.stringify([await tapActs(n0), await b.ev("document.getElementById('statusFlash').textContent")]));
   check("double tap: counted as one run of 2 (no single tap acted)", (await b.ev("(window.__clogData || []).filter((e) => e.ev === 'mic-run').map((e) => e.n)")).slice(-1)[0] === 2);
   // The map changed in Settings (or by an agent): the mic's taps follow it, the same as the talk key.
@@ -624,8 +629,9 @@ const truthful = (b) => b.ev(`(() => { const l = document.getElementById("micLab
   const space = async (type, timestamp) => b.cdp("Input.dispatchKeyEvent", { type, code: "Space", key: " ", windowsVirtualKeyCode: 32, ...(timestamp ? { timestamp } : {}) });
   let ts = 0;
   const at = (gapMs) => (ts = ts ? Math.min(Date.now() / 1000, ts + gapMs / 1000) : Date.now() / 1000);
+  await b.ev(`(localStorage.setItem("fleetvoice.flowDefault", "false"), __fv.state.rapid.on = false, true)`); // no round: his own map (Flow off)
   for (const [type, gap] of [["keyDown", 0], ["keyUp", 60], ["keyDown", 120], ["keyUp", 60]]) await space(type, at(gap));
-  check("desktop: double Space is the double press (pinned agent 1), the mic unchanged", await b.waitFor("(window.__clogData || []).some((e) => e.ev === 'button-presses' && e.n === 2 && e.action === 'pin1')", 4000) && (await b.mode()) === "hey", await b.mode());
+  check("desktop: double Space is the double press (the next agent), the mic unchanged", await b.waitFor("(window.__clogData || []).some((e) => e.ev === 'button-presses' && e.n === 2 && e.action === 'nextUrgent')", 4000) && (await b.mode()) === "hey", await b.mode());
   await b.ev("__fv.enterHandsFree('test').then(() => true)");
   await sleep(1500);
   await space("keyDown"); await sleep(60); await space("keyUp");

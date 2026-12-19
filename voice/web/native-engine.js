@@ -348,6 +348,7 @@ export function nativeAlwaysOn(opts = {}) {
   if (opts.input === "phone" || opts.input === "headset") o.input = opts.input;
   if (AUDIO_LOCKS.includes(opts.lock) && nativeAudioLockCapable()) o.lock = opts.lock;
   if (typeof opts.muted === "boolean") o.muted = opts.muted;
+  if (typeof opts.storeBackground === "boolean") o.storeBackground = opts.storeBackground; // a store copy only (storegaps.js)
   return plugin()
     .alwaysOn(o)
     .then((s) => (adoptStandby(s, o.why), s))
@@ -815,6 +816,10 @@ export function nativeOutputDown() {
 }
 
 let playerSeq = 0;
+// Player ids are unique to this page (2026-12-16, L-312): with a wired display the shell ran two
+// pages, both named their clips a1, a2..., so one page's stop("a3") cut the other's clip and its
+// "player" events landed on the wrong player. A page tag keeps every page's clips apart.
+const PAGE_TAG = Math.random().toString(36).slice(2, 6);
 let mode = "native"; // "native" (foreground) | "webkit" (background)
 let fallback = null; // why playback goes through WebKit in the foreground (native audio hung)
 let fallbackRefused = null; // one audio owner: the last WebKit fallback refused (logged once)
@@ -847,6 +852,31 @@ export function nativeFallback(on, why) {
 
 const withTimeout = (p, ms, what) =>
   Promise.race([p, new Promise((_, bad) => setTimeout(() => bad(new Error(`${what} timed out`)), ms))]);
+
+/**
+ * The shell's own view of its microphone (AgentAudio.status, answered to the caller, unlike the
+ * "frames" events, which go to one page only). For a page that hears no frames: when the shell
+ * still hears input, the microphone works and another page of the app gets the frames (a second
+ * screen, 2026-12-16, L-312), so this page must not call the mic lost nor rebuild it. Null when
+ * there is no native audio or the shell does not answer in time.
+ */
+export async function shellMicStatus() {
+  const P = plugin();
+  if (!nativeAudioAvailable() || !P?.status) return null;
+  try {
+    const st = await withTimeout(P.status(), 800, "native status");
+    if (!st || st.hung) return null;
+    return {
+      at: performance.now(),
+      running: Boolean(st.running),
+      inputAgeMs: Number.isFinite(st.inputAgeMs) ? st.inputAgeMs : -1,
+      micOutage: Boolean(st.micOutage),
+      interrupted: Boolean(st.interrupted),
+    };
+  } catch {
+    return null;
+  }
+}
 
 let kicking = null;
 /**
@@ -949,7 +979,7 @@ function wirePlayer() {
  */
 export class HybridAudio {
   constructor() {
-    this._id = "a" + ++playerSeq;
+    this._id = "a" + ++playerSeq + "-" + PAGE_TAG;
     this._src = "";
     this.paused = true;
     this.ended = false;
@@ -1182,6 +1212,8 @@ export class HybridAudio {
     this._renderFrames = -1;
     this._renderMoved = false; // the watchdog: its frames moved at least once
     this._beatAt = 0;
+    this._posAsked = false; // the watchdog asked the shell where the clip is (no beats reached us)
+    this._posLive = false; // the shell said it plays: its beats go to another page
     // The speech queue's player carries the page's grant (speechowner.js): the shell plays a
     // speech clip only for the current holder of the floor (ENOTOWNER otherwise).
     const grant = typeof this.speechGrant === "function" ? this.speechGrant() : null;
@@ -1258,6 +1290,37 @@ export class HybridAudio {
       const shellMay = nativeOutDown || this._deferred || this._beatAt > 0;
       if (shellMay && over < watchdog.deferredMs) return this._armWatch(token, 1000);
     }
+    // No beat ever reached this page, or the shell said it plays: its events may go to another
+    // page of the app (a second screen, 2026-12-16 19:16:22: "audio playback failed" for a reply
+    // that was playing). Ask the shell itself (position answers the caller) before calling it
+    // failed: still playing, look again in a second; done after playing, it ended.
+    if ((this._beatAt === 0 && !this._posAsked) || this._posLive) return this._askPosition(token);
+    this._watchFail(token, now, frozen);
+  }
+
+  _askPosition(token) {
+    this._posAsked = true;
+    const P = plugin();
+    const fail = () => {
+      if (token !== this._playToken || this._backend !== "native") return;
+      if (this._posLive) return this._ended(); // it played; the shell no longer knows it
+      this._watchFail(token, performance.now(), false);
+    };
+    if (!P?.position) return fail();
+    withTimeout(P.position({ id: this._id }), 1000, "native position").then((p) => {
+      if (token !== this._playToken || this._backend !== "native" || this.paused || this.ended) return;
+      if (p?.playing) {
+        if (!this._posLive) logFn("player-beats-elsewhere", { id: this._id, time: +(p.time || 0).toFixed(2), duration: this._duration });
+        this._posLive = true;
+        if (p.time > 0) this._renderMoved = true;
+        return this._armWatch(token, 1000);
+      }
+      if (this._posLive || p?.time > 0) return this._ended(); // it sounded and stopped
+      fail();
+    }, fail);
+  }
+
+  _watchFail(token, now, frozen) {
     const rendered = this._renderMoved;
     const retry = !rendered && !this._watchRetried;
     logFn("player-watchdog", { id: this._id, duration: this._duration, frames: this._renderFrames, rendered, frozen, retry, ms: Math.round(now - this._playAt) });

@@ -77,7 +77,7 @@ test("A, the regular round: only the operator needs him; the other agents' undat
 
 test("A, in app.js: rapidQueue takes the agents out before the merge, and the decision has no pick-only branch", () => {
   const body = app.slice(app.indexOf("function rapidQueue("), app.indexOf("\n}\n", app.indexOf("function rapidQueue(")));
-  assert.match(body, /const asked = rapidNoOperator\(rapidQuestions\(/);
+  assert.match(body, /const asked0 = rapidNoOperator\(rapidQuestions\(/);
   assert.match(body, /loops\(\)\.merge\(asked, /);
   assert.doesNotMatch(body, /rapidNoOperator\(loops\(\)\.merge\(/);
   // Same press, same result: the move after his send is decided from the same facts in every round.

@@ -67,36 +67,23 @@ await test("a second ask while the first is on the phone reuses it: one synthesi
   assert.equal(failed().length, 0, "no false 'phone speech timed out'");
 });
 
-await test("the first ask passes the cap: the Mac is asked exactly once, both asks get its clip", async () => {
+await test("the first ask passes the cap: both asks fail as one phone failure, the Mac is never asked (2026-12-17)", async () => {
   shell.ms = 400;
   _setPhoneTimeout(150);
   let mac = 0;
   const macClip = async () => (mac++, await tick(20), "MAC");
   const first = phoneOrMac("Slow on the phone.", O, macClip);
-  await tick(60);
-  const second = phoneOrMac("Slow on the phone.", O, macClip, { again: true });
-  const [a, b] = await Promise.all([first, second]);
-  assert.equal(a, "MAC");
-  assert.equal(b, "MAC");
-  assert.equal(mac, 1, "one fallback to the Mac");
-  assert.equal(failed().length, 1, "one timeout logged (the first ask's), not two");
-  await tick(450); // the engine finishes the first synthesis; no second one was queued
-  assert.deepEqual(shell.made, ["Slow on the phone."]);
-});
-
-await test("a first ask stopped by its own caller: the second ask goes on by itself", async () => {
-  shell.ms = 400;
-  _setPhoneTimeout(150);
-  let mac = 0;
-  const aborted = () => Promise.reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
-  const first = phoneOrMac("Cut first ask.", O, aborted);
   first.catch(() => {});
   await tick(60);
-  const second = phoneOrMac("Cut first ask.", O, async () => (mac++, "MAC"), { again: true });
-  await assert.rejects(first, { name: "AbortError" });
-  assert.equal(await second, "MAC");
-  assert.equal(mac, 1);
-  await tick(450);
+  const second = phoneOrMac("Slow on the phone.", O, macClip, { again: true });
+  second.catch(() => {});
+  await assert.rejects(first, (e) => e.code === "EPHONEVOICE" && e.why === "failed");
+  await assert.rejects(second, (e) => e.code === "EPHONEVOICE");
+  assert.equal(mac, 0, "never the Mac");
+  assert.equal(failed().length, 1, "one timeout logged (the first ask's), not two");
+  assert.equal(joined().length, 1);
+  await tick(450); // the engine finishes the first synthesis; no second one was queued
+  assert.deepEqual(shell.made, ["Slow on the phone."]);
 });
 
 await test("no join without again, none once the first ask is over, none for another clip", async () => {
@@ -111,17 +98,18 @@ await test("no join without again, none once the first ask is over, none for ano
   assert.equal(shell.made.length, 4);
 });
 
-await test("on the Mac (his setting): a second ask goes to the Mac as before (the bridge joins it)", async () => {
+await test("a stored Mac setting counts as the phone: the second ask joins the phone's first (2026-12-17)", async () => {
   store.set("fleetvoice.ttsMode", '"mac"');
+  shell.ms = 80;
   let mac = 0;
-  const slowMac = async () => (mac++, await tick(80), "MAC");
-  const a = phoneOrMac("Mac sentence.", O, slowMac);
+  const a = phoneOrMac("Mac sentence.", O, async () => (mac++, "MAC"));
   await tick(20);
-  const b = phoneOrMac("Mac sentence.", O, slowMac, { again: true });
-  await Promise.all([a, b]);
-  assert.equal(mac, 2);
-  assert.equal(joined().length, 0);
-  assert.equal(shell.made.length, 0);
+  const b = phoneOrMac("Mac sentence.", O, async () => (mac++, "MAC"), { again: true });
+  const [x, y] = await Promise.all([a, b]);
+  assert.equal(x, y);
+  assert.equal(mac, 0);
+  assert.equal(joined().length, 1);
+  assert.deepEqual(shell.made, ["Mac sentence."]);
   store.set("fleetvoice.ttsMode", '"phone"');
 });
 

@@ -110,6 +110,12 @@ pub fn is_local_only_path(target: &[u8]) -> bool {
 /// Check one request head (everything up to and including the empty line) and build what
 /// is sent to the bridge. `device` is the caller's public id (hex).
 pub fn inspect(head: &[u8], device: &str) -> Verdict {
+    inspect_as(head, device, false)
+}
+
+/// As `inspect`; `review` marks a device paired with a review code (review.rs): the bridge then
+/// sees `X-AO-Link-Scope: review` and keeps access management away from it.
+pub fn inspect_as(head: &[u8], device: &str, review: bool) -> Verdict {
     use Verdict::Refuse;
     if head.len() > MAX_HEAD {
         return Refuse(431, "request head too large");
@@ -204,6 +210,9 @@ pub fn inspect(head: &[u8], device: &str) -> Verdict {
         out.extend_from_slice(b"\r\n");
     }
     out.extend_from_slice(format!("{DEVICE_HEADER}: {device}\r\n").as_bytes());
+    if review {
+        out.extend_from_slice(format!("{}: review\r\n", crate::review::SCOPE_HEADER).as_bytes());
+    }
     if websocket {
         out.extend_from_slice(b"Connection: Upgrade\r\nUpgrade: websocket\r\n\r\n");
         Verdict::Forward(Forward { head: out, body: Body::Raw })
@@ -368,5 +377,15 @@ mod tests {
     fn refusal_is_a_complete_response() {
         let r = String::from_utf8(refusal(403, "no")).unwrap();
         assert!(r.starts_with("HTTP/1.1 403 Forbidden\r\n") && r.contains("Connection: close") && r.ends_with("\n"));
+    }
+
+    #[test]
+    fn review_devices_are_marked_and_cannot_mark_themselves() {
+        let h = b"GET /a HTTP/1.1\r\nHost: x\r\nX-AO-Link-Scope: owner\r\n\r\n";
+        let Verdict::Forward(f) = inspect_as(h, "dev1", true) else { panic!() };
+        let s = String::from_utf8(f.head).unwrap();
+        assert_eq!(s, "GET /a HTTP/1.1\r\nHost: x\r\nX-AO-Link-Device: dev1\r\nX-AO-Link-Scope: review\r\nConnection: close\r\n\r\n");
+        let Verdict::Forward(f) = inspect_as(h, "dev1", false) else { panic!() };
+        assert!(!String::from_utf8(f.head).unwrap().to_lowercase().contains("scope"));
     }
 }

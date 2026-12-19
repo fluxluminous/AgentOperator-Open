@@ -116,7 +116,8 @@ final class PhoneAlertsLink: NSObject, UNUserNotificationCenterDelegate {
 
     private func startPolling() {
         q.async {
-            guard self.enabled, self.timer == nil else { return }
+            // A store copy does not poll from the background (StoreRulesPure.swift): seen when opened.
+            guard self.enabled, self.timer == nil, StoreRules.backgroundAlertPoll(store: ShellSettings.storeBuild) else { return }
             let t = DispatchSource.makeTimerSource(queue: self.q)
             t.schedule(deadline: .now() + .seconds(PhoneAlertsPure.pollEveryS), repeating: .seconds(PhoneAlertsPure.pollEveryS))
             t.setEventHandler { [weak self] in self?.poll() }

@@ -22,6 +22,7 @@
 // Pure: what counts as a question (questions), and whether to move now (decide). app.js gives
 // the facts and does the move. Node tested (tests/rapidfire.test.mjs).
 
+import { markedOut, skipStays } from "./nextmark.js";
 import { asksHim, replyKind, roundAck } from "./replykind.js";
 import { latestForHimAnywhere, startedElsewhere, elsewhereRead } from "./elsewhere.js";
 import { hasUnheard, receiptClose as owedReceiptClose } from "./owedanswers.js";
@@ -200,14 +201,24 @@ export function questions(args = {}) {
  *  Closed: all else. A later reply of the agent speaks for it (an [ack] ends an earlier question,
  *  a newer reply supersedes an older one). Same arguments as questions; each entry also has
  *  n: how many replies of the open run are waiting (the newest one speaks). */
-export function openItems({ rows = [], attention = [], held = {}, receipts = {}, kept = {}, activeId = "", done = new Set(), retired = new Set(), canGo = () => true, fresh = () => true, sentAt = () => 0, quiet = () => false, quietRow = () => false, read = () => false, settled = () => false, name = "", now = Date.now(), maxAgeMs = BACKLOG_MS } = {}) {
+export function openItems({ rows = [], attention = [], held = {}, receipts = {}, kept = {}, activeId = "", done = new Set(), retired = new Set(), canGo = () => true, fresh = () => true, sentAt = () => 0, quiet = () => false, quietRow = () => false, read = () => false, settled = () => false, name = "", now = Date.now(), maxAgeMs = BACKLOG_MS, marked = null, heardOpen = false } = {}) {
   const all = [];
+  const heard = []; // heardOpen: questions he heard that are still open on him (below)
   // An owed answer is never "done" by his answering the session (only heard, a summary, cut by his
   // send or skipped close it: owedanswers.js), so the offered keys do not drop it.
   // A reply a stop presented and he left by his own action (settled(sid, turn): his next, his send,
   // his switch) is never a reason again (the owner, Dec 6, 10:36 PM)
   // only a new reply or question brings it back.
-  const add = (c) => c.sid && c.sid !== activeId && (c.kind === "answer" || !done.has(c.key)) && !(c.turn != null && settled(c.sid, c.turn)) && canGo(c.sid) && all.push({ ...c, rank: RANK[c.kind] });
+  // marked: his next marked these read (nextmark.js markView, V-176): out whatever the kind, until a new key.
+  // A blocked agent (a prompt, a hard block) or an open ask his next passed is not hidden (Dec 17, the
+  // follow-up): it stays in the pool flagged skipped (its pill, its row's word and the count keep it);
+  // only the round's automatic return to it is held (app.js rapidQueue: reach, once) until a new key.
+  const add = (c) => {
+    if (!c.sid || c.sid === activeId || !(c.kind === "answer" || c.ledger || !done.has(c.key)) || (c.turn != null && settled(c.sid, c.turn)) || !canGo(c.sid)) return;
+    const out = markedOut(c, marked);
+    if (out && !skipStays(c)) return;
+    all.push({ ...c, rank: RANK[c.kind], ...(out ? { skipped: true } : {}) });
+  };
   const rowOf = new Map((rows || []).filter((r) => r?.session_id).map((r) => [r.session_id, r]));
   const answeredAt = (sid) => Math.max(msOf(rowOf.get(sid)?.last_user_active) || 0, sentAt(sid) || 0);
   for (const r of rows || []) {
@@ -216,12 +227,17 @@ export function openItems({ rows = [], attention = [], held = {}, receipts = {},
     if (r.state === "needs_attention") {
       const k = r.need_at != null && r.need_at !== "" ? String(r.need_at) : "on";
       add({ sid, kind: "prompt", key: `prompt:${sid}:${k}`, at: Number(r.need_at) * 1000 || r.last_active || 0, text: r.need || "" });
-    } else if (verdictForHim(r, answeredAt(sid)) && !retired.has(verdictKey(r))) {
+    } else if (verdictForHim(r, answeredAt(sid))) {
       // Keyed by what it needs, not by the row's last activity (which changes with anything the
       // agent does): the same need he answered is not offered again. A verdict he has visited
       // the session for once is retired (retired, verdictRetire): only a new need brings it back.
-      add({ sid, kind: "verdict", key: verdictKey(r), at: msOf(r.status_at) || r.last_active || 0, text: String(r.need).trim() });
+      const v = { sid, kind: "verdict", key: verdictKey(r), at: msOf(r.status_at) || r.last_active || 0, text: String(r.need).trim() };
+      if (!retired.has(v.key)) add(v);
+      else if (heardOpen) heard.push({ ...v, heard: true });
     }
+    // An ask open in the fleet's ledger (bridge sessions.py ledger_open; Dec 17, 5:07 PM, L-299): its
+    // agent needs him whatever its later replies said, until the ledger closes it (no page mark ends it).
+    if (r.ledger_ask?.id && r.state !== "closed") add({ sid, kind: "ask", key: `ask:${r.ledger_ask.id}`, at: msOf(r.ledger_ask.at), text: String(r.ledger_ask.text || "").trim(), ledger: true });
   }
   for (const it of attention || []) {
     if (!it?.sid || !it.id || (it.done && it.done !== "folded")) continue;
@@ -291,6 +307,18 @@ export function openItems({ rows = [], attention = [], held = {}, receipts = {},
       add({ sid, kind, key: `reply:${sid}:${k.turn}`, at: k.at || 0, text: texts.filter(Boolean).slice(-1)[0] || "", turn: k.turn, texts, n: 1, kept: true });
     }
   }
+  // A question he has heard that is still open on him (Dec 18, next-misses; his words Dec 17, 1:23 PM,
+  // in docs/private/quotes): a verdict retired by his visit stays in his line while the agent still waits
+  // on him (no message of his there since: verdictForHim), flagged heard. Only when nothing else of the
+  // agent is open; the page's done marks never end it; his next marking it read (marked) or his answer
+  // does. The queue offers it to his own next only, at the back, never by the round's own move.
+  const heardSids = new Set();
+  for (const c of heard) {
+    if (heardSids.has(c.sid) || all.some((x) => x.sid === c.sid)) continue;
+    if (c.sid === activeId || !canGo(c.sid) || markedOut(c, marked)) continue;
+    heardSids.add(c.sid);
+    all.push({ ...c, rank: RANK[c.kind] });
+  }
   // One entry per session: its best reason (the others go with it: he is there for all). The
   // reply he will hear (turn, texts) rides along whichever reason ranks first. An agent whose only
   // reason is news (kind "unseen") comes after every one that needs him.
@@ -312,7 +340,8 @@ export function openItems({ rows = [], attention = [], held = {}, receipts = {},
       const keyAt = { ...had.keyAt, [c.key]: Math.max(had.keyAt[c.key] || 0, came) };
       const [top, other] = better(c, had) < 0 ? [c, had] : [had, c];
       const said = top.turn != null ? top : other;
-      best.set(c.sid, { ...top, keys, kinds, keyAt, turn: said.turn, texts: said.texts, n: said.n });
+      const skipped = Boolean(had.skipped && c.skipped) || undefined; // skipped only when every reason is
+      best.set(c.sid, { ...top, keys, kinds, keyAt, turn: said.turn, texts: said.texts, n: said.n, skipped });
     }
   }
   // Kept replies that need him ride along (keptNeeds, oldest first): the arrival says them first,
@@ -499,7 +528,7 @@ export function roundOwnWords(kind) {
  *  (liveround.js attnStops). */
 export function attnUnpresented(q0 = [], q = []) {
   const kept = new Set((q || []).map((c) => c?.key));
-  return (q0 || []).filter((c) => c?.sid && (c.kind === "ask" || c.kind === "block") && !kept.has(c.key));
+  return (q0 || []).filter((c) => c?.sid && (c.kind === "ask" || c.kind === "block" || (c.skipped && c.kind === "prompt")) && !kept.has(c.key)); // a prompt his next passed: still open on him
 }
 
 /** What he hears on arriving, after the agent's name (the owner, Dec 5)
@@ -884,22 +913,32 @@ export function agentCount(needs = [], rows = []) {
   return keys.size;
 }
 
-/** Lightning round leaves the operator out (the owner, Dec 6, about 3:30 PM)
- *  Its items
- *  restate other agents' needs, which are already in the queue under those agents: counting it
- *  double-counts and visiting it adds a detour. So it is never a stop, never the next agent and not
- *  in the bolt's number. Only the round and the count: its notices at the top, row badges, prompt
- *  card, owed answers, its loops in the open loops list and a round for one agent on it stay.
- *  Its own loops are out too (the owner, Dec 8, about 9:55 AM)
- *  from 3 AM to then they were kept.
- *  list: queue entries {sid} or the bolt's loop agents {sid, who: "<agent>@<mac>"}; rows: the
+/** The operator in his line (the owner, Dec 17, 6:10 PM, L-299; docs/features/operator.md). The
+ *  operator no longer carries other agents' needs: it pokes each agent to ask him itself, so those
+ *  needs are already in the line under the asking agent. Its OWN content counts like any agent's:
+ *  what it registered itself (OPERATOR_OWN_KINDS: its own ledger ask through ask_owner, its own hard
+ *  block, its own terminal prompt, an attention item of its own) and its own loops (operatorLoop).
+ *  A stop of the operator made only of its replies or the fleet's verdict on them (reply, verdict,
+ *  unseen, answer) is left out: a reply is where a relay shows, and its own questions go through
+ *  ask_owner. all (setting rapidExcludeOperator, off by default since Dec 17): leave the operator out
+ *  entirely, as from Dec 6 to Dec 17 ("Operator should not be in the running for lightning round
+ *  since it is an aggregator of other people's needs"). Only the round's list and the count: its
+ *  notices, row badges, prompt card, owed answers, its loops in the open loops list and a round for
+ *  one agent on it stay. list: queue entries {sid, kind, kinds} or the bolt's loop agents
+ *  {sid, who: "<agent>@<mac>"} (a loop agent entry is its own loops: kept unless all); rows: the
  *  roster; isOp(row): the operator (wake.js isOperator). Returns {list, skipped}. */
-export function withoutOperator(list = [], rows = [], isOp = () => false) {
+export const OPERATOR_OWN_KINDS = new Set(["ask", "block", "prompt"]);
+export function operatorOwn(c) {
+  if (!c) return false;
+  if (!c.kind && !c.kinds) return true; // a loop agent entry: its own loops
+  return [c.kind, ...(c.kinds || [])].some((k) => OPERATOR_OWN_KINDS.has(k));
+}
+export function withoutOperator(list = [], rows = [], isOp = () => false, { all = false } = {}) {
   const op = operatorMatch(rows, isOp);
   if (!op) return { list: [...(list || [])], skipped: [] };
   const keep = [];
   const skipped = [];
-  for (const c of list || []) (op(c?.sid, c?.who) ? skipped : keep).push(c);
+  for (const c of list || []) (op(c?.sid, c?.who) && (all || !operatorOwn(c)) ? skipped : keep).push(c);
   return { list: keep, skipped };
 }
 

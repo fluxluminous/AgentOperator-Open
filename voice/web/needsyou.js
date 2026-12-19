@@ -1016,12 +1016,22 @@ export function mountNeedsYou(opts = {}) {
       return look(sid, asked);
     }
     if (r.status !== 200 || !r.body) {
+      lastMiss = { sid, why: "unread" };
       if (asked) o.toast(r.body?.detail ? `Could not read the terminal: ${r.body.detail}` : "Could not read the terminal.");
       return;
     }
     noteSay(sid, r.body);
-    if (cur?.sending) return;
-    if (!show(sid, r.body, asked, popup) && asked) o.toast(`${r.body.name || "The agent"}'s terminal is not asking anything.`);
+    if (cur?.sending) return void (lastMiss = { sid, why: "busy" });
+    const shown = show(sid, r.body, asked, popup);
+    if (!shown) lastMiss = { sid, why: "none" };
+    if (!shown && asked) o.toast(`${r.body.name || "The agent"}'s terminal is not asking anything.`);
+  }
+  /** Why the last read for sid brought no card: "none" (read, and it asks nothing, or only what he
+   *  closed or answered), "unread" (the terminal could not be read), "busy" (another card is sending),
+   *  "" (no miss recorded). The round drops a prompt stop with no card (Dec 15, 9:05 PM). */
+  let lastMiss = null;
+  function missOf(sid) {
+    return lastMiss && lastMiss.sid === sid ? lastMiss.why : "";
   }
 
   /** The answer to `me` came back (the card is already gone: one press, onepress.js). */
@@ -1315,7 +1325,8 @@ export function mountNeedsYou(opts = {}) {
     if (!sid || sid === o.activeId()) return false;
     if (cur?.sid === sid && !card.hidden && host === card) return (pinned.set(sid, Date.now()), true);
     if (cur?.sid === sid && !cur.sending && host === chip) return (pinned.set(sid, Date.now()), setMin(false), true); // small: open it
-    if (cur && cur.sending) return false;
+    lastMiss = null;
+    if (cur && cur.sending) return (lastMiss = { sid, why: "busy" }), false;
     pinned.set(sid, Date.now());
     unchoose(sid); // he asked to see it: open, whatever he chose before
     for (const k of [...dismissed]) if (k.startsWith(`${sid}:`)) dismissed.delete(k); // asked for again
@@ -1519,7 +1530,7 @@ export function mountNeedsYou(opts = {}) {
   timer = setInterval(check, POLL_MS);
   document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && check());
   Object.assign(api, { onEvent, check, checkNow, dismissed, open: (sid) => (unchoose(sid), look(sid, true)), close: () => hide("closed"), openRestart, closeRestart, restartGroup,
-    answerSpoken, show, sayOf, descOf, prefetch, card, note, chip, minimize: () => setMin(true), expand: () => setMin(false), tick: drawCountdown, front, inPlace, fit,
+    answerSpoken, show, sayOf, descOf, prefetch, missOf, card, note, chip, minimize: () => setMin(true), expand: () => setMin(false), tick: drawCountdown, front, inPlace, fit,
     stop: () => (clearInterval(timer), stopTicker()) });
   // Live getters (Object.assign copied their values once, at mount: `current` was always null).
   Object.defineProperties(api, { current: { get: () => cur, enumerable: true }, sheet: { get: () => sheet, enumerable: true } });

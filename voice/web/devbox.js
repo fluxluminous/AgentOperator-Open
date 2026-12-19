@@ -7,8 +7,7 @@
 
 /** Sections that belong in the Developer box, by id: since 2026-12-12 only the lab and the
  *  connection tests (the owner, on Developer mode becoming a plain Advanced fold anyone can open,
- *  with only the Bluetooth lab and the connection tests still needing Developer mode: "that was a
- *  yes to all of that"). The other tuning sections sit in Advanced, outside the box
+ *  The other tuning sections sit in Advanced, outside the box
  *  (settingsfold.js ADVANCED_IDS). */
 export const DEV_IDS = [
   "bleLabSection", // Bluetooth lab (blelab.js, buttonlab.js)

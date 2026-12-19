@@ -36,7 +36,7 @@ check(ButtonActions.action("cancel")?.locked == "yes" && ButtonActions.action("s
 var d = ButtonActions.defaults(keys: ["ptt", "ch_up", "ch_down"], main: "ptt")
 check(d["ptt"] == ButtonPair(press: nil, hold: "talk") && d["ch_up"] == ButtonPair(press: "playPrev", hold: "speedDown", presses: ["2": "msgPrev"]) && d["ch_down"] == ButtonPair(press: "playNext", hold: "speedUp", presses: ["2": "msgNext"]),
       "the SMART: hold to talk, Left goes back (hold: slower), Right skips forward (hold: faster) (2026-11-19)")
-check(ButtonActions.defaultPress(2, role: "side") == nil && ButtonActions.defaultPress(5, role: "side") == nil && ButtonActions.defaultPress(2) == "pin1",
+check(ButtonActions.defaultPress(2, role: "side") == nil && ButtonActions.defaultPress(5, role: "side") == nil && ButtonActions.defaultPress(2) == "nextUrgent",
       "side keys: every count from 2 up is Nothing by default; a talk button's double press: pinned agent 1")
 check(ButtonActions.allowed("speedUp", "press") && ButtonActions.allowed("speedDown", "hold"), "speed steps: on a press or a hold")
 d = ButtonActions.defaults(keys: ["ptt"], main: "ptt")

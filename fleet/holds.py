@@ -35,6 +35,10 @@ ENDED = {"completed", "failed", "killed", "stopped", "cancelled", "canceled", "e
 # of tool calls already seen (a result row does not name its tool).
 _KEYS = ("CronCreate", "CronDelete", "backgroundTaskId", "async_launched", "<task-notification>",
          "TaskStop", "KillShell", "KillBash", "Monitor", "in background with ID", "run_in_background")
+# A background sub-agent at work writes its own transcript (<sid>/subagents/agent-<id>.jsonl)
+# at every step; one whose file has not changed for this long is not running (a tool call may
+# run 10 minutes at most, so a live one never stays quiet this long).
+AGENT_QUIET_S = 20 * 60
 _RESULT_OF = re.compile(r'"tool_use_id":\s*"([^"]+)"')
 _SKIP_ROWS = {"api-request", "api-request-blob", "api-request-shape", "attachment"}
 _NOTE = re.compile(r"<task-id>([^<]+)</task-id>(?:(?!<task-notification>).)*?<status>([a-z_]+)</status>", re.S)
@@ -54,6 +58,19 @@ def transcripts(sid: str, root: Path = PROJECTS) -> list[Path]:
         return []
     root = Path(root)
     return sorted(root.glob(f"*/{sid}.jsonl")) + sorted(root.glob(f"*/{sid}/subagents/*.jsonl"))
+
+
+def agent_quiet_s(aid: str, paths, now: float) -> float | None:
+    """Seconds since background sub-agent aid last wrote its own transcript, from the
+    subagents/agent-<aid>.jsonl among paths; None when there is no such file (unknown)."""
+    for p in paths or []:
+        p = Path(p)
+        if p.name == f"agent-{aid}.jsonl" and p.parent.name == "subagents":
+            try:
+                return max(0.0, now - p.stat().st_mtime)
+            except OSError:
+                return None
+    return None
 
 
 def _ts(s) -> float | None:
@@ -113,7 +130,14 @@ def scan(paths, now: float, since: float | None = None) -> dict:
                     d = json.loads(ln)
                 except ValueError:
                     continue
-                if not isinstance(d, dict) or d.get("type") in _SKIP_ROWS:
+                # A task's end that arrived while the session was busy is kept as an
+                # "attachment" row of type queued_command (Dec 19, 2026: TheCurator's
+                # "Curator batch 1" ended Dec 12 that way, was never read as ended, and held
+                # its approved clear for 60 minutes). Its end counts; other attachments do not.
+                if not isinstance(d, dict) or (d.get("type") in _SKIP_ROWS and not (
+                        d.get("type") == "attachment" and "<task-notification>" in ln
+                        and isinstance(d.get("attachment"), dict)
+                        and d["attachment"].get("type") == "queued_command")):
                     continue
                 if "<task-notification>" in ln:
                     for m in _NOTE.finditer(ln):
@@ -215,6 +239,9 @@ def scan(paths, now: float, since: float | None = None) -> dict:
             continue  # started by an earlier process: it ended with that process
         if r.get("timeout") and r.get("started") is not None and now >= r["started"] + r["timeout"]:
             continue
+        quiet = agent_quiet_s(tid, paths, now) if r["kind"] == "agent" else None
+        if quiet is not None and quiet >= AGENT_QUIET_S:
+            continue  # its own transcript has not moved in a long while: it is not running
         background.append({"id": tid, "kind": r["kind"], "name": name_of(r["label"]), "started": r.get("started"),
                            "command": r.get("command") or "", "output": r.get("output") or ""})
     tasks.sort(key=lambda t: (t["created"] or 0, t["id"]))

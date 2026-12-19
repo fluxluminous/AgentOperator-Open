@@ -5,6 +5,10 @@
 //!   ao-link devices               list paired devices
 //!   ao-link revoke <id|name>      remove a paired device (live connections drop within ~1 s)
 //!   ao-link id                    print this Mac's endpoint id (public)
+//!   ao-link review create [--days N] [--label TEXT] [--payload-file PATH]
+//!                                 make a long-lived, reusable review code (review.rs)
+//!   ao-link review list           list review codes, their state, uses and devices
+//!   ao-link review revoke <id>    turn a review code off and remove the devices it paired
 //!
 //! State lives in $AO_LINK_HOME (default ~/.agentoperator/link, mode 0700).
 
@@ -25,7 +29,10 @@ const USAGE: &str = "usage: ao-link serve [--bridge HOST:PORT] [--relay n0|URL] 
        ao-link pair [--ttl SECONDS] [--payload-file PATH] [--no-qr] [--no-wait]
        ao-link devices
        ao-link revoke <id-prefix|name>
-       ao-link id";
+       ao-link id
+       ao-link review create [--days N] [--label TEXT] [--payload-file PATH]
+       ao-link review list
+       ao-link review revoke <id|label>";
 
 fn arg_value(args: &[String], flag: &str) -> Option<String> {
     args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1).cloned())
@@ -61,7 +68,8 @@ type Stamp = Option<(std::time::SystemTime, u64)>;
 
 struct Shared {
     paths: MacPaths,
-    devices: Mutex<(Stamp, HashSet<String>)>,
+    /// id -> (until, paired with a review code)
+    devices: Mutex<(Stamp, HashMap<String, (Option<u64>, bool)>)>,
     live: Mutex<HashMap<usize, (EndpointId, Connection)>>,
     pair_lock: tokio::sync::Mutex<()>,
     bridge: String,
@@ -81,11 +89,11 @@ impl Shared {
             return false;
         }
         let set = match Devices::load(&self.paths.devices()) {
-            Ok(d) => d.devices.into_iter().map(|d| d.id).collect(),
+            Ok(d) => d.devices.into_iter().map(|d| (d.id, (d.until, d.review.is_some()))).collect(),
             Err(e) => {
                 // Fail closed: an unreadable list pairs nobody.
                 log(format!("devices.json unreadable ({e}); refusing all devices"));
-                HashSet::new()
+                HashMap::new()
             }
         };
         let changed = g.1 != set;
@@ -95,7 +103,11 @@ impl Shared {
 
     fn is_paired(&self, id: &EndpointId) -> bool {
         self.refresh();
-        self.devices.lock().unwrap().1.contains(&id.to_string())
+        matches!(self.devices.lock().unwrap().1.get(&id.to_string()), Some((until, _)) if until.map_or(true, |u| u > now()))
+    }
+
+    fn is_review(&self, id: &EndpointId) -> bool {
+        matches!(self.devices.lock().unwrap().1.get(&id.to_string()), Some((_, true)))
     }
 
     fn pairing_open(&self) -> bool {
@@ -123,7 +135,7 @@ impl EndpointHooks for Gate {
             let id = conn.remote_id();
             let ok = match conn.alpn() {
                 a if a == ALPN_LINK => self.0.is_paired(&id),
-                a if a == ALPN_PAIR => self.0.pairing_open(),
+                a if a == ALPN_PAIR => self.0.pairing_open() || review::any_codes(&self.0.paths),
                 _ => false,
             };
             if ok {
@@ -150,7 +162,7 @@ async fn serve(args: &[String]) -> Result<()> {
     let bridge = arg_value(args, "--bridge").or(cfg.bridge.clone()).unwrap_or_else(|| DEFAULT_BRIDGE.into());
     let key = load_or_create_key(&paths.key())?;
     let st = Arc::new(Shared {
-        devices: Mutex::new((None, HashSet::new())),
+        devices: Mutex::new((None, HashMap::new())),
         live: Mutex::new(HashMap::new()),
         pair_lock: tokio::sync::Mutex::new(()),
         bridge: bridge.clone(),
@@ -191,10 +203,10 @@ async fn serve(args: &[String]) -> Result<()> {
                 // Check every live connection each second (refresh() may already have been
                 // consumed by a handshake, so do not rely on its "changed" result).
                 st.refresh();
-                let set = st.devices.lock().unwrap().1.clone();
                 let live: Vec<_> = st.live.lock().unwrap().values().cloned().collect();
                 for (id, conn) in live {
-                    if !set.contains(&id.to_string()) && conn.close_reason().is_none() {
+                    // Removed, or a review device whose code has expired.
+                    if !st.is_paired(&id) && conn.close_reason().is_none() {
                         log(format!("device {} revoked: closing its connection", short(&id)));
                         conn.close(VarInt::from_u32(CLOSE_REVOKED), b"revoked");
                     }
@@ -287,6 +299,7 @@ async fn handle_link(st: Arc<Shared>, conn: Connection) {
         streams += 1;
         let bridge = st.bridge.clone();
         let device = id.to_string();
+        let review = st.is_review(&id);
         tokio::spawn(async move {
             let mut send = send;
             let mut hdr = [0u8; 2];
@@ -305,7 +318,7 @@ async fn handle_link(st: Arc<Shared>, conn: Connection) {
                     return;
                 }
             };
-            let fwd = match guard::inspect(&head, &device) {
+            let fwd = match guard::inspect_as(&head, &device, review) {
                 guard::Verdict::Forward(f) => f,
                 guard::Verdict::Refuse(status, why) => {
                     if status == 403 {
@@ -499,6 +512,22 @@ async fn handle_pair(st: Arc<Shared>, conn: Connection) {
 async fn try_pair(st: &Shared, id: &EndpointId, req: &PairRequest) -> PairResponse {
     let refused = |e: &str| PairResponse { ok: false, mac_name: None, error: Some(e.into()) };
     let _g = st.pair_lock.lock().await;
+    let name: String = req
+        .name
+        .chars()
+        .filter(|c| c.is_alphanumeric() || " .'()-_".contains(*c))
+        .take(40)
+        .collect();
+    let name = if name.trim().is_empty() { "device".to_string() } else { name.trim().to_string() };
+    // A review code (review.rs) is tried first; it never touches the normal window.
+    match review::try_pair(&st.paths, &id.to_string(), &name, &req.secret, now()) {
+        review::Outcome::Paired(_) => {
+            st.refresh();
+            return PairResponse { ok: true, mac_name: Some(st.mac_name.clone()), error: None };
+        }
+        review::Outcome::Refused(why) => return refused(why),
+        review::Outcome::NoMatch => {}
+    }
     let p = st.paths.pairing();
     let Ok(Some(mut pending)) = read_json::<PendingPairing>(&p) else {
         return refused("no pairing window");
@@ -523,18 +552,11 @@ async fn try_pair(st: &Shared, id: &EndpointId, req: &PairRequest) -> PairRespon
         log(format!("could not close the pairing window ({e}); refusing"));
         return refused("could not save");
     }
-    let name: String = req
-        .name
-        .chars()
-        .filter(|c| c.is_alphanumeric() || " .'()-_".contains(*c))
-        .take(40)
-        .collect();
-    let name = if name.trim().is_empty() { "device".to_string() } else { name.trim().to_string() };
     let dp = st.paths.devices();
     let mut devs = Devices::load(&dp).unwrap_or_default();
     let hex = id.to_string();
     devs.devices.retain(|d| d.id != hex);
-    devs.devices.push(Device { id: hex, name: name.clone(), paired_at: now() });
+    devs.devices.push(Device { id: hex, name: name.clone(), paired_at: now(), ..Default::default() });
     if let Err(e) = devs.save(&dp) {
         log(format!("could not save devices.json: {e}"));
         return refused("could not save");
@@ -659,6 +681,71 @@ fn revoke_cmd(which: Option<&String>) -> Result<()> {
     Ok(())
 }
 
+// ---------- review codes (review.rs) ----------
+
+fn ts(t: u64) -> String {
+    // Days from now, so the owner reads "29 d left" instead of a unix time.
+    let n = now();
+    if t > n { format!("{} d left", (t - n + 86_399) / 86_400) } else { format!("{} d ago", (n - t) / 86_400) }
+}
+
+fn review_cmd(args: &[String]) -> Result<()> {
+    let paths = MacPaths::new();
+    ensure_private_dir(&paths.dir)?;
+    match args.first().map(String::as_str) {
+        Some("create") => {
+            let days: u64 = arg_value(args, "--days").map(|s| s.parse()).transpose()?.unwrap_or(review::DEFAULT_REVIEW_DAYS);
+            let label = arg_value(args, "--label").unwrap_or_else(|| "review".into());
+            let cfg = load_config(&paths);
+            let key = load_or_create_key(&paths.key())?;
+            let id = key.public();
+            drop(key);
+            let Some(status) = sidecar_running(&paths) else {
+                return Err("the link sidecar is not running here; start it first".into());
+            };
+            if status.id != id.to_string() {
+                return Err("status.json belongs to a different key; restart the sidecar".into());
+            }
+            let relay: Option<iroh::RelayUrl> = status.relay.as_deref().and_then(|r| r.parse().ok());
+            let relay_custom = status.relay_custom && relay.is_some();
+            let c = review::create(&paths, &label, days, now())?;
+            let payload = PairPayload { id, relay, relay_custom, secret: c.secret, name: mac_name(&cfg), expires: c.code.expires }.encode();
+            // Shown only here, to the owner who asked for it. Never logged.
+            if let Some(f) = arg_value(args, "--payload-file") {
+                write_private(&PathBuf::from(f), payload.as_bytes())?;
+                println!("Review code {} ({}) written to the file, {}.", c.code.id, c.code.label, ts(c.code.expires));
+            } else {
+                println!("{payload}");
+                println!("Review code {} ({}), {}, up to {} devices. Paste it into the app's link screen.", c.code.id, c.code.label, ts(c.code.expires), review::MAX_DEVICES_PER_CODE);
+                println!("Turn it off: ao-link review revoke {}", c.code.id);
+            }
+            Ok(())
+        }
+        Some("list") => {
+            let all = review::ReviewCodes::load(&paths)?;
+            let devs = Devices::load(&paths.devices())?.devices;
+            if all.codes.is_empty() {
+                println!("No review codes.");
+            }
+            let n = now();
+            for c in all.codes {
+                let on: Vec<&str> = devs.iter().filter(|d| d.review.as_deref() == Some(&c.id)).map(|d| d.name.as_str()).collect();
+                println!("{}  {:<8} {:<12} expires {:<10} uses {:<3} devices: {}", c.id, c.state(n), c.label, ts(c.expires), c.uses,
+                    if on.is_empty() { "none".to_string() } else { on.join(", ") });
+            }
+            println!("Every use: {}", paths.review_log().display());
+            Ok(())
+        }
+        Some("revoke") => {
+            let which = args.get(1).ok_or("usage: ao-link review revoke <id|label>")?;
+            let (c, gone) = review::revoke(&paths, which, now())?;
+            println!("Review code {} ({}) is off; {} device(s) removed.", c.id, c.label, gone.len());
+            Ok(())
+        }
+        _ => Err("usage: ao-link review create|list|revoke".into()),
+    }
+}
+
 #[tokio::main]
 async fn main() {
     init_tracing();
@@ -668,6 +755,7 @@ async fn main() {
         Some("pair") => pair(&args[1..]).await,
         Some("devices") => devices_cmd(),
         Some("revoke") => revoke_cmd(args.get(1)),
+        Some("review") => review_cmd(&args[1..]),
         Some("id") => {
             let p = MacPaths::new();
             load_or_create_key(&p.key()).map(|k| println!("{}", k.public()))

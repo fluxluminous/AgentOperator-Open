@@ -67,6 +67,20 @@ export function promptStopLine(name, speak = "", say = "") {
   return `${n} is blocked and needs you.`;
 }
 
+/** A round stop that is only a terminal prompt, when no card came up for it (the owner, Dec 15, 9:05 PM)
+ *  A block stop shows the menu and its buttons, or it
+ *  is not a stop: he is never taken there. why (needsyou.js missOf): "none" (read: it asks nothing now,
+ *  the block cleared on his way) or "unread" (the terminal could not be read) drop the stop for this
+ *  block; "busy" or "" (another card is sending, a read cut short) keep it for the next tick. said: its
+ *  blocked line was said to him lately; then one line closes it ("ZestFX's menu was just handled."),
+ *  else nothing is said. Returns {drop, line}. */
+export function promptMissPlan(why, name, said = false) {
+  const drop = why === "none" || why === "unread";
+  const n = String(name || "").trim();
+  const line = drop && said && n ? (why === "none" ? `${n}'s menu was just handled.` : `${n}'s menu could not be read. It stays in the Sessions list.`) : "";
+  return { drop, line };
+}
+
 /** The description said on its own when it came after the stop's plain line was spoken: "AntiChat:
  *  It wants to ...". "" when there is nothing to say. */
 export function describedFollowLine(name, speak = "") {

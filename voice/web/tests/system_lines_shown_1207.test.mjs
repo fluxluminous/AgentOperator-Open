@@ -97,14 +97,16 @@ test("the same line said again is one bubble; no words, no session or another ki
   assert.deepEqual(systemLineMeta(SID, "update", "Updating.", h.show), {}, "status lines stay as they are");
 });
 
-test("app.js: every blocked, attention and list round line goes through shownLine before it is said", () => {
+test("app.js: every blocked and list round line goes through shownLine before it is said; the attention line never (Dec 17)", () => {
   const app = readFileSync(new URL("../app.js", import.meta.url), "utf8");
   // Dec 12: a blocked line names the agent(s) it is about, so it is shown only in that agent's chat (lineShownHere).
-  assert.match(app, /speakSystem\(t\.line, \{ system: true, blocked: true, \.\.\.shownLine\("blocked", t\.line, t\.sids\) \}\)/);
+  // Dec 17 (L-299): the blocked line is the operator's (speakHeadsUp), still through shownLine about its agent.
+  assert.match(app, /speakHeadsUp\(t\.line, \{ blocked: true, \.\.\.shownLine\("blocked", t\.line, t\.sids\) \}\)/);
   assert.match(app, /else speakSystem\(text, \{ system: true, blocked: true, \.\.\.shownLine\("blocked", text, sid\) \}, sid\)/);
-  assert.equal((app.match(/speakSystem\(bl, \{ system: true, blocked: true, \.\.\.shownLine\("blocked", bl\) \}\)/g) || []).length, 3, "the Lightning round blocked lines, and the in-place prompt stop's (Dec 8)");
-  assert.match(app, /const shown = shownLine\("attention", j\.line\);[\s\S]{0,120}speak\(j\.line, op\.session_id, \{ system: true, attention: true, \.\.\.shown \}\)/);
-  assert.match(app, /speakSystem\(j\.line, \{ system: true, attention: true, \.\.\.shown \}\)/);
+  assert.equal((app.match(/speakSystem\(bl, \{ system: true, blocked: true, \.\.\.shownLine\("blocked", bl\) \}\)/g) || []).length, 1, "the Lightning round blocked lines and the in-place prompt stop's (Dec 8), all in roundPromptLine since Dec 15");
+  // Dec 17 (L-299): the attention line is never written into the chat on screen; its pill is its button.
+  assert.doesNotMatch(app, /shownLine\("attention"/);
+  assert.match(app, /speakHeadsUp\(j\.line, \{ attention: true \}\)/);
   assert.match(app, /const shown = shownLine\("listround", text\);\s*ownerLabel\(shown\.lineEl, meta\?\.listround\?\.owner\);\s*(?:if \(shown\.lineEl && meta\?\.listround\?\.copy\) shown\.lineEl\.dataset\.copy = meta\.listround\.copy;[^\n]*\s*)?speakSystem\(text, \{ system: true, \.\.\.meta, \.\.\.shown \}\)/, "a list line under its list's owner (Dec 8)");
   assert.doesNotMatch(app, /\{ system: true, blocked: true \}\)/, "no blocked line left without its bubble");
   assert.doesNotMatch(app, /\{ system: true, attention: true \}\)/, "no attention line left without its bubble");

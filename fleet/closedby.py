@@ -28,7 +28,7 @@ Detected where the fleet already watches loops on him leave his list: the voice 
 loop-feed read (fleet.py _loop_feed with --nudge), which now also gets each Mac's loops on the
 owner closed within the last days (fleet.py _closed_recent_rows). A close is listed when its loop
 waited on the owner, it was not closed by him (Status ... by <owner>), and nothing records an
-answer from him: no ask linked to the loop with his answer in the ledger, no Lightning round
+answer from him to the question it was closed on (owner_answered, Dec 15): no ask linked to the loop with his answer in the ledger, no Lightning round
 answer in the bridge's answered store, no "<owner>'s answer in Lightning round" note. Each close
 is listed once (its id is the loop's ref and close date).
 
@@ -92,22 +92,82 @@ def by_owner(closed_by: str, owner: str = "") -> bool:
     return bool(v) and (v in ("owner", "the owner") or (bool(owner) and v == _one(owner).casefold()))
 
 
+# An answer is on record for a close only when it answers the question the loop was closed on
+# (Dec 15, loop trust audit: ProChat L-23 had a Dec 10 answer about app slots and was closed
+# Dec 12 on something else, so the close never reached his list). It does when it was given on the
+# close day or the day before (FRESH_DAYS), or when it names the same question: the bridge's
+# Question mark (loopfeed.qsig) or an ask whose text matches the Question line. Unknown dates or
+# texts count as on record, as before.
+FRESH_DAYS = 1
+SAME_QUESTION = 0.6
+
+
+def _day_of(ts) -> str:
+    try:
+        return _dt.date.fromtimestamp(float(ts)).isoformat()
+    except (TypeError, ValueError, OverflowError, OSError):
+        return ""
+
+
+def _fresh(day: str, closed_on: str) -> bool:
+    """The answer's day is on the close day or within FRESH_DAYS before it (True when unknown)."""
+    try:
+        c = _dt.date.fromisoformat(str(closed_on)[:10])
+        d = _dt.date.fromisoformat(str(day)[:10])
+    except ValueError:
+        return True
+    return (c - d).days <= FRESH_DAYS
+
+
+def _qsig(question) -> str:
+    """loopfeed.qsig: the Question line's mark the bridge stores with his answer."""
+    return hashlib.sha1(_one(question).encode()).hexdigest()[:12]
+
+
+def _fold(t) -> str:
+    return " ".join(re.findall(r"[a-z0-9]+", str(t or "").lower()))
+
+
+def same_question(a, b) -> bool:
+    import difflib
+    x, y = _fold(a), _fold(b)
+    if not x or not y:
+        return False
+    return x == y or difflib.SequenceMatcher(None, x, y).ratio() >= SAME_QUESTION
+
+
 def owner_answered(row: dict, asks=(), answered: dict = None) -> bool:
-    """Something records his answer for this loop: an ask of the same agent and loop id with his
-    answer in the ledger, his Lightning round answer in the bridge's store, or the note the
-    bridge writes with it."""
+    """Something records his answer to the question this loop was closed on: an ask of the same
+    agent and loop id with his answer in the ledger, his Lightning round answer in the bridge's
+    store, or the note the bridge writes with it; each only when it is recent to the close or
+    names the same question (FRESH_DAYS, SAME_QUESTION)."""
     lid = _loop_id(row.get("id") or str(row.get("ref") or "").split("/")[-1])
     agent = str(row.get("agent") or "").casefold()
+    closed_on = str(row.get("closed_on") or "")
+    question = _one(row.get("question"))
     for a in asks or ():
         if not isinstance(a, dict) or _loop_id(a.get("loop_id")) != lid or not lid:
             continue
         if str(a.get("agent") or "").casefold() != agent:
             continue
         if a.get("state") in ANSWERED_STATES and a.get("answer"):
+            ans = a["answer"] if isinstance(a["answer"], dict) else {}
+            at = ans.get("at") or a.get("closed")
+            if (question and a.get("text") and same_question(a["text"], question)) or \
+                    _fresh(_day_of(at) if at else "", closed_on):
+                return True
+    got = (answered or {}).get(ref_of(row)) if isinstance(answered, dict) else None
+    if got is not None:
+        g = got if isinstance(got, dict) else {}
+        if (question and g.get("q") and g["q"] == _qsig(question)) or \
+                _fresh(_day_of(g["at"]) if g.get("at") else "", closed_on):
             return True
-    if isinstance(answered, dict) and ref_of(row) in answered:
-        return True
-    return any(LR_NOTE.search(str(n or "")) for n in row.get("notes") or [])
+    for n in row.get("notes") or []:
+        if LR_NOTE.search(str(n or "")):
+            m = _NOTE_HEAD.match(str(n))
+            if _fresh(m.group(1) if m else "", closed_on):
+                return True
+    return False
 
 
 def closing_note(row: dict) -> tuple:

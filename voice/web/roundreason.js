@@ -52,8 +52,13 @@ export function verdictBeforeSend(c = {}, cut = 0) {
 export function stopPresents(c = {}, replies = [], { mark = null, spoken = () => false, cut = 0, forwardExempt = () => false } = {}) {
   // A verdict is about the reply its turn ended with; when that turn ended before his latest message he
   // has written since: no stop (Dec 10, 2026, 12:17 PM, a verdict of 12:03 PM after his 12:13 and
-  if (c?.kind === "verdict" && verdictBeforeSend(c, cut)) return { ok: false, why: "before-send", refused: { "before-send": 1 }, playable: [] };
-  if (!REPLY_KINDS.has(c?.kind)) return { ok: true, why: "own-words", refused: {}, playable: [] };
+  // Only the verdict is old: a reply merged into the same stop (c.kinds "verdict+answer", his 5:06 PM
+  // report, Dec 17: The Examiner's answer to his message, 15 s old, dropped with its stale verdict) is
+  // judged on its own, and another kind of need (a prompt, an ask, a block) keeps the stop.
+  const rest = (c?.kinds || []).filter((k) => k !== "verdict");
+  if (c?.kind === "verdict" && verdictBeforeSend(c, cut) && !rest.length) return { ok: false, why: "before-send", refused: { "before-send": 1 }, playable: [] };
+  if (c?.kind === "verdict" && rest.some((k) => !REPLY_KINDS.has(k))) return { ok: true, why: "own-words", refused: {}, playable: [] };
+  if (!REPLY_KINDS.has(c?.kind) && !(c?.kind === "verdict" && verdictBeforeSend(c, cut))) return { ok: true, why: "own-words", refused: {}, playable: [] };
   const refused = {};
   const playable = [];
   const seen = new Set();

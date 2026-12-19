@@ -17,6 +17,8 @@ export const MUTE_LABEL = { muted: "Muted: mic and voice off", on: "Mic and voic
 export const MUTED_BANNER = "Muted: mic and voice off. Replies show as text only.";
 /** What a refused press says (a flash; no voice while muted). */
 export const MUTED_PRESS_TEXT = "Muted: the mic is off. Hold the mute button to unmute.";
+/** Muted, the talk button let go before its buildup was full (mutehold.js mutedTalkHold). */
+export const MUTED_TALK_HINT = "Muted: hold to talk. The mute button unmutes.";
 
 export function muteLabel(muted) {
   return muted ? MUTE_LABEL.muted : MUTE_LABEL.on;

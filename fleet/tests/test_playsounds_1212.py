@@ -48,7 +48,7 @@ THREE = [{"sound": "round_end_a", "label": "Option A"}, {"sound": "round_end_b",
 
 def test_plays_with_the_callers_session():
     m, calls = setup()
-    assert set(m.tools) == {"play_sounds"}
+    assert set(m.tools) == {"play_sounds", "play_sound"}
     out = json.loads(m.tools["play_sounds"]("DeskBot", THREE))
     assert out["played"] == ["round_end_a", "round_end_b", "round_end_c"]
     method, path, body = calls[-1]

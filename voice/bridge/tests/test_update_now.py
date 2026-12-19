@@ -136,3 +136,46 @@ def test_only_a_paired_device_or_an_agent_may_release(client):
     m.note_activity("phone", False)
     t.join(10)
     m.undrain()
+
+
+class _Turn:
+    """A session with a turn in flight, as busy_sessions sees it."""
+    def __init__(self, relay):
+        self.relay = relay
+        self.turn = "t1"
+        self.queue = asyncio.Queue()
+        self.blocked = False
+        self._trails = None
+
+
+def test_a_relay_turn_in_flight_does_not_hold_his_press(client):
+    # Dec 16, 12:12 PM: his press waited the whole 60 s drain on a relay agent's turn. The agent runs in
+    # its own terminal and its transcript is on disk, so the restart cuts nothing: no wait after his press.
+    c, m = client
+    m.sessions["relay-busy"] = _Turn(relay=True)
+    try:
+        t, box = drain_in_thread(m, timeout=5, quiet=120, quiet_timeout=900, commit="abc1234", reason="r")
+        time.sleep(0.2)
+        t0 = time.monotonic()
+        assert c.post("/api/deploy/release", json={}, headers=paired(c)).json()["released"] is True
+        t.join(4)
+        assert not t.is_alive() and time.monotonic() - t0 < 2, "the press restarts at once"
+        out = box["out"]
+        assert out["waited_s"] < 1 and out["still_busy"] == ["relay-busy"], out
+    finally:
+        m.sessions.pop("relay-busy", None)
+        m.undrain()
+
+
+def test_an_in_process_turn_still_gets_its_bounded_wait(client):
+    c, m = client
+    m.sessions["sdk-busy"] = _Turn(relay=False)
+    try:
+        t, box = drain_in_thread(m, timeout=0.6, quiet=120, quiet_timeout=900, commit="abc1234", reason="r")
+        time.sleep(0.2)
+        assert c.post("/api/deploy/release", json={}, headers=paired(c)).json()["released"] is True
+        t.join(4)
+        assert box["out"]["waited_s"] >= 0.5, box["out"]
+    finally:
+        m.sessions.pop("sdk-busy", None)
+        m.undrain()

@@ -554,15 +554,18 @@ final class LinkProxy: @unchecked Sendable {
     let port: UInt16
     private let token: String
     private let router: LinkRouter
+    /// A store copy's bundled page (LinkBundle): files from here, only /api/ to the Mac. nil: his copy, all to the Mac.
+    private let bundle: URL?
     private let log: @Sendable (String) -> Void
     private var listener: NWListener?
     private let lock = NSLock()
     private let queue = DispatchQueue(label: "ao.link.proxy", attributes: .concurrent)
 
-    init(port: UInt16, token: String, router: LinkRouter, log: @escaping @Sendable (String) -> Void) {
+    init(port: UInt16, token: String, router: LinkRouter, bundle: URL? = nil, log: @escaping @Sendable (String) -> Void) {
         self.port = port
         self.token = token
         self.router = router
+        self.bundle = bundle
         self.log = log
     }
 
@@ -662,6 +665,25 @@ final class LinkProxy: @unchecked Sendable {
             try? await local.write(LinkGate.refusal(status, why))
             return await local.finish()
         }
+        // 1b. A store copy: the page's files come from the app itself, never from the Mac.
+        var sent = first.0
+        if let bundle {
+            let line = LinkBundle.requestLine(first.0.prefix(first.1))
+            switch LinkBundle.route(line?.target ?? "", accept: LinkBundle.header(first.0.prefix(first.1), "accept")) {
+            case .mac:
+                sent = LinkBundle.closing(first.0, end: first.1)
+            case .file(let rel):
+                let method = line?.method ?? ""
+                let body = method == "GET" || method == "HEAD"
+                    ? (try? Data(contentsOf: bundle.appendingPathComponent(rel), options: .mappedIfSafe)) : nil
+                let answer = body.map { LinkBundle.fileResponse($0, name: rel, rangeHeader: LinkBundle.header(first.0.prefix(first.1), "range"), head: method == "HEAD") }
+                try? await local.write(answer ?? LinkBundle.notFound)
+                return await local.finish()
+            case .notFound:
+                try? await local.write(LinkBundle.notFound)
+                return await local.finish()
+            }
+        }
         // 2. The route.
         let down = LinkGate.isPageLoad(first.0.prefix(first.1)) ? LinkGate.downPage : LinkGate.refusal(502, "cannot reach the Mac")
         guard let (up, route) = await router.open() else {
@@ -669,7 +691,7 @@ final class LinkProxy: @unchecked Sendable {
             return await local.finish()
         }
         // 3. Bytes both ways until one side is done.
-        do { try await up.write(first.0) } catch {
+        do { try await up.write(sent) } catch {
             up.abort()
             if route == .tailscale { await router.checkTailscale() }
             try? await local.write(down)
@@ -719,6 +741,8 @@ final class LinkService: @unchecked Sendable {
         var mac: LinkMac?
         var key: Data?
         var tailscale: LinkTarget?
+        /// A store copy's bundled page (LinkBundle); nil in his copy.
+        var bundle: URL? = nil
     }
 
     private let lock = NSLock()
@@ -740,7 +764,7 @@ final class LinkService: @unchecked Sendable {
         current = LinkStatus(enabled: true, mode: c.mode, mac: c.mac?.name, link: c.mac == nil ? .off : .connecting, route: nil, tailscaleUp: nil)
         let engine = makeEngine(c.mac)
         router = LinkRouter(mode: c.mode, target: c.tailscale, engine: engine, log: log) { [weak self] in self?.refresh() }
-        proxy = LinkProxy(port: c.port, token: c.token, router: router, log: log)
+        proxy = LinkProxy(port: c.port, token: c.token, router: router, bundle: c.bundle, log: log)
         if let engine { Task { await engine.start() } }
     }
 

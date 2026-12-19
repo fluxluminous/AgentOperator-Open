@@ -160,7 +160,7 @@ export function createLoopFeed({ on = () => false, round = () => true, clog = ()
     }
     pruneOwed();
     const items = roundItems();
-    const base = { activeId, canGo, queue, pending: pendingView(), armed: armedSent(), now: now(), passed: s.passed, follow: followOf(current, activeId), current: current?.loop?.ref || "" };
+    const base = { activeId, canGo, queue, pending: pendingView(), armed: armedSent(), now: now(), passed: s.passed, follow: followOf(current, activeId), current: current?.loop?.ref || "", currentN: current?.loop?.live && current.sid === activeId ? Number(current.loop.n) || 1 : 0 };
     if (log && s.entry) {
       // Once per round entry (GTD pass 1b): how many stops are held for where he is, and which.
       s.entry = false;
